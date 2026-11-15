@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { agentApi, type ATraceDetail } from '../data/agentApi';
-import { Card, Empty, PageWrap, Pill, SkeletonRows, Table, TabRow, TagChip, TitleRow, Waterfall, ms, ts, tsFull } from '../ui';
+import { Card, Empty, PageWrap, Pill, SkeletonRows, Table, TabRow, TagChip, TitleRow, Waterfall, ms, nf, ts, tsFull } from '../ui';
 import type { Span } from '../types';
 
 const KIND_OK = ['llm', 'tool', 'agent', 'chain', 'db', 'cache', 'mq', 'rpc', 'entry'];
@@ -49,12 +49,13 @@ export default function TracePage() {
     agentApi.trace(id).then(x => alive && setD(x)).catch(e => alive && setErr(String(e.message ?? e)))
       .finally(() => alive && setLoading(false));
     agentApi.traceEvals(id).then(x => alive && setEvals((x.scores ?? []) as unknown as { evaluator: string; score: number; label: string; reasoning?: string }[])).catch(() => {});
-    agentApi.baseline(id).then(x => {
+    agentApi.trace(id).then(x => {
       if (!alive) return;
-      setBase(x);
-      const bsp = (x as { bottleneck_span_id?: string; bottleneck?: string }).bottleneck_span_id;
-      if (bsp) setRootCause(new Set([bsp]));
+      // 后端在 trace 详情里已经给出 bottleneck（span_id）；用它做根因高亮
+      const b = (x as unknown as { bottleneck?: string }).bottleneck;
+      if (b) setRootCause(new Set([b]));
     }).catch(() => {});
+    agentApi.baseline(id).then(x => alive && setBase(x)).catch(() => {});
     return () => { alive = false; };
   }, [id]);
 
@@ -92,6 +93,7 @@ export default function TracePage() {
       />
       <div className="pad" style={{ padding: '6px 16px', borderBottom: '1px solid var(--line)' }}>
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+          {rootCause.size > 0 && <Pill state="bad">根因 span 已高亮</Pill>}
           {sm && <><TagChip k="agent" v={sm.agent || '—'} /><TagChip k="service" v={sm.service} /><TagChip k="span" v={String(sm.span_count)} /><TagChip k="开始" v={tsFull(sm.start_ms)} /></>}
         </div>
       </div>
@@ -179,11 +181,31 @@ export default function TracePage() {
           )}
           {view === 'baseline' && (
             <div className="pad">
-              <Card title="与健康链路对比" sub="同服务、同入口的基线窗口">
-                <dl className="kv" style={{ padding: 0 }}>
-                  {Object.entries(base ?? {}).map(([k, v]) => (<div key={k} style={{ display: 'contents' }}><dt>{k}</dt><dd className="mono">{typeof v === 'object' ? JSON.stringify(v) : String(v)}</dd></div>))}
-                </dl>
-                {!base && <Empty main="没有基线数据" why="该服务窗口内没有足够健康样本" />}
+              <Card title="与健康链路对比" sub={(base as { note?: string })?.note ?? '同服务、同入口的健康基线窗口'}>
+                {!base ? <Empty main="没有基线数据" why="该服务窗口内没有足够健康样本" /> : (() => {
+                  const cur = (base as { current?: Record<string, number | string> }).current ?? {};
+                  const hea = (base as { healthy?: Record<string, number | string> }).healthy ?? {};
+                  const keys = ['duration_ms', 'span_count', 'error_count', 'input_tokens', 'output_tokens', 'cost_usd'];
+                  return (
+                    <table className="tbl">
+                      <thead><tr><th>指标</th><th className="num">本次</th><th className="num">健康基线</th><th className="num">差值</th></tr></thead>
+                      <tbody>
+                        {keys.map(k => {
+                          const a = Number(cur[k] ?? 0), b = Number(hea[k] ?? 0);
+                          const d = b ? ((a - b) / b) * 100 : 0;
+                          return (
+                            <tr key={k}>
+                              <td>{k}</td>
+                              <td className="num">{k.endsWith('ms') ? ms(a) : nf(a)}</td>
+                              <td className="num">{k.endsWith('ms') ? ms(b) : nf(b)}</td>
+                              <td className="num" style={{ color: d > 0 ? 'var(--bad)' : d < 0 ? 'var(--ok)' : 'var(--t3)' }}>{b ? (d > 0 ? '+' : '') + d.toFixed(1) + '%' : '—'}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  );
+                })()}
               </Card>
             </div>
           )}

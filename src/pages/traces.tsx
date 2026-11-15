@@ -7,6 +7,7 @@ import type { FacetGroup } from '../ui';
 
 const W: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 const SAVED_KEY = 'obs:savedViews';
+interface HotItem { key: string; self_ms: number; count: number }
 const ALL_COLS = [
   { key: 'trace_id', label: '链路 ID' }, { key: 'service', label: '服务' }, { key: 'agent', label: 'Agent' },
   { key: 'name', label: '入口' }, { key: 'duration_ms', label: '耗时' }, { key: 'span_count', label: 'Span' },
@@ -22,7 +23,8 @@ export default function Traces() {
   const [q, setQ] = useState(sp.get('query') ?? '');
   const [tick, setTick] = useState(0);
   const [rows, setRows] = useState<ATrace[]>([]);
-  const [offset, setOffset] = useState(0);
+  const [pageSize, setPageSize] = useState(60);
+  const [page, setPage] = useState(0);
   const [total, setTotal] = useState(0);
   const [pts, setPts] = useState<SeriesPoint[]>([]);
   const [facets, setFacets] = useState<FacetGroup[]>([]);
@@ -33,7 +35,8 @@ export default function Traces() {
   const [live, setLive] = useState(false);
   const [panel, setPanel] = useState<'' | 'hotspots' | 'exceptions'>('');
   const [brush, setBrush] = useState<{ x0: number; x1: number } | null>(null);
-  const [hot, setHot] = useState<{ operation?: { key: string; self_ms: number; count: number }[]; tool?: { key: string; self_ms: number; count: number }[]; total_self_ms?: number } | null>(null);
+  const [hot, setHot] = useState<{ operation?: HotItem[]; tool?: HotItem[]; model?: HotItem[]; service?: HotItem[] } | null>(null);
+  const [hotTotal, setHotTotal] = useState(0);
   const [exc, setExc] = useState<{ type: string; message: string; count: number }[]>([]);
   const [hidden, setHidden] = useState<Set<string>>(() => {
     try { return new Set(JSON.parse(localStorage.getItem('obs:traceCols') ?? '[]')); } catch { return new Set(); }
@@ -72,19 +75,19 @@ export default function Traces() {
     let alive = true;
     setLoading(true);
     Promise.all([
-      agentApi.tracesQuery(win, q, 60, 0, range),
+      agentApi.tracesQuery(win, q, pageSize, page * pageSize, range),
       agentApi.series(win, { ...(q ? { query: q } : {}) }),
       agentApi.facets(win),
     ]).then(([t, s, f]) => {
       if (!alive) return;
-      setRows(t.traces ?? []); setTotal(t.total ?? 0); setOffset((t.traces ?? []).length); setPts(s.series ?? []);
+      setRows(t.traces ?? []); setTotal(t.total ?? 0); setPts(s.series ?? []);
       setFacets((f.facets ?? []).map(g => ({
         title: g.field,
         items: g.items.slice(0, 8).map(i => ({ label: i.value, count: i.count, on: active.includes(`${g.field}:${i.value}`) })),
       })));
     }).finally(() => alive && setLoading(false));
     return () => { alive = false; };
-  }, [win, q, range, tick]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [win, q, range, tick, page, pageSize]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // LIVE：每 3s 重新拉取（保持查询/窗口不变）
   useEffect(() => {
@@ -95,7 +98,7 @@ export default function Traces() {
 
   useEffect(() => {
     if (panel === 'hotspots' && !hot) {
-      fetch('/api/v1/hotspots?from=30m').then(r => r.json()).then(setHot).catch(() => {});
+      fetch('/api/v1/hotspots?from=30m').then(r => r.json()).then(j => { setHot(j.hotspots ?? {}); setHotTotal(j.total_self_ms ?? 0); }).catch(() => {});
     }
     if (panel === 'exceptions' && exc.length === 0) {
       fetch('/api/v1/exceptions?from=' + win).then(r => r.json()).then(j => setExc(j.clusters ?? [])).catch(() => {});
@@ -134,7 +137,11 @@ export default function Traces() {
       <div className="queryrow">
         <div className="qbox">
           <span className="dim" style={{ fontSize: 12 }}>查询</span>
-          <input value={q} onChange={e => setQ(e.target.value)} placeholder="输入查询，如 service:cs-agent status:error" />
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder="输入查询，如 service:cs-agent status:error" list="query-suggest" />
+          <datalist id="query-suggest">
+            {facets.flatMap(g => g.items.slice(0, 3).map(i => <option key={g.title + i.label} value={`${g.title}:${i.label}`} />))}
+            <option value="status:error" /><option value="duration:>3000" /><option value="kind:tool" />
+          </datalist>
           {!q && (
             <button className="btn btn-ghost" style={{ height: 24, fontSize: 11, color: 'var(--primary)' }}
               onClick={() => setQ('status:error')}>示例：只看错误</button>
@@ -151,10 +158,10 @@ export default function Traces() {
       </div>
       {panel === 'hotspots' && (
         <div className="pad" style={{ paddingTop: 8 }}>
-          <Card title="热点（按自身耗时）" sub={`最近 30 分钟 · 采样 120 条慢链路 · 合计 ${hot?.total_self_ms ?? 0} ms`}>
+          <Card title="热点（按自身耗时）" sub={`最近 30 分钟 · 采样 120 条慢链路 · 合计 ${hotTotal} ms`}>
             {!hot ? <SkeletonRows n={3} /> : (
               <div className="grid2">
-                {([['operation', '操作'], ['tool', '工具']] as const).map(([k, label]) => (
+                {([['operation', '操作'], ['tool', '工具'], ['model', '模型'], ['service', '服务']] as const).map(([k, label]) => (
                   <div key={k}>
                     <div className="dim" style={{ fontSize: 11, marginBottom: 4 }}>{label}</div>
                     {(hot[k] ?? []).slice(0, 8).map(x => (
@@ -262,12 +269,15 @@ export default function Traces() {
               rowActions={r => <button onClick={() => nav('/trace/' + r.trace_id)}>打开</button>}
             />
           )}
-          {!loading && rows.length > 0 && rows.length < total && (
-            <div className="pad">
-              <button className="btn" onClick={async () => {
-                const more = await agentApi.tracesQuery(win, q, 60, offset);
-                setRows(r => [...r, ...(more.traces ?? [])]); setOffset(o => o + (more.traces ?? []).length);
-              }}>加载更多（已显示 {rows.length} / {nf(total)}）</button>
+          {!loading && total > 0 && (
+            <div className="pager">
+              <span className="dim">第 {page + 1} / {Math.max(1, Math.ceil(total / pageSize))} 页 · 共 {nf(total)} 条</span>
+              <span className="spacer" />
+              <select className="btn" value={pageSize} onChange={e => { setPageSize(Number(e.target.value)); setPage(0); }}>
+                {[25, 50, 100, 200].map(n => <option key={n} value={n}>{n} 条/页</option>)}
+              </select>
+              <button className="btn" disabled={page === 0} onClick={() => setPage(p => Math.max(0, p - 1))}>上一页</button>
+              <button className="btn" disabled={(page + 1) * pageSize >= total} onClick={() => setPage(p => p + 1)}>下一页</button>
             </div>
           )}
           {expanded && (() => {

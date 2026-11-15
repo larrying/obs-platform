@@ -370,6 +370,8 @@ export function Waterfall({ spans, onSelect, bare, collapsed, onToggle, zoom, on
   zoom?: [number, number] | null; onZoom?: (z: [number, number] | null) => void;
   flat?: boolean; rootCause?: Set<string>; selectedId?: string;
 }) {
+  const [drag, setDrag] = useState<{ x0: number; x1: number } | null>(null);
+  const trackRef = useRef<HTMLDivElement>(null);
   if (!spans.length) return <Empty main="无 span" why="该链路没有可展示的 span" />;
   const byId = new Map(spans.map(s => [s.spanId, s]));
   const children = new Map<string, Span[]>();
@@ -392,9 +394,7 @@ export function Waterfall({ spans, onSelect, bare, collapsed, onToggle, zoom, on
   const win = Math.max(1, t1 - t0);
   const rows = flat ? visible : visible;
 
-  // 拖拽框选缩放
-  const [drag, setDrag] = useState<{ x0: number; x1: number } | null>(null);
-  const trackRef = useRef<HTMLDivElement>(null);
+  // 拖拽框选缩放：坐标必须相对“条形区”，否则会被 420px 的名称列带偏
   const frac = (clientX: number) => {
     const box = trackRef.current?.getBoundingClientRect();
     if (!box) return 0;
@@ -411,13 +411,17 @@ export function Waterfall({ spans, onSelect, bare, collapsed, onToggle, zoom, on
   return (
     <div className="wf">
       {!bare && <div className="wf-head"><span>span</span><span style={{ marginLeft: 'auto' }}>{ms(win)}{zoom ? ' · 已缩放' : ''}</span></div>}
-      <div ref={trackRef} style={{ position: 'relative' }}
-        onMouseDown={e => onZoom && setDrag({ x0: frac(e.clientX), x1: frac(e.clientX) })}
-        onMouseMove={e => drag && setDrag({ ...drag, x1: frac(e.clientX) })}
-        onMouseUp={commitZoom}
-        onMouseLeave={() => drag && commitZoom()}>
-        {drag && (
-          <div style={{ position: 'absolute', top: 0, bottom: 0, left: `${Math.min(drag.x0, drag.x1) * 100}%`, width: `${Math.abs(drag.x1 - drag.x0) * 100}%`, background: 'rgba(0,108,194,.10)', borderLeft: '1px solid var(--primary)', borderRight: '1px solid var(--primary)', pointerEvents: 'none', zIndex: 1 }} />
+      <div style={{ position: 'relative' }}>
+        {onZoom && (
+          <div ref={trackRef} className="wf-brush" title="在时间轴上拖拽可缩放"
+            onMouseDown={e => setDrag({ x0: frac(e.clientX), x1: frac(e.clientX) })}
+            onMouseMove={e => drag && setDrag({ ...drag, x1: frac(e.clientX) })}
+            onMouseUp={commitZoom}
+            onMouseLeave={() => drag && commitZoom()}>
+            {drag && (
+              <div style={{ position: 'absolute', top: 0, bottom: 0, left: `${Math.min(drag.x0, drag.x1) * 100}%`, width: `${Math.abs(drag.x1 - drag.x0) * 100}%`, background: 'rgba(0,108,194,.25)' }} />
+            )}
+          </div>
         )}
         {rows.map(s => {
           const d = depth.get(s.spanId) ?? 0;
