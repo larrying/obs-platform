@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"strings"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -74,6 +75,11 @@ func (d *DB) DeleteAlertRule(ctx context.Context, id string) error {
 // ---------------- alerts ----------------
 
 func (d *DB) Alerts(ctx context.Context, status string, limit int) ([]store.Alert, error) {
+	return d.AlertsInWindow(ctx, status, limit, 0, 0)
+}
+
+// AlertsInWindow 按 started_ms 过滤，供 UI 的时间窗使用。
+func (d *DB) AlertsInWindow(ctx context.Context, status string, limit int, fromMs, toMs int64) ([]store.Alert, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
@@ -82,10 +88,11 @@ func (d *DB) Alerts(ctx context.Context, status string, limit int) ([]store.Aler
 		started_ms, COALESCE(ended_ms,0), COALESCE(silenced,0), COALESCE(notified,0)
 		FROM alerts`
 	args := []any{}
-	if status != "" && status != "all" {
-		q += " WHERE status = ?"
-		args = append(args, status)
-	}
+	var where []string
+	if fromMs > 0 { where = append(where, "started_ms >= ?"); args = append(args, fromMs) }
+	if toMs > 0 { where = append(where, "started_ms <= ?"); args = append(args, toMs) }
+	if status != "" && status != "all" { where = append(where, "status = ?"); args = append(args, status) }
+	if len(where) > 0 { q += " WHERE " + strings.Join(where, " AND ") }
 	q += " ORDER BY started_ms DESC LIMIT ?"
 	args = append(args, limit)
 	rows, err := d.r.QueryContext(ctx, q, args...)

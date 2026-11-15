@@ -73,7 +73,8 @@ func (s *Server) handleAlertRuleByID(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAlerts(w http.ResponseWriter, r *http.Request) {
-	items, err := s.st.Alerts(r.Context(), r.URL.Query().Get("status"), 200)
+	f, _ := s.filter(r)
+	items, err := s.st.AlertsInWindow(r.Context(), r.URL.Query().Get("status"), 200, f.FromMs, f.ToMs)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return

@@ -69,7 +69,7 @@ export default function ServicePage() {
           </Card>
         </div>
 
-        <TabRow tabs={[['traces', '链路', nf(total)], ['errors', '错误', nf(row?.errors ?? 0)]]} value={tab} onChange={setTab} />
+        <TabRow tabs={[['traces', '链路', nf(total)], ['errors', '失败链路', String(traces.filter(t => t.error_count > 0).length)]]} value={tab} onChange={setTab} />
         <div style={{ paddingTop: 10 }}>
           {tab === 'traces' && (
             <Card title="最近链路" sub={`${nf(total)} 条 · 点击查看瀑布`}>
@@ -93,7 +93,7 @@ export default function ServicePage() {
             </Card>
           )}
           {tab === 'errors' && (
-            <Card title="失败链路" sub={`${nf(row?.errors ?? 0)} 条`}>
+            <Card title="失败链路" sub={`最近 ${traces.filter(t => t.error_count > 0).length} 条`}>
               <Table<ATrace>
                 dense
                 cols={[

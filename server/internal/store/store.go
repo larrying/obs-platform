@@ -350,6 +350,8 @@ type Store interface {
 	SaveAlertRule(ctx context.Context, r *AlertRule) error
 	DeleteAlertRule(ctx context.Context, id string) error
 	Alerts(ctx context.Context, status string, limit int) ([]Alert, error)
+	// AlertsInWindow 同 Alerts，但按 started_ms 限定时间窗（from/to <= 0 表示不限）。
+	AlertsInWindow(ctx context.Context, status string, limit int, fromMs, toMs int64) ([]Alert, error)
 	SaveAlert(ctx context.Context, a *Alert) error
 	UpdateAlertStatus(ctx context.Context, id, status string) error
 	Channels(ctx context.Context) ([]Channel, error)

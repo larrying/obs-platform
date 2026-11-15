@@ -21,13 +21,15 @@ export default function Overview() {
     let alive = true;
     setLoading(true); setErr(null);
     Promise.all([agentApi.overview(win), agentApi.series(win), agentApi.problems(win), agentApi.breakdown(win, 'service')])
-      .then(([o, s, p, b]) => { if (!alive) return; setOv(o); setPts(s.series ?? []); setProbs(p.problems ?? []); setSvcs(b.rows ?? []); setAt(Date.now()); })
+      .then(([o, s, p, b]) => { if (!alive) return; setOv(o); setPts((s.series ?? []).slice(0, -1)); setProbs(p.problems ?? []); setSvcs(b.rows ?? []); setAt(Date.now()); })
       .catch(e => alive && setErr(String(e.message ?? e)))
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
   }, [win, tick]);
 
   const o = ov?.overview;
+  const active = probs.filter(p => p.status !== 'closed');
+  const lagMs = (ov as unknown as { meta?: { rollup_lag_ms?: number } })?.meta?.rollup_lag_ms ?? 0;
   // /series 返回的是 span 级计数（metrics_1m），图里必须叫 Span，不能叫链路
   const series = [
     { name: 'Span 数', points: pts.map(p => ({ ts: p.ts_ms, value: p.count })) },
@@ -40,7 +42,7 @@ export default function Overview() {
 
   return (
     <PageWrap>
-      <TitleRow title="概览" actions={<><span className="dim" style={{ fontSize: 12, marginRight: 8 }}>{at ? `更新于 ${new Date(at).toLocaleTimeString('zh-CN', { hour12: false })}` : ''}</span><button className="btn" onClick={() => setTick(t => t + 1)}>刷新</button></>} />
+      <TitleRow title="概览" actions={<><span className="dim" style={{ fontSize: 12, marginRight: 8 }} title="数据写入到可视的延迟">{at ? `更新于 ${new Date(at).toLocaleTimeString('zh-CN', { hour12: false })}` : ''}{lagMs > 0 ? ` · 延迟 ${Math.round(lagMs / 1000)}s` : ''}</span><button className="btn" onClick={() => setTick(t => t + 1)}>刷新</button></>} />
       <div className="queryrow">
         <div className="seg">{WINDOWS.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div>
       </div>
@@ -79,10 +81,10 @@ export default function Overview() {
               rows={svcs as unknown as Record<string, unknown>[]}
             />
           </Card>
-          <Card title="最近问题" sub={`${probs.filter(p => p.status !== "closed").length} 个活跃`} right={<button className="btn btn-ghost" onClick={() => nav('/agent')}>查看全部</button>}>
+          <Card title="最近问题" sub={`${active.length} 个活跃`} right={<button className="btn btn-ghost" onClick={() => nav('/problems')}>查看全部</button>}>
             {loading && <SkeletonRows n={4} />}
-            {!loading && probs.length === 0 && <Empty main="没有活跃问题" why="当前窗口内未触发规则" />}
-            {!loading && probs.slice(0, 4).map(p => (
+            {!loading && active.length === 0 && <Empty main="没有活跃问题" why="当前窗口内未触发规则" />}
+            {!loading && active.slice(0, 4).map(p => (
               <div key={p.id} className="row" style={{ padding: '8px 0', borderBottom: '1px solid var(--line)', gap: 8 }}>
                 <Pill state={p.severity === 'critical' ? 'bad' : 'warn'}>{p.severity === 'critical' ? 'CRITICAL' : 'WARN'}</Pill>
                 <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.title}</span>

@@ -226,6 +226,11 @@ func (d *DB) DeleteAlertRule(ctx context.Context, id string) error {
 	return d.deleteByID(ctx, "alert_rules", id)
 }
 
+// AlertsInWindow 在 ClickHouse 驱动上暂不支持窗口过滤，退化为全量（与 Alerts 等价）。
+func (d *DB) AlertsInWindow(ctx context.Context, status string, limit int, fromMs, toMs int64) ([]store.Alert, error) {
+	return d.Alerts(ctx, status, limit)
+}
+
 func (d *DB) Alerts(ctx context.Context, status string, limit int) ([]store.Alert, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
