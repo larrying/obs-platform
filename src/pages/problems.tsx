@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { agentApi, type AProblem } from '../data/agentApi';
-import { Card, Drawer, Empty, PageWrap, Pill, SkeletonRows, StatusPill, Table, TitleRow } from '../ui';
+import { Card, Drawer, Empty, PageWrap, Pill, SkeletonRows, StatusPill, Table, TitleRow, toast } from '../ui';
 
 
 const W: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
@@ -9,6 +9,8 @@ export default function Problems() {
   const [win, setWin] = useState('6h');
   const [rows, setRows] = useState<AProblem[]>([]);
   const [showClosed, setShowClosed] = useState(false);
+  const [comment, setComment] = useState('');
+  const [busy, setBusy] = useState(false);
   const [sel, setSel] = useState<AProblem | null>(null);
   const [loading, setLoading] = useState(true);
   const view = showClosed ? rows : rows.filter(r => r.status !== 'closed');
@@ -49,12 +51,26 @@ export default function Problems() {
               <Pill state={sel.severity === 'critical' ? 'bad' : 'warn'}>{sel.severity === 'critical' ? '严重' : sel.severity === 'warning' ? '警告' : '提示'}</Pill>
               <StatusPill status={sel.status} />
             </div>
+            <div className="row" style={{ gap: 8, marginBottom: 12 }}>
+              <button className="btn" disabled={busy} onClick={async () => { setBusy(true); try { await agentApi.ackProblem(sel.id); toast('已确认'); } finally { setBusy(false); } }}>确认</button>
+              <button className="btn" disabled={busy} onClick={async () => { setBusy(true); try { await agentApi.closeProblem(sel.id); toast('已关闭'); setSel(null); } finally { setBusy(false); } }}>关闭</button>
+            </div>
             <dl className="kv" style={{ padding: 0 }}>
               <dt>服务</dt><dd>{sel.service}</dd>
               <dt>影响</dt><dd>{sel.impact ?? '—'}</dd>
               <dt>根因</dt><dd>{sel.root_cause ?? '—'}</dd>
               <dt>证据</dt><dd className="mono" style={{ whiteSpace: 'pre-wrap' }}>{sel.evidence ?? '—'}</dd>
             </dl>
+            <div style={{ marginTop: 12 }}>
+              <div className="dim" style={{ fontSize: 12, marginBottom: 6 }}>备注</div>
+              <div className="row" style={{ gap: 8 }}>
+                <input className="btn" style={{ flex: 1, textAlign: 'left' }} value={comment} onChange={e => setComment(e.target.value)} placeholder="记录处理结论…" />
+                <button className="btn btn-primary" disabled={!comment.trim() || busy} onClick={async () => {
+                  setBusy(true);
+                  try { await agentApi.commentProblem(sel.id, comment.trim()); toast('已提交'); setComment(''); } finally { setBusy(false); }
+                }}>提交</button>
+              </div>
+            </div>
           </div>
         </Drawer>
       )}

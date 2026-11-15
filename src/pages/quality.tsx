@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { agentApi, type AEvaluator, type AExperiment, type APrompt, type AScore } from '../data/agentApi';
-import { Card, Empty, PageWrap, Pill, SkeletonRows, Table, TabRow, TitleRow, ts, nf } from '../ui';
+import { Card, Empty, PageWrap, Pill, SkeletonRows, Table, TabRow, TitleRow, nf, toast, ts } from '../ui';
 
 const W: [string, string][] = [['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 
@@ -23,12 +23,25 @@ export default function Quality() {
 
   return (
     <PageWrap>
-      <TitleRow title="质量" actions={<span className="dim" style={{ fontSize: 12 }}>{nf(scores.length)} 条评分</span>} />
+      <TitleRow title="质量" actions={<>
+        <button className="btn" onClick={async () => {
+          const name = prompt('评估器名称', 'quality')?.trim();
+          if (!name) return;
+          try { await agentApi.evalRun(name, win); toast('已提交评估任务'); } catch (e) { toast('提交失败：' + String(e)); }
+        }}>运行评估</button>
+        <span className="dim" style={{ fontSize: 12, marginLeft: 8 }}>{nf(scores.length)} 条评分</span>
+      </>} />
       <div className="queryrow"><div className="seg">{W.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div></div>
       <TabRow tabs={[['evals', '评估器', evs.length], ['scores', '评分记录', scores.length], ['prompts', 'Prompt 版本', prompts.length], ['experiments', '实验', exps.length]]} value={tab} onChange={setTab} />
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
         {tab === 'evals' && (
-          <Card title="评估器" sub="内置 + 自定义 LLM-as-judge">
+          <Card title="评估器" sub="内置 + 自定义 LLM-as-judge" right={
+            <button className="btn btn-ghost" onClick={async () => {
+              const name = prompt('评估器名称', 'correctness')?.trim();
+              if (!name) return;
+              try { await agentApi.evalRun(name, win); toast('已提交'); } catch (e) { toast('失败：' + String(e)); }
+            }}>对当前窗口跑一次</button>
+          }>
             {loading ? <SkeletonRows n={6} /> : evs.length === 0 ? <Empty main="没有评估器" why="在配置中启用评估器后这里会显示" /> : (
               <Table<AEvaluator>
                 dense
@@ -64,7 +77,13 @@ export default function Quality() {
           </Card>
         )}
         {tab === 'experiments' && (
-          <Card title="离线实验" sub="数据集 × 变体 × 指标对比">
+          <Card title="离线实验" sub="数据集 × 变体 × 指标对比" right={
+            <button className="btn btn-ghost" onClick={async () => {
+              const name = prompt('数据集名称', 'support-golden')?.trim();
+              if (!name) return;
+              try { await agentApi.createDataset(name); toast('已创建数据集'); window.location.reload(); } catch (e) { toast('失败：' + String(e)); }
+            }}>+ 新建数据集</button>
+          }>
             {loading ? <SkeletonRows n={4} /> : exps.length === 0 ? <Empty main="还没有实验" why="选一个数据集与两个 Prompt 版本即可跑一次对比" /> : (
               <Table<AExperiment> dense cols={[
                 { key: 'id', label: '实验' },
@@ -76,7 +95,15 @@ export default function Quality() {
           </Card>
         )}
         {tab === 'prompts' && (
-          <Card title="Prompt 版本" sub="版本与 diff 由控制面管理">
+          <Card title="Prompt 版本" sub="版本与 diff 由控制面管理" right={
+            <button className="btn btn-ghost" onClick={async () => {
+              const name = prompt('Prompt 名称', 'support-billing')?.trim();
+              if (!name) return;
+              const version = prompt('版本号', 'v1')?.trim() || 'v1';
+              const body = prompt('模板内容', '你是客服助手，请基于以下上下文回答：{{context}}') ?? '';
+              try { await agentApi.createPrompt(name, version, body); toast('已创建'); window.location.reload(); } catch (e) { toast('失败：' + String(e)); }
+            }}>+ 新建版本</button>
+          }>
             {loading ? <SkeletonRows n={4} /> : prompts.length === 0 ? <Empty main="还没有保存的 Prompt" why="可从一个链路详情里把输入模板另存为版本" /> : (
               <Table<APrompt> dense cols={[{ key: 'name', label: '名称' }, { key: 'version', label: '版本' }, { key: 'updated_ms', label: '更新时间', render: r => (r.updated_ms ? ts(r.updated_ms) : '—') }]} rows={prompts} />
             )}

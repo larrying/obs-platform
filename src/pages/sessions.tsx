@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { agentApi, type ASession } from '../data/agentApi';
+import { useNavigate } from 'react-router-dom';
 import { Card, Empty, PageWrap, SkeletonRows, Table, TitleRow, nf, ts } from '../ui';
 
 const W: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 
 export default function Sessions() {
+  const nav = useNavigate();
   const [win, setWin] = useState('6h');
   const [rows, setRows] = useState<ASession[]>([]);
   const [total, setTotal] = useState(0);
@@ -35,6 +37,7 @@ export default function Sessions() {
                 { key: 'start_ms', label: '开始', render: r => ts(r.start_ms) },
               ]}
               rows={rows}
+              onRow={r => nav('/sessions/' + r.session_id)}
             />
           )}
         </Card>

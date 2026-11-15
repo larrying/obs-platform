@@ -9,6 +9,8 @@ import ServicePage from './pages/service';
 import TracePage from './pages/trace';
 import AgentPage from './pages/agent';
 import Sessions from './pages/sessions';
+import SessionPage from './pages/session';
+import Traces from './pages/traces';
 import Patterns from './pages/patterns';
 import Logs from './pages/logs';
 import MetricPage from './pages/metric';
@@ -37,6 +39,8 @@ const router = createHashRouter([
       { path: 'trace/:id', element: <TracePage /> },
       { path: 'agent', element: <AgentPage /> },
       { path: 'sessions', element: <Sessions /> },
+      { path: 'sessions/:id', element: <SessionPage /> },
+      { path: 'traces', element: <Traces /> },
       { path: 'patterns', element: <Patterns /> },
       { path: 'logs', element: <Logs /> },
       { path: 'middleware', element: <MetricPage kind="middleware" /> },

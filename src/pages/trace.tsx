@@ -33,6 +33,9 @@ export default function TracePage() {
   const [err, setErr] = useState<string | null>(null);
   const [view, setView] = useState('waterfall');
   const [sel, setSel] = useState<Span | null>(null);
+  const [q, setQ] = useState('');
+  const [onlyErr, setOnlyErr] = useState(false);
+
 
   useEffect(() => {
     let alive = true;
@@ -51,6 +54,8 @@ export default function TracePage() {
     attrs: { model: s.model ?? '', tool: s.tool_name ?? '', tokens: `${s.input_tokens ?? 0}/${s.output_tokens ?? 0}`, cost: s.cost_usd ?? 0, ...(s.error_msg ? { error: s.error_msg } : {}) },
   })), [d]);
 
+  const shown = spans.filter(s => (!q || s.name.toLowerCase().includes(q.toLowerCase()) || s.service.includes(q)) && (!onlyErr || s.status === 'error'));
+  const selfTime = (sp: Span) => Math.max(0, sp.duration - spans.filter(c => c.parentSpanId === sp.spanId).reduce((a, c) => a + c.duration, 0));
   const total = spans.length ? Math.max(...spans.map(s => s.start + s.duration)) - spans[0].start : 0;
   const sm = d?.summary;
 
@@ -75,7 +80,14 @@ export default function TracePage() {
 
       {!loading && !err && (
         <>
-          <TabRow tabs={[['waterfall', '瀑布'], ['list', 'Span 列表', spans.length]]} value={view} onChange={setView} />
+          <div className="Toolbar toolbar" style={{ gap: 8 }}>
+        <input className="btn" style={{ width: 240, textAlign: 'left' }} placeholder="搜索 span 名称 / 服务" value={q} onChange={e => setQ(e.target.value)} />
+        <button className={'btn' + (onlyErr ? ' btn-primary' : '')} onClick={() => setOnlyErr(v => !v)}>只看错误</button>
+        <span className="dim" style={{ fontSize: 12 }}>{shown.length} / {spans.length} span</span>
+        <span className="spacer" />
+        <span className="dim" style={{ fontSize: 12 }}>总耗时 {ms(total)}</span>
+      </div>
+      <TabRow tabs={[['waterfall', '瀑布'], ['list', 'Span 列表', spans.length]]} value={view} onChange={setView} />
           {view === 'waterfall' && (
             <div className="trace-split">
               <div className="trace-main">
@@ -84,7 +96,7 @@ export default function TracePage() {
                   <div className="wf-head-ruler"><Ruler total={total} /></div>
                   <span className="wf-head-dur">{ms(total)}</span>
                 </div>
-                <Waterfall spans={spans} onSelect={setSel} bare />
+                <Waterfall spans={shown} onSelect={setSel} bare />
                 {sel && (
                   <div className="pad" style={{ borderTop: '1px solid var(--line)' }}>
                     <Card title={`span · ${sel.name}`} sub={`${sel.kind} · ${ms(sel.duration)}`} right={<button className="btn btn-ghost" onClick={() => setSel(null)}>收起</button>}>
@@ -94,7 +106,15 @@ export default function TracePage() {
                         <dt>服务</dt><dd>{sel.service}</dd>
                         <dt>类型</dt><dd>{sel.kind}</dd>
                         <dt>耗时</dt><dd>{ms(sel.duration)}</dd>
+                        <dt>自身耗时</dt><dd>{ms(selfTime(sel))}</dd>
                         {Object.entries(sel.attrs).filter(([, v]) => v !== '' && v !== undefined).map(([k, v]) => (<div key={k} style={{ display: 'contents' }}><dt>{k}</dt><dd className="mono">{String(v)}</dd></div>))}
+                        {(d?.spans ?? []).filter(x => x.span_id === sel.spanId).map(x => (
+                          <div key="io" style={{ display: 'contents' }}>
+                            <dt>输入</dt><dd className="mono" style={{ whiteSpace: 'pre-wrap' }}>{(x as unknown as { input_preview?: string }).input_preview || '—'}</dd>
+                            <dt>输出</dt><dd className="mono" style={{ whiteSpace: 'pre-wrap' }}>{(x as unknown as { output_preview?: string }).output_preview || '—'}</dd>
+                            <dt>错误</dt><dd className="mono" style={{ color: 'var(--bad)' }}>{x.error_msg || '—'}</dd>
+                          </div>
+                        ))}
                       </dl>
                     </Card>
                   </div>

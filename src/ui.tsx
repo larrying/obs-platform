@@ -498,3 +498,12 @@ export function StatusPill({ status }: { status: string }) {
   const m = STATUS_TEXT[status] ?? { label: status, state: 'plain' as const };
   return <Pill state={m.state}>{m.label}</Pill>;
 }
+
+// 轻量提示：右下角 2s 自动消失
+export function toast(msg: string) {
+  const el = document.createElement('div');
+  el.textContent = msg;
+  el.style.cssText = 'position:fixed;right:20px;bottom:20px;z-index:90;background:#1a2932;color:#fff;font-size:13px;padding:8px 14px;border-radius:6px;box-shadow:0 8px 24px rgba(0,0,0,.2)';
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 2200);
+}

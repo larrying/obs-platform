@@ -1,0 +1,80 @@
+// 会话详情：多轮时间轴 + 每轮链路 + 成本/错误（对标 Datadog Session View）
+import { useEffect, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { agentApi, type ATrace, type ASession } from '../data/agentApi';
+import { Card, Empty, Kpi, PageWrap, Pill, SkeletonRows, Table, TitleRow, TagChip, ms, nf, ts, tsFull } from '../ui';
+
+export default function SessionPage() {
+  const { id = '' } = useParams();
+  const nav = useNavigate();
+  const [s, setS] = useState<ASession | null>(null);
+  const [traces, setTraces] = useState<ATrace[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let alive = true; setLoading(true);
+    agentApi.session(id).then(d => { if (!alive) return; setS(d.session); setTraces(d.traces ?? []); })
+      .finally(() => alive && setLoading(false));
+    return () => { alive = false; };
+  }, [id]);
+
+  const turns = [...traces].sort((a, b) => a.start_ms - b.start_ms);
+
+  return (
+    <PageWrap>
+      <TitleRow
+        crumb={<span className="mono" style={{ fontSize: 12 }}>{id.slice(0, 24)}</span>}
+        title={<span className="row" style={{ gap: 8 }}>
+          会话
+          {s ? <Pill state={s.error_count ? 'warn' : 'ok'}>{s.error_count ? s.error_count + ' 错误' : '正常'}</Pill> : null}
+        </span>}
+        actions={<button className="btn" onClick={() => nav('/sessions')}>返回列表</button>}
+      />
+      <div className="pad" style={{ padding: '6px 16px', borderBottom: '1px solid var(--line)' }}>
+        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+          {s && <><TagChip k="user" v={s.user_id} /><TagChip k="agent" v={s.agent} /><TagChip k="轮次" v={String(s.turns)} /><TagChip k="开始" v={tsFull(s.start_ms)} /></>}
+        </div>
+      </div>
+      <div className="pad fill" style={{ overflow: 'auto' }}>
+        {loading && <Card title="会话"><SkeletonRows n={6} /></Card>}
+        {!loading && turns.length === 0 && <Card title="会话"><Empty main="没有轮次" why="该会话可能已被留存策略清理" /></Card>}
+        {!loading && turns.length > 0 && (
+          <>
+            <div className="kpis" style={{ marginBottom: 10 }}>
+              <Kpi label="轮次" value={turns.length} foot={s ? `共 ${s.traces} 条链路` : ''} actions={false} />
+              <Kpi label="总成本" value={`$${turns.reduce((a, t) => a + (t.cost_usd ?? 0), 0).toFixed(4)}`} actions={false} />
+              <Kpi label="Token" value={nf(turns.reduce((a, t) => a + t.input_tokens + t.output_tokens, 0))} actions={false} />
+              <Kpi label="错误" value={turns.reduce((a, t) => a + t.error_count, 0)} tone={turns.some(t => t.error_count) ? 'warn' : 'neutral'} actions={false} />
+              <Kpi label="时长" value={ms((s?.end_ms ?? 0) - (s?.start_ms ?? 0))} foot="会话跨度" actions={false} />
+            </div>
+            <Card title="轮次时间轴" sub="按时间顺序，点击进入瀑布">
+              <div>
+                {turns.map((t, i) => (
+                  <div key={t.trace_id} className="row" style={{ gap: 10, padding: '10px 4px', borderBottom: '1px solid var(--line)', cursor: 'pointer' }}
+                    onClick={() => nav('/trace/' + t.trace_id)}>
+                    <span className="dim mono" style={{ width: 28 }}>#{i + 1}</span>
+                    <span className="dim" style={{ width: 66, fontSize: 12 }}>{ts(t.start_ms)}</span>
+                    <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.name}</span>
+                    <Pill state={t.error_count ? 'bad' : 'ok'}>{t.error_count ? `${t.error_count} 错误` : 'ok'}</Pill>
+                    <span className="dim tnum" style={{ width: 70, textAlign: 'right' }}>{ms(t.duration_ms)}</span>
+                    <span className="dim tnum" style={{ width: 80, textAlign: 'right' }}>${(t.cost_usd ?? 0).toFixed(4)}</span>
+                  </div>
+                ))}
+              </div>
+            </Card>
+            <div style={{ height: 10 }} />
+            <Card title="链路明细" sub={`${turns.length} 条`}>
+              <Table<ATrace> dense cols={[
+                { key: 'trace_id', label: '链路 ID', render: r => <span className="mono">{r.trace_id.slice(0, 16)}</span> },
+                { key: 'duration_ms', label: '耗时', right: true, sortable: true, render: r => ms(r.duration_ms) },
+                { key: 'span_count', label: 'Span', right: true },
+                { key: 'error_count', label: '错误', right: true },
+                { key: 'cost_usd', label: '成本', right: true, render: r => `$${(r.cost_usd ?? 0).toFixed(4)}` },
+              ]} rows={turns} onRow={r => nav('/trace/' + r.trace_id)} />
+            </Card>
+          </>
+        )}
+      </div>
+    </PageWrap>
+  );
+}

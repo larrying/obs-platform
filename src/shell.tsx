@@ -4,7 +4,7 @@ import { CommandPalette, type Cmd } from './ui';
 import { IcCommand } from './icons';
 
 const GROUPS: { title: string; items: [string, string, string?][] }[] = [
-  { title: '观测', items: [['/', '概览'], ['/apps', '应用'], ['/sessions', '会话'], ['/patterns', '话题']] },
+  { title: '观测', items: [['/', '概览'], ['/traces', '链路'], ['/apps', '应用'], ['/sessions', '会话'], ['/patterns', '话题']] },
   { title: '领域', items: [['/logs', '日志'], ['/middleware', '中间件'], ['/db', '数据库'], ['/hosts', '主机']] },
   { title: 'AI', items: [['/agent', 'Agent'], ['/quality', '质量']] },
   { title: '排查', items: [['/problems', '问题'], ['/alerts', '告警'], ['/topology', '服务地图'], ['/dashboards', '看板']] },
@@ -18,6 +18,7 @@ export default function Shell() {
   const cmds: Cmd[] = [
     { group: '页面', label: '概览', hint: '/', run: () => nav('/') },
     { group: '页面', label: '应用', hint: '/apps', run: () => nav('/apps') },
+    { group: '页面', label: '链路浏览', hint: '/traces', run: () => nav('/traces') },
     { group: '页面', label: '会话', hint: '/sessions', run: () => nav('/sessions') },
     { group: '页面', label: '话题', hint: '/patterns', run: () => nav('/patterns') },
     { group: '页面', label: '日志', hint: '/logs', run: () => nav('/logs') },
