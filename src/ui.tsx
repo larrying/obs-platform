@@ -55,12 +55,12 @@ export function QueryRow({ value, onChange, onEnter, placeholder = '过滤：ser
   );
 }
 
-export function TabRow({ tabs, value, onChange }: { tabs: [string, string, number | string?][]; value: string; onChange: (k: string) => void }) {
+export function TabRow({ tabs, value, onChange }: { tabs: [string, string, (number | string)?][]; value: string; onChange: (k: string) => void }) {
   return (
     <div className="tabs">
       {tabs.map(([k, label, count]) => (
         <button key={k} className={'tab' + (k === value ? ' on' : '')} onClick={() => onChange(k)}>
-          {label}{count != null && <span className="count">{count}</span>}
+          {label}{count !== undefined && count !== '' && <span className="count">{count}</span>}
         </button>
       ))}
     </div>
