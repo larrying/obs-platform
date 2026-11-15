@@ -8,6 +8,15 @@ import Apps from './pages/apps';
 import ServicePage from './pages/service';
 import TracePage from './pages/trace';
 import AgentPage from './pages/agent';
+import Sessions from './pages/sessions';
+import Patterns from './pages/patterns';
+import Logs from './pages/logs';
+import MetricPage from './pages/metric';
+import Problems from './pages/problems';
+import Alerts from './pages/alerts';
+import Quality from './pages/quality';
+import Platform from './pages/platform';
+import Dashboards from './pages/dashboards';
 
 // 先建但还没做的页面统一走占位，避免死链（也避免假装有数据）
 function Todo({ name }: { name: string }) {
@@ -26,6 +35,17 @@ const router = createHashRouter([
       { path: 'apps/:name', element: <ServicePage /> },
       { path: 'trace/:id', element: <TracePage /> },
       { path: 'agent', element: <AgentPage /> },
+      { path: 'sessions', element: <Sessions /> },
+      { path: 'patterns', element: <Patterns /> },
+      { path: 'logs', element: <Logs /> },
+      { path: 'middleware', element: <MetricPage kind="middleware" /> },
+      { path: 'db', element: <MetricPage kind="db" /> },
+      { path: 'hosts', element: <MetricPage kind="host" /> },
+      { path: 'problems', element: <Problems /> },
+      { path: 'alerts', element: <Alerts /> },
+      { path: 'quality', element: <Quality /> },
+      { path: 'platform', element: <Platform /> },
+      { path: 'dashboards', element: <Dashboards /> },
       { path: '*', element: <Todo name="页面不存在" /> },
     ],
   },

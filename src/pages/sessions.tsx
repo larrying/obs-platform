@@ -1,0 +1,44 @@
+import { useEffect, useState } from 'react';
+import { agentApi, type ASession } from '../data/agentApi';
+import { Card, Empty, PageWrap, SkeletonRows, Table, TitleRow, nf, ts } from '../ui';
+
+const W: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
+
+export default function Sessions() {
+  const [win, setWin] = useState('6h');
+  const [rows, setRows] = useState<ASession[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    let alive = true; setLoading(true);
+    agentApi.sessions(win, 100).then(r => { if (!alive) return; setRows(r.sessions ?? []); setTotal(r.total ?? 0); }).finally(() => alive && setLoading(false));
+    return () => { alive = false; };
+  }, [win]);
+  return (
+    <PageWrap>
+      <TitleRow title="会话" actions={<span className="dim" style={{ fontSize: 12 }}>{nf(total)} 个会话</span>} />
+      <div className="queryrow"><div className="seg">{W.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div></div>
+      <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
+        <Card title="多轮会话" sub={`${win} · 成本与错误按会话聚合`}>
+          {loading ? <SkeletonRows n={8} /> : rows.length === 0 ? <Empty main="没有会话" why="换一个时间范围" /> : (
+            <Table<ASession>
+              dense
+              rowTone={r => (r.error_count ? 'warn' : 'ok')}
+              cols={[
+                { key: 'session_id', label: '会话 ID', render: r => <span className="mono">{r.session_id.slice(0, 20)}</span> },
+                { key: 'user_id', label: '用户' },
+                { key: 'agent', label: 'Agent' },
+                { key: 'turns', label: '轮次', right: true, sortable: true },
+                { key: 'traces', label: '链路', right: true, sortable: true },
+                { key: 'error_count', label: '错误', right: true, render: r => (r.error_count ? <span style={{ color: 'var(--bad)', fontWeight: 700 }}>{r.error_count}</span> : '0') },
+                { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => `$${(r.cost_usd ?? 0).toFixed(4)}` },
+                { key: 'start_ms', label: '开始', render: r => ts(r.start_ms) },
+              ]}
+              rows={rows}
+            />
+          )}
+        </Card>
+      </div>
+    </PageWrap>
+  );
+}

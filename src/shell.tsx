@@ -1,22 +1,35 @@
 import { useEffect, useState } from 'react';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { CommandPalette, type Cmd } from './ui';
 import { IcCommand } from './icons';
 
 const GROUPS: { title: string; items: [string, string, string?][] }[] = [
-  { title: '观测', items: [['/', '概览'], ['/apps', '应用']] },
-  { title: 'AI', items: [['/agent', 'Agent']] },
+  { title: '观测', items: [['/', '概览'], ['/apps', '应用'], ['/sessions', '会话'], ['/patterns', '话题']] },
+  { title: '领域', items: [['/logs', '日志'], ['/middleware', '中间件'], ['/db', '数据库'], ['/hosts', '主机']] },
+  { title: 'AI', items: [['/agent', 'Agent'], ['/quality', '质量']] },
+  { title: '排查', items: [['/problems', '问题'], ['/alerts', '告警'], ['/dashboards', '看板']] },
+  { title: '平台', items: [['/platform', '平台']] },
 ];
 
 export default function Shell() {
-  const loc = useLocation();
   const nav = useNavigate();
   const [cmdk, setCmdk] = useState(false);
 
   const cmds: Cmd[] = [
     { group: '页面', label: '概览', hint: '/', run: () => nav('/') },
     { group: '页面', label: '应用', hint: '/apps', run: () => nav('/apps') },
+    { group: '页面', label: '会话', hint: '/sessions', run: () => nav('/sessions') },
+    { group: '页面', label: '话题', hint: '/patterns', run: () => nav('/patterns') },
+    { group: '页面', label: '日志', hint: '/logs', run: () => nav('/logs') },
+    { group: '页面', label: '中间件', hint: '/middleware', run: () => nav('/middleware') },
+    { group: '页面', label: '数据库', hint: '/db', run: () => nav('/db') },
+    { group: '页面', label: '主机', hint: '/hosts', run: () => nav('/hosts') },
     { group: '页面', label: 'Agent 可观测', hint: '/agent', run: () => nav('/agent') },
+    { group: '页面', label: '问题', hint: '/problems', run: () => nav('/problems') },
+    { group: '页面', label: '告警', hint: '/alerts', run: () => nav('/alerts') },
+    { group: '页面', label: '质量', hint: '/quality', run: () => nav('/quality') },
+    { group: '页面', label: '看板', hint: '/dashboards', run: () => nav('/dashboards') },
+    { group: '页面', label: '平台', hint: '/platform', run: () => nav('/platform') },
   ];
 
   useEffect(() => {
@@ -30,15 +43,10 @@ export default function Shell() {
     <div className="app">
       <header className="topbar">
         <div className="brand"><i />Obs Platform</div>
-        <nav className="topbar-nav">
-          <a className={loc.pathname === '/' ? 'on' : ''} href="#/">观测</a>
-          <a className={loc.pathname.startsWith('/apps') ? 'on' : ''} href="#/apps">APM</a>
-          <a className={loc.pathname.startsWith('/agent') ? 'on' : ''} href="#/agent">AI</a>
-        </nav>
         <div className="topbar-right">
           <button className="btn btn-ghost" onClick={() => setCmdk(true)} title="命令面板"><IcCommand size={12} /><span className="kbd" style={{ border: 0 }}>K</span></button>
-          <button className="btn btn-ghost">帮助</button>
-          <button className="btn btn-ghost">admin</button>
+          <a className="btn btn-ghost" href="https://docs.datadoghq.com/" target="_blank" rel="noreferrer">帮助</a>
+          <span className="dim" style={{ fontSize: 12, padding: "0 6px" }}>admin</span>
         </div>
       </header>
       <div className="body">

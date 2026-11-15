@@ -79,7 +79,7 @@ export default function Overview() {
               rows={svcs as unknown as Record<string, unknown>[]}
             />
           </Card>
-          <Card title="最近问题" sub={`${probs.length} 个活跃`} right={<button className="btn btn-ghost" onClick={() => nav('/agent')}>查看全部</button>}>
+          <Card title="最近问题" sub={`${probs.filter(p => p.status !== "closed").length} 个活跃`} right={<button className="btn btn-ghost" onClick={() => nav('/agent')}>查看全部</button>}>
             {loading && <SkeletonRows n={4} />}
             {!loading && probs.length === 0 && <Empty main="没有活跃问题" why="当前窗口内未触发规则" />}
             {!loading && probs.slice(0, 4).map(p => (

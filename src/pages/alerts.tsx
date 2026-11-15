@@ -1,0 +1,38 @@
+import { useEffect, useState } from 'react';
+import { agentApi, type AAlert } from '../data/agentApi';
+import { Card, Empty, PageWrap, Pill, SkeletonRows, Table, TitleRow } from '../ui';
+
+const W: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
+
+export default function Alerts() {
+  const [win, setWin] = useState('6h');
+  const [rows, setRows] = useState<AAlert[]>([]);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    let alive = true; setLoading(true);
+    agentApi.alerts(win).then(r => alive && setRows(r.alerts ?? [])).finally(() => alive && setLoading(false));
+    return () => { alive = false; };
+  }, [win]);
+  return (
+    <PageWrap>
+      <TitleRow title="告警" actions={<span className="dim" style={{ fontSize: 12 }}>{rows.filter(a => a.status === 'firing').length} 个触发中</span>} />
+      <div className="queryrow"><div className="seg">{W.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div></div>
+      <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
+        <Card title="告警记录" sub="规则引擎计算 · 按严重度排序">
+          {loading ? <SkeletonRows n={6} /> : rows.length === 0 ? <Empty main="没有告警" why="当前窗口内未触发规则" /> : (
+            <Table<AAlert>
+              rowTone={r => (r.status === 'firing' ? 'bad' : undefined)}
+              cols={[
+                { key: 'severity', label: '级别', render: r => <Pill state={r.severity === 'critical' ? 'bad' : r.severity === 'warning' ? 'warn' : 'nodata'}>{(r.severity ?? '').toUpperCase()}</Pill> },
+                { key: 'rule_name', label: '规则' },
+                { key: 'message', label: '详情' },
+                { key: 'status', label: '状态', render: r => <Pill state={r.status === 'firing' ? 'bad' : 'ok'}>{r.status}</Pill> },
+              ]}
+              rows={rows}
+            />
+          )}
+        </Card>
+      </div>
+    </PageWrap>
+  );
+}

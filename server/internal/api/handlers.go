@@ -469,7 +469,7 @@ func classify(text string) (string, string) {
 
 func (s *Server) handleProblems(w http.ResponseWriter, r *http.Request) {
 	f, _ := s.filter(r)
-	items, err := s.st.Problems(r.Context(), store.Filter{Tenant: f.Tenant, Status: r.URL.Query().Get("status")})
+	items, err := s.st.Problems(r.Context(), store.Filter{Tenant: f.Tenant, Status: r.URL.Query().Get("status"), FromMs: f.FromMs, ToMs: f.ToMs})
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return

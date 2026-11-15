@@ -75,13 +75,13 @@ export default function AgentPage() {
         </div>
 
         <TabRow
-          tabs={[['traces', '链路', tr.data ? nf(tr.data.total) : ''], ['problems', '问题', pr.data ? String(pr.data.problems.length) : ''], ['sessions', '会话', se.data ? nf(se.data.total) : ''], ['models', '模型与工具']]}
+          tabs={[['traces', '链路', ov.data ? nf(ov.data.overview.traces) : ''], ['problems', '问题', pr.data ? String(pr.data.problems.length) : ''], ['sessions', '会话', se.data ? nf(se.data.total) : ''], ['models', '模型与工具']]}
           value={tab} onChange={setTab}
         />
 
         <div style={{ paddingTop: 10 }}>
           {tab === 'traces' && (
-            <Card title="最近链路" sub={`${nf(tr.data?.total ?? 0)} 条 · 点击查看瀑布`}>
+            <Card title="最近链路" sub={`最近 ${tr.data?.traces.length ?? 0} 条 · 共 ${nf(ov.data?.overview.traces ?? 0)} 条`}>
               {tr.loading && <SkeletonRows n={8} />}
               {!tr.loading && (tr.data?.traces.length ?? 0) === 0 && <Empty main="该时间窗内没有链路" why="换一个时间范围试试" />}
               {!tr.loading && (tr.data?.traces.length ?? 0) > 0 && (

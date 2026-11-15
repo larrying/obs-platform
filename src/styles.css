@@ -316,3 +316,10 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
 .wf-track { background-image: repeating-linear-gradient(90deg, #f0f2f5 0 1px, transparent 1px 20%); }
 .facet-group h5 > svg { color: var(--t3); }
 .facet-group h5 { gap: 4px; }
+/* 顶栏不再放第二套导航后，品牌区略收紧 */
+.topbar { gap: 8px; }
+.brand { margin-right: 4px; }
+/* 左栏可滚动且有视觉边界，避免最后一项被裁成残片 */
+.rail { overflow-y: auto; scrollbar-width: thin; }
+.rail::-webkit-scrollbar { width: 6px; }
+.rail::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 3px; }

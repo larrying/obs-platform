@@ -1,0 +1,75 @@
+import { useEffect, useState } from 'react';
+import { agentApi, type AEvaluator, type APrompt, type AScore } from '../data/agentApi';
+import { Card, Empty, PageWrap, Pill, SkeletonRows, Table, TabRow, TitleRow, ts, nf } from '../ui';
+
+const W: [string, string][] = [['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
+
+export default function Quality() {
+  const [win, setWin] = useState('24h');
+  const [tab, setTab] = useState('evals');
+  const [evs, setEvs] = useState<AEvaluator[]>([]);
+  const [scores, setScores] = useState<AScore[]>([]);
+  const [prompts, setPrompts] = useState<APrompt[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let alive = true; setLoading(true);
+    Promise.all([agentApi.evaluators(win), agentApi.scores(win), agentApi.prompts()])
+      .then(([e, s, p]) => { if (!alive) return; setEvs(e.evaluators ?? []); setScores(s.scores ?? []); setPrompts(p.prompts ?? []); })
+      .finally(() => alive && setLoading(false));
+    return () => { alive = false; };
+  }, [win]);
+
+  return (
+    <PageWrap>
+      <TitleRow title="质量" actions={<span className="dim" style={{ fontSize: 12 }}>{nf(scores.length)} 条评分</span>} />
+      <div className="queryrow"><div className="seg">{W.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div></div>
+      <TabRow tabs={[['evals', '评估器', evs.length], ['scores', '评分记录', scores.length], ['prompts', 'Prompt 版本', prompts.length]]} value={tab} onChange={setTab} />
+      <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
+        {tab === 'evals' && (
+          <Card title="评估器" sub="内置 + 自定义 LLM-as-judge">
+            {loading ? <SkeletonRows n={6} /> : evs.length === 0 ? <Empty main="没有评估器" why="在配置中启用评估器后这里会显示" /> : (
+              <Table<AEvaluator>
+                dense
+                cols={[
+                  { key: 'name', label: '评估器' },
+                  { key: 'kind', label: '类型', render: r => <Pill state="plain">{r.kind}</Pill> },
+                  { key: 'target', label: '对象' },
+                  { key: 'description', label: '说明' },
+                  { key: 'threshold', label: '阈值', right: true },
+                  { key: 'enabled', label: '状态', render: r => <Pill state={r.enabled ? 'ok' : 'nodata'}>{r.enabled ? '启用' : '停用'}</Pill> },
+                ]}
+                rows={evs}
+              />
+            )}
+          </Card>
+        )}
+        {tab === 'scores' && (
+          <Card title="评分记录" sub="逐条链路的自动打分">
+            {loading ? <SkeletonRows n={6} /> : scores.length === 0 ? <Empty main="还没有评分" why="评估 worker 每 60s 跑一次，稍后再看" /> : (
+              <Table<AScore>
+                dense
+                rowTone={r => (r.score < 0.5 ? 'bad' : r.score < 0.8 ? 'warn' : 'ok')}
+                cols={[
+                  { key: 'evaluator', label: '评估器' },
+                  { key: 'label', label: '结论', render: r => <Pill state={r.score >= 0.8 ? 'ok' : r.score >= 0.5 ? 'warn' : 'bad'}>{r.label}</Pill> },
+                  { key: 'score', label: '得分', right: true, sortable: true, render: r => r.score.toFixed(2) },
+                  { key: 'trace_id', label: '链路', render: r => <span className="mono">{r.trace_id.slice(0, 16)}</span> },
+                  { key: 'reasoning', label: '理由' },
+                ]}
+                rows={scores}
+              />
+            )}
+          </Card>
+        )}
+        {tab === 'prompts' && (
+          <Card title="Prompt 版本" sub="版本与 diff 由控制面管理">
+            {loading ? <SkeletonRows n={4} /> : prompts.length === 0 ? <Empty main="还没有保存的 Prompt" why="可从一个链路详情里把输入模板另存为版本" /> : (
+              <Table<APrompt> dense cols={[{ key: 'name', label: '名称' }, { key: 'version', label: '版本' }, { key: 'updated_ms', label: '更新时间', render: r => (r.updated_ms ? ts(r.updated_ms) : '—') }]} rows={prompts} />
+            )}
+          </Card>
+        )}
+      </div>
+    </PageWrap>
+  );
+}

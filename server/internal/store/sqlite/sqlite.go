@@ -1248,6 +1248,15 @@ func (d *DB) Problems(ctx context.Context, f store.Filter) ([]Problem, error) {
 		c = append(c, "status = ?")
 		a = append(a, f.Status)
 	}
+	// 时间窗按「最近一次出现」过滤：切 1h / 7d 必须真的看到不同的问题集合
+	if f.FromMs > 0 {
+		c = append(c, "last_ms >= ?")
+		a = append(a, f.FromMs)
+	}
+	if f.ToMs > 0 {
+		c = append(c, "last_ms <= ?")
+		a = append(a, f.ToMs)
+	}
 	w := "1=1"
 	if len(c) > 0 {
 		w = strings.Join(c, " AND ")

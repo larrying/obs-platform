@@ -1,0 +1,13 @@
+# 已知问题（内部记录，不对外）
+
+## P1 · 长窗口下 `/overview` 与 `/traces` 的链路数不一致
+
+- 复现：`GET /api/v1/overview?from=24h` → `overview.traces=45332`；`GET /api/v1/traces?from=24h&limit=1` → `total=59598`。`from=6h` 时两者一致。
+- 根因：`/overview` 在 rollup 可用时读 `trace_1m`（`store/sqlite/rollup.go:511-517`），`/traces` 直接 `COUNT(*)`（`api/handlers.go:185`）；而 `hasRollup` 的判定 `computeCoverage`（`rollup.go:374-395`）只要水位与窗口有交集就返回 true，rollup 未追上时静默少算。
+- 影响：同窗口两个页面/两个端点数字不同；UI 已统一为「同页只用同一来源」，跨页仍可能差 24%。
+- 修法（待做，需带测试）：`computeCoverage` 收紧到「水位覆盖窗口末尾（容忍 1 个 rollup 周期）」，并让 `Series/Breakdown/Facets` 的 raw 回退不再受 `clampRaw(2h/6h)` 限制，否则修完会出现"KPI 是 24h、曲线只有 2h"的新矛盾。
+- 为什么现在不改：需要同时调整 4 个读路径 + 回退钳制，盲改会把「数字不一致」换成「窗口不一致」，风险更高。
+
+## P2 · 演示数据的时间分布
+
+`server/cmd/sim` 回填时按 `window/total` 均匀取样，所以曲线接近水平线、只有结束点下探。真实感需要按小时分布 + 突发注入（不影响接口与 UI）。
