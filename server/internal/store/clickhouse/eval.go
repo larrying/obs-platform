@@ -1,0 +1,295 @@
+package clickhouse
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/agentobs/agentobs/internal/model"
+	"github.com/agentobs/agentobs/internal/store"
+)
+
+func (d *DB) SaveEvalRun(ctx context.Context, r *store.EvalRun) error {
+	row := map[string]any{
+		"id": r.ID, "tenant": r.Tenant, "evaluator": r.Evaluator, "target": r.Target,
+		"status": r.Status, "total": r.Total, "passed": r.Passed, "avg_score": r.AvgScore,
+		"config": r.Config, "started_ms": r.StartedMs, "finished_ms": r.FinishedMs,
+		"updated_ms": time.Now().UnixMilli(),
+	}
+	return d.insertRows(ctx, "eval_runs",
+		"id,tenant,evaluator,target,status,total,passed,avg_score,config,started_ms,finished_ms,updated_ms",
+		[]any{row})
+}
+
+func (d *DB) EvalRuns(ctx context.Context, limit int) ([]store.EvalRun, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	b := &q{}
+	b.write("SELECT id, tenant, evaluator, target, status, total, passed, avg_score, config," +
+		" started_ms, finished_ms FROM eval_runs FINAL ORDER BY started_ms DESC LIMIT " + b.i(int64(limit)))
+	var out []store.EvalRun
+	if err := d.queryJSON(ctx, b.String(), b.argsList(), func(row map[string]jsonRaw) error {
+		out = append(out, store.EvalRun{
+			ID: rawString(row, "id"), Tenant: rawString(row, "tenant"),
+			Evaluator: rawString(row, "evaluator"), Target: rawString(row, "target"),
+			Status: rawString(row, "status"), Total: rawInt(row, "total"), Passed: rawInt(row, "passed"),
+			AvgScore: rawFloat(row, "avg_score"), Config: rawString(row, "config"),
+			StartedMs: rawInt(row, "started_ms"), FinishedMs: rawInt(row, "finished_ms"),
+		})
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (d *DB) SaveEvalScores(ctx context.Context, list []store.EvalScore) error {
+	if len(list) == 0 {
+		return nil
+	}
+	rows := make([]any, 0, len(list))
+	for _, s := range list {
+		ts := s.TsMs
+		if ts == 0 {
+			ts = time.Now().UnixMilli()
+		}
+		rows = append(rows, map[string]any{
+			"run_id": s.RunID, "trace_id": s.TraceID, "span_id": s.SpanID,
+			"evaluator": s.Evaluator, "score": s.Score, "label": s.Label,
+			"reasoning": s.Reasoning, "source": s.Source, "ts_ms": ts,
+		})
+	}
+	return d.insertRows(ctx, "eval_scores",
+		"run_id,trace_id,span_id,evaluator,score,label,reasoning,source,ts_ms", rows)
+}
+
+func (d *DB) ScoresForTrace(ctx context.Context, traceID string) ([]store.EvalScore, error) {
+	b := &q{}
+	b.write("SELECT run_id, trace_id, span_id, evaluator, score, label, reasoning, source, ts_ms" +
+		" FROM eval_scores WHERE trace_id = " + b.s(traceID) + " ORDER BY ts_ms DESC LIMIT 100")
+	return d.scanScores(ctx, b)
+}
+
+func (d *DB) RecentScores(ctx context.Context, limit int) ([]store.EvalScore, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	b := &q{}
+	b.write("SELECT run_id, trace_id, span_id, evaluator, score, label, reasoning, source, ts_ms" +
+		" FROM eval_scores ORDER BY ts_ms DESC LIMIT " + b.i(int64(limit)))
+	return d.scanScores(ctx, b)
+}
+
+func (d *DB) scanScores(ctx context.Context, b *q) ([]store.EvalScore, error) {
+	var out []store.EvalScore
+	if err := d.queryJSON(ctx, b.String(), b.argsList(), func(row map[string]jsonRaw) error {
+		out = append(out, store.EvalScore{
+			RunID: rawString(row, "run_id"), TraceID: rawString(row, "trace_id"),
+			SpanID: rawString(row, "span_id"), Evaluator: rawString(row, "evaluator"),
+			Score: rawFloat(row, "score"), Label: rawString(row, "label"),
+			Reasoning: rawString(row, "reasoning"), Source: rawString(row, "source"),
+			TsMs: rawInt(row, "ts_ms"),
+		})
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (d *DB) EvalStats(ctx context.Context, fromMs int64) ([]store.EvalEvaluatorStat, error) {
+	b := &q{}
+	b.write("SELECT evaluator, count() AS c, countIf(score >= 0.7) AS p, avg(score) AS a, max(ts_ms) AS last" +
+		" FROM eval_scores WHERE ts_ms >= " + b.i(fromMs) + " GROUP BY evaluator ORDER BY c DESC")
+	var out []store.EvalEvaluatorStat
+	if err := d.queryJSON(ctx, b.String(), b.argsList(), func(row map[string]jsonRaw) error {
+		out = append(out, store.EvalEvaluatorStat{
+			Evaluator: rawString(row, "evaluator"), Count: rawInt(row, "c"),
+			Passed: rawInt(row, "p"), AvgScore: rawFloat(row, "a"), LastMs: rawInt(row, "last"),
+		})
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (d *DB) TracesForEval(ctx context.Context, evaluator string, fromMs int64, limit int) ([]model.TraceSummary, error) {
+	if limit <= 0 {
+		limit = 20
+	}
+	b := &q{}
+	b.write("SELECT trace_id, argMin(service, start_ms) AS service, argMin(agent, start_ms) AS agent," +
+		" argMin(name, start_ms) AS name, argMin(session_id, start_ms) AS session_id," +
+		" argMin(user_id, start_ms) AS user_id, argMin(tenant, start_ms) AS tenant, argMin(env, start_ms) AS env," +
+		" min(start_ms) AS first_ms, max(end_ms) AS last_ms, count() AS span_count," +
+		" sum(if(status = 'error', 1, 0)) AS error_count, sum(input_tokens) AS in_tok," +
+		" sum(output_tokens) AS out_tok, sum(cost_usd) AS cost, groupUniqArray(model) AS models," +
+		" groupUniqArray(tool_name) AS tools FROM spans WHERE start_ms >= " + b.i(fromMs) +
+		" AND trace_id NOT IN (SELECT trace_id FROM eval_scores WHERE evaluator = " + b.s(evaluator) + ")" +
+		" GROUP BY trace_id ORDER BY first_ms DESC LIMIT " + b.i(int64(limit)))
+	var out []model.TraceSummary
+	if err := d.queryJSON(ctx, b.String(), b.argsList(), func(row map[string]jsonRaw) error {
+		t := model.TraceSummary{
+			TraceID: rawString(row, "trace_id"), Service: rawString(row, "service"),
+			Agent: rawString(row, "agent"), Name: rawString(row, "name"),
+			SessionID: rawString(row, "session_id"), UserID: rawString(row, "user_id"),
+			Tenant: rawString(row, "tenant"), Env: rawString(row, "env"),
+			StartMs: rawInt(row, "first_ms"), EndMs: rawInt(row, "last_ms"),
+			SpanCount: rawInt(row, "span_count"), ErrorCount: rawInt(row, "error_count"),
+			InputTokens: rawInt(row, "in_tok"), OutputTokens: rawInt(row, "out_tok"),
+			CostUSD: rawFloat(row, "cost"), Models: nonEmpty(rawStrings(row, "models")),
+			Tools: nonEmpty(rawStrings(row, "tools")),
+		}
+		t.DurationMs = t.EndMs - t.StartMs
+		out = append(out, t)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (d *DB) TopErrors(ctx context.Context, f store.Filter, limit int) ([]store.ErrorGroup, error) {
+	if limit <= 0 || limit > 50 {
+		limit = 10
+	}
+	b := &q{}
+	b.write("SELECT if(error_type = '', '(unknown)', error_type) AS t," +
+		" substring(if(error_msg = '', '(no message)', error_msg), 1, 80) AS m," +
+		" count() AS c, min(start_ms) AS first, max(start_ms) AS last," +
+		" argMin(trace_id, start_ms) AS tid, any(service) AS svc, any(tool_name) AS tool," +
+		" sum(cost_usd) AS cost FROM spans WHERE status = 'error'")
+	d.where(b, f, true)
+	b.write(" GROUP BY t, m ORDER BY c DESC LIMIT " + b.i(int64(limit)))
+	var out []store.ErrorGroup
+	if err := d.queryJSON(ctx, b.String(), b.argsList(), func(row map[string]jsonRaw) error {
+		out = append(out, store.ErrorGroup{
+			Type: rawString(row, "t"), Message: rawString(row, "m"), Count: rawInt(row, "c"),
+			FirstMs: rawInt(row, "first"), LastMs: rawInt(row, "last"), TraceID: rawString(row, "tid"),
+			Service: rawString(row, "svc"), Tool: rawString(row, "tool"), CostUSD: rawFloat(row, "cost"),
+		})
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (d *DB) SpansByTraceIDs(ctx context.Context, ids []string) ([]*model.Span, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	b := &q{}
+	b.write("SELECT tenant, env, trace_id, span_id, parent_id, session_id, user_id, service, agent," +
+		" name, kind, start_ms, end_ms, duration_ms, status, error_type, error_msg, gen_ai_system," +
+		" model, input_tokens, output_tokens, cost_usd, finish_reason, tool_name, prompt_name," +
+		" prompt_version, retry_count, cache_hit, attrs, input_preview, output_preview, events" +
+		" FROM spans FINAL WHERE trace_id IN (")
+	parts := make([]string, len(ids))
+	for i, id := range ids {
+		parts[i] = b.s(id)
+	}
+	b.write(strings.Join(parts, ",") + ") ORDER BY trace_id, start_ms LIMIT 20000")
+	var out []*model.Span
+	if err := d.queryJSON(ctx, b.String(), b.argsList(), func(row map[string]jsonRaw) error {
+		s := &model.Span{
+			Tenant: rawString(row, "tenant"), Env: rawString(row, "env"),
+			TraceID: rawString(row, "trace_id"), SpanID: rawString(row, "span_id"),
+			ParentID: rawString(row, "parent_id"), SessionID: rawString(row, "session_id"),
+			UserID: rawString(row, "user_id"), Service: rawString(row, "service"),
+			Agent: rawString(row, "agent"), Name: rawString(row, "name"),
+			Kind: model.SpanKind(rawString(row, "kind")),
+			StartMs: rawInt(row, "start_ms"), EndMs: rawInt(row, "end_ms"),
+			DurationMs: rawInt(row, "duration_ms"), Status: model.Status(rawString(row, "status")),
+			GenAISystem: rawString(row, "gen_ai_system"), Model: rawString(row, "model"),
+			InputTokens: rawInt(row, "input_tokens"), OutputTokens: rawInt(row, "output_tokens"),
+			CostUSD: rawFloat(row, "cost_usd"), ToolName: rawString(row, "tool_name"),
+			FinishReason: rawString(row, "finish_reason"),
+		}
+		out = append(out, s)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (d *DB) Edges(ctx context.Context, f store.Filter) ([]store.Edge, error) {
+	out := make([]store.Edge, 0, 32)
+	// Tools: spans are the only place that has (service, tool) pairs.
+	tb := &q{}
+	tb.write("SELECT service AS s, tool_name AS t, count() AS c, countIf(status='error') AS e, sum(cost_usd) AS cost" +
+		" FROM spans WHERE kind='tool' AND tool_name <> '' AND start_ms >= " + tb.i(f.FromMs) +
+		" AND start_ms <= " + tb.i(f.ToMs))
+	if f.Tenant != "" {
+		tb.write(" AND tenant = " + tb.s(f.Tenant))
+	}
+	tb.write(" GROUP BY s, t ORDER BY c DESC LIMIT 200")
+	if err := d.queryJSON(ctx, tb.String(), tb.argsList(), func(row map[string]jsonRaw) error {
+		out = append(out, store.Edge{Kind: "tool", From: rawString(row, "s"), To: rawString(row, "t"),
+			Count: rawInt(row, "c"), Errors: rawInt(row, "e"), Cost: rawFloat(row, "cost")})
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	// Models: rollups already have (service, model).
+	mb := &q{}
+	mb.write("SELECT service AS s, model AS t, sum(cnt) AS c, sum(errors) AS e, sum(cost) AS cost" +
+		" FROM metrics_1m WHERE kind='llm' AND model <> '' AND bucket >= " + bucketMin(mb, f.FromMs) +
+		" AND bucket <= " + bucketMin(mb, f.ToMs))
+	if f.Tenant != "" {
+		mb.write(" AND tenant = " + mb.s(f.Tenant))
+	}
+	mb.write(" GROUP BY s, t ORDER BY c DESC LIMIT 200")
+	if err := d.queryJSON(ctx, mb.String(), mb.argsList(), func(row map[string]jsonRaw) error {
+		out = append(out, store.Edge{Kind: "model", From: rawString(row, "s"), To: rawString(row, "t"),
+			Count: rawInt(row, "c"), Errors: rawInt(row, "e"), Cost: rawFloat(row, "cost")})
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// EvalScores lists scores for one evaluator (ClickHouse).
+func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, limit int) ([]store.EvalScore, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	b := &q{}
+	b.write("SELECT run_id, trace_id, span_id, evaluator, score, label, reasoning, source, ts_ms FROM agentobs.eval_scores")
+	var where []string
+	if evaluator != "" {
+		where = append(where, "evaluator = "+b.s(evaluator))
+	}
+	if failedOnly {
+		where = append(where, "score < 0.7")
+	}
+	if len(where) > 0 {
+		b.write(" WHERE " + strings.Join(where, " AND "))
+	}
+	b.write(" ORDER BY ts_ms DESC LIMIT " + b.i(int64(limit)))
+	return d.scanScores(ctx, b)
+}
+
+// EvalSeries buckets evaluation scores over time (ClickHouse).
+func (d *DB) EvalSeries(ctx context.Context, fromMs, toMs, stepMs int64) ([]store.EvalPoint, error) {
+	if stepMs < 60000 {
+		stepMs = 60000
+	}
+	b := &q{}
+	b.write("SELECT intDiv(ts_ms, " + b.i(stepMs) + ") * " + b.i(stepMs) + " AS b, count() AS c," +
+		" countIf(score >= 0.7) AS p, avg(score) AS a FROM agentobs.eval_scores WHERE ts_ms >= " +
+		b.i(fromMs) + " AND ts_ms < " + b.i(toMs) + " GROUP BY b ORDER BY b")
+	var out []store.EvalPoint
+	err := d.queryJSON(ctx, b.String(), b.argsList(), func(row map[string]jsonRaw) error {
+		out = append(out, store.EvalPoint{
+			TsMs: rawInt(row, "b"), Count: rawInt(row, "c"),
+			Passed: rawInt(row, "p"), Avg: rawFloat(row, "a"),
+		})
+		return nil
+	})
+	return out, err
+}

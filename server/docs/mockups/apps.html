@@ -1,0 +1,56 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<link rel="stylesheet" href="shell.css">
+<style>
+.apps{position:absolute;left:62px;top:52px;bottom:0;width:430px;background:var(--panel);border-right:1px solid var(--border);padding:14px;z-index:8;box-shadow:24px 0 50px rgba(0,0,0,.4)}
+.apps h3{font-size:11px;color:var(--muted);letter-spacing:.8px;text-transform:uppercase;margin:12px 0 8px}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tile{border:1px solid var(--border);background:var(--panel2);border-radius:9px;padding:10px;display:flex;gap:9px;align-items:flex-start}
+.tile b{font-size:12.5px;font-weight:600;display:block}
+.tile small{color:var(--muted);font-size:10.5px}
+.tile i{width:22px;height:22px;border-radius:6px;background:rgba(139,92,246,.18);color:#c9b8ff;display:grid;place-items:center;font-size:11px;font-style:normal}
+.searchbox{display:flex;align-items:center;gap:8px;border:1px solid var(--border);border-radius:8px;padding:6px 10px;background:var(--panel2);color:var(--muted);font-size:12px}
+</style></head><body>
+<div class="top">
+  <div class="brand"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#7b5cff"/><path d="M8 20l4-8 4 6 4-10 4 12" stroke="white" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <span>AgentObs<small>Agent 可观测</small></span></div>
+  <button class="iconbtn"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></button>
+  <span class="kbd">⌘K</span><div class="spacer"></div>
+  <select class="sel"><option>最近 3 小时</option></select><span class="chip">● 数据实时</span>
+</div>
+<div class="dock">
+  <div class="item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 11l9-8 9 8v9a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1z"/></svg><span>首页</span></div>
+  <div class="item on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>应用</span></div>
+  <div class="avatar">运</div>
+</div>
+<div class="main"><h1>应用</h1><div class="sub">点击左栏「应用」展开；按任务分组，比 16 项平铺更好找</div></div>
+<div class="apps">
+  <div class="searchbox">搜索应用…</div>
+  <h3>观测</h3>
+  <div class="tiles">
+    <div class="tile"><i>▤</i><div><b>概览</b><small>Operational Insights</small></div></div>
+    <div class="tile"><i>⇢</i><div><b>链路</b><small>Trace Explorer</small></div></div>
+    <div class="tile"><i>▦</i><div><b>会话</b><small>多轮任务</small></div></div>
+    <div class="tile"><i>◫</i><div><b>话题</b><small>意图聚类</small></div></div>
+    <div class="tile"><i>⌗</i><div><b>拓扑</b><small>调用关系</small></div></div>
+  </div>
+  <h3>排查</h3>
+  <div class="tiles">
+    <div class="tile"><i>!</i><div><b>问题</b><small>自动诊断</small></div></div>
+    <div class="tile"><i>◔</i><div><b>告警</b><small>规则与静默</small></div></div>
+  </div>
+  <h3>质量</h3>
+  <div class="tiles">
+    <div class="tile"><i>✓</i><div><b>评估</b><small>Judge 与分数</small></div></div>
+    <div class="tile"><i>⚗</i><div><b>实验</b><small>数据集与对比</small></div></div>
+    <div class="tile"><i>⌘</i><div><b>Prompt</b><small>版本注册表</small></div></div>
+  </div>
+  <h3>平台</h3>
+  <div class="tiles">
+    <div class="tile"><i>⇅</i><div><b>管道</b><small>吞吐与背压</small></div></div>
+    <div class="tile"><i>▤</i><div><b>存储</b><small>TTL 与容量</small></div></div>
+    <div class="tile"><i>$</i><div><b>成本</b><small>分摊</small></div></div>
+    <div class="tile"><i>☰</i><div><b>审计</b><small>访问日志</small></div></div>
+    <div class="tile"><i>◈</i><div><b>目录</b><small>实体清单</small></div></div>
+  </div>
+</div>
+</body></html>

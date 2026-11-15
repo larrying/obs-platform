@@ -1,0 +1,59 @@
+{{- range $c := (include "agentobs.components" . | fromYamlArray) }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "agentobs.fullname" $ }}-{{ $c.name }}
+  labels:
+    {{- include "agentobs.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $c.name }}
+data:
+  config.yaml: |
+    role: {{ $c.role }}
+    http:
+      addr: ":{{ if eq $c.name "ingest" }}8686{{ else }}{{ $c.port }}{{ end }}"
+      max_body_bytes: 16777216
+      static_dir: ""
+    ingest:
+      otlp_addr: ":{{ $c.port }}"
+      shards: {{ $.Values.pipeline.shards }}
+      queue_size: {{ $.Values.pipeline.queueSize }}
+      batch_rows: {{ $.Values.pipeline.batchRows }}
+      batch_interval: {{ $.Values.pipeline.batchInterval }}
+      rate_limit_per_second: {{ $.Values.pipeline.rateLimitPerSecond }}
+      spool_dir: "/var/spool/agentobs"
+    storage:
+      driver: clickhouse
+      clickhouse:
+        addrs: {{ toJson $.Values.clickhouse.addrs }}
+        database: {{ $.Values.clickhouse.database }}
+        username: {{ $.Values.clickhouse.username }}
+        cluster: {{ $.Values.clickhouse.cluster }}
+        async_insert: {{ $.Values.clickhouse.asyncInsert }}
+    bus:
+      driver: kafka
+      kafka:
+        brokers: {{ toJson $.Values.kafka.brokers }}
+        topic: {{ $.Values.kafka.topic }}
+        group: {{ $.Values.kafka.group }}
+        compression: {{ $.Values.kafka.compression }}
+    auth:
+      mode: {{ $.Values.auth.mode }}
+      ldap:
+        url: {{ $.Values.auth.ldap.url | quote }}
+        bind_dn: {{ $.Values.auth.ldap.bindDN | quote }}
+        base_dn: {{ $.Values.auth.ldap.baseDN | quote }}
+        user_filter: {{ $.Values.auth.ldap.userFilter | quote }}
+        start_tls: {{ $.Values.auth.ldap.startTLS }}
+      role_mapping:
+        {{- range $k, $v := $.Values.auth.roleMapping }}
+        {{ $k | quote }}: {{ $v | quote }}
+        {{- end }}
+    retention:
+      metadata_days: {{ $.Values.retention.metadataDays }}
+      content_days: {{ $.Values.retention.contentDays }}
+      archive: {{ $.Values.retention.archive }}
+    sampling:
+      head_percent: {{ $.Values.sampling.contentPercent }}
+      always_keep_errors: {{ $.Values.sampling.alwaysKeepErrors }}
+{{- end }}

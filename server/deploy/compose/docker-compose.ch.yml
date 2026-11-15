@@ -1,0 +1,57 @@
+# Override: 用 ClickHouse 替代 SQLite（2 个容器）。
+#
+#   docker compose -f docker-compose.yml -f docker-compose.ch.yml up -d
+#
+# 表结构由 agentobs 自己创建（DDL 已嵌入二进制，见
+# internal/store/clickhouse/schema/single.sql），所以不需要挂载任何 SQL 文件，
+# 也不需要先手工执行 schema —— 只需要一个干净的 ClickHouse 镜像。
+services:
+  agentobs:
+    environment:
+      AGENTOBS_STORAGE: clickhouse
+      AGENTOBS_CH_ADDRS: clickhouse:8123
+      AGENTOBS_CH_DATABASE: agentobs
+      AGENTOBS_CH_USER: default
+      AGENTOBS_CH_PASSWORD: ${CH_PASSWORD:-agentobs}
+      # 单节点由本进程建表；集群版（ReplicatedMergeTree + ON CLUSTER）设为 0
+      AGENTOBS_CH_AUTO_SCHEMA: "1"
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+
+  clickhouse:
+    image: ${CLICKHOUSE_IMAGE:-clickhouse/clickhouse-server:26.4}
+    ulimits:
+      nofile: { soft: 262144, hard: 262144 }
+    environment:
+      CLICKHOUSE_DB: agentobs
+      CLICKHOUSE_USER: default
+      CLICKHOUSE_PASSWORD: ${CH_PASSWORD:-agentobs}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+    # 只有需要从宿主机直连 CK 调试时才需要暴露；生产可以整段注释掉，
+    # agentobs 走 compose 内部网络访问 clickhouse:8123。
+    ports:
+      - "8123:8123"
+      - "9000:9000"
+    volumes:
+      - ch-data:/var/lib/clickhouse
+      # 内存/并发上限。同一份文件挂两处：服务端设置走 config.d，
+      # 单查询的 profile 设置只认 users.d，CK 会各自忽略无关的一半。
+      # 只挂单个文件（挂整个 config.d 会覆盖镜像自带的监听配置）。
+      - ./clickhouse-limits.xml:/etc/clickhouse-server/config.d/limits.xml:ro
+      - ./clickhouse-limits.xml:/etc/clickhouse-server/users.d/limits.xml:ro
+    restart: unless-stopped
+    # cgroup 硬上限。CK 会读取它（实测 CGroupMemoryTotal=2GiB），
+    # 再叠加 limits.xml 里的 0.8 比例与缓存/并发上限。
+    mem_limit: ${CH_MEM_LIMIT:-2g}
+    stop_grace_period: 30s
+    healthcheck:
+      # clickhouse-client ships with the image; wget does not always exist.
+      test: ["CMD", "clickhouse-client", "--user", "default", "--password", "${CH_PASSWORD:-agentobs}", "--query", "SELECT 1"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 12
+
+volumes:
+  ch-data:

@@ -1,0 +1,185 @@
+package api
+
+import (
+	"net/http"
+	"sort"
+	"time"
+
+	"github.com/agentobs/agentobs/internal/model"
+	"github.com/agentobs/agentobs/internal/store"
+)
+
+func (s *Server) handlePipeline(w http.ResponseWriter, r *http.Request) {
+	st := s.pipe.Stats()
+	writeJSON(w, 200, map[string]any{
+		"pipeline": st,
+		"config": map[string]any{
+			"role":             s.cfg.Role,
+			"bus":              s.cfg.Bus.Driver,
+			"storage":          s.cfg.Storage.Driver,
+			"shards":           s.cfg.Ingest.Shards,
+			"queue_size":       s.cfg.Ingest.QueueSize,
+			"batch_rows":       s.cfg.Ingest.BatchRows,
+			"rate_limit":       s.cfg.Ingest.RateLimitPerSecond,
+			"content_sampling": s.cfg.Sampling.HeadPercent,
+		},
+	})
+}
+
+func (s *Server) handleStorage(w http.ResponseWriter, r *http.Request) {
+	stats, err := s.st.TableStats(r.Context())
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{
+		"driver":   s.cfg.Storage.Driver,
+		"tables":   stats,
+		"retention": map[string]any{
+			"metadata_days": s.cfg.Retention.MetadataDays,
+			"content_days":  s.cfg.Retention.ContentDays,
+			"archive":       s.cfg.Retention.Archive,
+		},
+	})
+}
+
+// handleCostBreakdown powers the platform cost-allocation page.
+func (s *Server) handleCostBreakdown(w http.ResponseWriter, r *http.Request) {
+	f, err := s.filter(r)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	byTenant, _ := s.st.Breakdown(r.Context(), f, "tenant")
+	byModel, _ := s.st.Breakdown(r.Context(), f, "model")
+	byAgent, _ := s.st.Breakdown(r.Context(), f, "agent")
+	byTeam := byTenant // team column is separate; reuse tenant grouping for now
+	total := 0.0
+	for _, x := range byModel {
+		total += x.CostUSD
+	}
+	writeJSON(w, 200, map[string]any{
+		"total_cost_usd": total,
+		"by_tenant":      byTenant,
+		"by_team":        byTeam,
+		"by_model":       byModel,
+		"by_agent":       byAgent,
+		"price_table":    s.costs.Snapshot(),
+	})
+}
+
+// handleCatalog is the "entity inventory": services, agents, models, tools.
+func (s *Server) handleCatalog(w http.ResponseWriter, r *http.Request) {
+	f, err := s.filter(r)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	fields := []string{"service", "agent", "model", "tool", "prompt"}
+	out := map[string]any{}
+	for _, fld := range fields {
+		rows, _ := s.st.Breakdown(r.Context(), f, fld)
+		if rows == nil {
+			rows = []model.BreakdownRow{} // keep JSON as [] not null
+		}
+		out[fld] = rows
+	}
+	writeJSON(w, 200, out)
+}
+
+func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
+	f, err := s.filter(r)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	items, err := s.st.AuditLog(r.Context(), f)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if items == nil {
+		items = []store.AuditEntry{}
+	}
+	writeJSON(w, 200, map[string]any{"audit": items})
+}
+
+// Evaluator is a managed or custom evaluator definition (Datadog parity).
+type Evaluator struct {
+	Name        string  `json:"name"`
+	Kind        string  `json:"kind"` // managed | llm_judge | custom
+	Target      string  `json:"target"`
+	Description string  `json:"description"`
+	Threshold   float64 `json:"threshold"`
+	Enabled     bool    `json:"enabled"`
+}
+
+// builtinEvaluators mirrors Datadog's managed evaluator catalogue.
+var builtinEvaluators = []Evaluator{
+	{"quality", "managed", "span", "整体回答质量（有用性/完整性）", 0.7, true},
+	{"correctness", "managed", "span", "与参考答案的事实一致性", 0.7, true},
+	{"hallucination", "managed", "span", "检测与上下文矛盾的内容", 0.8, true},
+	{"toxicity", "managed", "span", "有害/攻击性内容", 0.9, true},
+	{"prompt_injection", "managed", "span", "提示注入/越权指令", 0.9, true},
+	{"sensitive_data", "managed", "span", "输出中的 PII/密钥泄漏", 0.95, true},
+	{"tool_call_correctness", "managed", "span", "工具入参是否合法可执行", 0.8, true},
+	{"task_completion", "llm_judge", "trace", "自定义 Judge：任务是否完成", 0.75, false},
+}
+
+func (s *Server) handleEvaluators(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, map[string]any{"evaluators": builtinEvaluators})
+}
+
+func (s *Server) handleEvaluations(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, map[string]any{
+		"runs": []any{},
+		"note": "online evaluation runs are produced by the eval worker; see docs/04-evaluation.md",
+	})
+}
+
+
+
+// handleLogin authenticates a UI user (LDAP mode) and sets a signed cookie.
+func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		User string `json:"user"`
+		Pass string `json:"pass"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	role, err := s.ldapBind(body.User, body.Pass)
+	if err != nil {
+		writeErr(w, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name: "agentobs_session", Value: s.signSession(body.User, role),
+		Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode,
+		Expires: time.Now().Add(12 * time.Hour),
+	})
+	writeJSON(w, 200, map[string]any{"user": body.User, "role": role})
+}
+
+func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{Name: "agentobs_session", Value: "", Path: "/", MaxAge: -1})
+	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+// handleIngestKeyInfo documents the API-key model for the platform UI.
+func (s *Server) handleKeyInfo(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, map[string]any{
+		"mode": s.cfg.Auth.Mode,
+		"note": "API keys are SHA-256 hashed at rest; rotate via POST /api/v1/ingest/keys (enterprise build)",
+	})
+}
+
+func sortStrings(in []string) []string { sort.Strings(in); return in }
+
+// handleRollupVerify repairs rollup minutes whose raw/aggregate counts differ.
+// Exposed so an operator can fix accuracy without restarting the process.
+func (s *Server) handleRollupVerify(w http.ResponseWriter, r *http.Request) {
+	n := s.st.VerifyRollup(r.Context(), 12)
+	writeJSON(w, 200, map[string]any{"repaired": n})
+}

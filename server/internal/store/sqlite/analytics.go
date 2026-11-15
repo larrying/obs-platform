@@ -1,0 +1,155 @@
+package sqlite
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/agentobs/agentobs/internal/model"
+	"github.com/agentobs/agentobs/internal/store"
+)
+
+// Analytics implements multi-dimension group-by over the 1-minute rollups.
+// This is the backend for the explorer's "Analyze / Top List" view.
+func (d *DB) Analytics(ctx context.Context, f store.Filter, dims []string, metric string) ([]model.BreakdownRow, error) {
+	d.ensureRollup(ctx, f.ToMs)
+	if len(dims) == 0 {
+		return nil, fmt.Errorf("group_by is required")
+	}
+	if len(dims) > 2 {
+		dims = dims[:2]
+	}
+	cols := make([]string, 0, len(dims))
+	for _, d0 := range dims {
+		c, ok := rollupColumns[strings.ToLower(d0)]
+		if !ok || c == "" {
+			return nil, fmt.Errorf("unsupported group_by %q", d0)
+		}
+		cols = append(cols, c)
+	}
+	w, args := rollupWhere(f)
+	sel := make([]string, len(cols))
+	for i, c := range cols {
+		sel[i] = fmt.Sprintf("COALESCE(NULLIF(%s,''),'(unknown)')", c)
+	}
+	q := fmt.Sprintf(`SELECT %s, SUM(cnt), SUM(errors), SUM(sum_dur), SUM(sum_in+sum_out), SUM(cost), %s
+		FROM metrics_1m WHERE %s GROUP BY %s ORDER BY 2 DESC LIMIT 200`,
+		strings.Join(sel, ","), sumCols(""), w, strings.Join(sel, ","))
+	rows, err := d.r.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]model.BreakdownRow, 0, 32)
+	var total int64
+	for rows.Next() {
+		keys := make([]string, len(cols))
+		dest := make([]any, 0, len(cols)+5+16)
+		for i := range keys {
+			dest = append(dest, &keys[i])
+		}
+		var cnt, errs, sumDur, tokens int64
+		var cost float64
+		counts := make([]int64, 16)
+		dest = append(dest, &cnt, &errs, &sumDur, &tokens, &cost)
+		for i := range counts {
+			dest = append(dest, &counts[i])
+		}
+		if err := rows.Scan(dest...); err != nil {
+			return nil, err
+		}
+		key := keys[0]
+		if len(keys) > 1 {
+			key += " · " + keys[1]
+		}
+		r := model.BreakdownRow{Key: key, Count: cnt, Errors: errs, Tokens: tokens, CostUSD: cost}
+		if cnt > 0 {
+			r.AvgMs = float64(sumDur) / float64(cnt)
+		}
+		r.P95 = pctFromHist(counts, 0.95)
+		total += cnt
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		if total > 0 {
+			out[i].Share = float64(out[i].Count) / float64(total) * 100
+		}
+	}
+	sortRowsByMetric(out, metric)
+	return out, nil
+}
+
+func sortRowsByMetric(rows []model.BreakdownRow, metric string) {
+	less := func(a, b model.BreakdownRow) bool { return a.Count > b.Count }
+	switch metric {
+	case "errors":
+		less = func(a, b model.BreakdownRow) bool { return a.Errors > b.Errors }
+	case "cost":
+		less = func(a, b model.BreakdownRow) bool { return a.CostUSD > b.CostUSD }
+	case "p95":
+		less = func(a, b model.BreakdownRow) bool { return a.P95 > b.P95 }
+	case "tokens":
+		less = func(a, b model.BreakdownRow) bool { return a.Tokens > b.Tokens }
+	case "error_rate":
+		less = func(a, b model.BreakdownRow) bool {
+			ra, rb := 0.0, 0.0
+			if a.Count > 0 {
+				ra = float64(a.Errors) / float64(a.Count)
+			}
+			if b.Count > 0 {
+				rb = float64(b.Errors) / float64(b.Count)
+			}
+			return ra > rb
+		}
+	}
+	sort.SliceStable(rows, func(i, j int) bool { return less(rows[i], rows[j]) })
+}
+
+// SLO computes availability and error budget from the trace rollups.
+func (d *DB) SLO(ctx context.Context, f store.Filter, target float64) (*model.SLOStatus, error) {
+	d.ensureRollup(ctx, f.ToMs)
+	if target <= 0 || target >= 100 {
+		target = 99
+	}
+	w, args := traceRollupWhere(f)
+	row := d.r.QueryRowContext(ctx,
+		"SELECT COALESCE(SUM(cnt),0), COALESCE(SUM(errors),0) FROM trace_1m WHERE "+w, args...)
+	st := &model.SLOStatus{Target: target, WindowMs: f.ToMs - f.FromMs}
+	if err := row.Scan(&st.Requests, &st.Errors); err != nil {
+		return nil, err
+	}
+	if st.Requests > 0 {
+		st.Availability = float64(st.Requests-st.Errors) / float64(st.Requests) * 100
+	}
+	// Error budget: how many failures were allowed in this window.
+	st.AllowedBad = int64(float64(st.Requests) * (1 - target/100))
+	st.BadEvents = st.Errors
+	if st.AllowedBad > 0 {
+		st.BudgetLeftPct = (1 - float64(st.BadEvents)/float64(st.AllowedBad)) * 100
+	} else if st.Errors > 0 {
+		st.BudgetLeftPct = -100
+	} else {
+		st.BudgetLeftPct = 100
+	}
+	// Burn rate vs a 1h short window.
+	st.ShortWindowMs = 3600_000
+	shortF := f
+	shortF.FromMs = f.ToMs - 3600_000
+	sw, sargs := traceRollupWhere(shortF)
+	var sc, se int64
+	if err := d.r.QueryRowContext(ctx,
+		"SELECT COALESCE(SUM(cnt),0), COALESCE(SUM(errors),0) FROM trace_1m WHERE "+sw, sargs...).
+		Scan(&sc, &se); err == nil && sc > 0 {
+		st.ShortAvail = float64(sc-se) / float64(sc) * 100
+		allowedRate := 1 - target/100
+		if allowedRate > 0 {
+			st.BurnRate = (float64(se) / float64(sc)) / allowedRate
+		}
+	}
+	return st, nil
+}

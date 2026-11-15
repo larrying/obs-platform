@@ -1,0 +1,237 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/agentobs/agentobs/internal/store"
+)
+
+// ---------------- alert rules ----------------
+
+func (d *DB) AlertRules(ctx context.Context, tenant string) ([]store.AlertRule, error) {
+	q := `SELECT id, tenant, name, COALESCE(metric,'error_rate'), COALESCE(comparator,'>'),
+		threshold, COALESCE(window_s,300), COALESCE(for_s,0), severity,
+		COALESCE(scope,'{}'), COALESCE(channels,'[]'), enabled, COALESCE(last_fired_ms,0)
+		FROM alert_rules`
+	args := []any{}
+	if tenant != "" {
+		q += " WHERE tenant = ?"
+		args = append(args, tenant)
+	}
+	q += " ORDER BY name"
+	rows, err := d.r.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []store.AlertRule
+	for rows.Next() {
+		var r store.AlertRule
+		var scope, chans string
+		var enabled int
+		if err := rows.Scan(&r.ID, &r.Tenant, &r.Name, &r.Metric, &r.Comparator, &r.Threshold,
+			&r.WindowS, &r.ForS, &r.Severity, &scope, &chans, &enabled, &r.LastFiredMs); err != nil {
+			return nil, err
+		}
+		_ = json.Unmarshal([]byte(scope), &r.Scope)
+		_ = json.Unmarshal([]byte(chans), &r.Channels)
+		r.Enabled = enabled == 1
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (d *DB) SaveAlertRule(ctx context.Context, r *store.AlertRule) error {
+	scope, _ := json.Marshal(r.Scope)
+	chans, _ := json.Marshal(r.Channels)
+	enabled := 0
+	if r.Enabled {
+		enabled = 1
+	}
+	_, err := d.w.ExecContext(ctx, `INSERT INTO alert_rules
+		(id, tenant, name, expr, threshold, window_s, severity, enabled, channel, last_fired_ms,
+		 metric, comparator, for_s, scope, channels)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		ON CONFLICT(id) DO UPDATE SET
+		 name=excluded.name, metric=excluded.metric, comparator=excluded.comparator,
+		 threshold=excluded.threshold, window_s=excluded.window_s, for_s=excluded.for_s,
+		 severity=excluded.severity, scope=excluded.scope, channels=excluded.channels,
+		 enabled=excluded.enabled`,
+		r.ID, r.Tenant, r.Name, r.Metric, r.Threshold, r.WindowS, r.Severity, enabled, "",
+		r.LastFiredMs, r.Metric, r.Comparator, r.ForS, string(scope), string(chans))
+	return err
+}
+
+func (d *DB) DeleteAlertRule(ctx context.Context, id string) error {
+	_, err := d.w.ExecContext(ctx, "DELETE FROM alert_rules WHERE id = ?", id)
+	return err
+}
+
+// ---------------- alerts ----------------
+
+func (d *DB) Alerts(ctx context.Context, status string, limit int) ([]store.Alert, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	q := `SELECT id, COALESCE(rule_id,''), COALESCE(rule_name,''), tenant, title, severity,
+		status, COALESCE(message,''), COALESCE(value,0), COALESCE(threshold,0),
+		started_ms, COALESCE(ended_ms,0), COALESCE(silenced,0), COALESCE(notified,0)
+		FROM alerts`
+	args := []any{}
+	if status != "" && status != "all" {
+		q += " WHERE status = ?"
+		args = append(args, status)
+	}
+	q += " ORDER BY started_ms DESC LIMIT ?"
+	args = append(args, limit)
+	rows, err := d.r.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []store.Alert
+	for rows.Next() {
+		var a store.Alert
+		var silenced, notified int
+		if err := rows.Scan(&a.ID, &a.RuleID, &a.RuleName, &a.Tenant, &a.Title, &a.Severity,
+			&a.Status, &a.Message, &a.Value, &a.Threshold, &a.StartedMs, &a.EndedMs,
+			&silenced, &notified); err != nil {
+			return nil, err
+		}
+		a.Silenced = silenced == 1
+		a.Notified = notified == 1
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+func (d *DB) SaveAlert(ctx context.Context, a *store.Alert) error {
+	silenced, notified := 0, 0
+	if a.Silenced {
+		silenced = 1
+	}
+	if a.Notified {
+		notified = 1
+	}
+	_, err := d.w.ExecContext(ctx, `INSERT INTO alerts
+		(id, rule_id, rule_name, tenant, title, severity, status, value, threshold, message,
+		 started_ms, ended_ms, silenced, notified)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		ON CONFLICT(id) DO UPDATE SET
+		 status=excluded.status, value=excluded.value, threshold=excluded.threshold,
+		 message=excluded.message,
+		 ended_ms=excluded.ended_ms, silenced=excluded.silenced, notified=excluded.notified`,
+		a.ID, a.RuleID, a.RuleName, a.Tenant, a.Title, a.Severity, a.Status, a.Value, a.Threshold,
+		a.Message, a.StartedMs, a.EndedMs, silenced, notified)
+	return err
+}
+
+func (d *DB) UpdateAlertStatus(ctx context.Context, id, status string) error {
+	if status != "open" && status != "ack" && status != "closed" {
+		return fmt.Errorf("invalid status %q", status)
+	}
+	end := int64(0)
+	if status == "closed" {
+		end = time.Now().UnixMilli()
+	}
+	_, err := d.w.ExecContext(ctx,
+		"UPDATE alerts SET status = ?, ended_ms = CASE WHEN ? > 0 THEN ? ELSE ended_ms END WHERE id = ?",
+		status, end, end, id)
+	return err
+}
+
+// ---------------- channels ----------------
+
+func (d *DB) Channels(ctx context.Context) ([]store.Channel, error) {
+	rows, err := d.r.QueryContext(ctx, `SELECT id, name, type, COALESCE(config,'{}'), enabled,
+		COALESCE(created_ms,0), COALESCE(last_sent_ms,0), COALESCE(last_error,'')
+		FROM alert_channels ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []store.Channel
+	for rows.Next() {
+		var c store.Channel
+		var cfg string
+		var enabled int
+		if err := rows.Scan(&c.ID, &c.Name, &c.Type, &cfg, &enabled, &c.CreatedMs, &c.LastSentMs, &c.LastError); err != nil {
+			return nil, err
+		}
+		_ = json.Unmarshal([]byte(cfg), &c.Config)
+		c.Enabled = enabled == 1
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+func (d *DB) SaveChannel(ctx context.Context, c *store.Channel) error {
+	cfg, _ := json.Marshal(c.Config)
+	enabled := 0
+	if c.Enabled {
+		enabled = 1
+	}
+	_, err := d.w.ExecContext(ctx, `INSERT INTO alert_channels
+		(id, name, type, config, enabled, created_ms)
+		VALUES (?,?,?,?,?,?)
+		ON CONFLICT(id) DO UPDATE SET name=excluded.name, type=excluded.type,
+		 config=excluded.config, enabled=excluded.enabled`,
+		c.ID, c.Name, c.Type, string(cfg), enabled, c.CreatedMs)
+	return err
+}
+
+func (d *DB) DeleteChannel(ctx context.Context, id string) error {
+	_, err := d.w.ExecContext(ctx, "DELETE FROM alert_channels WHERE id = ?", id)
+	return err
+}
+
+func (d *DB) MarkChannelResult(ctx context.Context, id string, when int64, errMsg string) error {
+	_, err := d.w.ExecContext(ctx,
+		"UPDATE alert_channels SET last_sent_ms = ?, last_error = ? WHERE id = ?", when, errMsg, id)
+	return err
+}
+
+// ---------------- silences ----------------
+
+func (d *DB) Silences(ctx context.Context) ([]store.Silence, error) {
+	rows, err := d.r.QueryContext(ctx, `SELECT id, COALESCE(matchers,'{}'), start_ms, end_ms,
+		COALESCE(comment,''), COALESCE(creator,''), COALESCE(created_ms,0)
+		FROM silences ORDER BY start_ms DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []store.Silence
+	for rows.Next() {
+		var s store.Silence
+		var m string
+		if err := rows.Scan(&s.ID, &m, &s.StartMs, &s.EndMs, &s.Comment, &s.Creator, &s.CreatedMs); err != nil {
+			return nil, err
+		}
+		_ = json.Unmarshal([]byte(m), &s.Matchers)
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
+
+func (d *DB) SaveSilence(ctx context.Context, s *store.Silence) error {
+	m, _ := json.Marshal(s.Matchers)
+	_, err := d.w.ExecContext(ctx, `INSERT INTO silences
+		(id, matchers, start_ms, end_ms, comment, creator, created_ms)
+		VALUES (?,?,?,?,?,?,?)
+		ON CONFLICT(id) DO UPDATE SET matchers=excluded.matchers,
+		 start_ms=excluded.start_ms, end_ms=excluded.end_ms, comment=excluded.comment`,
+		s.ID, string(m), s.StartMs, s.EndMs, s.Comment, s.Creator, s.CreatedMs)
+	return err
+}
+
+func (d *DB) DeleteSilence(ctx context.Context, id string) error {
+	_, err := d.w.ExecContext(ctx, "DELETE FROM silences WHERE id = ?", id)
+	return err
+}
+
+var _ = sql.ErrNoRows

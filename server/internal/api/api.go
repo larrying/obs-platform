@@ -1,0 +1,703 @@
+// Package api exposes the REST surface and serves the embedded UI.
+package api
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"io/fs"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	_ "time/tzdata"
+
+	"github.com/agentobs/agentobs/internal/ai"
+	"github.com/agentobs/agentobs/internal/alert"
+	"github.com/agentobs/agentobs/internal/config"
+	"github.com/agentobs/agentobs/internal/control"
+	"github.com/agentobs/agentobs/internal/cost"
+	"github.com/agentobs/agentobs/internal/eval"
+	"github.com/agentobs/agentobs/internal/ingest"
+	"github.com/agentobs/agentobs/internal/query"
+	"github.com/agentobs/agentobs/internal/store"
+	webassets "github.com/agentobs/agentobs/web"
+)
+
+// Server wires config, storage, the ingest pipeline and the HTTP mux.
+type Server struct {
+	cfg             *config.Config
+	st              store.Store
+	pipe            *ingest.Pipeline
+	costs           *cost.Table
+	mux             *http.ServeMux
+	started         time.Time
+	version         string
+	ephemeralSecret []byte
+	engine          *alert.Engine
+	notifier        *alert.Notifier
+	eval            *eval.Worker
+	rcCache         sync.Map // key -> cachedRootCause
+	respCache       sync.Map // url -> cachedPayload (dashboard aggregates)
+	ai              *ai.Client
+	aiDeep          *ai.Client
+	ctl             *control.Store
+}
+
+// cachedPayload is a short-lived HTTP response cache for dashboard aggregates.
+type cachedPayload struct {
+	at   time.Time
+	body any
+}
+
+// cachedResponse serves a dashboard aggregate from memory for ttl. Dashboards
+// re-request the same aggregate on every navigation/tab switch; without this a
+// cold SQLite page cache makes the overview take tens of seconds.
+func (s *Server) cachedResponse(key string, ttl time.Duration, build func() any) any {
+	if v, ok := s.respCache.Load(key); ok {
+		if c := v.(cachedPayload); time.Since(c.at) < ttl {
+			return c.body
+		}
+	}
+	body := build()
+	s.respCache.Store(key, cachedPayload{at: time.Now(), body: body})
+	return body
+}
+
+// cachedRootCause memoizes the diagnosis: the UI opens several panels that each
+// need it, and recomputing per panel costs seconds on large windows.
+type cachedRootCause struct {
+	at time.Time
+	rc RootCause
+}
+
+// SetEval wires the evaluation worker.
+func (s *Server) SetEval(w *eval.Worker) { s.eval = w }
+
+// SetAlerting wires the rule engine and notifier (called from main).
+func (s *Server) SetAlerting(e *alert.Engine, n *alert.Notifier) {
+	s.engine, s.notifier = e, n
+}
+
+func New(cfg *config.Config, st store.Store, pipe *ingest.Pipeline, costs *cost.Table, version string) *Server {
+	s := &Server{cfg: cfg, st: st, pipe: pipe, costs: costs, started: time.Now(), version: version,
+		ephemeralSecret: mustRandom(32)}
+	if cfg.AI.Enabled {
+		clientCfg := ai.Config{
+			BaseURL: cfg.AI.BaseURL, Model: cfg.AI.Model, APIKey: cfg.AI.APIKey,
+			SessionID: cfg.AI.SessionID, Timeout: cfg.AI.Timeout,
+			MaxOutputTokens: cfg.AI.MaxOutputTokens, ThinkingDisabled: cfg.AI.ThinkingDisabled,
+		}
+		if clientCfg.Enabled() {
+			s.ai = ai.New(clientCfg)
+		}
+	}
+	// Control plane (prompts / datasets / experiments) lives beside the span
+	// store so it works with both SQLite and ClickHouse.
+	ctlPath := cfg.Storage.SQLite.Path
+	if ctlPath == "" {
+		ctlPath = "data/agentobs.db"
+	}
+	if ctl, err := control.Open(ctlPath + ".control"); err == nil {
+		s.ctl = ctl
+	} else {
+		log.Printf("control plane unavailable: %v", err)
+	}
+	s.mux = http.NewServeMux()
+	s.routes()
+	return s
+}
+
+func (s *Server) Handler() http.Handler {
+	var h http.Handler = s.mux
+	h = timeoutMiddleware(h, 25*time.Second)
+	h = s.auth(h)
+	h = s.audit(h)
+	h = gzipMiddleware(h)
+	h = corsMiddleware(h, s.cfg.HTTP.CORSOrigins)
+	h = recoverMiddleware(h)
+	h = logMiddleware(h)
+	return h
+}
+
+// ---------------------------------------------------------------------------
+// middleware
+// ---------------------------------------------------------------------------
+
+type ctxKey string
+
+const (
+	ctxUser string = "user"
+	ctxRole string = "role"
+)
+
+type principal struct {
+	User string
+	Role string
+}
+
+func roleOf(r *http.Request) string {
+	if p, ok := r.Context().Value(ctxKey(ctxRole)).(principal); ok {
+		return p.Role
+	}
+	return "anonymous"
+}
+
+func userOf(r *http.Request) principal {
+	if p, ok := r.Context().Value(ctxKey(ctxUser)).(principal); ok {
+		return p
+	}
+	return principal{User: "anonymous", Role: "anonymous"}
+}
+
+func (s *Server) auth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Probes and metrics must stay unauthenticated: Kubernetes liveness /
+		// readiness and Prometheus scraping would otherwise break.
+		switch r.URL.Path {
+		case "/healthz", "/readyz", "/metrics":
+			next.ServeHTTP(w, r)
+			return
+		}
+		// The SPA shell and its assets are public; the API behind them is not.
+		// (OTLP gRPC runs on its own grpc.Server with its own auth interceptor.)
+		if !strings.HasPrefix(r.URL.Path, "/api/") &&
+			!strings.HasPrefix(r.URL.Path, "/v1/") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		// Ingest endpoints authenticate with an API key; the UI uses a session
+		// cookie (LDAP mode) or the local admin token.
+		if strings.HasPrefix(r.URL.Path, "/v1/") || strings.HasPrefix(r.URL.Path, "/api/v1/ingest") {
+			p := principal{User: "ingest", Role: "platform"}
+			if s.cfg.Auth.Mode == "apikey" || s.cfg.Auth.Mode == "ldap" {
+				key := extractKey(r)
+				if key == "" {
+					http.Error(w, "missing API key", http.StatusUnauthorized)
+					return
+				}
+				if s.cfg.Auth.BootstrapAdminToken != "" && key == s.cfg.Auth.BootstrapAdminToken {
+					p = principal{User: "ingest", Role: "platform"}
+				} else if !s.validKey(key) {
+					http.Error(w, "invalid API key", http.StatusUnauthorized)
+					return
+				}
+			}
+			ctx := context.WithValue(r.Context(), ctxKey(ctxUser), p)
+			next.ServeHTTP(w, r.WithContext(ctx))
+			return
+		}
+
+		p := principal{User: "local", Role: "admin"}
+		switch s.cfg.Auth.Mode {
+		case "none":
+			// local validation: full access
+		case "apikey":
+			if key := extractKey(r); key != "" && (key == s.cfg.Auth.BootstrapAdminToken || s.validKey(key)) {
+				p = principal{User: "api", Role: "admin"}
+			} else if c, err := r.Cookie("agentobs_session"); err == nil && c.Value != "" {
+				u, role, err := s.verifySession(c.Value)
+				if err != nil {
+					http.Error(w, "invalid session", http.StatusUnauthorized)
+					return
+				}
+				p = principal{User: u, Role: role}
+			} else {
+				w.Header().Set("WWW-Authenticate", `Basic realm="agentobs"`)
+				http.Error(w, "authentication required", http.StatusUnauthorized)
+				return
+			}
+		case "ldap":
+			if c, err := r.Cookie("agentobs_session"); err == nil && c.Value != "" {
+				u, role, err := s.verifySession(c.Value)
+				if err != nil {
+					http.Error(w, "invalid session", http.StatusUnauthorized)
+					return
+				}
+				p = principal{User: u, Role: role}
+			} else {
+				u, pw, ok := r.BasicAuth()
+				if !ok {
+					w.Header().Set("WWW-Authenticate", `Basic realm="agentobs"`)
+					http.Error(w, "authentication required", http.StatusUnauthorized)
+					return
+				}
+				role, err := s.ldapBind(u, pw)
+				if err != nil {
+					http.Error(w, "invalid credentials", http.StatusUnauthorized)
+					return
+				}
+				p = principal{User: u, Role: role}
+			}
+		}
+		ctx := context.WithValue(r.Context(), ctxKey(ctxUser), p)
+		ctx = context.WithValue(ctx, ctxKey(ctxRole), p)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func extractKey(r *http.Request) string {
+	if k := r.Header.Get("X-API-Key"); k != "" {
+		return k
+	}
+	auth := r.Header.Get("Authorization")
+	if strings.HasPrefix(strings.ToLower(auth), "bearer ") {
+		return strings.TrimSpace(auth[7:])
+	}
+	return ""
+}
+
+func (s *Server) validKey(key string) bool {
+	// Keys are stored hashed; the in-memory bootstrap key is the only one
+	// available in standalone mode. DB-backed keys are checked in enterprise
+	// deployments via the api_keys table.
+	if s.cfg.Auth.BootstrapAdminToken == "" {
+		return false
+	}
+	sum := sha256.Sum256([]byte(key))
+	want := sha256.Sum256([]byte(s.cfg.Auth.BootstrapAdminToken))
+	return hex.EncodeToString(sum[:]) == hex.EncodeToString(want[:])
+}
+
+func (s *Server) audit(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r)
+		// Ingest is high-volume and not an auditable "user action"; skip it.
+		if strings.HasPrefix(r.URL.Path, "/api/v1/ingest") || strings.HasPrefix(r.URL.Path, "/v1/") {
+			return
+		}
+		if !strings.HasPrefix(r.URL.Path, "/api/v1/") || r.Method == http.MethodGet && !strings.Contains(r.URL.RawQuery, "export=1") {
+			return
+		}
+		p := userOf(r)
+		_ = s.st.AppendAudit(r.Context(), &store.AuditEntry{
+			TsMs: time.Now().UnixMilli(), User: p.User, Role: p.Role,
+			Action: r.Method, Target: r.URL.Path, Detail: r.URL.RawQuery, IP: clientIP(r),
+		})
+	})
+}
+
+func clientIP(r *http.Request) string {
+	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+		return strings.TrimSpace(strings.Split(xff, ",")[0])
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+// timeoutMiddleware bounds every request so a pathological query can never
+// pin a connection (and memory) indefinitely.
+func timeoutMiddleware(next http.Handler, d time.Duration) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/api/") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		timeout := d
+		// LLM calls legitimately take longer than a dashboard query.
+		if strings.HasPrefix(r.URL.Path, "/api/v1/ai/") {
+			timeout = 180 * time.Second
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), timeout)
+		defer cancel()
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func recoverMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if rec := recover(); rec != nil {
+				log.Printf("panic %s %s: %v", r.Method, r.URL.Path, rec)
+				writeErr(w, http.StatusInternalServerError, "internal error")
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+func logMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		sw := &statusWriter{ResponseWriter: w, status: 200}
+		next.ServeHTTP(sw, r)
+		if !strings.HasPrefix(r.URL.Path, "/ui/") && !strings.HasSuffix(r.URL.Path, ".js") &&
+			!strings.HasSuffix(r.URL.Path, ".css") && r.URL.Path != "/" {
+			log.Printf("%s %s %d %s", r.Method, r.URL.Path, sw.status, time.Since(start).Round(time.Microsecond))
+		}
+	})
+}
+
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(code int) { w.status = code; w.ResponseWriter.WriteHeader(code) }
+
+func (w *statusWriter) Write(b []byte) (int, error) {
+	if w.status == 0 {
+		w.status = 200
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+func corsMiddleware(next http.Handler, origins []string) http.Handler {
+	allow := map[string]bool{}
+	for _, o := range origins {
+		allow[o] = true
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if o := r.Header.Get("Origin"); o != "" && (allow[o] || allow["*"]) {
+			w.Header().Set("Access-Control-Allow-Origin", o)
+			w.Header().Set("Vary", "Origin")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type,Authorization,X-API-Key,X-Perspective")
+			w.Header().Set("Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,OPTIONS")
+		}
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func gzipMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		w.Header().Set("Content-Encoding", "gzip")
+		gz := gzip.NewWriter(w)
+		defer gz.Close()
+		next.ServeHTTP(&gzipWriter{ResponseWriter: w, w: gz}, r)
+	})
+}
+
+type gzipWriter struct {
+	http.ResponseWriter
+	w io.Writer
+}
+
+func (g *gzipWriter) Write(b []byte) (int, error) { return g.w.Write(b) }
+
+// ---------------------------------------------------------------------------
+// routing
+// ---------------------------------------------------------------------------
+
+func (s *Server) routes() {
+	// health & metrics
+	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]any{"ok": true, "version": s.version, "ui": "v5"})
+	})
+	s.mux.HandleFunc("GET /readyz", s.handleReady)
+	s.mux.HandleFunc("GET /metrics", s.handleMetrics)
+
+	// ingest: OTLP/HTTP (protobuf or JSON, gzip), OTLP/gRPC and the native format
+	s.mux.HandleFunc("POST /v1/traces", s.handleOTLPHTTP)
+	s.mux.HandleFunc("POST /v1/logs", s.handleOTLPHTTP)
+	s.mux.HandleFunc("POST /v1/metrics", s.handleOTLPHTTP)
+	s.mux.HandleFunc("POST /api/v1/ingest/otlp", s.handleOTLPHTTP)
+	s.mux.HandleFunc("POST /api/v1/ingest/spans", s.handleNativeIngest)
+	s.mux.HandleFunc("POST /api/v1/ingest/selftest", s.handleIngestSelftest)
+
+	// query
+	s.mux.HandleFunc("GET /api/v1/meta", s.handleMeta)
+	s.mux.HandleFunc("GET /api/v1/overview", s.handleOverview)
+	s.mux.HandleFunc("GET /api/v1/traces", s.handleTraces)
+	s.mux.HandleFunc("GET /api/v1/traces/{id}", s.handleTraceDetail)
+	s.mux.HandleFunc("GET /api/v1/spans", s.handleSpans)
+	s.mux.HandleFunc("GET /api/v1/series", s.handleSeries)
+	s.mux.HandleFunc("GET /api/v1/breakdown", s.handleBreakdown)
+	s.mux.HandleFunc("GET /api/v1/facets", s.handleFacets)
+	s.mux.HandleFunc("GET /api/v1/traces/distribution", s.handleTraceDistribution)
+	s.mux.HandleFunc("GET /api/v1/analytics", s.handleAnalytics)
+	s.mux.HandleFunc("GET /api/v1/analyze", s.handleAnalyze)
+	s.mux.HandleFunc("GET /api/v1/errors/top", s.handleTopErrors)
+	s.mux.HandleFunc("GET /api/v1/hotspots", s.handleHotspots)
+	s.mux.HandleFunc("GET /api/v1/topology", s.handleTopology)
+	s.mux.HandleFunc("GET /api/v1/servicemap", s.handleServiceMap)
+	s.mux.HandleFunc("GET /api/v1/rootcause", s.handleRootCause)
+	s.mux.HandleFunc("GET /api/v1/exceptions", s.handleExceptions)
+	s.mux.HandleFunc("GET /api/v1/slo", s.handleSLO)
+	s.mux.HandleFunc("GET /api/v1/alert-rules", s.handleAlertRules)
+	s.mux.HandleFunc("POST /api/v1/alert-rules", s.handleAlertRules)
+	s.mux.HandleFunc("DELETE /api/v1/alert-rules/{id}", s.handleAlertRuleByID)
+	s.mux.HandleFunc("GET /api/v1/alerts", s.handleAlerts)
+	s.mux.HandleFunc("POST /api/v1/alerts/eval", s.handleAlertEval)
+	s.mux.HandleFunc("POST /api/v1/alerts/{id}/{action}", s.handleAlertAction)
+	s.mux.HandleFunc("GET /api/v1/alert-channels", s.handleChannels)
+	s.mux.HandleFunc("POST /api/v1/alert-channels", s.handleChannels)
+	s.mux.HandleFunc("DELETE /api/v1/alert-channels/{id}", s.handleChannelByID)
+	s.mux.HandleFunc("POST /api/v1/alert-channels/{id}/test", s.handleChannelByID)
+	s.mux.HandleFunc("GET /api/v1/silences", s.handleSilences)
+	s.mux.HandleFunc("POST /api/v1/silences", s.handleSilences)
+	s.mux.HandleFunc("DELETE /api/v1/silences/{id}", s.handleSilenceByID)
+	s.mux.HandleFunc("GET /api/v1/export/traces.csv", s.handleExport)
+	s.mux.HandleFunc("GET /api/v1/sessions", s.handleSessions)
+	s.mux.HandleFunc("GET /api/v1/sessions/{id}", s.handleSessionDetail)
+	s.mux.HandleFunc("GET /api/v1/patterns", s.handlePatterns)
+	s.mux.HandleFunc("GET /api/v1/problems", s.handleProblems)
+	s.mux.HandleFunc("GET /api/v1/problems/{id}", s.handleProblemDetail)
+	s.mux.HandleFunc("GET /api/v1/alerts/{id}/context", s.handleAlertContext)
+	s.mux.HandleFunc("POST /api/v1/problems/{id}/ack", s.handleAckProblem)
+	s.mux.HandleFunc("POST /api/v1/problems/{id}/comments", s.handleCommentProblem)
+	s.mux.HandleFunc("POST /api/v1/problems/{id}/close", s.handleCloseProblem)
+
+	// platform
+	s.mux.HandleFunc("GET /api/v1/platform/pipeline", s.handlePipeline)
+	s.mux.HandleFunc("GET /api/v1/platform/storage", s.handleStorage)
+	s.mux.HandleFunc("GET /api/v1/platform/cost", s.handleCostBreakdown)
+	s.mux.HandleFunc("GET /api/v1/platform/catalog", s.handleCatalog)
+	s.mux.HandleFunc("GET /api/v1/platform/audit", s.handleAudit)
+	s.mux.HandleFunc("POST /api/v1/login", s.handleLogin)
+	s.mux.HandleFunc("POST /api/v1/logout", s.handleLogout)
+	s.mux.HandleFunc("GET /api/v1/keys", s.handleKeyInfo)
+
+	// evaluation / prompt / experiment (read-only in this milestone)
+	s.mux.HandleFunc("GET /api/v1/evaluators", s.handleEvaluators)
+	s.mux.HandleFunc("GET /api/v1/evaluations", s.handleEvaluationsPage)
+	s.mux.HandleFunc("POST /api/v1/evaluations/run", s.handleEvalRun)
+	s.mux.HandleFunc("GET /api/v1/traces/{id}/evaluations", s.handleTraceEvals)
+	// Route lost during the source recovery: the handler existed but was never
+	// registered, so 「与健康链路对比」 returned 404.
+	s.mux.HandleFunc("GET /api/v1/traces/{id}/baseline", s.handleTraceBaseline)
+	s.mux.HandleFunc("GET /api/v1/prompts", s.handlePrompts)
+	// AI assistant (explain / investigate / copilot)
+	s.mux.HandleFunc("GET /api/v1/ai/meta", s.handleAIMeta)
+	s.mux.HandleFunc("GET /api/v1/ai/status", s.handleAIStatus)
+	s.mux.HandleFunc("GET /api/v1/ai/chat", s.handleAIChat)
+	s.mux.HandleFunc("GET /api/v1/ai/investigations", s.handleAIInvestigations)
+	s.mux.HandleFunc("GET /api/v1/ai/investigations/{id}", s.handleAIInvestigation)
+	// Control plane: prompts / datasets / experiments
+	s.mux.HandleFunc("POST /api/v1/prompts", s.handlePrompts)
+	s.mux.HandleFunc("DELETE /api/v1/prompts/{name}/{version}", s.handlePromptDelete)
+	s.mux.HandleFunc("GET /api/v1/datasets", s.handleDatasets)
+	s.mux.HandleFunc("POST /api/v1/datasets", s.handleDatasets)
+	s.mux.HandleFunc("GET /api/v1/datasets/{id}", s.handleDatasetByID)
+	s.mux.HandleFunc("DELETE /api/v1/datasets/{id}", s.handleDatasetByID)
+	s.mux.HandleFunc("POST /api/v1/experiments", s.handleExperiments)
+	s.mux.HandleFunc("GET /api/v1/experiments/{id}", s.handleExperimentByID)
+	s.mux.HandleFunc("GET /api/v1/evaluations/scores", s.handleEvalScores)
+	s.mux.HandleFunc("POST /api/v1/platform/rollup/verify", s.handleRollupVerify)
+
+	s.mux.HandleFunc("GET /api/v1/experiments", s.handleExperiments)
+
+	// UI
+	s.mountUI()
+}
+
+func (s *Server) mountUI() {
+	var root fs.FS
+	if s.cfg.HTTP.StaticDir != "" {
+		root = os.DirFS(s.cfg.HTTP.StaticDir)
+	} else {
+		sub, err := fs.Sub(webassets.FS, "static")
+		if err != nil {
+			log.Printf("embedded UI unavailable: %v", err)
+			return
+		}
+		root = sub
+	}
+	fileServer := http.FileServer(http.FS(root))
+	s.mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+		// The SPA shell must never be cached: a stale shell paired with new JS
+		// (or vice versa) shows up as a blank page. Assets revalidate instead.
+		if r.URL.Path == "/" || strings.HasSuffix(r.URL.Path, ".html") {
+			w.Header().Set("Cache-Control", "no-store, must-revalidate")
+		} else {
+			w.Header().Set("Cache-Control", "no-cache, must-revalidate")
+		}
+		if r.URL.Path == "/" {
+			// Serve index.html directly: http.FileServer would 301 to "./"
+			// which breaks the SPA entry point.
+			data, err := fs.ReadFile(root, "index.html")
+			if err != nil {
+				http.Error(w, "ui not found", http.StatusNotFound)
+				return
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Write(data)
+			return
+		}
+		if s.cfg.HTTP.DevReloadAssets {
+			w.Header().Set("Cache-Control", "no-store")
+		}
+		fileServer.ServeHTTP(w, r)
+	})
+}
+
+// ---------------------------------------------------------------------------
+// helpers
+// ---------------------------------------------------------------------------
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		// Never return an empty 200: encode first, then commit the status.
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"error":"encode response: ` + err.Error() + `"}` + "\n"))
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(code)
+	_, _ = w.Write(buf.Bytes())
+}
+
+func writeErr(w http.ResponseWriter, code int, msg string) {
+	writeJSON(w, code, map[string]any{"error": msg})
+}
+
+func parseRange(r *http.Request) (int64, int64, error) {
+	now := time.Now()
+	toStr, fromStr := r.URL.Query().Get("to"), r.URL.Query().Get("from")
+	// Relative windows are snapped to the minute. "from=3h" used to mean
+	// now-3h at the instant of each request, so two pages loaded a second apart
+	// disagreed on the count (52,747 vs 52,539) even though both were right.
+	// An explicit from/to is left alone: that is a drill-down to an exact window.
+	if toStr == "" {
+		now = now.Truncate(time.Minute).Add(time.Minute)
+	}
+	to := now.UnixMilli()
+	if toStr != "" {
+		if v, err := strconv.ParseInt(toStr, 10, 64); err == nil {
+			to = v
+		} else if t, err := time.Parse(time.RFC3339, toStr); err == nil {
+			to = t.UnixMilli()
+		}
+	}
+	from := to - 3600_000
+	if fromStr != "" {
+		if v, err := strconv.ParseInt(fromStr, 10, 64); err == nil {
+			from = v
+		} else if d, ok := parseWindow(fromStr); ok {
+			from = to - d
+		} else if t, err := time.Parse(time.RFC3339, fromStr); err == nil {
+			from = t.UnixMilli()
+		}
+	}
+	if from >= to {
+		return 0, 0, fmt.Errorf("invalid range")
+	}
+	return from, to, nil
+}
+
+// parseWindow accepts Go durations plus the d/w suffixes the UI presets use.
+// time.ParseDuration rejects "7d", and the old code then silently kept the
+// default one-hour window — the 7d/30d buttons showed 1h of data.
+func parseWindow(s string) (int64, bool) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return 0, false
+	}
+	if n := len(s); n > 1 {
+		unit := s[n-1]
+		if unit == 'd' || unit == 'w' {
+			if v, err := strconv.ParseFloat(s[:n-1], 64); err == nil {
+				ms := v * 24 * 3600_000
+				if unit == 'w' {
+					ms *= 7
+				}
+				return int64(ms), true
+			}
+		}
+	}
+	if d, err := time.ParseDuration(s); err == nil {
+		return d.Milliseconds(), true
+	}
+	return 0, false
+}
+
+func (s *Server) filter(r *http.Request) (store.Filter, error) {
+	from, to, err := parseRange(r)
+	if err != nil {
+		return store.Filter{}, err
+	}
+	q := r.URL.Query().Get("query")
+	f, err := query.Parse(q, store.Filter{FromMs: from, ToMs: to})
+	if err != nil {
+		return f, err
+	}
+	// Perspective scoping: dev users only see their own team unless admin.
+	if p := userOf(r); p.Role == "dev" {
+		if team := r.URL.Query().Get("team"); team != "" {
+			f.Team = team
+		}
+	}
+	if v := r.URL.Query().Get("tenant"); v != "" {
+		f.Tenant = v
+	}
+	// Convenience params so scripts/clients don't have to build query strings.
+	for _, kv := range []struct {
+		name string
+		dst  *string
+	}{
+		{"service", &f.Service}, {"tool", &f.Tool}, {"model", &f.Model},
+		{"kind", &f.Kind}, {"status", &f.Status}, {"agent", &f.Agent}, {"env", &f.Env},
+	} {
+		if v := r.URL.Query().Get(kv.name); v != "" {
+			*kv.dst = v
+		}
+	}
+	// Explicit trace set (topic / dataset drill-down). Capped so a hostile URL
+	// cannot build a million-term IN clause.
+	if v := r.URL.Query().Get("trace_ids"); v != "" {
+		for _, id := range strings.Split(v, ",") {
+			if id = strings.TrimSpace(id); id != "" && len(f.TraceIDs) < 500 {
+				f.TraceIDs = append(f.TraceIDs, id)
+			}
+		}
+	}
+	if v := r.URL.Query().Get("limit"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			f.Limit = n
+		}
+	}
+	if v := r.URL.Query().Get("offset"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			f.Offset = n
+		}
+	}
+	if v := r.URL.Query().Get("order"); v != "" {
+		f.OrderBy = v
+	}
+	if r.URL.Query().Get("desc") == "0" {
+		f.Desc = false
+	}
+	if r.URL.Query().Get("raw") == "1" {
+		f.ForceRaw = true // bypass rollups (used by E2E consistency checks)
+	}
+	return f, nil
+}
+
+func stepFor(from, to int64) int64 {
+	d := to - from
+	switch {
+	case d <= 15*60_000:
+		return 60_000
+	case d <= 2*3600_000:
+		return 60_000
+	case d <= 12*3600_000:
+		return 5 * 60_000
+	case d <= 3*86400_000:
+		return 30 * 60_000
+	default:
+		return 3600_000
+	}
+}

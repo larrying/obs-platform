@@ -1,0 +1,116 @@
+package api
+
+import (
+	"context"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/agentobs/agentobs/internal/eval"
+	"github.com/agentobs/agentobs/internal/store"
+)
+
+func (s *Server) handleEvaluationsPage(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	runs, err := s.st.EvalRuns(ctx, 30)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	stats, _ := s.st.EvalStats(ctx, time.Now().Add(-30*24*time.Hour).UnixMilli())
+	recent, _ := s.st.RecentScores(ctx, 30)
+	if runs == nil {
+		runs = []store.EvalRun{}
+	}
+	if stats == nil {
+		stats = []store.EvalEvaluatorStat{}
+	}
+	if recent == nil {
+		recent = []store.EvalScore{}
+	}
+	// Pass-rate trend over the page's window (bucketed), not the last N runs.
+	f, _ := s.filter(r)
+	step := int64(300_000)
+	if f.ToMs-f.FromMs <= 3600_000 {
+		step = 60_000
+	}
+	series, _ := s.st.EvalSeries(ctx, f.FromMs, f.ToMs, step)
+	if series == nil {
+		series = []store.EvalPoint{}
+	}
+	writeJSON(w, 200, map[string]any{
+		"series":     series,
+		"evaluators": builtinEvaluators,
+		"runs":       runs,
+		"stats":      stats,
+		"recent":     recent,
+		"judge":      s.evalInfo(),
+	})
+}
+
+func (s *Server) evalInfo() map[string]any {
+	info := map[string]any{"mode": "rules-only", "enabled": false}
+	if s.eval == nil {
+		return info
+	}
+	return map[string]any{
+		"enabled": s.eval.Enabled(),
+		"mode":    s.eval.Mode(),
+		"model":   s.eval.Model(),
+		"base_url": s.eval.BaseURL(),
+	}
+}
+
+func (s *Server) handleEvalRun(w http.ResponseWriter, r *http.Request) {
+	if s.eval == nil {
+		writeErr(w, 503, "evaluation worker not running")
+		return
+	}
+	n := 10
+	if v := r.URL.Query().Get("limit"); v != "" {
+		if x, err := strconv.Atoi(v); err == nil && x > 0 && x <= 50 {
+			n = x
+		}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	sum := s.eval.RunOnceLimit(ctx, n)
+	writeJSON(w, 200, sum)
+}
+
+func (s *Server) handleTraceEvals(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	scores, err := s.st.ScoresForTrace(r.Context(), id)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if scores == nil {
+		scores = []store.EvalScore{}
+	}
+	writeJSON(w, 200, map[string]any{"trace_id": id, "scores": scores})
+}
+
+var _ = eval.Config{}
+
+// handleEvalScores lists failing (or all) scores for one evaluator so the
+// evaluation page can drill into concrete traces instead of a bare percentage.
+func (s *Server) handleEvalScores(w http.ResponseWriter, r *http.Request) {
+	ev := r.URL.Query().Get("evaluator")
+	failed := r.URL.Query().Get("failed") == "1"
+	limit := 100
+	if v := r.URL.Query().Get("limit"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 && n <= 500 {
+			limit = n
+		}
+	}
+	scores, err := s.st.EvalScores(r.Context(), ev, failed, limit)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if scores == nil {
+		scores = []store.EvalScore{}
+	}
+	writeJSON(w, 200, map[string]any{"scores": scores, "evaluator": ev, "failed_only": failed})
+}

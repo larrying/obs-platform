@@ -1,0 +1,1439 @@
+// Package sqlite implements store.Store on top of SQLite (pure-Go driver).
+//
+// Concurrency model: one writer connection (all writes serialized by a
+// single writer goroutine in the ingest tier) and N read connections. WAL
+// mode lets readers proceed while a batch is being committed.
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"log"
+	"sort"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/agentobs/agentobs/internal/model"
+	"github.com/agentobs/agentobs/internal/store"
+	_ "modernc.org/sqlite"
+)
+
+type DB struct {
+	w        *sql.DB
+	r        *sql.DB
+	path     string
+	rollupMu sync.Mutex
+	lastGap  atomic.Int64 // unix ms of the last gap scan
+	tsMu     sync.Mutex
+	tsCache  []store.TableStat
+	tsAt     time.Time
+	tbMu     sync.Mutex
+	tbCache  map[string]int64
+	tbAt     time.Time
+	covMu    sync.Mutex
+	coverage map[[2]int64]coverageEntry
+}
+
+// Open creates (or opens) the database and applies the schema.
+// placeholders builds "?,?,?" for an IN clause.
+func placeholders(n int) string {
+	if n <= 0 {
+		return ""
+	}
+	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
+}
+
+// toAny widens a string slice for variadic args.
+func toAny(v []string) []any {
+	out := make([]any, len(v))
+	for i, x := range v {
+		out[i] = x
+	}
+	return out
+}
+
+func Open(path string, readConns, cacheKiB int, busy time.Duration) (*DB, error) {
+	if readConns < 1 {
+		readConns = 4
+	}
+	dsn := fmt.Sprintf("file:%s?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(%d)&_pragma=temp_store(FILE)&_pragma=cache_size(-%d)&_pragma=mmap_size(67108864)&_pragma=foreign_keys(1)&_pragma=threads(2)",
+		path, busy.Milliseconds(), cacheKiB)
+	w, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	w.SetMaxOpenConns(1) // single writer: avoids SQLITE_BUSY storms
+	w.SetMaxIdleConns(1)
+	w.SetConnMaxLifetime(0)
+	if _, err := w.Exec(schemaSQL); err != nil {
+		w.Close()
+		return nil, fmt.Errorf("apply schema: %w", err)
+	}
+	// Rollup schema migrations: rollups are derived data, so dropping and
+	// rebuilding them is always safe. This must run *before* metricsSchema is
+	// applied (an old table may lack columns referenced by the new indexes).
+	var ver string
+	_ = w.QueryRow("SELECT v FROM meta WHERE k='schema_version'").Scan(&ver)
+	if ver != "4" {
+		if _, err := w.Exec("DROP TABLE IF EXISTS metrics_1m; DROP TABLE IF EXISTS tool_1m; DROP TABLE IF EXISTS trace_1m; DELETE FROM meta WHERE k='rollup_watermark';"); err != nil {
+			w.Close()
+			return nil, fmt.Errorf("migrate rollups: %w", err)
+		}
+	}
+	migrateAlertColumns(w)
+	migrateProblemColumns(w)
+	if db, ok := any(nil).(*DB); ok {
+		_ = db
+	}
+	if _, err := w.Exec(metricsSchema); err != nil {
+		w.Close()
+		return nil, fmt.Errorf("apply rollup schema: %w", err)
+	}
+	if ver != "4" {
+		if _, err := w.Exec("INSERT INTO meta(k,v) VALUES('schema_version','4') ON CONFLICT(k) DO UPDATE SET v=excluded.v"); err != nil {
+			w.Close()
+			return nil, err
+		}
+	}
+	// IMPORTANT: SQLite page cache is per connection. Giving every reader the
+	// full cache would multiply memory by the pool size (the cause of a real
+	// OOM incident). Writer gets the big cache; readers get a small one.
+	readCacheKiB := cacheKiB / 8
+	if readCacheKiB < 2048 {
+		readCacheKiB = 2048
+	}
+	if readCacheKiB > 65536 {
+		readCacheKiB = 65536
+	}
+	// Readers get a memory-mapped file and a larger page cache: with a 1.5GB
+	// database, cold dashboard queries otherwise spend seconds in page faults.
+	rdsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(%d)&_pragma=query_only(1)&_pragma=temp_store(MEMORY)&_pragma=cache_size(-%d)&_pragma=mmap_size(268435456)",
+		path, busy.Milliseconds(), readCacheKiB)
+	r, err := sql.Open("sqlite", rdsn)
+	if err != nil {
+		w.Close()
+		return nil, err
+	}
+	r.SetMaxOpenConns(readConns)
+	r.SetMaxIdleConns(readConns)
+	db := &DB{w: w, r: r, path: path, coverage: map[[2]int64]coverageEntry{}}
+	db.loadTableStatsSnapshot(context.Background())
+	return db, nil
+}
+
+// migrateProblemColumns adds the Dynatrace-style impact/classification fields.
+func migrateProblemColumns(w *sql.DB) {
+	for _, stmt := range []string{
+		"ALTER TABLE problems ADD COLUMN category TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE problems ADD COLUMN root_entity TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE problems ADD COLUMN impacted TEXT NOT NULL DEFAULT '[]'",
+		"ALTER TABLE problems ADD COLUMN events TEXT NOT NULL DEFAULT '[]'",
+		"ALTER TABLE problems ADD COLUMN duration_ms INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE problems ADD COLUMN closed_ms INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE problems ADD COLUMN frequent INTEGER NOT NULL DEFAULT 1",
+	} {
+		if _, err := w.Exec(stmt); err != nil && !strings.Contains(err.Error(), "duplicate column") {
+			log.Printf("migrate problems: %v", err)
+		}
+	}
+}
+
+func migrateAlertColumns(w *sql.DB) {
+	stmts := []string{
+		"ALTER TABLE alert_rules ADD COLUMN metric TEXT NOT NULL DEFAULT 'error_rate'",
+		"ALTER TABLE alert_rules ADD COLUMN comparator TEXT NOT NULL DEFAULT '>'",
+		"ALTER TABLE alert_rules ADD COLUMN for_s INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE alert_rules ADD COLUMN scope TEXT NOT NULL DEFAULT '{}'",
+		"ALTER TABLE alert_rules ADD COLUMN channels TEXT NOT NULL DEFAULT '[]'",
+		"ALTER TABLE alerts ADD COLUMN rule_name TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE alerts ADD COLUMN threshold REAL NOT NULL DEFAULT 0",
+		"ALTER TABLE alerts ADD COLUMN silenced INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE alerts ADD COLUMN notified INTEGER NOT NULL DEFAULT 0",
+	}
+	for _, q := range stmts {
+		_, _ = w.Exec(q)
+	}
+}
+
+func (d *DB) Close() error {
+	if d.r != nil {
+		d.r.Close()
+	}
+	return d.w.Close()
+}
+
+// ---------------------------------------------------------------------------
+// Write path
+// ---------------------------------------------------------------------------
+
+const insertSpanSQL = `INSERT OR IGNORE INTO spans (
+ tenant, env, team, trace_id, span_id, parent_id, session_id, user_id,
+ service, agent, name, kind, start_ms, end_ms, duration_ms, status,
+ error_type, error_msg, gen_ai_system, model, input_tokens, output_tokens,
+ cost_usd, finish_reason, tool_name, prompt_name, prompt_version,
+ retry_count, cache_hit, attrs, input_preview, output_preview, events, ingested_ms
+) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+
+const upsertTraceSQL = `INSERT INTO traces (
+ trace_id, tenant, env, team, service, agent, name, session_id, user_id,
+ start_ms, end_ms, duration_ms, span_count, error_count, input_tokens,
+ output_tokens, cost_usd, status, models, tools, is_root, updated_ms
+) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+ON CONFLICT(trace_id) DO UPDATE SET
+ start_ms     = MIN(traces.start_ms, excluded.start_ms),
+ end_ms       = MAX(traces.end_ms, excluded.end_ms),
+ duration_ms  = MAX(traces.end_ms, excluded.end_ms) - MIN(traces.start_ms, excluded.start_ms),
+ span_count   = traces.span_count + excluded.span_count,
+ error_count  = traces.error_count + excluded.error_count,
+ input_tokens = traces.input_tokens + excluded.input_tokens,
+ output_tokens= traces.output_tokens + excluded.output_tokens,
+ cost_usd     = traces.cost_usd + excluded.cost_usd,
+ status       = CASE WHEN traces.status='error' OR excluded.status='error' THEN 'error'
+                     WHEN traces.status='unset' THEN excluded.status ELSE traces.status END,
+ models       = CASE WHEN excluded.models='' THEN traces.models
+                     WHEN traces.models='' THEN excluded.models
+                     WHEN instr(traces.models, excluded.models)>0 THEN traces.models
+                     ELSE traces.models || ',' || excluded.models END,
+ tools        = CASE WHEN excluded.tools='' THEN traces.tools
+                     WHEN traces.tools='' THEN excluded.tools
+                     WHEN instr(traces.tools, excluded.tools)>0 THEN traces.tools
+                     ELSE traces.tools || ',' || excluded.tools END,
+ service      = CASE WHEN excluded.is_root=1 THEN excluded.service ELSE traces.service END,
+ agent        = CASE WHEN excluded.is_root=1 THEN excluded.agent ELSE traces.agent END,
+ name         = CASE WHEN excluded.is_root=1 THEN excluded.name ELSE traces.name END,
+ session_id   = CASE WHEN excluded.session_id<>'' THEN excluded.session_id ELSE traces.session_id END,
+ user_id      = CASE WHEN excluded.user_id<>'' THEN excluded.user_id ELSE traces.user_id END,
+ is_root      = MAX(traces.is_root, excluded.is_root),
+ updated_ms   = excluded.updated_ms`
+
+const upsertSessionSQL = `INSERT INTO sessions (
+ tenant, session_id, user_id, agent, start_ms, end_ms, turns, traces,
+ error_count, input_tokens, output_tokens, cost_usd, updated_ms
+) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+ON CONFLICT(tenant, session_id) DO UPDATE SET
+ start_ms     = MIN(sessions.start_ms, excluded.start_ms),
+ end_ms       = MAX(sessions.end_ms, excluded.end_ms),
+ turns        = sessions.turns + excluded.turns,
+ traces       = sessions.traces + excluded.traces,
+ error_count  = sessions.error_count + excluded.error_count,
+ input_tokens = sessions.input_tokens + excluded.input_tokens,
+ output_tokens= sessions.output_tokens + excluded.output_tokens,
+ cost_usd     = sessions.cost_usd + excluded.cost_usd,
+ user_id      = CASE WHEN excluded.user_id<>'' THEN excluded.user_id ELSE sessions.user_id END,
+ agent        = CASE WHEN excluded.agent<>'' THEN excluded.agent ELSE sessions.agent END,
+ updated_ms   = excluded.updated_ms`
+
+type traceAgg struct {
+	tenant, env, team, service, agent, name, sessionID, userID string
+	startMs, endMs                                            int64
+	spans, errors                                             int64
+	inTok, outTok                                             int64
+	cost                                                      float64
+	status                                                    string
+	models, tools                                             map[string]struct{}
+	isRoot                                                    int
+}
+
+type sessionAgg struct {
+	tenant, sessionID, userID, agent string
+	startMs, endMs                  int64
+	turns, traces, errors           int64
+	inTok, outTok                   int64
+	cost                            float64
+}
+
+// InsertSpans writes a batch atomically and updates the trace/session rolls.
+func (d *DB) InsertSpans(ctx context.Context, spans []*model.Span) error {
+	if len(spans) == 0 {
+		return nil
+	}
+	tx, err := d.w.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	ins, err := tx.PrepareContext(ctx, insertSpanSQL)
+	if err != nil {
+		return err
+	}
+	defer ins.Close()
+
+	traces := make(map[string]*traceAgg, len(spans)/4+1)
+	sessions := make(map[string]*sessionAgg)
+
+	for _, s := range spans {
+		attrs, _ := json.Marshal(s.Attrs)
+		events, _ := json.Marshal(s.Events)
+		cacheHit := 0
+		if s.CacheHit {
+			cacheHit = 1
+		}
+		res, err := ins.ExecContext(ctx,
+			s.Tenant, s.Env, attrString(s.Attrs, "team"), s.TraceID, s.SpanID, s.ParentID,
+			s.SessionID, s.UserID, s.Service, s.Agent, s.Name, string(s.Kind),
+			s.StartMs, s.EndMs, s.DurationMs, string(s.Status),
+			s.ErrorType, s.ErrorMsg, s.GenAISystem, s.Model, s.InputTokens, s.OutputTokens,
+			s.CostUSD, s.FinishReason, s.ToolName, s.PromptName, s.PromptVersion,
+			s.RetryCount, cacheHit, string(attrs), s.InputPreview, s.OutputPreview,
+			string(events), s.IngestedMs,
+		)
+		if err != nil {
+			return fmt.Errorf("insert span %s: %w", s.SpanID, err)
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			continue // duplicate delivery: do not double count rollups
+		}
+
+		a := traces[s.TraceID]
+		if a == nil {
+			a = &traceAgg{
+				tenant: s.Tenant, env: s.Env, team: attrString(s.Attrs, "team"),
+				service: s.Service, agent: s.Agent, name: s.Name,
+				sessionID: s.SessionID, userID: s.UserID,
+				startMs: s.StartMs, endMs: s.EndMs, status: string(s.Status),
+				models: map[string]struct{}{}, tools: map[string]struct{}{},
+			}
+			traces[s.TraceID] = a
+		}
+		if s.StartMs < a.startMs {
+			a.startMs = s.StartMs
+		}
+		if s.EndMs > a.endMs {
+			a.endMs = s.EndMs
+		}
+		a.spans++
+		if s.Status == model.StatusError {
+			a.errors++
+		}
+		a.inTok += s.InputTokens
+		a.outTok += s.OutputTokens
+		a.cost += s.CostUSD
+		if s.Model != "" {
+			a.models[s.Model] = struct{}{}
+		}
+		if s.ToolName != "" {
+			a.tools[s.ToolName] = struct{}{}
+		}
+		if s.IsRoot() {
+			a.isRoot = 1
+			a.service, a.agent, a.name = s.Service, s.Agent, s.Name
+			a.sessionID, a.userID = s.SessionID, s.UserID
+			a.tenant, a.env = s.Tenant, s.Env
+		}
+		if s.Status == model.StatusError {
+			a.status = "error"
+		}
+
+		if s.SessionID != "" {
+			sa := sessions[s.Tenant+"|"+s.SessionID]
+			if sa == nil {
+				sa = &sessionAgg{tenant: s.Tenant, sessionID: s.SessionID, userID: s.UserID,
+					agent: s.Agent, startMs: s.StartMs, endMs: s.EndMs}
+				sessions[s.Tenant+"|"+s.SessionID] = sa
+			}
+			if s.StartMs < sa.startMs {
+				sa.startMs = s.StartMs
+			}
+			if s.EndMs > sa.endMs {
+				sa.endMs = s.EndMs
+			}
+			// One turn == one root agent invocation (not every nested LLM call).
+			if s.IsRoot() && s.Kind == model.KindAgent {
+				sa.turns++
+			}
+			if s.IsRoot() {
+				sa.traces++
+				if s.Status == model.StatusError {
+					sa.errors++
+				}
+				sa.userID, sa.agent = s.UserID, s.Agent
+			}
+			sa.inTok += s.InputTokens
+			sa.outTok += s.OutputTokens
+			sa.cost += s.CostUSD
+		}
+	}
+
+	ut, err := tx.PrepareContext(ctx, upsertTraceSQL)
+	if err != nil {
+		return err
+	}
+	defer ut.Close()
+	now := time.Now().UnixMilli()
+	for id, a := range traces {
+		status := a.status
+		if a.errors > 0 {
+			status = "error"
+		} else if status == "unset" {
+			status = "ok"
+		}
+		if _, err := ut.ExecContext(ctx, id, a.tenant, a.env, a.team, a.service, a.agent,
+			a.name, a.sessionID, a.userID, a.startMs, a.endMs, a.endMs-a.startMs,
+			a.spans, a.errors, a.inTok, a.outTok, a.cost, status,
+			strings.Join(keys(a.models), ","), strings.Join(keys(a.tools), ","),
+			a.isRoot, now); err != nil {
+			return fmt.Errorf("upsert trace %s: %w", id, err)
+		}
+	}
+
+	us, err := tx.PrepareContext(ctx, upsertSessionSQL)
+	if err != nil {
+		return err
+	}
+	defer us.Close()
+	for _, s := range sessions {
+		if s.traces == 0 {
+			s.traces = 1
+		}
+		if _, err := us.ExecContext(ctx, s.tenant, s.sessionID, s.userID, s.agent,
+			s.startMs, s.endMs, s.turns, s.traces, s.errors, s.inTok, s.outTok, s.cost, now); err != nil {
+			return fmt.Errorf("upsert session %s: %w", s.sessionID, err)
+		}
+	}
+	return tx.Commit()
+}
+
+func keys(m map[string]struct{}) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
+}
+
+func attrString(attrs map[string]any, k string) string {
+	if attrs == nil {
+		return ""
+	}
+	if v, ok := attrs[k]; ok {
+		if s, ok := v.(string); ok {
+			return s
+		}
+	}
+	return ""
+}
+
+// ---------------------------------------------------------------------------
+// Query path
+// ---------------------------------------------------------------------------
+
+func whereSpans(f store.Filter) (string, []any) {
+	var c []string
+	var a []any
+	add := func(expr string, v any) { c = append(c, expr); a = append(a, v) }
+	c = append(c, "start_ms >= ? AND start_ms <= ?")
+	a = append(a, f.FromMs, f.ToMs)
+	if f.Tenant != "" {
+		add("tenant = ?", f.Tenant)
+	}
+	if f.Env != "" {
+		add("env = ?", f.Env)
+	}
+	if f.Team != "" {
+		add("team = ?", f.Team)
+	}
+	if f.Service != "" {
+		add("service = ?", f.Service)
+	}
+	if f.Agent != "" {
+		add("agent = ?", f.Agent)
+	}
+	if f.Kind != "" {
+		add("kind = ?", f.Kind)
+	}
+	if f.Model != "" {
+		add("model = ?", f.Model)
+	}
+	if f.Tool != "" {
+		add("tool_name = ?", f.Tool)
+	}
+	if f.Status != "" {
+		add("status = ?", f.Status)
+	}
+	if f.UserID != "" {
+		add("user_id = ?", f.UserID)
+	}
+	if f.Session != "" {
+		add("session_id = ?", f.Session)
+	}
+	if f.TraceID != "" {
+		add("trace_id = ?", f.TraceID)
+	}
+	if len(f.TraceIDs) > 0 {
+		c = append(c, "trace_id IN ("+placeholders(len(f.TraceIDs))+")")
+		a = append(a, toAny(f.TraceIDs)...)
+	}
+	if f.SpanID != "" {
+		add("span_id = ?", f.SpanID)
+	}
+	if f.Text != "" {
+		c = append(c, "(lower(name) LIKE ? OR lower(input_preview) LIKE ? OR lower(output_preview) LIKE ? OR lower(error_msg) LIKE ?)")
+		t := "%" + strings.ToLower(f.Text) + "%"
+		a = append(a, t, t, t, t)
+	}
+	for _, ex := range f.ExcludeText {
+		c = append(c, "(lower(name) NOT LIKE ? AND lower(input_preview) NOT LIKE ? AND lower(output_preview) NOT LIKE ?)")
+		t := "%" + strings.ToLower(ex) + "%"
+		a = append(a, t, t, t)
+	}
+	if f.MinDurationMs > 0 {
+		add("duration_ms >= ?", f.MinDurationMs)
+	}
+	if f.MaxDurationMs > 0 {
+		add("duration_ms <= ?", f.MaxDurationMs)
+	}
+	if f.MinCost > 0 {
+		add("cost_usd >= ?", f.MinCost)
+	}
+	if f.MinTokens > 0 {
+		add("(input_tokens+output_tokens) >= ?", f.MinTokens)
+	}
+	if f.Expr != nil {
+		sql, eargs := renderExpr(f.Expr)
+		c = append(c, "("+sql+")")
+		a = append(a, eargs...)
+	}
+	for field, vals := range f.In {
+		col, ok := spanLeafCols[field]
+		if !ok || len(vals) == 0 {
+			continue
+		}
+		ph := make([]string, len(vals))
+		for i, v := range vals {
+			ph[i] = "?"
+			a = append(a, strings.ToLower(v))
+		}
+		c = append(c, "lower("+col+") IN ("+strings.Join(ph, ",")+")")
+	}
+	c, a = applyExclude(c, a, f, spanExcludeCols)
+	return strings.Join(c, " AND "), a
+}
+
+// spanExcludeCols whitelists columns usable with `-field:value`.
+var spanExcludeCols = map[string]string{
+	"status": "status", "service": "service", "agent": "agent", "kind": "kind",
+	"model": "model", "tool": "tool_name", "env": "env", "tenant": "tenant",
+	"user": "user_id", "prompt": "prompt_name", "provider": "gen_ai_system",
+	"finish_reason": "finish_reason",
+}
+
+var traceExcludeCols = map[string]string{
+	"status": "status", "service": "service", "agent": "agent", "env": "env",
+	"tenant": "tenant", "user": "user_id",
+}
+
+// applyExclude appends `col NOT IN (?,…)` clauses for negated fields.
+func applyExclude(c []string, a []any, f store.Filter, allowed map[string]string) ([]string, []any) {
+	for field, vals := range f.Exclude {
+		col, ok := allowed[field]
+		if !ok || len(vals) == 0 {
+			continue
+		}
+		ph := make([]string, len(vals))
+		for i, v := range vals {
+			ph[i] = "?"
+			a = append(a, v)
+		}
+		// COALESCE: a NULL/empty column must satisfy "not in" (a bare NOT IN
+		// evaluates to NULL and silently drops those rows, breaking the
+		// partition arithmetic: status:error + -status:error != total).
+		c = append(c, "COALESCE("+col+",'') NOT IN ("+strings.Join(ph, ",")+")")
+	}
+	return c, a
+}
+
+func whereTraces(f store.Filter) (string, []any) {
+	var c []string
+	var a []any
+	add := func(expr string, v any) { c = append(c, expr); a = append(a, v) }
+	c = append(c, "start_ms >= ? AND start_ms <= ?")
+	a = append(a, f.FromMs, f.ToMs)
+	if f.Tenant != "" {
+		add("tenant = ?", f.Tenant)
+	}
+	if f.Env != "" {
+		add("env = ?", f.Env)
+	}
+	if f.Team != "" {
+		add("team = ?", f.Team)
+	}
+	if f.Service != "" {
+		add("service = ?", f.Service)
+	}
+	if f.Agent != "" {
+		add("agent = ?", f.Agent)
+	}
+	if f.Status != "" {
+		add("status = ?", f.Status)
+	}
+	if f.UserID != "" {
+		add("user_id = ?", f.UserID)
+	}
+	if f.Session != "" {
+		add("session_id = ?", f.Session)
+	}
+	if f.TraceID != "" {
+		add("trace_id = ?", f.TraceID)
+	}
+	if len(f.TraceIDs) > 0 {
+		c = append(c, "trace_id IN ("+placeholders(len(f.TraceIDs))+")")
+		a = append(a, toAny(f.TraceIDs)...)
+	}
+	if f.Model != "" {
+		add("instr(models, ?) > 0", f.Model)
+	}
+	if f.MinDurationMs > 0 {
+		add("duration_ms >= ?", f.MinDurationMs)
+	}
+	if f.MaxDurationMs > 0 {
+		add("duration_ms <= ?", f.MaxDurationMs)
+	}
+	if f.MinCost > 0 {
+		add("cost_usd >= ?", f.MinCost)
+	}
+	if f.MinTokens > 0 {
+		add("(input_tokens+output_tokens) >= ?", f.MinTokens)
+	}
+	if f.Text != "" {
+		add("lower(name) LIKE ?", "%"+strings.ToLower(f.Text)+"%")
+	}
+	for _, ex := range f.ExcludeText {
+		add("lower(name) NOT LIKE ?", "%"+strings.ToLower(ex)+"%")
+	}
+	if f.Expr != nil {
+		sql, eargs := renderTraceExpr(f.Expr)
+		c = append(c, "("+sql+")")
+		a = append(a, eargs...)
+	}
+	for field, vals := range f.In {
+		col, ok := traceLeafCols[field]
+		if !ok || len(vals) == 0 {
+			continue
+		}
+		ph := make([]string, 0, len(vals))
+		for _, v := range vals {
+			if field == "model" {
+				ph = append(ph, "lower(models) LIKE ?")
+				a = append(a, "%"+strings.ToLower(v)+"%")
+			} else {
+				ph = append(ph, "lower("+col+") = ?")
+				a = append(a, strings.ToLower(v))
+			}
+		}
+		c = append(c, "("+strings.Join(ph, " OR ")+")")
+	}
+	c, a = applyExclude(c, a, f, traceExcludeCols)
+	return strings.Join(c, " AND "), a
+}
+
+func (d *DB) ListTraces(ctx context.Context, f store.Filter) ([]model.TraceSummary, int64, error) {
+	f.Normalize()
+	w, args := whereTraces(f)
+	var total int64
+	if err := d.r.QueryRowContext(ctx, "SELECT COUNT(*) FROM traces WHERE "+w, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	dir := "DESC"
+	if !f.Desc && f.OrderBy == "start_ms" {
+		dir = "ASC"
+	}
+	q := fmt.Sprintf(`SELECT tenant, env, trace_id, service, agent, name, session_id, user_id,
+		start_ms, end_ms, duration_ms, span_count, error_count, input_tokens, output_tokens,
+		cost_usd, status, models, tools FROM traces WHERE %s ORDER BY %s %s LIMIT ? OFFSET ?`,
+		w, f.OrderBy, dir)
+	rows, err := d.r.QueryContext(ctx, q, append(args, f.Limit, f.Offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	out := make([]model.TraceSummary, 0, f.Limit)
+	for rows.Next() {
+		var t model.TraceSummary
+		var models, tools string
+		if err := rows.Scan(&t.Tenant, &t.Env, &t.TraceID, &t.Service, &t.Agent, &t.Name,
+			&t.SessionID, &t.UserID, &t.StartMs, &t.EndMs, &t.DurationMs, &t.SpanCount,
+			&t.ErrorCount, &t.InputTokens, &t.OutputTokens, &t.CostUSD, &t.Status,
+			&models, &tools); err != nil {
+			return nil, 0, err
+		}
+		t.Models = splitNonEmpty(models)
+		t.Tools = splitNonEmpty(tools)
+		out = append(out, t)
+	}
+	return out, total, rows.Err()
+}
+
+func splitNonEmpty(s string) []string {
+	if s == "" {
+		return nil
+	}
+	return strings.Split(s, ",")
+}
+
+func (d *DB) GetTrace(ctx context.Context, tenant, traceID string) (*model.TraceDetail, error) {
+	f := store.Filter{Tenant: tenant, TraceID: traceID, FromMs: 0, ToMs: time.Now().UnixMilli() + 86400_000}
+	spans, _, err := d.ListSpans(ctx, f)
+	if err != nil {
+		return nil, err
+	}
+	if len(spans) == 0 {
+		return nil, store.ErrNotFound
+	}
+	det := &model.TraceDetail{Spans: spans}
+	sum := model.TraceSummary{TraceID: traceID, Tenant: tenant, Status: model.StatusOK}
+	models := map[string]struct{}{}
+	tools := map[string]struct{}{}
+	for _, s := range spans {
+		if sum.StartMs == 0 || s.StartMs < sum.StartMs {
+			sum.StartMs = s.StartMs
+		}
+		if s.EndMs > sum.EndMs {
+			sum.EndMs = s.EndMs
+		}
+		sum.SpanCount++
+		if s.Status == model.StatusError {
+			sum.ErrorCount++
+		}
+		sum.InputTokens += s.InputTokens
+		sum.OutputTokens += s.OutputTokens
+		sum.CostUSD += s.CostUSD
+		if s.IsRoot() {
+			sum.Service, sum.Agent, sum.Name = s.Service, s.Agent, s.Name
+			sum.SessionID, sum.UserID, sum.Env = s.SessionID, s.UserID, s.Env
+		}
+		if s.Model != "" {
+			models[s.Model] = struct{}{}
+		}
+		if s.ToolName != "" {
+			tools[s.ToolName] = struct{}{}
+		}
+	}
+	sum.DurationMs = sum.EndMs - sum.StartMs
+	if sum.ErrorCount > 0 {
+		sum.Status = model.StatusError
+	}
+	sum.Models = keys(models)
+	sum.Tools = keys(tools)
+	det.Summary = sum
+	det.SelfTimeMs, det.CriticalPathMs, det.Bottleneck = model.ComputeTraceDetail(spans)
+	return det, nil
+}
+
+
+// coveredByChildren returns how much of the span's [start,end] window is
+// covered by its children (union of intervals, clipped).
+func coveredByChildren(parent *model.Span, iv [][2]int64) int64 {
+	if len(iv) == 0 {
+		return 0
+	}
+	clipped := make([][2]int64, 0, len(iv))
+	for _, x := range iv {
+		lo, hi := x[0], x[1]
+		if lo < parent.StartMs {
+			lo = parent.StartMs
+		}
+		if hi > parent.EndMs {
+			hi = parent.EndMs
+		}
+		if hi > lo {
+			clipped = append(clipped, [2]int64{lo, hi})
+		}
+	}
+	sort.Slice(clipped, func(i, j int) bool { return clipped[i][0] < clipped[j][0] })
+	var covered int64
+	curLo, curHi := clipped[0][0], clipped[0][1]
+	for _, x := range clipped[1:] {
+		if x[0] <= curHi {
+			if x[1] > curHi {
+				curHi = x[1]
+			}
+			continue
+		}
+		covered += curHi - curLo
+		curLo, curHi = x[0], x[1]
+	}
+	covered += curHi - curLo
+	return covered
+}
+
+// criticalPath returns the longest root-to-leaf chain measured in self time,
+// plus the span that contributes the most self time (the bottleneck).
+func criticalPath(spans []*model.Span, self map[string]int64) (int64, string) {
+	byID := make(map[string]*model.Span, len(spans))
+	for _, s := range spans {
+		byID[s.SpanID] = s
+	}
+	memo := map[string]int64{}
+	var walk func(id string) int64
+	walk = func(id string) int64 {
+		if v, ok := memo[id]; ok {
+			return v
+		}
+		s := byID[id]
+		if s == nil {
+			return 0
+		}
+		best := int64(0)
+		for _, c := range spans {
+			if c.ParentID == id {
+				if v := walk(c.SpanID); v > best {
+					best = v
+				}
+			}
+		}
+		memo[id] = self[id] + best
+		return memo[id]
+	}
+	var total int64
+	var bottleneck string
+	var maxSelf int64
+	for _, s := range spans {
+		if s.ParentID == "" || byID[s.ParentID] == nil {
+			if v := walk(s.SpanID); v > total {
+				total = v
+			}
+		}
+		if self[s.SpanID] > maxSelf {
+			maxSelf = self[s.SpanID]
+			bottleneck = s.SpanID
+		}
+	}
+	return total, bottleneck
+}
+
+func (d *DB) ListSpans(ctx context.Context, f store.Filter) ([]*model.Span, int64, error) {
+	if f.Limit <= 0 || f.Limit > 5000 {
+		f.Limit = 500
+	}
+	w, args := whereSpans(f)
+	var total int64
+	if err := d.r.QueryRowContext(ctx, "SELECT COUNT(*) FROM spans WHERE "+w, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	dir := "ASC"
+	if f.Desc {
+		dir = "DESC"
+	}
+	q := `SELECT tenant, env, trace_id, span_id, parent_id, session_id, user_id, service, agent,
+		name, kind, start_ms, end_ms, duration_ms, status, error_type, error_msg, gen_ai_system,
+		model, input_tokens, output_tokens, cost_usd, finish_reason, tool_name, prompt_name,
+		prompt_version, retry_count, cache_hit, attrs, input_preview, output_preview, events
+		FROM spans WHERE ` + w + ` ORDER BY start_ms ` + dir + ` LIMIT ? OFFSET ?`
+	rows, err := d.r.QueryContext(ctx, q, append(args, f.Limit, f.Offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	var out []*model.Span
+	for rows.Next() {
+		s := &model.Span{}
+		var attrs, events string
+		var cacheHit int
+		if err := rows.Scan(&s.Tenant, &s.Env, &s.TraceID, &s.SpanID, &s.ParentID, &s.SessionID,
+			&s.UserID, &s.Service, &s.Agent, &s.Name, &s.Kind, &s.StartMs, &s.EndMs,
+			&s.DurationMs, &s.Status, &s.ErrorType, &s.ErrorMsg, &s.GenAISystem, &s.Model,
+			&s.InputTokens, &s.OutputTokens, &s.CostUSD, &s.FinishReason, &s.ToolName,
+			&s.PromptName, &s.PromptVersion, &s.RetryCount, &cacheHit, &attrs,
+			&s.InputPreview, &s.OutputPreview, &events); err != nil {
+			return nil, 0, err
+		}
+		s.CacheHit = cacheHit == 1
+		_ = json.Unmarshal([]byte(attrs), &s.Attrs)
+		_ = json.Unmarshal([]byte(events), &s.Events)
+		out = append(out, s)
+	}
+	return out, total, rows.Err()
+}
+
+func (d *DB) overviewRaw(ctx context.Context, f store.Filter) (*model.Overview, error) {
+	w, args := whereTraces(f)
+	o := &model.Overview{FromMs: f.FromMs, ToMs: f.ToMs}
+	var errCount, inTok, outTok int64
+	err := d.r.QueryRowContext(ctx, `SELECT COUNT(*),
+		COALESCE(SUM(CASE WHEN error_count>0 THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(input_tokens),0), COALESCE(SUM(output_tokens),0),
+		COALESCE(SUM(cost_usd),0), COALESCE(SUM(span_count),0)
+		FROM traces WHERE `+w, args...).Scan(&o.Traces, &errCount, &inTok, &outTok, &o.CostUSD, &o.Spans)
+	o.Tokens = inTok + outTok
+	if err != nil {
+		return nil, err
+	}
+	o.Errors = errCount
+	if o.Traces > 0 {
+		o.ErrorRate = float64(o.Errors) / float64(o.Traces) * 100
+		o.SuccessRate = 100 - o.ErrorRate
+		o.AvgCost = o.CostUSD / float64(o.Traces)
+	}
+	histW, histArgs := whereTraces(f)
+	histSQL := fmt.Sprintf(`SELECT %s FROM traces WHERE %s`, histSelect(""), histW)
+	counts := make([]int64, 16)
+	dest := make([]any, 0, 16)
+	for i := range counts {
+		dest = append(dest, &counts[i])
+	}
+	if err := d.r.QueryRowContext(ctx, histSQL, histArgs...).Scan(dest...); err == nil {
+		o.P50 = pctFromHist(counts, 0.50)
+		o.P95 = pctFromHist(counts, 0.95)
+		o.P99 = pctFromHist(counts, 0.99)
+	}
+
+	// Session aggregates come from the (small) sessions table — never from a
+	// DISTINCT over raw spans, which is what made the fallback pathological.
+	sessWhere := "end_ms>=? AND start_ms<=?"
+	sessArgs := []any{f.FromMs, f.ToMs}
+	if f.Tenant != "" {
+		sessWhere += " AND tenant=?"
+		sessArgs = append(sessArgs, f.Tenant)
+	}
+	_ = d.r.QueryRowContext(ctx,
+		"SELECT COUNT(*), COALESCE(AVG(turns),0) FROM sessions WHERE "+sessWhere,
+		sessArgs...).Scan(&o.Sessions, &o.AvgTurns)
+
+	ws, argsS := whereSpans(f)
+	var toolOK, toolAll int64
+	_ = d.r.QueryRowContext(ctx, `SELECT
+		COALESCE(SUM(CASE WHEN status='ok' THEN 1 ELSE 0 END),0), COUNT(*)
+		FROM spans WHERE kind='tool' AND `+ws, argsS...).Scan(&toolOK, &toolAll)
+	if toolAll > 0 {
+		o.ToolSuccessRate = float64(toolOK) / float64(toolAll) * 100
+	}
+	return o, nil
+}
+
+func (d *DB) percentiles(ctx context.Context, w string, args []any) (float64, float64, float64, error) {
+	q := `WITH x AS (
+		SELECT duration_ms AS v, ROW_NUMBER() OVER (ORDER BY duration_ms) rn, COUNT(*) OVER () n
+		FROM traces WHERE ` + w + `
+	) SELECT COALESCE(MAX(CASE WHEN rn <= n*0.50 THEN v END),0),
+	         COALESCE(MAX(CASE WHEN rn <= n*0.95 THEN v END),0),
+	         COALESCE(MAX(CASE WHEN rn <= n*0.99 THEN v END),0) FROM x`
+	var p50, p95, p99 float64
+	err := d.r.QueryRowContext(ctx, q, args...).Scan(&p50, &p95, &p99)
+	return p50, p95, p99, err
+}
+
+func (d *DB) seriesRaw(ctx context.Context, f store.Filter, stepMs int64) ([]model.TimePoint, error) {
+	if stepMs <= 0 {
+		stepMs = 60_000
+	}
+	w, args := whereSpans(f)
+	q := fmt.Sprintf(`SELECT (start_ms/?)*? AS b, COUNT(*),
+		COALESCE(SUM(CASE WHEN status='error' THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(input_tokens+output_tokens),0),
+		COALESCE(SUM(cost_usd),0), %s
+		FROM spans WHERE %s GROUP BY b ORDER BY b`, histSelect(""), w)
+	a := []any{stepMs, stepMs}
+	a = append(a, args...)
+	rows, err := d.r.QueryContext(ctx, q, a...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []model.TimePoint
+	for rows.Next() {
+		var p model.TimePoint
+		counts := make([]int64, 16)
+		dest := []any{&p.TsMs, &p.Count, &p.Errors, &p.Tokens, &p.CostUSD}
+		for i := range counts {
+			dest = append(dest, &counts[i])
+		}
+		if err := rows.Scan(dest...); err != nil {
+			return nil, err
+		}
+		p.P50 = pctFromHist(counts, 0.50)
+		p.P95 = pctFromHist(counts, 0.95)
+		p.P99 = pctFromHist(counts, 0.99)
+		out = append(out, p)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].TsMs < out[j].TsMs })
+	return out, rows.Err()
+}
+
+func (d *DB) breakdownRaw(ctx context.Context, f store.Filter, field string) ([]model.BreakdownRow, error) {
+	col, ok := store.BreakdownFields[field]
+	if !ok {
+		return nil, fmt.Errorf("unsupported breakdown field %q", field)
+	}
+	w, args := whereSpans(f)
+	// Single pass with a 16-bucket histogram: no sort, no window functions, so
+	// this stays fast (and memory-flat) even over hundreds of thousands of rows.
+	q := fmt.Sprintf(`SELECT COALESCE(NULLIF(%s,''),'(unknown)') k, COUNT(*),
+		COALESCE(SUM(CASE WHEN status='error' THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(duration_ms),0),
+		COALESCE(SUM(input_tokens+output_tokens),0),
+		COALESCE(SUM(cost_usd),0), %s
+		FROM spans WHERE %s GROUP BY k ORDER BY 2 DESC LIMIT 50`, col, histSelect(""), w)
+	rows, err := d.r.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []model.BreakdownRow
+	var total int64
+	for rows.Next() {
+		var r model.BreakdownRow
+		var sumDur int64
+		counts := make([]int64, 16)
+		dest := []any{&r.Key, &r.Count, &r.Errors, &sumDur, &r.Tokens, &r.CostUSD}
+		for i := range counts {
+			dest = append(dest, &counts[i])
+		}
+		if err := rows.Scan(dest...); err != nil {
+			return nil, err
+		}
+		if r.Count > 0 {
+			r.AvgMs = float64(sumDur) / float64(r.Count)
+		}
+		r.P95 = pctFromHist(counts, 0.95)
+		total += r.Count
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		if total > 0 {
+			out[i].Share = float64(out[i].Count) / float64(total) * 100
+		}
+	}
+	return out, nil
+}
+
+func (d *DB) facetsRaw(ctx context.Context, f store.Filter) ([]store.Facet, error) {
+	fields := []struct{ name, col string }{
+		{"status", "status"}, {"kind", "kind"}, {"model", "model"},
+		{"tool", "tool_name"}, {"service", "service"}, {"env", "env"},
+		{"agent", "agent"}, {"provider", "gen_ai_system"},
+	}
+	var out []store.Facet
+	for _, fld := range fields {
+		q := fmt.Sprintf(`SELECT COALESCE(NULLIF(%s,''),'(none)') v, COUNT(*) c,
+			COALESCE(SUM(CASE WHEN status='error' THEN 1 ELSE 0 END),0) e
+			FROM spans WHERE %s GROUP BY v ORDER BY c DESC LIMIT 12`, fld.col, mustWhere(f))
+		rows, err := d.r.QueryContext(ctx, q, mustArgs(f)...)
+		if err != nil {
+			return nil, err
+		}
+		facet := store.Facet{Field: fld.name}
+		for rows.Next() {
+			var it store.FacetItem
+			if err := rows.Scan(&it.Value, &it.Count, &it.Errors); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			facet.Items = append(facet.Items, it)
+		}
+		rows.Close()
+		if len(facet.Items) > 0 {
+			out = append(out, facet)
+		}
+	}
+	markOutliers(out)
+	return out, nil
+}
+
+func mustWhere(f store.Filter) string  { w, _ := whereSpans(f); return w }
+func mustArgs(f store.Filter) []any    { _, a := whereSpans(f); return a }
+
+func (d *DB) ListSessions(ctx context.Context, f store.Filter) ([]model.Session, int64, error) {
+	f.Normalize()
+	var c []string
+	var a []any
+	c = append(c, "start_ms >= ? AND start_ms <= ?")
+	a = append(a, f.FromMs, f.ToMs)
+	if f.Tenant != "" {
+		c = append(c, "tenant = ?")
+		a = append(a, f.Tenant)
+	}
+	if f.UserID != "" {
+		c = append(c, "user_id = ?")
+		a = append(a, f.UserID)
+	}
+	if f.Agent != "" {
+		c = append(c, "agent = ?")
+		a = append(a, f.Agent)
+	}
+	w := strings.Join(c, " AND ")
+	var total int64
+	if err := d.r.QueryRowContext(ctx, "SELECT COUNT(*) FROM sessions WHERE "+w, a...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := d.r.QueryContext(ctx, `SELECT tenant, session_id, user_id, agent, start_ms, end_ms,
+		turns, traces, error_count, input_tokens, output_tokens, cost_usd, satisfaction
+		FROM sessions WHERE `+w+` ORDER BY start_ms DESC LIMIT ? OFFSET ?`, append(a, f.Limit, f.Offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	var out []model.Session
+	for rows.Next() {
+		var s model.Session
+		if err := rows.Scan(&s.Tenant, &s.SessionID, &s.UserID, &s.Agent, &s.StartMs, &s.EndMs,
+			&s.Turns, &s.Traces, &s.ErrorCount, &s.InputTokens, &s.OutputTokens, &s.CostUSD,
+			&s.Satisfaction); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, s)
+	}
+	return out, total, rows.Err()
+}
+
+func (d *DB) SessionTraces(ctx context.Context, tenant, sessionID string, f store.Filter) ([]model.TraceSummary, error) {
+	f.Tenant, f.Session = tenant, sessionID
+	f.OrderBy, f.Desc = "start_ms", false
+	t, _, err := d.ListTraces(ctx, f)
+	return t, err
+}
+
+// TableStats reports per-table row counts and sizes. Counting 1M+ rows costs
+// seconds, so the snapshot is persisted and refreshed in the background: the
+// storage page must never block on it.
+func (d *DB) TableStats(ctx context.Context) ([]store.TableStat, error) {
+	d.tsMu.Lock()
+	if d.tsCache != nil {
+		out := d.tsCache
+		stale := time.Since(d.tsAt) > 2*time.Minute
+		d.tsMu.Unlock()
+		if stale {
+			go func() { _, _ = d.refreshTableStats(context.Background()) }()
+		}
+		return out, nil
+	}
+	d.tsMu.Unlock()
+	return d.refreshTableStats(ctx)
+}
+
+// cachedTableBytes returns per-table on-disk bytes (data + indexes), or nil
+// when the cache is cold/stale.
+func (d *DB) cachedTableBytes() map[string]int64 {
+	d.tbMu.Lock()
+	defer d.tbMu.Unlock()
+	if d.tbCache == nil || time.Since(d.tbAt) > 30*time.Minute {
+		// Cold cache after a restart: reuse the last persisted scan.
+		var raw string
+		if err := d.r.QueryRow("SELECT v FROM meta WHERE k='table_bytes'").Scan(&raw); err == nil {
+			var m map[string]int64
+			if json.Unmarshal([]byte(raw), &m) == nil && len(m) > 0 {
+				d.tbCache, d.tbAt = m, time.Now()
+				return m
+			}
+		}
+		return nil
+	}
+	return d.tbCache
+}
+
+// refreshTableBytes attributes every dbstat page to its owning table.
+func (d *DB) refreshTableBytes(ctx context.Context) (map[string]int64, error) {
+	owner := map[string]string{} // object name (table or index) -> table
+	if rows, err := d.r.QueryContext(ctx, "SELECT name, tbl_name FROM sqlite_master WHERE type IN ('table','index')"); err == nil {
+		for rows.Next() {
+			var n, t string
+			if rows.Scan(&n, &t) == nil {
+				owner[n] = t
+			}
+		}
+		rows.Close()
+	}
+	per := map[string]int64{}
+	rows, err := d.r.QueryContext(ctx, "SELECT name, SUM(pgsize) FROM dbstat GROUP BY name")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var n string
+		var b int64
+		if rows.Scan(&n, &b) != nil {
+			continue
+		}
+		t, ok := owner[n]
+		if !ok {
+			t = n
+		}
+		per[t] += b
+	}
+	d.tbMu.Lock()
+	d.tbCache, d.tbAt = per, time.Now()
+	d.tbMu.Unlock()
+	if b, err := json.Marshal(per); err == nil {
+		_, _ = d.w.ExecContext(ctx,
+			"INSERT INTO meta(k,v) VALUES('table_bytes',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", string(b))
+	}
+	return per, rows.Err()
+}
+
+func (d *DB) refreshTableStats(ctx context.Context) ([]store.TableStat, error) {
+	// Enumerate the real schema instead of a hardcoded list (rollup / alert /
+	// ai tables were missing), and attribute index pages to their table via
+	// dbstat.tbl_name — the old code split the file size evenly across six
+	// tables, so every table claimed 173 MB.
+	rows, err := d.r.QueryContext(ctx, "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for rows.Next() {
+		var n string
+		if rows.Scan(&n) == nil {
+			names = append(names, n)
+		}
+	}
+	rows.Close()
+
+	// dbstat has no tbl_name column in this driver build, and a full scan of a
+	// 600 MB file takes ~16 s — so map index→table ourselves and cache the
+	// result for 10 minutes, refreshing in the background.
+	bytesByTable := d.cachedTableBytes()
+	if bytesByTable == nil {
+		go func() { _, _ = d.refreshTableBytes(context.Background()) }()
+	}
+
+	timeCols := []string{"start_ms", "bucket_ms", "ts_ms", "at_ms", "created_ms", "time_ms", "started_ms", "first_ms", "last_seen_ms"}
+	var out []store.TableStat
+	for _, t := range names {
+		st := store.TableStat{Name: t, Bytes: bytesByTable[t]}
+		if err := d.r.QueryRowContext(ctx, "SELECT COUNT(*) FROM \""+t+"\"").Scan(&st.Rows); err != nil {
+			continue
+		}
+		for _, col := range timeCols {
+			var min, max int64
+			q := "SELECT COALESCE(MIN(\"" + col + "\"),0), COALESCE(MAX(\"" + col + "\"),0) FROM \"" + t + "\""
+			if err := d.r.QueryRowContext(ctx, q).Scan(&min, &max); err == nil && max > 0 {
+				st.OldestMs, st.NewestMs = min, max
+				break
+			}
+		}
+		out = append(out, st)
+	}
+	d.tsMu.Lock()
+	d.tsCache, d.tsAt = out, time.Now()
+	d.tsMu.Unlock()
+	if b, err := json.Marshal(out); err == nil {
+		_, _ = d.w.ExecContext(ctx,
+			"INSERT INTO meta(k,v) VALUES('table_stats',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", string(b))
+	}
+	return out, nil
+}
+
+// loadTableStatsSnapshot restores the persisted snapshot so the first request
+// after a restart is instant.
+func (d *DB) loadTableStatsSnapshot(ctx context.Context) {
+	var v string
+	if err := d.r.QueryRowContext(ctx, "SELECT v FROM meta WHERE k='table_stats'").Scan(&v); err != nil || v == "" {
+		return
+	}
+	var out []store.TableStat
+	if err := json.Unmarshal([]byte(v), &out); err != nil || len(out) == 0 {
+		return
+	}
+	d.tsMu.Lock()
+	d.tsCache, d.tsAt = out, time.Now().Add(-3*time.Minute) // mark stale → refresh soon
+	d.tsMu.Unlock()
+}
+
+func (d *DB) Problems(ctx context.Context, f store.Filter) ([]Problem, error) {
+	var c []string
+	var a []any
+	if f.Tenant != "" {
+		c = append(c, "tenant = ?")
+		a = append(a, f.Tenant)
+	}
+	if f.Status != "" {
+		c = append(c, "status = ?")
+		a = append(a, f.Status)
+	}
+	w := "1=1"
+	if len(c) > 0 {
+		w = strings.Join(c, " AND ")
+	}
+	rows, err := d.r.QueryContext(ctx, `SELECT id, tenant, service, title, severity, status,
+		root_cause, impact, evidence, suggestion, first_ms, last_ms, count, cost_impact, assignee,
+		category, root_entity, impacted, events, duration_ms, closed_ms, frequent
+		FROM problems WHERE `+w+` ORDER BY last_ms DESC LIMIT 200`, a...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Problem
+	for rows.Next() {
+		var p Problem
+		if err := rows.Scan(&p.ID, &p.Tenant, &p.Service, &p.Title, &p.Severity, &p.Status,
+			&p.RootCause, &p.Impact, &p.Evidence, &p.Suggestion, &p.FirstMs, &p.LastMs,
+			&p.Count, &p.CostImpact, &p.Assignee,
+			&p.Category, &p.RootEntity, &p.Impacted, &p.Events, &p.DurationMs, &p.ClosedMs, &p.Frequent); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+type Problem = store.Problem
+
+// SetProblemStatus transitions a problem and closes it out with a timestamp.
+func (d *DB) SetProblemStatus(ctx context.Context, id, status string, atMs int64) error {
+	if status == "closed" {
+		_, err := d.w.ExecContext(ctx, `UPDATE problems SET status='closed', closed_ms=?,
+			duration_ms=MAX(0, ?-first_ms) WHERE id=?`, atMs, atMs, id)
+		return err
+	}
+	_, err := d.w.ExecContext(ctx, `UPDATE problems SET status=? WHERE id=?`, status, id)
+	return err
+}
+
+// AppendProblemEvent pushes one event onto the problem timeline.
+func (d *DB) AppendProblemEvent(ctx context.Context, id string, ev store.ProblemEvent) error {
+	b, err := json.Marshal(ev)
+	if err != nil {
+		return err
+	}
+	_, err = d.w.ExecContext(ctx,
+		`UPDATE problems SET events=json_insert(events,'$[#]',json(?)) WHERE id=?`, string(b), id)
+	return err
+}
+
+// CloseStaleProblems closes problems that stopped being detected: without this
+// the board fills with issues that were fixed hours ago.
+func (d *DB) CloseStaleProblems(ctx context.Context, olderThanMs int64) (int64, error) {
+	now := time.Now().UnixMilli()
+	res, err := d.w.ExecContext(ctx,
+		`UPDATE problems SET status='closed', closed_ms=?,
+		 duration_ms=MAX(0, last_ms-first_ms),
+		 events=json_insert(events, '$[#]', json_object('ts_ms', ?, 'kind', 'recovery',
+		   'message', '自动关闭：恢复或不再检测到'))
+		 WHERE status='open' AND last_ms < ?`, now, now, olderThanMs)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}
+
+func (d *DB) UpsertProblem(ctx context.Context, p *store.Problem) error {
+	// Keep the original open/last-seen bookkeeping: an update must not move
+	// first_ms forward (that would reset "duration"), and a closed problem must
+	// reopen only when the detector sees it again.
+	_, err := d.w.ExecContext(ctx, `INSERT INTO problems
+		(id, tenant, service, title, severity, status, root_cause, impact, evidence, suggestion,
+		 first_ms, last_ms, count, cost_impact, assignee,
+		 category, root_entity, impacted, events, duration_ms, closed_ms, frequent)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		ON CONFLICT(id) DO UPDATE SET
+		 status='open',
+		 closed_ms=0,
+		 last_ms=MAX(problems.last_ms, excluded.last_ms),
+		 count=excluded.count,
+		 cost_impact=problems.cost_impact+excluded.cost_impact,
+		 severity=excluded.severity,
+		 title=excluded.title,
+		 service=excluded.service,
+		 root_cause=excluded.root_cause,
+		 impact=excluded.impact,
+		 evidence=excluded.evidence,
+		 suggestion=excluded.suggestion,
+		 category=excluded.category,
+		 root_entity=excluded.root_entity,
+		 impacted=excluded.impacted,
+		 -- Keep the timeline history: reopening appends an "open", a long-running
+		 -- problem appends an hourly "update"; never overwrite (it used to reset
+		 -- the whole timeline on every scan).
+		 events=CASE
+		   WHEN problems.status='closed' THEN json_insert(problems.events,'$[#]',
+		     json_object('ts_ms',excluded.last_ms,'kind','open','message',excluded.title))
+		   WHEN excluded.last_ms-problems.last_ms > 3600000 THEN json_insert(problems.events,'$[#]',
+		     json_object('ts_ms',excluded.last_ms,'kind','update','message',excluded.title))
+		   ELSE problems.events END,
+		 frequent=CASE
+		   WHEN problems.status='closed' AND problems.closed_ms>0
+		        AND excluded.last_ms-problems.closed_ms < 86400000
+		   THEN problems.frequent+1 ELSE problems.frequent END,
+		 duration_ms=excluded.last_ms-problems.first_ms`,
+		p.ID, p.Tenant, p.Service, p.Title, p.Severity, p.Status, p.RootCause, p.Impact,
+		p.Evidence, p.Suggestion, p.FirstMs, p.LastMs, p.Count, p.CostImpact, p.Assignee,
+		p.Category, p.RootEntity, p.Impacted, p.Events, p.DurationMs, p.ClosedMs, p.Frequent)
+	return err
+}
+
+func (d *DB) AppendAudit(ctx context.Context, e *store.AuditEntry) error {
+	_, err := d.w.ExecContext(ctx, `INSERT INTO audit_log (ts_ms, user, role, action, target, detail, ip)
+		VALUES (?,?,?,?,?,?,?)`, e.TsMs, e.User, e.Role, e.Action, e.Target, e.Detail, e.IP)
+	return err
+}
+
+func (d *DB) AuditLog(ctx context.Context, f store.Filter) ([]store.AuditEntry, error) {
+	f.Normalize()
+	rows, err := d.r.QueryContext(ctx, `SELECT id, ts_ms, user, role, action, target, detail, ip
+		FROM audit_log WHERE ts_ms>=? AND ts_ms<=? ORDER BY ts_ms DESC LIMIT ? OFFSET ?`,
+		f.FromMs, f.ToMs, f.Limit, f.Offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []store.AuditEntry
+	for rows.Next() {
+		var e store.AuditEntry
+		if err := rows.Scan(&e.ID, &e.TsMs, &e.User, &e.Role, &e.Action, &e.Target, &e.Detail, &e.IP); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// ---------------------------------------------------------------------------
+// AI investigations
+// ---------------------------------------------------------------------------
+
+func (d *DB) SaveAIInvestigation(ctx context.Context, inv *store.AIInvestigation) error {
+	_, err := d.w.ExecContext(ctx, `INSERT INTO ai_investigations
+		(id, tenant, kind, target, model, status, verdict, confidence, pack_hash,
+		 input_json, output_json, prompt_tokens, output_tokens, latency_ms, error, created_ms, created_by)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		inv.ID, inv.Tenant, inv.Kind, inv.Target, inv.Model, inv.Status, inv.Verdict,
+		inv.Confidence, inv.PackHash, inv.InputJSON, inv.OutputJSON,
+		inv.PromptTokens, inv.OutputTokens, inv.LatencyMs, inv.Error, inv.CreatedMs, inv.CreatedBy)
+	return err
+}
+
+func (d *DB) GetAIInvestigation(ctx context.Context, id string) (*store.AIInvestigation, error) {
+	row := d.r.QueryRowContext(ctx, `SELECT id, tenant, kind, target, model, status, verdict,
+		confidence, pack_hash, input_json, output_json, prompt_tokens, output_tokens, latency_ms,
+		error, created_ms, created_by FROM ai_investigations WHERE id = ?`, id)
+	var inv store.AIInvestigation
+	if err := row.Scan(&inv.ID, &inv.Tenant, &inv.Kind, &inv.Target, &inv.Model, &inv.Status,
+		&inv.Verdict, &inv.Confidence, &inv.PackHash, &inv.InputJSON, &inv.OutputJSON,
+		&inv.PromptTokens, &inv.OutputTokens, &inv.LatencyMs, &inv.Error, &inv.CreatedMs, &inv.CreatedBy); err != nil {
+		return nil, err
+	}
+	return &inv, nil
+}
+
+func (d *DB) ListAIInvestigations(ctx context.Context, limit int) ([]store.AIInvestigation, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 30
+	}
+	rows, err := d.r.QueryContext(ctx, `SELECT id, tenant, kind, target, model, status, verdict,
+		confidence, created_ms, prompt_tokens, output_tokens, latency_ms, error
+		FROM ai_investigations ORDER BY created_ms DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []store.AIInvestigation
+	for rows.Next() {
+		var inv store.AIInvestigation
+		if err := rows.Scan(&inv.ID, &inv.Tenant, &inv.Kind, &inv.Target, &inv.Model, &inv.Status,
+			&inv.Verdict, &inv.Confidence, &inv.CreatedMs, &inv.PromptTokens, &inv.OutputTokens,
+			&inv.LatencyMs, &inv.Error); err != nil {
+			return nil, err
+		}
+		out = append(out, inv)
+	}
+	return out, rows.Err()
+}

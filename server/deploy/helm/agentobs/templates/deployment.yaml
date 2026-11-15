@@ -1,0 +1,95 @@
+{{- range $c := (include "agentobs.components" . | fromYamlArray) }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "agentobs.fullname" $ }}-{{ $c.name }}
+  labels:
+    {{- include "agentobs.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: {{ $c.name }}
+spec:
+  {{- if not $c.cfg.autoscaling.enabled }}
+  replicas: {{ $c.cfg.replicas }}
+  {{- end }}
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "agentobs.name" $ }}
+      app.kubernetes.io/instance: {{ $.Release.Name }}
+      app.kubernetes.io/component: {{ $c.name }}
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") $ | sha256sum }}
+        {{- with $.Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        app.kubernetes.io/name: {{ include "agentobs.name" $ }}
+        app.kubernetes.io/instance: {{ $.Release.Name }}
+        app.kubernetes.io/component: {{ $c.name }}
+    spec:
+      serviceAccountName: {{ include "agentobs.serviceAccountName" $ }}
+      {{- with $.Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext: {{- toYaml $.Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: agentobs
+          image: {{ include "agentobs.image" $ }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          args: ["--config", "/etc/agentobs/config.yaml"]
+          ports:
+            {{- if eq $c.name "ingest" }}
+            - { name: otlp, containerPort: {{ $c.port }} }
+            - { name: otlp-grpc, containerPort: 4317 }
+            - { name: http, containerPort: 8686 }
+            {{- else if eq $c.name "query" }}
+            - { name: http, containerPort: {{ $c.port }} }
+            {{- end }}
+          env:
+            - name: AGENTOBS_SESSION_SECRET
+              valueFrom: { secretKeyRef: { name: {{ $.Values.auth.existingSecret }}, key: session_secret } }
+            - name: AGENTOBS_LDAP_BIND_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ $.Values.auth.existingSecret }}, key: ldap_bind_password } }
+            - name: AGENTOBS_CH_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ $.Values.clickhouse.existingSecret }}, key: password } }
+            - name: GOMEMLIMIT
+              value: {{ $c.cfg.resources.limits.memory | quote }}
+            - name: GOMAXPROCS
+              value: {{ $c.cfg.resources.limits.cpu | quote }}
+          resources: {{- toYaml $c.cfg.resources | nindent 12 }}
+          securityContext: {{- toYaml $.Values.securityContext | nindent 12 }}
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          volumeMounts:
+            - { name: config, mountPath: /etc/agentobs }
+            - { name: spool, mountPath: /var/spool/agentobs }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: config
+          configMap: { name: {{ include "agentobs.fullname" $ }}-{{ $c.name }} }
+        - name: spool
+          emptyDir:
+            sizeLimit: {{ $.Values.pipeline.spoolSizeLimit }}
+        - name: tmp
+          emptyDir: {}
+      {{- with $.Values.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $.Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $.Values.affinity }}
+      affinity: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $.Values.topologySpreadConstraints }}
+      topologySpreadConstraints: {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

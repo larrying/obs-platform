@@ -1,0 +1,13 @@
+# Build context hygiene: never ship data, binaries or VCS history into the image.
+data/
+bin/
+.git/
+dist/
+backups/
+*.db
+*.db-wal
+*.db-shm
+*.log
+tmp/
+docs/
+examples/

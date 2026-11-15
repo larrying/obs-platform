@@ -1,0 +1,82 @@
+# AgentObs — Docker Compose（镜像直跑，开箱即用）
+#
+# 只用两个已在内部 registry / docker load 好的镜像就能起来，不需要源码、不需要
+# 挂载任何宿主机文件：
+#
+#   docker compose up -d                      # 单容器，SQLite（默认）
+#   docker compose -f docker-compose.yml -f docker-compose.ch.yml up -d   # 双容器，ClickHouse
+#
+# 需要本地从源码构建镜像时，再叠加 build override：
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+#
+# 镜像地址可用环境变量覆盖（内网 registry 直接改 .env，不用改本文件）：
+#   AGENTOBS_IMAGE=registry.intra/obs/agentobs:1.0.0
+#
+# 不提供"接入层/查询层拆分"：那需要 Kafka 总线，代码尚未实现
+# （见 docs/11-deployment.md 第五节），写进 compose 只会得到起不来的容器。
+
+services:
+  agentobs:
+    image: ${AGENTOBS_IMAGE:-agentobs:latest}
+    command: ["--config", "/etc/agentobs/config.yaml"]
+    ports:
+      - "8686:8686"   # UI / REST
+      - "4318:4318"   # OTLP/HTTP（protobuf 或 JSON，gzip）
+      - "4317:4317"   # OTLP/gRPC（Python / Java / .NET 默认）
+    volumes:
+      - agentobs-data:/data
+      # 全部可调项都在这个文件里（采样率、批量、限流、保留期、评估器…）。
+      # 这里只有密钥类变量，留空则完全以 config.yaml 为准。
+      - ./config.yaml:/etc/agentobs/config.yaml:ro
+    environment:
+      # 结构性的两项：存储后端与数据文件位置（CH override 会改前者）
+      AGENTOBS_STORAGE: sqlite
+      AGENTOBS_SQLITE_PATH: /data/agentobs.db
+      AGENTOBS_AUTH_MODE: ${AGENTOBS_AUTH_MODE:-}
+      # apikey / ldap 模式需要的密钥
+      AGENTOBS_BOOTSTRAP_ADMIN_TOKEN: ${AGENTOBS_BOOTSTRAP_ADMIN_TOKEN:-}
+      AGENTOBS_SESSION_SECRET: ${AGENTOBS_SESSION_SECRET:-}
+      AGENTOBS_LDAP_URL: ${AGENTOBS_LDAP_URL:-}
+      AGENTOBS_LDAP_BIND_DN: ${AGENTOBS_LDAP_BIND_DN:-}
+      AGENTOBS_LDAP_BIND_PASSWORD: ${AGENTOBS_LDAP_BIND_PASSWORD:-}
+      AGENTOBS_LDAP_BASE_DN: ${AGENTOBS_LDAP_BASE_DN:-}
+      # 评估与 LLM judge（不配 judge 时只用规则评估器）
+      AGENTOBS_JUDGE_BASE_URL: ${AGENTOBS_JUDGE_BASE_URL:-}
+      AGENTOBS_JUDGE_MODEL: ${AGENTOBS_JUDGE_MODEL:-}
+      AGENTOBS_JUDGE_API_KEY: ${AGENTOBS_JUDGE_API_KEY:-}
+      AGENTOBS_JUDGE_MOCK: ${AGENTOBS_JUDGE_MOCK:-}
+      # Copilot（AI 分析）：不配就是关闭状态，页面上的「问 Copilot」会返回
+      # "AI is not configured"。值写在同目录 .env 里，见 .env.example。
+      AGENTOBS_AI_ENABLED: ${AGENTOBS_AI_ENABLED:-}
+      AGENTOBS_AI_BASE_URL: ${AGENTOBS_AI_BASE_URL:-}
+      AGENTOBS_AI_MODEL: ${AGENTOBS_AI_MODEL:-}
+      AGENTOBS_AI_KEY: ${AGENTOBS_AI_KEY:-}
+      AGENTOBS_AI_POLICY: ${AGENTOBS_AI_POLICY:-}
+      AGENTOBS_AI_SESSION: ${AGENTOBS_AI_SESSION:-}
+      # 数据保留（元数据 30 天，prompt/response 内容 7 天）
+      TZ: ${TZ:-Asia/Shanghai}
+      # Go 的软内存上限：撞到 cgroup 硬上限前先触发 GC，避免被 OOM Kill。
+      # 经验值 GOMEMLIMIT ≈ mem_limit 的 75~80%。
+      GOMEMLIMIT: ${AGENTOBS_GOMEMLIMIT:-800MiB}
+      GOGC: ${AGENTOBS_GOGC:-60}
+    restart: unless-stopped
+    # docker 默认 json-file 日志无上限：UI 每次刷新都会写多行访问日志，
+    # 长时间运行会把磁盘吃满。
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "3" }
+    # cgroup 硬上限。GOMEMLIMIT（见 environment）在它之下提前触发 GC，
+    # 两个一起用才不会出现"进程突然消失（OOM Kill）"。
+    mem_limit: ${AGENTOBS_MEM_LIMIT:-1g}
+    # Flush the ingest queue and close the DB instead of losing the tail.
+    stop_grace_period: 30s
+    healthcheck:
+      # distroless image: no shell, no curl — the binary probes itself.
+      test: ["CMD", "/agentobs", "--health-check"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+
+volumes:
+  agentobs-data:

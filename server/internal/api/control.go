@@ -1,0 +1,374 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/agentobs/agentobs/internal/control"
+	"github.com/agentobs/agentobs/internal/eval"
+	"github.com/agentobs/agentobs/internal/query"
+	"github.com/agentobs/agentobs/internal/store"
+)
+
+// ---------------------------------------------------------------------------
+// Prompts: registered prompt versions + their runtime footprint.
+// ---------------------------------------------------------------------------
+
+func (s *Server) handlePrompts(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPost {
+		var body control.Prompt
+		if err := decodeJSON(r, &body); err != nil {
+			writeErr(w, 400, err.Error())
+			return
+		}
+		p, err := s.ctl.SavePrompt(r.Context(), body, userOf(r).User)
+		if err != nil {
+			writeErr(w, 400, err.Error())
+			return
+		}
+		writeJSON(w, 200, map[string]any{"prompt": p})
+		return
+	}
+	if s.ctl == nil {
+		writeJSON(w, 200, map[string]any{"prompts": []any{}, "usage": []any{}})
+		return
+	}
+	list, err := s.ctl.ListPrompts(r.Context())
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	f, _ := s.filter(r)
+	usage, _ := s.st.PromptUsage(r.Context(), f)
+	// Group versions by prompt name for the table.
+	type agg struct {
+		Name     string              `json:"name"`
+		Versions []control.Prompt    `json:"versions"`
+		Count    int64               `json:"count"`
+		Errors   int64               `json:"errors"`
+		AvgMs    float64             `json:"avg_ms"`
+		CostUSD  float64             `json:"cost_usd"`
+		Unused   bool                `json:"unused"`
+	}
+	byName := map[string]*agg{}
+	for _, p := range list {
+		a := byName[p.Name]
+		if a == nil {
+			a = &agg{Name: p.Name}
+			byName[p.Name] = a
+		}
+		a.Versions = append(a.Versions, p)
+	}
+	for _, u := range usage {
+		a := byName[u.Name]
+		if a == nil {
+			a = &agg{Name: u.Name}
+			byName[u.Name] = a
+		}
+		a.Count += u.Count
+		a.Errors += u.Errors
+		a.CostUSD += u.CostUSD
+		if u.AvgMs > a.AvgMs {
+			a.AvgMs = u.AvgMs
+		}
+	}
+	out := make([]*agg, 0, len(byName))
+	for _, a := range byName {
+		a.Unused = a.Count == 0
+		out = append(out, a)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Count > out[j].Count })
+	writeJSON(w, 200, map[string]any{"prompts": out, "usage": usage})
+}
+
+func (s *Server) handlePromptDelete(w http.ResponseWriter, r *http.Request) {
+	if s.ctl == nil {
+		writeErr(w, 503, "control plane unavailable")
+		return
+	}
+	if err := s.ctl.DeletePrompt(r.Context(), r.PathValue("name"), r.PathValue("version")); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+// ---------------------------------------------------------------------------
+// Datasets: a frozen sample of traces used as experiment input.
+// ---------------------------------------------------------------------------
+
+func (s *Server) handleDatasets(w http.ResponseWriter, r *http.Request) {
+	if s.ctl == nil {
+		writeJSON(w, 200, map[string]any{"datasets": []any{}})
+		return
+	}
+	if r.Method == http.MethodPost {
+		var body struct {
+			Name    string `json:"name"`
+			Query   string `json:"query"`
+			FromMs  int64  `json:"from_ms"`
+			ToMs    int64  `json:"to_ms"`
+			Limit   int    `json:"limit"`
+			ErrorsOnly bool `json:"errors_only"`
+		}
+		if err := decodeJSON(r, &body); err != nil {
+			writeErr(w, 400, err.Error())
+			return
+		}
+		if body.Limit <= 0 || body.Limit > 200 {
+			body.Limit = 50
+		}
+		f, _ := s.filter(r)
+		if body.FromMs > 0 {
+			f.FromMs = body.FromMs
+		}
+		if body.ToMs > 0 {
+			f.ToMs = body.ToMs
+		}
+		f.Limit = body.Limit
+		if body.Query != "" {
+			parsed, err := query.Parse(body.Query, store.Filter{FromMs: f.FromMs, ToMs: f.ToMs})
+			if err == nil {
+				parsed.FromMs, parsed.ToMs = f.FromMs, f.ToMs
+				parsed.Limit = body.Limit
+				f = parsed
+			}
+		}
+		if body.ErrorsOnly {
+			f.Status = "error"
+		}
+		traces, _, err := s.st.ListTraces(r.Context(), f)
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		ids := make([]string, 0, len(traces))
+		for _, t := range traces {
+			ids = append(ids, t.TraceID)
+		}
+		d, err := s.ctl.SaveDataset(r.Context(), control.Dataset{
+			Name: body.Name, Query: body.Query, FromMs: f.FromMs, ToMs: f.ToMs, TraceIDs: ids,
+		})
+		if err != nil {
+			writeErr(w, 400, err.Error())
+			return
+		}
+		writeJSON(w, 200, map[string]any{"dataset": d})
+		return
+	}
+	list, err := s.ctl.ListDatasets(r.Context())
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"datasets": list})
+}
+
+func (s *Server) handleDatasetByID(w http.ResponseWriter, r *http.Request) {
+	if s.ctl == nil {
+		writeErr(w, 503, "control plane unavailable")
+		return
+	}
+	id := r.PathValue("id")
+	if r.Method == http.MethodDelete {
+		if err := s.ctl.DeleteDataset(r.Context(), id); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true})
+		return
+	}
+	d, err := s.ctl.GetDataset(r.Context(), id)
+	if err != nil {
+		writeErr(w, 404, "dataset not found")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"dataset": d})
+}
+
+// ---------------------------------------------------------------------------
+// Experiments: replay a dataset through the evaluators (offline A/B).
+// ---------------------------------------------------------------------------
+
+func (s *Server) handleExperiments(w http.ResponseWriter, r *http.Request) {
+	if s.ctl == nil {
+		writeJSON(w, 200, map[string]any{"experiments": []any{}})
+		return
+	}
+	if r.Method == http.MethodPost {
+		var body struct {
+			Name       string   `json:"name"`
+			DatasetID  string   `json:"dataset_id"`
+			PromptName string   `json:"prompt_name"`
+			PromptVer  string   `json:"prompt_version"`
+			Model      string   `json:"model"`
+			Evaluators []string `json:"evaluators"`
+		}
+		if err := decodeJSON(r, &body); err != nil {
+			writeErr(w, 400, err.Error())
+			return
+		}
+		if strings.TrimSpace(body.Name) == "" {
+			body.Name = "实验 " + time.Now().Format("01-02 15:04")
+		}
+		if body.DatasetID == "" {
+			writeErr(w, 400, "dataset_id 必填：先创建数据集")
+			return
+		}
+		e := control.Experiment{
+			Name: body.Name, DatasetID: body.DatasetID, PromptName: body.PromptName,
+			PromptVer: body.PromptVer, Model: body.Model, Evaluators: body.Evaluators,
+			Status: "running",
+		}
+		saved, err := s.ctl.SaveExperiment(r.Context(), e)
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		// Run synchronously: datasets are capped at 200 traces and the rule
+		// evaluators are pure functions over stored spans.
+		go s.runExperiment(saved.ID, body.DatasetID, body.Evaluators)
+		writeJSON(w, 200, map[string]any{"experiment": saved})
+		return
+	}
+	list, err := s.ctl.ListExperiments(r.Context())
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"experiments": list})
+}
+
+func (s *Server) handleExperimentByID(w http.ResponseWriter, r *http.Request) {
+	if s.ctl == nil {
+		writeErr(w, 503, "control plane unavailable")
+		return
+	}
+	e, err := s.ctl.GetExperiment(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeErr(w, 404, "experiment not found")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"experiment": e})
+}
+
+// runExperiment evaluates every trace in the dataset and stores the rollup.
+func (s *Server) runExperiment(id, datasetID string, wanted []string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	fail := func(err error) {
+		_, _ = s.ctl.SaveExperiment(ctx, control.Experiment{ID: id, Status: "failed", Error: err.Error()})
+	}
+	d, err := s.ctl.GetDataset(ctx, datasetID)
+	if err != nil {
+		fail(err)
+		return
+	}
+	evs := eval.RuleEvaluators(3000)
+	if len(wanted) > 0 {
+		keep := map[string]bool{}
+		for _, w := range wanted {
+			keep[w] = true
+		}
+		var sel []eval.Evaluator
+		for _, e := range evs {
+			if keep[e.Name()] {
+				sel = append(sel, e)
+			}
+		}
+		if len(sel) > 0 {
+			evs = sel
+		}
+	}
+	type evAgg struct {
+		Name    string         `json:"name"`
+		Count   int            `json:"count"`
+		Passed  int            `json:"passed"`
+		Sum     float64        `json:"-"`
+		Mean    float64        `json:"mean"`
+		Rate    float64        `json:"pass_rate"`
+		Labels  map[string]int `json:"-"`
+		TopFail []map[string]any `json:"top_fail"`
+	}
+	aggs := map[string]*evAgg{}
+	for _, e := range evs {
+		aggs[e.Name()] = &evAgg{Name: e.Name(), Labels: map[string]int{}}
+	}
+	type row struct {
+		TraceID string             `json:"trace_id"`
+		Service string             `json:"service"`
+		Status  string             `json:"status"`
+		Scores  map[string]float64 `json:"scores"`
+	}
+	var rows []row
+	items := 0
+	for _, tid := range d.TraceIDs {
+		if ctx.Err() != nil {
+			break
+		}
+		td, err := s.st.GetTrace(ctx, "default", tid)
+		if err != nil || td == nil {
+			continue
+		}
+		items++
+		r := row{TraceID: tid, Status: string(td.Summary.Status), Scores: map[string]float64{}}
+		r.Service = td.Summary.Service
+		for _, e := range evs {
+			res, ok, err := e.Evaluate(ctx, td)
+			if err != nil || !ok {
+				continue
+			}
+			a := aggs[e.Name()]
+			a.Count++
+			a.Sum += res.Score
+			if res.Score >= 0.7 {
+				a.Passed++
+			} else {
+				a.Labels[res.Label]++
+			}
+			r.Scores[e.Name()] = round2x(res.Score)
+		}
+		rows = append(rows, r)
+	}
+	out := make([]*evAgg, 0, len(aggs))
+	for _, a := range aggs {
+		if a.Count > 0 {
+			a.Mean = round2x(a.Sum / float64(a.Count))
+			a.Rate = round1(float64(a.Passed) / float64(a.Count) * 100)
+		}
+		type kv struct {
+			k string
+			v int
+		}
+		var kvs []kv
+		for k, v := range a.Labels {
+			kvs = append(kvs, kv{k, v})
+		}
+		sort.Slice(kvs, func(i, j int) bool { return kvs[i].v > kvs[j].v })
+		for i, x := range kvs {
+			if i >= 3 {
+				break
+			}
+			a.TopFail = append(a.TopFail, map[string]any{"label": x.k, "count": x.v})
+		}
+		out = append(out, a)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Rate < out[j].Rate })
+	res, _ := json.Marshal(map[string]any{
+		"items": items, "evaluators": out, "rows": rows,
+		"note": "离线回放：用历史链路的真实输出跑规则评估器，不调用模型",
+	})
+	_, _ = s.ctl.SaveExperiment(ctx, control.Experiment{
+		ID: id, Status: "done", Results: res, FinishedMs: time.Now().UnixMilli(),
+	})
+}
+
+func round2x(v float64) float64 { return float64(int(v*100+0.5)) / 100 }
+
+var _ = fmt.Sprintf
+var _ = store.Filter{}

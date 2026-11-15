@@ -1,0 +1,643 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/agentobs/agentobs/internal/ingest"
+	"github.com/agentobs/agentobs/internal/model"
+	"github.com/agentobs/agentobs/internal/store"
+)
+
+func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	if _, _, err := s.st.ListTraces(ctx, store.Filter{FromMs: 1, ToMs: 2, Limit: 1}); err != nil {
+		writeErr(w, http.StatusServiceUnavailable, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ready": true})
+}
+
+func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
+	st := s.pipe.Stats()
+	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
+	fmt.Fprintf(w, "# HELP agentobs_ingest_accepted_spans_total Accepted spans.\n")
+	fmt.Fprintf(w, "# TYPE agentobs_ingest_accepted_spans_total counter\nagentobs_ingest_accepted_spans_total %d\n", st.AcceptedSpans)
+	fmt.Fprintf(w, "# TYPE agentobs_ingest_rejected_spans_total counter\nagentobs_ingest_rejected_spans_total %d\n", st.RejectedSpans)
+	fmt.Fprintf(w, "# TYPE agentobs_ingest_dropped_spans_total counter\nagentobs_ingest_dropped_spans_total %d\n", st.DroppedSpans)
+	fmt.Fprintf(w, "# TYPE agentobs_ingest_queue_depth gauge\nagentobs_ingest_queue_depth %d\n", st.QueueDepth)
+	fmt.Fprintf(w, "# TYPE agentobs_ingest_qps gauge\nagentobs_ingest_qps %f\n", st.IngestQPS)
+	fmt.Fprintf(w, "# TYPE agentobs_ingest_flush_ms gauge\nagentobs_ingest_flush_ms %f\n", st.FlushLatencyMs)
+	fmt.Fprintf(w, "# TYPE agentobs_ingest_rate_limited_total counter\nagentobs_ingest_rate_limited_total %d\n", st.RateLimited)
+	fmt.Fprintf(w, "# TYPE agentobs_build_info gauge\nagentobs_build_info{version=%q} 1\n", s.version)
+	var ms runtime.MemStats
+	runtime.ReadMemStats(&ms)
+	fmt.Fprintf(w, "# TYPE agentobs_go_heap_bytes gauge\nagentobs_go_heap_bytes %d\n", ms.HeapAlloc)
+	fmt.Fprintf(w, "# TYPE agentobs_go_sys_bytes gauge\nagentobs_go_sys_bytes %d\n", ms.Sys)
+	fmt.Fprintf(w, "# TYPE agentobs_go_gc_total counter\nagentobs_go_gc_total %d\n", ms.NumGC)
+}
+
+func (s *Server) handleNativeIngest(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(io.LimitReader(r.Body, s.cfg.HTTP.MaxBodyBytes))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	tenant := firstNonEmpty(r.Header.Get("X-AgentObs-Tenant"), "default")
+	env := firstNonEmpty(r.Header.Get("X-AgentObs-Env"), "prod")
+	spans, err := ingest.ParseSpansJSON(body, tenant, env, time.Now())
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	res := s.pipe.Enqueue(spans)
+	out := map[string]any{
+		"accepted":     res.Accepted + res.Spooled,
+		"rejected":     res.Rejected,
+		"rate_limited": res.RateLimited,
+		"dropped":      res.Dropped,
+	}
+	if res.Retryable() {
+		w.Header().Set("Retry-After", "1")
+		out["retryable"] = true
+		writeJSON(w, http.StatusTooManyRequests, out)
+		return
+	}
+	writeJSON(w, 200, out)
+}
+
+func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request) {
+	p := userOf(r)
+	costs := map[string]string{}
+	for k, v := range s.costs.Snapshot() {
+		costs[k] = fmt.Sprintf("%g/%g", v[0], v[1])
+	}
+	writeJSON(w, 200, map[string]any{
+		"version":      s.version,
+		"user":         p.User,
+		"role":         p.Role,
+		"perspectives": []string{"dev", "ops", "platform"},
+		"storage":      s.cfg.Storage.Driver,
+		"bus":          s.cfg.Bus.Driver,
+		"role_mode":    s.cfg.Role,
+		"uptime_s":     int64(time.Since(s.started).Seconds()),
+		"cost_table":   costs,
+		"retention": map[string]int{
+			"metadata_days": s.cfg.Retention.MetadataDays,
+			"content_days":  s.cfg.Retention.ContentDays,
+		},
+		"rollup_lag_ms": s.st.RollupLag(r.Context()),
+	})
+}
+
+// handleOverview returns everything the landing dashboard needs in one call.
+func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request) {
+	f, err := s.filter(r)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	// Dashboard aggregate: memoize briefly (5s) so switching pages/tabs does not
+	// re-run eight queries against a cold page cache.
+	body := s.cachedResponse("overview|"+r.URL.RequestURI(), 5*time.Second, func() any {
+		return s.buildOverview(r.Context(), f)
+	})
+	if body == nil {
+		writeErr(w, 500, "overview failed")
+		return
+	}
+	writeJSON(w, 200, body)
+}
+
+// trimPartialTail drops the trailing bucket that is still filling up.
+//
+// Series buckets are minute-aligned and the window end is rounded up, so the
+// last point always covers a partial interval: every chart ended with a sharp
+// dip and the legend reported a fraction of the real value (P50 420ms in the
+// legend while the page header said 4.42s). Plotting only complete buckets is
+// both honest and stable; live data shows up at most one bucket later.
+func trimPartialTail(pts []model.TimePoint, stepMs, now int64) []model.TimePoint {
+	if stepMs <= 0 {
+		return pts
+	}
+	for len(pts) > 1 {
+		last := pts[len(pts)-1]
+		if last.TsMs+stepMs <= now {
+			break
+		}
+		pts = pts[:len(pts)-1]
+	}
+	return pts
+}
+
+func (s *Server) buildOverview(ctx context.Context, f store.Filter) any {
+	ov, err := s.st.Overview(ctx, f)
+	if err != nil {
+		return nil
+	}
+	step := stepFor(f.FromMs, f.ToMs)
+	series, _ := s.st.Series(ctx, f, step)
+	series = trimPartialTail(series, step, time.Now().UnixMilli())
+	// Model/tool breakdowns are only meaningful on spans that actually have
+	// them; otherwise the "(unknown)" bucket dominates the chart.
+	fModel := f
+	if f.Expr == nil {
+		fModel.Kind = "llm"
+	}
+	byModel, _ := s.st.Breakdown(ctx, fModel, "model")
+	byKind, _ := s.st.Breakdown(ctx, f, "kind")
+	byTool, _ := s.st.Breakdown(ctx, f, "tool")
+	byStatus, _ := s.st.Breakdown(ctx, f, "status")
+	byModel = dropUnknown(byModel)
+	byTool = dropUnknown(byTool)
+	problems, _ := s.st.Problems(ctx, store.Filter{Tenant: f.Tenant, Status: "open"})
+	if len(problems) > 5 {
+		problems = problems[:5]
+	}
+	return map[string]any{
+		"overview":  ov,
+		"series":    series,
+		"step_ms":   step,
+		"by_model":  byModel,
+		"by_kind":   byKind,
+		"by_tool":   byTool,
+		"by_status": byStatus,
+		"problems":  problems,
+	}
+}
+
+func (s *Server) handleTraces(w http.ResponseWriter, r *http.Request) {
+	f, err := s.filter(r)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	items, total, err := s.st.ListTraces(r.Context(), f)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"traces": items, "total": total, "limit": f.Limit, "offset": f.Offset})
+}
+
+func (s *Server) handleTraceDetail(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	tenant := r.URL.Query().Get("tenant")
+	d, err := s.st.GetTrace(r.Context(), tenant, id)
+	if err == store.ErrNotFound {
+		writeErr(w, 404, "trace not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, d)
+}
+
+func (s *Server) handleSpans(w http.ResponseWriter, r *http.Request) {
+	f, err := s.filter(r)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	items, total, err := s.st.ListSpans(r.Context(), f)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"spans": items, "total": total})
+}
+
+func (s *Server) handleSeries(w http.ResponseWriter, r *http.Request) {
+	f, err := s.filter(r)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	step := stepFor(f.FromMs, f.ToMs)
+	if v := r.URL.Query().Get("step_ms"); v != "" {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil {
+			step = n
+		}
+	}
+	body := s.cachedResponse("series|"+r.URL.RequestURI(), 5*time.Second, func() any {
+		// A transient SQLITE_BUSY (checkpoint during heavy ingest) used to paint
+		// every chart red with a 500; retry once, then degrade to an empty
+		// series so the page still renders.
+		for attempt := 0; attempt < 2; attempt++ {
+			pts, err := s.st.Series(r.Context(), f, step)
+			if err == nil {
+				return trimPartialTail(pts, step, time.Now().UnixMilli())
+			}
+			if attempt == 0 {
+				time.Sleep(120 * time.Millisecond)
+				continue
+			}
+			log.Printf("series query failed: %v", err)
+		}
+		return []model.TimePoint{}
+	})
+	if body == nil {
+		writeErr(w, 500, "series failed")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"series": body, "step_ms": step})
+}
+
+func (s *Server) handleBreakdown(w http.ResponseWriter, r *http.Request) {
+	f, err := s.filter(r)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	field := r.URL.Query().Get("field")
+	if field == "" {
+		field = "model"
+	}
+	body := s.cachedResponse("breakdown|"+r.URL.RequestURI(), 5*time.Second, func() any {
+		rows, err := s.st.Breakdown(r.Context(), f, field)
+		if err != nil {
+			return nil
+		}
+		return rows
+	})
+	if body == nil {
+		writeErr(w, 400, "breakdown failed")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"field": field, "rows": body})
+}
+
+// handleTraceDistribution serves the latency histogram of the trace explorer:
+// Datadog-style log-scale duration buckets that can be brushed to filter.
+func (s *Server) handleTraceDistribution(w http.ResponseWriter, r *http.Request) {
+	f, err := s.filter(r)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	body := s.cachedResponse("dist|"+r.URL.RequestURI(), 5*time.Second, func() any {
+		// Same treatment as /series: a transient ClickHouse error (concurrent
+		// queries on a small node) used to paint the histogram red. Retry once.
+		for attempt := 0; attempt < 2; attempt++ {
+			buckets, err := s.st.TraceDistribution(r.Context(), f)
+			if err == nil {
+				return buckets
+			}
+			if attempt == 0 {
+				time.Sleep(120 * time.Millisecond)
+				continue
+			}
+			log.Printf("distribution query failed: %v", err)
+		}
+		return nil
+	})
+	if body == nil {
+		writeErr(w, 500, "distribution failed")
+		return
+	}
+	writeJSON(w, 200, map[string]any{"buckets": body})
+}
+
+func (s *Server) handleFacets(w http.ResponseWriter, r *http.Request) {
+	f, err := s.filter(r)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	// Each facet is computed with its own dimension unfiltered, otherwise a
+	// query like `status:error` would collapse the status facet to one value.
+	m := newFacetMatrix(r.Context(), s.st, f)
+	writeJSON(w, 200, map[string]any{"facets": m})
+}
+
+func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
+	f, err := s.filter(r)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	items, total, err := s.st.ListSessions(r.Context(), f)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"sessions": items, "total": total})
+}
+
+func (s *Server) handleSessionDetail(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	tenant := r.URL.Query().Get("tenant")
+	f, _ := s.filter(r)
+	traces, err := s.st.SessionTraces(r.Context(), tenant, id, f)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"session_id": id, "traces": traces})
+}
+
+// Pattern is a clustered group of interactions (Datadog "Patterns").
+type Pattern struct {
+	// TraceIDs is a capped sample of the cluster, used for exact drill-down.
+	// The traces page filters by id list instead of an OR chain (200 terms took
+	// 4.5s through the query parser).
+	TraceIDs []string `json:"trace_ids"`
+	Topic    string   `json:"topic"`
+	SubTopic string   `json:"subtopic"`
+	Count    int64    `json:"count"`
+	Share    float64  `json:"share"`
+	Errors   int64    `json:"errors"`
+	CostUSD  float64  `json:"cost_usd"`
+	AvgMs    float64  `json:"avg_ms"`
+	Sample   string   `json:"sample"`
+}
+
+// handlePatterns performs lightweight, explainable topic clustering over the
+// user-visible input text. Production deployments can swap the classifier for
+// an embedding-based one without changing the response shape.
+func (s *Server) handlePatterns(w http.ResponseWriter, r *http.Request) {
+	f, err := s.filter(r)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	f.Kind = ""
+	f.Limit = 2000
+	spans, _, err := s.st.ListSpans(r.Context(), f)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	type agg struct {
+		count, errors int64
+		cost, durSum  float64
+		sample        string
+		traceIDs      []string
+		seen          map[string]bool
+	}
+	groups := map[[2]string]*agg{}
+	var total int64
+	for _, sp := range spans {
+		if sp.Kind != model.KindLLM && sp.Kind != model.KindAgent {
+			continue
+		}
+		text := sp.InputPreview
+		if text == "" {
+			text = sp.Name
+		}
+		topic, sub := classify(text)
+		k := [2]string{topic, sub}
+		a := groups[k]
+		if a == nil {
+			a = &agg{seen: map[string]bool{}}
+			groups[k] = a
+		}
+		a.count++
+		total++
+		if sp.Status == model.StatusError {
+			a.errors++
+		}
+		a.cost += sp.CostUSD
+		a.durSum += float64(sp.DurationMs)
+		if a.sample == "" {
+			a.sample = truncate(text, 160)
+		}
+		// One entry per trace: a trace shows up via its agent span *and* its LLM
+		// spans, which made "打开这 N 条链路" count roughly 3x too high.
+		if len(a.traceIDs) < 200 && sp.TraceID != "" && !a.seen[sp.TraceID] {
+			a.seen[sp.TraceID] = true
+			a.traceIDs = append(a.traceIDs, sp.TraceID)
+		}
+	}
+	out := make([]Pattern, 0, len(groups))
+	for k, a := range groups {
+		out = append(out, Pattern{
+			TraceIDs: a.traceIDs,
+			Topic:    k[0], SubTopic: k[1], Count: a.count,
+			Share:  pct(a.count, total),
+			Errors: a.errors, CostUSD: a.cost,
+			AvgMs:  a.durSum / float64(max64(a.count, 1)),
+			Sample: a.sample,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Count > out[j].Count })
+	writeJSON(w, 200, map[string]any{"patterns": out, "total": total})
+}
+
+// classify returns (topic, subtopic). Rules are ordered by specificity.
+func classify(text string) (string, string) {
+	t := strings.ToLower(text)
+	rules := []struct {
+		topic string
+		sub   string
+		words []string
+	}{
+		{"退款/售后", "退款申请", []string{"退款", "退钱", "refund", "return"}},
+		{"退款/售后", "退货", []string{"退货", "换货", "exchange"}},
+		{"订单", "查订单", []string{"订单", "order", "物流", "快递", "shipping"}},
+		{"订单", "取消订单", []string{"取消", "cancel"}},
+		{"支付/发票", "发票", []string{"发票", "invoice", "开票"}},
+		{"支付/发票", "支付失败", []string{"支付", "付款", "payment", "扣款"}},
+		{"账号", "登录", []string{"登录", "login", "sign in", "密码", "password"}},
+		{"账号", "注册", []string{"注册", "register", "sign up"}},
+		{"商品", "价格咨询", []string{"价格", "多少钱", "price", "报价"}},
+		{"商品", "库存", []string{"库存", "有货", "stock"}},
+		{"技术支持", "报错排查", []string{"报错", "error", "异常", "500"}},
+		{"技术支持", "使用咨询", []string{"怎么用", "如何", "how to", "help"}},
+	}
+	for _, r := range rules {
+		for _, w := range r.words {
+			if strings.Contains(t, w) {
+				return r.topic, r.sub
+			}
+		}
+	}
+	return "其他", "未分类"
+}
+
+func (s *Server) handleProblems(w http.ResponseWriter, r *http.Request) {
+	f, _ := s.filter(r)
+	items, err := s.st.Problems(r.Context(), store.Filter{Tenant: f.Tenant, Status: r.URL.Query().Get("status")})
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if items == nil {
+		items = []store.Problem{}
+	}
+	writeJSON(w, 200, map[string]any{"problems": items})
+}
+
+func (s *Server) handleAckProblem(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	now := time.Now().UnixMilli()
+	if err := s.st.SetProblemStatus(r.Context(), id, "ack", now); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	_ = s.st.AppendProblemEvent(r.Context(), id, store.ProblemEvent{
+		TsMs: now, Kind: "annotation", Actor: userOf(r).User, Message: "标记为已确认",
+	})
+	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+// ---------------------------------------------------------------------------
+// small helpers
+// ---------------------------------------------------------------------------
+
+// newFacetMatrix computes each facet dimension with its own filter removed.
+func newFacetMatrix(ctx context.Context, st store.Store, f store.Filter) []store.Facet {
+	type dim struct {
+		name  string
+		clear func(*store.Filter)
+	}
+	dims := []dim{
+		{"status", func(x *store.Filter) {
+			x.Status = ""
+			delete(x.Exclude, "status")
+			x.Expr = store.ExprWithout(x.Expr, "status")
+		}},
+		{"kind", func(x *store.Filter) {
+			x.Kind = ""
+			delete(x.Exclude, "kind")
+			x.Expr = store.ExprWithout(x.Expr, "kind")
+		}},
+		{"model", func(x *store.Filter) {
+			x.Model = ""
+			delete(x.Exclude, "model")
+			x.Expr = store.ExprWithout(x.Expr, "model")
+		}},
+		{"tool", func(x *store.Filter) {
+			x.Tool = ""
+			delete(x.Exclude, "tool")
+			x.Expr = store.ExprWithout(x.Expr, "tool")
+		}},
+		{"service", func(x *store.Filter) {
+			x.Service = ""
+			delete(x.Exclude, "service")
+			x.Expr = store.ExprWithout(x.Expr, "service")
+		}},
+		{"env", func(x *store.Filter) { x.Env = ""; delete(x.Exclude, "env"); x.Expr = store.ExprWithout(x.Expr, "env") }},
+		{"agent", func(x *store.Filter) {
+			x.Agent = ""
+			delete(x.Exclude, "agent")
+			x.Expr = store.ExprWithout(x.Expr, "agent")
+		}},
+	}
+	out := make([]store.Facet, 0, len(dims))
+	for _, d := range dims {
+		ff := f
+		if len(f.Exclude) > 0 {
+			cp := make(map[string][]string, len(f.Exclude))
+			for k, v := range f.Exclude {
+				cp[k] = v
+			}
+			ff.Exclude = cp
+		}
+		d.clear(&ff)
+		fa, err := st.Facet(ctx, ff, d.name)
+		if err != nil {
+			continue
+		}
+		if len(fa.Items) > 0 {
+			out = append(out, fa)
+		}
+	}
+	return out
+}
+
+// dropUnknown removes the synthetic empty bucket from breakdown results.
+func dropUnknown(rows []model.BreakdownRow) []model.BreakdownRow {
+	out := rows[:0]
+	for _, r := range rows {
+		if r.Key == "(unknown)" || r.Key == "(none)" || r.Key == "" {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+func pct(a, b int64) float64 {
+	if b == 0 {
+		return 0
+	}
+	return float64(a) / float64(b) * 100
+}
+
+func max64(a, b int64) int64 {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+func truncate(s string, n int) string {
+	s = strings.ReplaceAll(s, "\n", " ")
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "…"
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// handleCommentProblem adds an annotation (a comment) to the problem timeline,
+// the way Dynatrace lets responders annotate an incident.
+func (s *Server) handleCommentProblem(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var body struct {
+		Text string `json:"text"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Text) == "" {
+		writeErr(w, 400, "text is required")
+		return
+	}
+	ev := store.ProblemEvent{TsMs: time.Now().UnixMilli(), Kind: "annotation",
+		Actor: userOf(r).User, Message: strings.TrimSpace(body.Text)}
+	if err := s.st.AppendProblemEvent(r.Context(), id, ev); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"ok": true, "event": ev})
+}
+
+// handleCloseProblem closes a problem with an optional resolution comment.
+func (s *Server) handleCloseProblem(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var body struct {
+		Comment string `json:"comment"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	now := time.Now().UnixMilli()
+	if err := s.st.SetProblemStatus(r.Context(), id, "closed", now); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	msg := "手动关闭"
+	if c := strings.TrimSpace(body.Comment); c != "" {
+		msg = "手动关闭：" + c
+	}
+	_ = s.st.AppendProblemEvent(r.Context(), id, store.ProblemEvent{
+		TsMs: now, Kind: "recovery", Actor: userOf(r).User, Message: msg})
+	writeJSON(w, 200, map[string]any{"ok": true})
+}

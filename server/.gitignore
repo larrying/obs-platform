@@ -1,0 +1,16 @@
+bin/
+data/
+dist/
+*.db
+*.db-shm
+*.db-wal
+backups/
+.judge.env
+local.env
+
+# python bytecode from the conformance helper
+__pycache__/
+*.pyc
+
+# compose 本地配置（含口令），不要提交
+deploy/compose/.env

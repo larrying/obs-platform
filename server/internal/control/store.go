@@ -1,0 +1,270 @@
+// Package control is the control plane for user-authored objects (prompts,
+// datasets, offline experiments). It lives in its own SQLite file so it works
+// identically whether spans are stored in SQLite or ClickHouse: the data plane
+// and the control plane scale independently.
+package control
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+type Prompt struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Version   string `json:"version"`
+	Body      string `json:"body"`
+	Model     string `json:"model"`
+	Notes     string `json:"notes"`
+	CreatedMs int64  `json:"created_ms"`
+	CreatedBy string `json:"created_by"`
+}
+
+type Dataset struct {
+	ID        string   `json:"id"`
+	Name      string   `json:"name"`
+	Query     string   `json:"query"`
+	FromMs    int64    `json:"from_ms"`
+	ToMs      int64    `json:"to_ms"`
+	Size      int      `json:"size"`
+	TraceIDs  []string `json:"trace_ids"`
+	CreatedMs int64    `json:"created_ms"`
+}
+
+type Experiment struct {
+	ID         string          `json:"id"`
+	Name       string          `json:"name"`
+	DatasetID  string          `json:"dataset_id"`
+	Dataset    string          `json:"dataset"`
+	PromptName string          `json:"prompt_name"`
+	PromptVer  string          `json:"prompt_version"`
+	Model      string          `json:"model"`
+	Evaluators []string        `json:"evaluators"`
+	Status     string          `json:"status"` // queued|running|done|failed
+	Error      string          `json:"error"`
+	Results    json.RawMessage `json:"results"`
+	CreatedMs  int64           `json:"created_ms"`
+	FinishedMs int64           `json:"finished_ms"`
+}
+
+type Store struct{ db *sql.DB }
+
+// Open creates the control DB next to the span DB.
+func Open(path string) (*Store, error) {
+	if path == "" {
+		path = "data/control.db"
+	}
+	if dir := filepath.Dir(path); dir != "" {
+		_ = os.MkdirAll(dir, 0o755)
+	}
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	s := &Store{db: db}
+	if err := s.migrate(context.Background()); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *Store) Close() error { return s.db.Close() }
+
+func (s *Store) migrate(ctx context.Context) error {
+	_, err := s.db.ExecContext(ctx, `
+CREATE TABLE IF NOT EXISTS prompts (
+  id TEXT PRIMARY KEY, tenant TEXT NOT NULL DEFAULT 'default',
+  name TEXT NOT NULL, version TEXT NOT NULL, body TEXT NOT NULL DEFAULT '',
+  model TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '',
+  created_ms INTEGER NOT NULL, created_by TEXT NOT NULL DEFAULT '',
+  UNIQUE(name, version)
+);
+CREATE TABLE IF NOT EXISTS datasets (
+  id TEXT PRIMARY KEY, tenant TEXT NOT NULL DEFAULT 'default',
+  name TEXT NOT NULL, query TEXT NOT NULL DEFAULT '',
+  from_ms INTEGER NOT NULL, to_ms INTEGER NOT NULL,
+  size INTEGER NOT NULL DEFAULT 0, trace_ids TEXT NOT NULL DEFAULT '[]',
+  created_ms INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS experiments (
+  id TEXT PRIMARY KEY, tenant TEXT NOT NULL DEFAULT 'default',
+  name TEXT NOT NULL, dataset_id TEXT NOT NULL DEFAULT '',
+  prompt_name TEXT NOT NULL DEFAULT '', prompt_version TEXT NOT NULL DEFAULT '',
+  model TEXT NOT NULL DEFAULT '', evaluators TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'queued', error TEXT NOT NULL DEFAULT '',
+  results TEXT NOT NULL DEFAULT '', created_ms INTEGER NOT NULL,
+  finished_ms INTEGER NOT NULL DEFAULT 0
+);`)
+	return err
+}
+
+func newID(prefix string) string {
+	return fmt.Sprintf("%s_%d", prefix, time.Now().UnixNano())
+}
+
+// ---------- prompts ----------
+
+func (s *Store) SavePrompt(ctx context.Context, p Prompt, by string) (Prompt, error) {
+	if strings.TrimSpace(p.Name) == "" || strings.TrimSpace(p.Version) == "" {
+		return p, fmt.Errorf("name 和 version 必填")
+	}
+	if p.CreatedMs == 0 {
+		p.CreatedMs = time.Now().UnixMilli()
+	}
+	if p.ID == "" {
+		p.ID = newID("pr")
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO prompts (id, name, version, body, model, notes, created_ms, created_by)
+		VALUES (?,?,?,?,?,?,?,?)
+		ON CONFLICT(name, version) DO UPDATE SET body=excluded.body, model=excluded.model,
+		notes=excluded.notes, created_ms=excluded.created_ms, created_by=excluded.created_by`,
+		p.ID, p.Name, p.Version, p.Body, p.Model, p.Notes, p.CreatedMs, by)
+	return p, err
+}
+
+func (s *Store) ListPrompts(ctx context.Context) ([]Prompt, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id,name,version,body,model,notes,created_ms,created_by
+		FROM prompts ORDER BY name, created_ms DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Prompt
+	for rows.Next() {
+		var p Prompt
+		if err := rows.Scan(&p.ID, &p.Name, &p.Version, &p.Body, &p.Model, &p.Notes, &p.CreatedMs, &p.CreatedBy); err == nil {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+func (s *Store) DeletePrompt(ctx context.Context, name, version string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM prompts WHERE name=? AND version=?`, name, version)
+	return err
+}
+
+// ---------- datasets ----------
+
+func (s *Store) SaveDataset(ctx context.Context, d Dataset) (Dataset, error) {
+	if strings.TrimSpace(d.Name) == "" {
+		return d, fmt.Errorf("name 必填")
+	}
+	if d.ID == "" {
+		d.ID = newID("ds")
+	}
+	if d.CreatedMs == 0 {
+		d.CreatedMs = time.Now().UnixMilli()
+	}
+	ids, _ := json.Marshal(d.TraceIDs)
+	d.Size = len(d.TraceIDs)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO datasets (id,name,query,from_ms,to_ms,size,trace_ids,created_ms)
+		VALUES (?,?,?,?,?,?,?,?)`, d.ID, d.Name, d.Query, d.FromMs, d.ToMs, d.Size, string(ids), d.CreatedMs)
+	return d, err
+}
+
+func (s *Store) ListDatasets(ctx context.Context) ([]Dataset, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id,name,query,from_ms,to_ms,size,trace_ids,created_ms
+		FROM datasets ORDER BY created_ms DESC LIMIT 100`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Dataset
+	for rows.Next() {
+		var d Dataset
+		var ids string
+		if err := rows.Scan(&d.ID, &d.Name, &d.Query, &d.FromMs, &d.ToMs, &d.Size, &ids, &d.CreatedMs); err == nil {
+			_ = json.Unmarshal([]byte(ids), &d.TraceIDs)
+			out = append(out, d)
+		}
+	}
+	return out, nil
+}
+
+func (s *Store) GetDataset(ctx context.Context, id string) (*Dataset, error) {
+	var d Dataset
+	var ids string
+	err := s.db.QueryRowContext(ctx, `SELECT id,name,query,from_ms,to_ms,size,trace_ids,created_ms
+		FROM datasets WHERE id=?`, id).Scan(&d.ID, &d.Name, &d.Query, &d.FromMs, &d.ToMs, &d.Size, &ids, &d.CreatedMs)
+	if err != nil {
+		return nil, err
+	}
+	_ = json.Unmarshal([]byte(ids), &d.TraceIDs)
+	return &d, nil
+}
+
+func (s *Store) DeleteDataset(ctx context.Context, id string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM datasets WHERE id=?`, id)
+	return err
+}
+
+// ---------- experiments ----------
+
+func (s *Store) SaveExperiment(ctx context.Context, e Experiment) (Experiment, error) {
+	if e.ID == "" {
+		e.ID = newID("ex")
+	}
+	if e.CreatedMs == 0 {
+		e.CreatedMs = time.Now().UnixMilli()
+	}
+	ev, _ := json.Marshal(e.Evaluators)
+	res := ""
+	if len(e.Results) > 0 {
+		res = string(e.Results)
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO experiments
+		(id,name,dataset_id,prompt_name,prompt_version,model,evaluators,status,error,results,created_ms,finished_ms)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+		status=excluded.status, error=excluded.error, results=excluded.results, finished_ms=excluded.finished_ms`,
+		e.ID, e.Name, e.DatasetID, e.PromptName, e.PromptVer, e.Model, string(ev),
+		e.Status, e.Error, res, e.CreatedMs, e.FinishedMs)
+	return e, err
+}
+
+func (s *Store) ListExperiments(ctx context.Context) ([]Experiment, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT e.id,e.name,e.dataset_id,COALESCE(d.name,''),
+		e.prompt_name,e.prompt_version,e.model,e.evaluators,e.status,e.error,e.results,e.created_ms,e.finished_ms
+		FROM experiments e LEFT JOIN datasets d ON d.id=e.dataset_id ORDER BY e.created_ms DESC LIMIT 100`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Experiment
+	for rows.Next() {
+		var e Experiment
+		var ev, res string
+		if err := rows.Scan(&e.ID, &e.Name, &e.DatasetID, &e.Dataset, &e.PromptName, &e.PromptVer,
+			&e.Model, &ev, &e.Status, &e.Error, &res, &e.CreatedMs, &e.FinishedMs); err == nil {
+			_ = json.Unmarshal([]byte(ev), &e.Evaluators)
+			if res != "" {
+				e.Results = json.RawMessage(res)
+			}
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}
+
+func (s *Store) GetExperiment(ctx context.Context, id string) (*Experiment, error) {
+	list, err := s.ListExperiments(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for i := range list {
+		if list[i].ID == id {
+			return &list[i], nil
+		}
+	}
+	return nil, sql.ErrNoRows
+}

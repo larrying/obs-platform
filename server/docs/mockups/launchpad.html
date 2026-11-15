@@ -1,0 +1,98 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<link rel="stylesheet" href="shell.css"><title>AgentObs · 方案草图</title></head><body>
+<div class="top">
+  <div class="brand">
+    <svg viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#7b5cff"/><path d="M8 20l4-8 4 6 4-10 4 12" stroke="white" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span>AgentObs<small>Agent 可观测</small></span>
+  </div>
+  <button class="iconbtn" title="搜索（⌘K）">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+  </button>
+  <span class="kbd">⌘K</span>
+  <div class="spacer"></div>
+  <select class="sel"><option>环境：prod</option></select>
+  <select class="sel"><option>团队：运维</option></select>
+  <select class="sel"><option>最近 3 小时</option></select>
+  <button class="iconbtn" title="刷新">↻</button>
+  <span class="chip">● 数据实时</span>
+  <button class="iconbtn" title="帮助">?</button>
+</div>
+
+<div class="dock">
+  <div class="item on">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 11l9-8 9 8v9a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1z"/></svg>
+    <span>首页</span>
+  </div>
+  <div class="item">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+    <span>应用</span>
+  </div>
+  <div class="sep"></div>
+  <div class="item">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 13h4v8H3zM10 3h4v18h-4zM17 9h4v12h-4z"/></svg>
+    <span>概览</span>
+  </div>
+  <div class="item">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h10M4 18h16M18 10l3 2-3 2"/></svg>
+    <span>链路</span>
+  </div>
+  <div class="item">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l9 16H3zM12 9v5M12 16.5v.5"/></svg>
+    <span>问题</span>
+  </div>
+  <div class="item">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="6" cy="6" r="2.2"/><circle cx="18" cy="6" r="2.2"/><circle cx="12" cy="18" r="2.2"/><path d="M8 7l3 9M16 7l-3 9"/></svg>
+    <span>拓扑</span>
+  </div>
+  <div class="item">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v18M17 7H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>
+    <span>成本</span>
+  </div>
+  <div class="sep"></div>
+  <div class="item">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 6l-4 6 4 6M15 6l4 6-4 6"/></svg>
+    <span>收起</span>
+  </div>
+  <div class="avatar">运</div>
+</div>
+
+<div class="main">
+  <div class="head">
+    <div>
+      <h1>运维组 · 服务台</h1>
+      <div class="sub">prod · 团队 运维 · 最近 3 小时 · 由团队共享的 Launchpad</div>
+    </div>
+    <div class="links">
+      <span class="link">编辑 Launchpad</span>
+      <span class="link">切换团队视图</span>
+    </div>
+  </div>
+
+  <div class="kpis">
+    <div class="kpi"><div class="l">错误率</div><div class="v warn">5.1%</div><div class="f">+2.3pp vs 上周期</div></div>
+    <div class="kpi"><div class="l">P95 延迟</div><div class="v">6.35s</div><div class="f">P50 4.2s · P99 11.3s</div></div>
+    <div class="kpi"><div class="l">成本 / 小时</div><div class="v">$32.8</div><div class="f">gpt-4o 占 56%</div></div>
+    <div class="kpi"><div class="l">活跃问题</div><div class="v crit">3</div><div class="f">1 个 P0 未认领</div></div>
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <h2>最近问题</h2><div class="sub">点开即带时间窗与受影响实体</div>
+      <div class="prow"><span><b class="crit">● 整体错误率 25.8%</b><br><span class="sub">cs-agent / gpt-4o · 107 trace 失败</span></span><span class="badge crit">CRIT</span><span class="sub">3 分钟前</span></div>
+      <div class="prow"><span><b class="warn">● 工具 read_file P95 3.2s</b><br><span class="sub">dev-assistant · 51 次调用</span></span><span class="badge warn">WARN</span><span class="sub">12 分钟前</span></div>
+      <div class="prow"><span><b class="warn">● 成本 30 分钟 +307%</b><br><span class="sub">全租户 · 疑似重试风暴</span></span><span class="badge warn">WARN</span><span class="sub">20 分钟前</span></div>
+    </div>
+    <div class="card">
+      <h2>团队视图（Segments）</h2><div class="sub">可共享的过滤片段，跨页面复用</div>
+      <div class="seg"><span>值班：只看错误</span><span>退款链路</span><span>gpt-4o 慢请求</span><span>本周发布后</span></div>
+      <h2 style="margin-top:14px">常用入口</h2>
+      <div class="links" style="margin-top:8px">
+        <span class="link">链路</span><span class="link">问题</span><span class="link">告警</span>
+        <span class="link">拓扑</span><span class="link">热点</span><span class="link">评估</span><span class="link">成本</span>
+      </div>
+      <div class="note">左栏只放"钉住"的 5–6 个入口；其余在「应用」里按分组找。</div>
+    </div>
+  </div>
+  <div class="note">说明：顶栏没有"开发/运维/平台"开关，也没有常驻搜索框；搜索是左侧 ⌘K 图标。角色差异 = 团队 Launchpad + Segment + 权限。</div>
+</div>
+</body></html>

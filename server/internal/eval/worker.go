@@ -1,0 +1,270 @@
+package eval
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"log"
+	"sync"
+	"time"
+
+	"github.com/agentobs/agentobs/internal/store"
+)
+
+// Config controls sampling and budget.
+type Config struct {
+	Enabled        bool          `yaml:"enabled"`
+	Interval       time.Duration `yaml:"interval"`
+	Lookback       time.Duration `yaml:"lookback"`
+	BatchSize      int           `yaml:"batch_size"`
+	MaxPerDay      int           `yaml:"max_per_day"`
+	Concurrency    int           `yaml:"concurrency"`
+	SlowThresholdMs int64        `yaml:"slow_threshold_ms"`
+	SamplePercent  int           `yaml:"sample_percent"`
+}
+
+func (c *Config) defaults() {
+	if c.Interval <= 0 {
+		c.Interval = 60 * time.Second
+	}
+	if c.Lookback <= 0 {
+		c.Lookback = 15 * time.Minute
+	}
+	if c.BatchSize <= 0 {
+		c.BatchSize = 10
+	}
+	if c.Concurrency <= 0 {
+		c.Concurrency = 2
+	}
+	if c.SamplePercent <= 0 || c.SamplePercent > 100 {
+		c.SamplePercent = 100
+	}
+	if c.MaxPerDay <= 0 {
+		c.MaxPerDay = 500
+	}
+}
+
+type Worker struct {
+	st      store.Store
+	cfg     Config
+	judge   *Judge
+	rules   []Evaluator
+	judges  []Evaluator
+	mu      sync.Mutex
+	running bool
+	usedDay int
+	dayKey  string
+}
+
+func NewWorker(st store.Store, cfg Config, j *Judge) *Worker {
+	cfg.defaults()
+	w := &Worker{st: st, cfg: cfg, judge: j}
+	w.rules = RuleEvaluators(cfg.SlowThresholdMs)
+	if j != nil {
+		w.judges = LLMJudgeEvaluators(j)
+	}
+	return w
+}
+
+func (w *Worker) Run(ctx context.Context) {
+	if !w.cfg.Enabled {
+		return
+	}
+	t := time.NewTicker(w.cfg.Interval)
+	defer t.Stop()
+	w.RunOnce(ctx)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			w.RunOnce(ctx)
+		}
+	}
+}
+
+// Summary is returned by the API after a manual run.
+type Summary struct {
+	Runs    []store.EvalRun   `json:"runs"`
+	Scored  int               `json:"scored"`
+	Errors  []string          `json:"errors,omitempty"`
+	JudgeMode string          `json:"judge_mode"` // mock|llm|rules-only
+}
+
+func (w *Worker) Enabled() bool { return w.cfg.Enabled }
+func (w *Worker) Mode() string  { return w.mode() }
+func (w *Worker) Model() string {
+	if w.judge == nil {
+		return ""
+	}
+	return w.judge.cfg.Model
+}
+func (w *Worker) BaseURL() string {
+	if w.judge == nil {
+		return ""
+	}
+	return w.judge.cfg.BaseURL
+}
+
+// RunOnce evaluates the default batch size.
+func (w *Worker) RunOnce(ctx context.Context) Summary { return w.run(ctx, w.cfg.BatchSize) }
+
+// RunOnceLimit runs with an explicit batch size (used by the API button).
+func (w *Worker) RunOnceLimit(ctx context.Context, n int) Summary {
+	if n <= 0 || n > 50 {
+		n = 10
+	}
+	return w.run(ctx, n)
+}
+
+func (w *Worker) run(ctx context.Context, batch int) Summary {
+	w.mu.Lock()
+	if w.running {
+		w.mu.Unlock()
+		return Summary{}
+	}
+	w.running = true
+	w.mu.Unlock()
+	defer func() { w.mu.Lock(); w.running = false; w.mu.Unlock() }()
+
+	sum := Summary{JudgeMode: w.mode()}
+	from := time.Now().Add(-w.cfg.Lookback).UnixMilli()
+
+	evals := append([]Evaluator{}, w.rules...)
+	budget := w.remainingBudget()
+	if budget > 0 && len(w.judges) > 0 {
+		// Only the first LLM judge runs in a batch when budget is tight.
+		evals = append(evals, w.judges[:1]...)
+	}
+
+	for _, ev := range evals {
+		// Pull a wider set and keep traces that actually have an LLM call —
+		// evaluating health-check traces yields no signal.
+		traces, err := w.st.TracesForEval(ctx, ev.Name(), from, batch*4)
+		if err != nil {
+			sum.Errors = append(sum.Errors, ev.Name()+": "+err.Error())
+			continue
+		}
+		kept := traces[:0]
+		for _, tr := range traces {
+			if len(tr.Models) > 0 {
+				kept = append(kept, tr)
+			}
+			if len(kept) >= batch {
+				break
+			}
+		}
+		traces = kept
+		if len(traces) == 0 {
+			continue
+		}
+		run := &store.EvalRun{
+			ID: newRunID(), Tenant: "default", Evaluator: ev.Name(),
+			Target: "trace", Status: "running", StartedMs: time.Now().UnixMilli(),
+			Config: mustJSON(map[string]any{"kind": ev.Kind(), "mode": sum.JudgeMode}),
+		}
+		_ = w.st.SaveEvalRun(ctx, run)
+
+		var scores []store.EvalScore
+		var total, passed int
+		var sumScore float64
+		for _, tr := range traces {
+			if ev.Kind() == "llm" && w.remainingBudget() <= 0 {
+				break
+			}
+			detail, err := w.st.GetTrace(ctx, tr.Tenant, tr.TraceID)
+			if err != nil {
+				sum.Errors = append(sum.Errors, tr.TraceID+": "+err.Error())
+				continue
+			}
+			res, ok, err := ev.Evaluate(ctx, detail)
+			if err != nil {
+				sum.Errors = append(sum.Errors, ev.Name()+" "+tr.TraceID+": "+err.Error())
+				continue
+			}
+			if !ok {
+				continue
+			}
+			if ev.Kind() == "llm" {
+				w.consumeBudget()
+			}
+			scores = append(scores, store.EvalScore{
+				RunID: run.ID, TraceID: tr.TraceID, SpanID: res.SpanID,
+				Evaluator: res.Evaluator, Score: res.Score, Label: res.Label,
+				Reasoning: res.Reasoning, Source: res.Source,
+				TsMs: time.Now().UnixMilli(),
+			})
+			total++
+			sumScore += res.Score
+			if res.Score >= 0.7 {
+				passed++
+			}
+		}
+		if err := w.st.SaveEvalScores(ctx, scores); err != nil {
+			sum.Errors = append(sum.Errors, "save "+ev.Name()+": "+err.Error())
+		}
+		run.Total = int64(total)
+		run.Passed = int64(passed)
+		if total > 0 {
+			run.AvgScore = sumScore / float64(total)
+		}
+		run.Status = "done"
+		run.FinishedMs = time.Now().UnixMilli()
+		_ = w.st.SaveEvalRun(ctx, run)
+		sum.Runs = append(sum.Runs, *run)
+		sum.Scored += total
+	}
+	return sum
+}
+
+func (w *Worker) mode() string {
+	if w.judge == nil {
+		return "rules-only"
+	}
+	if w.judge.cfg.Mock {
+		return "mock"
+	}
+	return "llm"
+}
+
+// ---------------- daily LLM budget ----------------
+
+func (w *Worker) remainingBudget() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	key := time.Now().Format("2006-01-02")
+	if key != w.dayKey {
+		w.dayKey, w.usedDay = key, 0
+	}
+	if w.cfg.MaxPerDay <= 0 {
+		return 1 << 30
+	}
+	return w.cfg.MaxPerDay - w.usedDay
+}
+
+func (w *Worker) consumeBudget() {
+	w.mu.Lock()
+	w.usedDay++
+	w.mu.Unlock()
+}
+
+func newRunID() string {
+	b := make([]byte, 6)
+	_, _ = rand.Read(b)
+	return "run_" + hex.EncodeToString(b)
+}
+
+func mustJSON(v any) string {
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+// LogStart announces the evaluation mode at boot.
+func (w *Worker) LogStart() {
+	if !w.cfg.Enabled {
+		return
+	}
+	log.Printf("eval worker: mode=%s interval=%s batch=%d judges=%d budget/day=%d",
+		w.mode(), w.cfg.Interval, w.cfg.BatchSize, len(w.judges), w.cfg.MaxPerDay)
+}
