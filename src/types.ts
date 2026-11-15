@@ -8,7 +8,7 @@ export type TraceSource = 'skywalking' | 'otel' | 'agentobs';
 // agentobs 迁入 = 第一个 local 源，所以接口现在就要能表达它。
 export type Origin = 'remote' | 'local';
 export type LogIndex = 'doris' | 'es';
-export type SpanKind = 'entry' | 'db' | 'cache' | 'mq' | 'rpc' | 'internal';
+export type SpanKind = 'entry' | 'db' | 'cache' | 'mq' | 'rpc' | 'internal' | 'llm' | 'tool' | 'agent' | 'chain';
 
 export interface MetricPoint { ts: number; value: number }
 export interface MetricSeries { name: string; points: MetricPoint[]; color?: string; axis?: 'left' | 'right'; dashed?: boolean; chart?: 'line' | 'bar' }

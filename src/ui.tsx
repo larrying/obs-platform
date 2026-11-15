@@ -55,7 +55,7 @@ export function QueryRow({ value, onChange, onEnter, placeholder = '过滤：ser
   );
 }
 
-export function TabRow({ tabs, value, onChange }: { tabs: [string, string, number?][]; value: string; onChange: (k: string) => void }) {
+export function TabRow({ tabs, value, onChange }: { tabs: [string, string, number | string?][]; value: string; onChange: (k: string) => void }) {
   return (
     <div className="tabs">
       {tabs.map(([k, label, count]) => (
@@ -354,6 +354,7 @@ export function Histogram({ points, errors, height = 128, onSelect }: { points: 
 // ---------- 瀑布：上瀑布下详情，行高 26 ----------
 const KIND_COLOR: Record<Span['kind'], string> = {
   entry: '#632ca6', db: '#006cc2', cache: '#40c565', mq: '#f99d00', rpc: '#8b5cf6', internal: '#8a949e',
+  llm: '#632ca6', tool: '#006cc2', agent: '#7c3aed', chain: '#0ea5a4',
 };
 
 export function Waterfall({ spans, onSelect, bare }: { spans: Span[]; onSelect?: (s: Span) => void; bare?: boolean }) {
@@ -389,8 +390,8 @@ export function Waterfall({ spans, onSelect, bare }: { spans: Span[]; onSelect?:
         );
       })}
       <div className="wf-foot">
-        {(['entry', 'db', 'cache', 'mq', 'rpc'] as const).map(k => (
-          <span key={k}><i className="dot" style={{ background: KIND_COLOR[k] }} />{k}</span>
+        {([...new Set(spans.map(x => x.kind))] as Span['kind'][]).map(k => (
+          <span key={k}><i className="dot" style={{ background: KIND_COLOR[k] ?? '#8a949e' }} />{k}</span>
         ))}
         <span className="spacer" />
         <span>共 {spans.length} span</span>

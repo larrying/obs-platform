@@ -8,6 +8,9 @@ export default defineConfig({
   server: {
     port: 5273,
     strictPort: false,
+    proxy: {
+      '/api/v1': { target: 'http://127.0.0.1:18700', changeOrigin: true },
+    },
     // 后端就绪后逐条打开（当前全部走 mock，所以注释掉）：
     // proxy: {
     //   '/api/prom':    { target: 'http://prom.internal:9090', changeOrigin: true, rewrite: p => p.replace(/^\/api\/prom/, '') },

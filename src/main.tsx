@@ -10,7 +10,7 @@ import TracePage from './pages/trace';
 import MetricPage from './pages/metric';
 import Logs from './pages/logs';
 import Sources from './pages/sources';
-import AgentPlaceholder from './pages/agent/PLACEHOLDER';
+import AgentPage from './pages/agent';
 
 // 先建但还没做的页面统一走占位，避免死链（也避免假装有数据）
 function Todo({ name }: { name: string }) {
@@ -36,7 +36,7 @@ const router = createHashRouter([
       { path: 'hosts', element: <MetricPage kind="host" /> },
       { path: 'logs', element: <Logs /> },
       { path: 'sources', element: <Sources /> },
-      { path: 'agent', element: <AgentPlaceholder /> },
+      { path: 'agent', element: <AgentPage /> },
       { path: 'dashboards', element: <Todo name="看板" /> },
       { path: 'storage', element: <Todo name="存储治理" /> },
       { path: 'audit', element: <Todo name="审计" /> },

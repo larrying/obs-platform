@@ -7,7 +7,7 @@ import { ds } from './data';
 const GROUPS: { title: string; items: [string, string, string?][] }[] = [
   { title: '观测', items: [['/', '概览'], ['/apps', '应用'], ['/logs', '日志']] },
   { title: '领域', items: [['/middleware', '中间件'], ['/db', '数据库'], ['/hosts', '主机']] },
-  { title: 'AI', items: [['/agent', 'Agent', '待迁入']] },
+  { title: 'AI', items: [['/agent', 'Agent']] },
   { title: '分析', items: [['/dashboards', '看板', '待建']] },
   { title: '平台', items: [['/sources', '数据源'], ['/storage', '存储', '待建'], ['/audit', '审计', '待建']] },
 ];
