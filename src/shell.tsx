@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { CommandPalette, type Cmd } from './ui';
+import { IcCommand } from './icons';
 import { ds } from './data';
 
 const GROUPS: { title: string; items: [string, string, string?][] }[] = [
@@ -47,7 +48,7 @@ export default function Shell() {
           <a className={loc.pathname.startsWith('/agent') ? 'on' : ''} href="#/agent">AI</a>
         </nav>
         <div className="topbar-right">
-          <button className="btn btn-ghost" onClick={() => setCmdk(true)}><span className="kbd">⌘K</span></button>
+          <button className="btn btn-ghost" onClick={() => setCmdk(true)} title="命令面板"><IcCommand size={12} /><span className="kbd" style={{ border: 0 }}>K</span></button>
           <button className="btn btn-ghost">帮助</button>
           <button className="btn btn-ghost">admin</button>
         </div>

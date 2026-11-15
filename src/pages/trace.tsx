@@ -5,12 +5,20 @@ import { Card, PageWrap, Pill, Table, TitleRow, TabRow, Waterfall, TagChip, Leve
 import type { Span } from '../types';
 
 function Ruler({ total }: { total: number }) {
-  const ticks = 6;
+  // 刻度由 nice() 动态决定段数
+  // 刻度取整到 1/2/5×10^n，避免 0.00ms / 12ms 这种既丑又难读的标注
+  const nice = (v: number) => {
+    if (!(v > 0)) return 1;
+    const mag = Math.pow(10, Math.floor(Math.log10(v)));
+    const n = v / mag;
+    return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * mag;
+  };
+  const span = nice(total / 5);
   return (
     <div className="wf-ruler">
-      {Array.from({ length: ticks + 1 }).map((_, i) => (
-        <span key={i} style={{ left: `${(i / ticks) * 100}%`, transform: i === 0 ? 'none' : i === ticks ? 'translateX(-100%)' : 'translateX(-50%)' }}>
-          {ms((total * i) / ticks)}
+      {Array.from({ length: Math.floor(total / span) + 1 }).map((_, i) => (
+        <span key={i} style={{ left: `${(i * span / total) * 100}%`, transform: i === 0 ? 'none' : 'translateX(-50%)' }}>
+          {i * span}{i === Math.floor(total / span) ? ' ms' : ''}
         </span>
       ))}
     </div>
@@ -52,9 +60,9 @@ export default function TracePage() {
           <TagChip k="service" v={trace.service} />
           <TagChip k="span" v={String(trace.spans.length)} />
           <TagChip k="开始" v={tsFull(trace.start)} />
-          {trace.reconstructed && <Pill state="warn">mock 未命中原始链路，已重建</Pill>}
+          {trace.reconstructed && <span title="该 trace_id 不在现有数据中，已按同服务重建" style={{ color: "var(--t3)", fontSize: 12 }}>重建</span>}
           <span className="spacer" />
-          <span className="dim" style={{ fontSize: 12 }}>{fallbackLogs.length} 条关联日志</span>
+          <span className="dim" style={{ fontSize: 12 }}>{fallbackLogs.length} 条日志</span>
         </div>
       </div>
       <TabRow tabs={[['waterfall', '瀑布'], ['list', 'Span 列表', trace.spans.length], ['flame', '火焰图'], ['map', '调用图']]} value={view} onChange={setView} />
@@ -109,7 +117,7 @@ export default function TracePage() {
                 <span className="legend-bar"><i style={{ width: s.pct + '%' }} /></span>
               </div>
             ))}
-            <div className="legend-foot">按 span 耗时汇总 · 推断服务（DB/MQ）未单列</div>
+            <div className="legend-foot" title="按 span 自身耗时汇总，不含子 span">占比按自身耗时</div>
           </aside>
         </div>
       )}

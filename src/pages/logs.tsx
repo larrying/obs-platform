@@ -35,7 +35,6 @@ export default function Logs() {
     }));
   }, [q, idx, minutes, facet]);
   const hist = useMemo(() => ds.logHistogram(minutes), [minutes]);
-  const missing = rows.filter(r => !r.traceId).length;
   // 直方图按分钟对齐：错误单独一条红色叠加（Datadog 的直方图签名）
   const errs = useMemo(() => {
     const m = new Map<number, number>();
@@ -55,8 +54,10 @@ export default function Logs() {
 
   return (
     <PageWrap>
-      <TitleRow title="日志" crumb="Log Explorer" actions={<><button className="btn">分享</button><button className="btn btn-primary">+ 建 Monitors</button></>} />
-      <ViewsBar name="日志 · 生产错误优先" right={<span className="dim" style={{ fontSize: 11 }}>视图保存查询 + 时间窗 + 分组方式</span>} />
+      <TitleRow
+        title={<span className="row" style={{ gap: 10 }}><ViewsBar inline name="日志 · 生产错误优先" /><span>日志</span></span>}
+        actions={<><button className="btn">分享</button><button className="btn btn-primary">+ 建 Monitors</button></>}
+      />
       <QueryRow
         value={q}
         onChange={setQ}
@@ -99,11 +100,11 @@ export default function Logs() {
         })} />
         <div className="maincol">
           <ResultsHeader
-            label={<>{nf(rows.length)} 条日志 · 缺 trace_id {missing} 条（不可跳转）· {group === 'fields' ? '按字段' : group === 'patterns' ? '按模式' : '按事务'}{vis === 'list' ? '' : ` · ${vis === 'timeseries' ? '时序' : 'Top 列表'}视图`}</>}
+            label={<>{nf(rows.length)} 条日志</>}
             right={<>
               <button className="btn btn-ghost">下载 CSV</button>
               <button className="btn btn-ghost">更多…</button>
-              <button className="btn btn-ghost">⚙ 选项</button>
+              <button className="btn btn-ghost">选项</button>
             </>}
           />
           <Table<LogRow>

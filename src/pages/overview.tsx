@@ -20,7 +20,7 @@ export default function Overview() {
     <PageWrap>
       <TitleRow title="概览" actions={<><button className="btn">导出</button><button className="btn btn-primary">新建看板</button></>} />
       <QueryRow value="" onChange={() => {}} placeholder="搜索服务、指标或日志…" right={<TimePicker value={range} compare={compare} onChange={setRange} onCompare={setCompare} />} />
-      <div className="pad" style={{ overflow: 'auto' }}>
+      <div className="pad fill" style={{ overflow: 'auto' }}>
         <div className="kpis" style={{ marginBottom: 12 }}>
           <Kpi label="服务数" value={svcs.length} foot="SkyWalking 4 · OTel 2" />
           <Kpi label="请求速率" value={nf(svcs.reduce((a, s) => a + s.rps, 0))} foot="req/s 合计" />
@@ -49,13 +49,13 @@ export default function Overview() {
         </div>
 
         <div className="grid2">
-          <Card title="请求速率与错误" sub={`${range} · 来自 Prometheus（查询代理）`}>
+          <Card title="请求速率与错误" sub={range}>
             <Chart series={[
               { name: 'req/s', points: ds.promQuery('nginx_requests_rate', minutes).series[0].points },
               { name: 'errors/s', points: ds.promQuery('nginx_5xx_ratio', minutes).series[0].points, axis: 'right' },
             ]} height={200} />
           </Card>
-          <Card title="数据源状态" sub="联邦层：我们在查哪些后端">
+          <Card title="数据源状态" sub="已接入 4 个源">
             <Table
               cols={[
                 { key: 'name', label: '数据源' },

@@ -5,11 +5,18 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import * as echarts from 'echarts';
 import type { MetricPoint, MetricSeries, Span } from './types';
+import { IcSearch, IcClock, IcViews, IcChevron } from './icons';
 
 export function PageWrap({ children }: { children: ReactNode }) { return <div className="page">{children}</div>; }
 
 // ---------- 格式化 ----------
 export const nf = (v: number) => (v >= 1e9 ? (v / 1e9).toFixed(1) + 'B' : v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : v >= 1e4 ? (v / 1e3).toFixed(1) + 'k' : String(Math.round(v)));
+// 轴刻度专用：同一根轴只用量纲（>=1000 全 k），小数保留一位，避免 3/3/2/2 这种重复刻度
+export const axf = (v: number, peak = 0) => {
+  if (peak >= 1000) return v >= 1000 ? (v / 1000).toFixed(v % 1000 === 0 ? 0 : 1) + 'k' : String(Math.round(v));
+  if (Math.abs(v) < 10 && !Number.isInteger(v)) return v.toFixed(1);
+  return String(Math.round(v));
+};
 export const ms = (v: number) => (v < 1000 ? (v < 1 ? v.toFixed(2) : Math.round(v)) + 'ms' : (v / 1000).toFixed(2) + 's');
 export const pct = (v: number, d = 1) => v.toFixed(d) + '%';
 export const ts = (t: number) => new Date(t).toLocaleTimeString('zh-CN', { hour12: false });
@@ -33,7 +40,7 @@ export function QueryRow({ value, onChange, onEnter, placeholder = '过滤：ser
   return (
     <div className="queryrow">
       <div className="qbox">
-        <span className="dim">🔍</span>
+        <span style={{ color: "var(--t3)", display: "flex" }}><IcSearch /></span>
         {label && <span className="qlabel">{label}</span>}
         <input
           value={value}
@@ -72,8 +79,8 @@ export function TimePicker({ value, compare = 'off', onChange, onCompare }: {
   return (
     <div style={{ position: 'relative' }}>
       <button className="btn qtime row" style={{ justifyContent: 'space-between', paddingRight: 8 }} onClick={() => setOpen(o => !o)}>
-        <span>⏱ {label}</span>
-        <span className="dim" style={{ fontSize: 11 }}>{compare !== 'off' ? '· 对比中' : ''} ▾</span>
+        <span className="row" style={{ gap: 6, color: 'var(--t1)' }}><IcClock /><span>{label}</span></span>
+        <span className="dim row" style={{ gap: 4, fontSize: 11 }}>{compare !== 'off' ? '· 对比中' : ''}<IcChevron size={12} /></span>
       </button>
       {open && (
         <>
@@ -110,14 +117,14 @@ export function Facets({ groups, onToggle, total }: { groups: FacetGroup[]; onTo
       </div>
       {groups.map(g => {
         const items = g.items.filter(i => !f || i.label.toLowerCase().includes(f.toLowerCase()));
-        if (!items.length) return <div className="facet-group" key={g.title}><h5>▾ {g.title}</h5><div className="facet-row dim">无匹配值</div></div>;
+        if (!items.length) return <div className="facet-group" key={g.title}><h5><IcChevron size={12} /> {g.title}</h5><div className="facet-row dim">无匹配值</div></div>;
         return (
           <div className="facet-group" key={g.title}>
-            <h5>▾ {g.title}</h5>
+            <h5><IcChevron size={12} /> {g.title}</h5>
             {items.map(it => (
               <div className={'facet-row' + (it.on ? ' on' : '')} key={it.label} onClick={() => onToggle?.(g.title, it.label)}>
                 <input type="checkbox" readOnly checked={!!it.on} />
-                <span className="mono" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.label}</span>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 13 }}>{it.label}</span>
                 <span className="c">{nf(it.count)}</span>
               </div>
             ))}
@@ -139,12 +146,12 @@ export function ResultsHeader({ label, right }: { label: ReactNode; right?: Reac
   );
 }
 
-export function ViewsBar({ name = '我的视图', onSave, right }: { name?: string; onSave?: () => void; right?: ReactNode }) {
+export function ViewsBar({ name = '我的视图', onSave, right, inline }: { name?: string; onSave?: () => void; right?: ReactNode; inline?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="viewsbar">
+    <div className={inline ? 'viewsbar inline' : 'viewsbar'}>
       <div style={{ position: 'relative' }}>
-        <button className="btn btn-ghost" onClick={() => setOpen(o => !o)}>⊞ Views ▾</button>
+        <button className="btn btn-ghost" onClick={() => setOpen(o => !o)}><IcViews /><span>Views</span><IcChevron size={12} /></button>
         {open && (
           <>
             <div style={{ position: 'fixed', inset: 0, zIndex: 50 }} onClick={() => setOpen(false)} />
@@ -160,7 +167,7 @@ export function ViewsBar({ name = '我的视图', onSave, right }: { name?: stri
           </>
         )}
       </div>
-      <span className="view-name">{name}</span>
+      {!inline && <span className="view-name">{name}</span>}
       <button className="btn btn-ghost" title="更多">⋮</button>
       <span className="spacer" />
       {right}
@@ -283,22 +290,24 @@ export function Chart({ series, height = 220 }: { series: MetricSeries[]; height
   useEffect(() => {
     if (!inst.current) return;
     const hasRight = series.some(s => s.axis === 'right');
+    const peakOf = (side: 'left' | 'right') => Math.max(1, ...series.filter(s => (s.axis === 'right') === (side === 'right')).flatMap(s => s.points.map(p => p.value)));
+    const peakLeft = peakOf('left'), peakRight = peakOf('right');
     inst.current.setOption({
       animation: false,
-      grid: { left: 48, right: hasRight ? 48 : 16, top: series.length > 1 ? 26 : 12, bottom: 22 },
+      grid: { left: 52, right: hasRight ? 56 : 16, top: 10, bottom: series.length > 1 ? 34 : 24 },
       tooltip: { trigger: 'axis', valueFormatter: (v: number) => nf(v) },
-      legend: series.length > 1 ? { top: 0, right: 0, itemHeight: 6, itemWidth: 10, textStyle: { color: '#4a5a66', fontSize: 11 } } : undefined,
-      xAxis: { type: 'time', axisLine: { lineStyle: { color: '#e3e5ed' } }, axisLabel: { color: '#8a949e', fontSize: 10 }, splitLine: { show: false } },
+      legend: series.length > 1 ? { bottom: 0, left: 44, icon: 'rect', itemHeight: 9, itemWidth: 9, itemGap: 16, textStyle: { color: '#4a5a66', fontSize: 12 } } : undefined,
+      xAxis: { type: 'time', axisLine: { lineStyle: { color: '#e3e5ed' } }, axisLabel: { color: '#4a5a66', fontSize: 12 }, splitLine: { show: false } },
       yAxis: [
-        { type: 'value', splitLine: { lineStyle: { color: '#f0f2f5' } }, axisLabel: { color: '#8a949e', fontSize: 10, formatter: (v: number) => nf(v) } },
-        { type: 'value', show: hasRight, splitLine: { show: false }, axisLabel: { color: '#8a949e', fontSize: 10, formatter: (v: number) => nf(v) } },
+        { type: 'value', splitNumber: 4, splitLine: { lineStyle: { color: '#f0f2f5' } }, axisLabel: { color: '#4a5a66', fontSize: 12, formatter: (v: number) => axf(v, peakLeft) } },
+        { type: 'value', show: hasRight, splitNumber: 4, splitLine: { show: false }, axisLabel: { color: '#4a5a66', fontSize: 12, formatter: (v: number) => axf(v, peakRight) } },
       ],
       series: series.map((s, i) => ({
         name: s.name, type: s.chart === 'bar' ? 'bar' : 'line',
         stack: s.chart === 'bar' ? 'total' : undefined,
-        barMaxWidth: 8, showSymbol: false, smooth: true,
+        barMaxWidth: 10, showSymbol: false, smooth: false,
         yAxisIndex: s.axis === 'right' ? 1 : 0,
-        areaStyle: s.chart === 'bar' || s.axis === 'right' ? undefined : { opacity: 0.10 },
+        areaStyle: undefined,
         lineStyle: { width: 1.6, type: (s as MetricSeries & { dashed?: boolean }).dashed ? 'dashed' : 'solid', opacity: (s as MetricSeries & { dashed?: boolean }).dashed ? 0.55 : 1 },
         itemStyle: { color: s.color ?? PALETTE[i % PALETTE.length], opacity: s.chart === 'bar' ? 0.85 : 1 },
         data: s.points.map(p => [p.ts, p.value]),
@@ -329,14 +338,14 @@ export function Histogram({ points, errors, height = 128, onSelect }: { points: 
     inst.current?.setOption({
       animation: false,
       grid: { left: 40, right: 10, top: 8, bottom: 20 },
-      xAxis: { type: 'time', axisLabel: { color: '#8a949e', fontSize: 10 }, axisLine: { lineStyle: { color: '#e3e5ed' } } },
-      yAxis: { type: 'value', splitLine: { lineStyle: { color: '#f0f2f5' } }, axisLabel: { color: '#8a949e', fontSize: 10, formatter: (v: number) => nf(v) } },
+      xAxis: { type: 'time', axisLabel: { color: '#4a5a66', fontSize: 12 }, axisLine: { lineStyle: { color: '#e3e5ed' } } },
+      yAxis: { type: 'value', splitNumber: 2, splitLine: { lineStyle: { color: '#f0f2f5' } }, axisLabel: { color: '#4a5a66', fontSize: 12, formatter: (v: number) => nf(v) } },
       tooltip: { trigger: 'axis' },
       series: [
-        { name: '全部', type: 'bar', stack: 'h', data: points.map(p => [p.ts, p.value]), itemStyle: { color: '#632ca6', opacity: 0.45 }, barMaxWidth: 7 },
-        { name: '错误', type: 'bar', stack: 'h', data: points.map(p => [p.ts, errMap.get(p.ts) ?? 0]), itemStyle: { color: '#ec354b', opacity: 0.9 }, barMaxWidth: 7 },
+        { name: '全部', type: 'bar', stack: 'h', data: points.map(p => [p.ts, p.value]), itemStyle: { color: '#a78bd8', opacity: 0.55 }, barCategoryGap: '12%' },
+        { name: '错误', type: 'bar', stack: 'h', data: points.map(p => [p.ts, errMap.get(p.ts) ?? 0]), itemStyle: { color: '#ec354b', opacity: 0.85 }, barCategoryGap: '12%' },
       ],
-      legend: { show: true, right: 0, top: -2, itemHeight: 6, itemWidth: 10, textStyle: { color: '#8a949e', fontSize: 11 } },
+      legend: { show: false },
     }, true);
   }, [points, errors]);
   return <div className="hist" style={{ height }}><div ref={ref} style={{ height: height - 2, width: '100%' }} /></div>;

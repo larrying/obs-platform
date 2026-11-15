@@ -45,8 +45,8 @@ export default function Apps() {
                   const ok = miss.length === 0;
                   return (
                     <span key={k} title={ok ? `${k}：指标 / 链路 / 日志三源齐全` : `${k} 缺失于：${miss.map(m => ({ metric: '指标(Prom)', trace: '链路', log: '日志' }[m])).join(' / ')}`}
-                      className="pill" style={{ background: ok ? '#eaf7ef' : '#fdecee', color: ok ? '#1f7a45' : '#b3252f', fontWeight: 600, cursor: 'help' }}>
-                      {k}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, color: ok ? 'var(--t2)' : 'var(--bad)', cursor: 'help' }}>
+                      <i style={{ width: 6, height: 6, borderRadius: '50%', background: ok ? 'var(--ok)' : 'var(--bad)' }} />{k}
                     </span>
                   );
                 })()

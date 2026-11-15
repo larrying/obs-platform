@@ -50,26 +50,26 @@ export default function ServicePage() {
         </div>
       </div>
       <div className="statusbar">
-        <span style={{ background: 'var(--bad)', width: '18%' }}>ALERT 2</span>
-        <span style={{ background: 'var(--warn)', width: '22%' }}>WARN 3</span>
-        <span style={{ background: 'var(--nodata)', width: '10%' }}>NO DATA 1</span>
-        <span style={{ background: 'var(--ok)', flex: 1 }}>OK 44 · 监控 50</span>
+        <span style={{ background: 'var(--bad)', flexGrow: 2 }}>ALERT 2</span>
+        <span style={{ background: 'var(--warn)', flexGrow: 3 }}>WARN 3</span>
+        <span style={{ background: 'var(--nodata)', flexGrow: 1 }}>NO DATA 1</span>
+        <span style={{ background: 'var(--ok)', flexGrow: 44 }}>OK 44</span>
       </div>
       <QueryRow value={q} onChange={setQ} placeholder="在本次服务内过滤链路 / 日志…" right={<TimePicker value={range} compare={compare} onChange={setRange} onCompare={setCompare} />} />
       <TabRow tabs={TABS.map(([k, l]) => [k, l, k === 'traces' ? traces.length : k === 'logs' ? logs.length : undefined] as [string, string, number?])} value={tab} onChange={setTab} />
 
-      <div className="pad" style={{ overflow: 'auto' }}>
+      <div className="pad fill" style={{ overflow: 'auto' }}>
         {tab === 'summary' && (
           <>
             <div className="kpis" style={{ marginBottom: 10 }}>
-              <Kpi label="req/s" value={nf(svc.rps)} foot="来自 Prometheus" />
+              <Kpi label="请求速率" value={nf(svc.rps)} foot="req/s" />
               <Kpi label="错误率" value={pct(svc.err, 2)} tone={svc.err > 1 ? 'bad' : 'warn'} foot="5xx / 总数" />
-              <Kpi label="p95 延迟" value={ms(svc.p95)} foot={`窗口 ${range}`} />
-              <Kpi label="Apdex" value="0.94" foot="目标 0.9" />
+              <Kpi label="p95 延迟" value={ms(svc.p95)} foot={range} />
+              <Kpi label="Apdex 得分" value="0.94" foot="目标 0.90" />
               <Kpi label="关联键" value={`${linkScore}/3`} foot="service · pod · trace_id" tone={linkScore < 3 ? 'warn' : 'neutral'} />
             </div>
             <div className="grid2">
-              <Card title="请求数与错误" sub="堆叠柱：hits / errors（Prometheus）" right={<CardActions />}>
+              <Card title="请求数与错误" sub="按版本堆叠" right={<CardActions />}>
                 <Chart height={200} series={[
                   { name: 'hits', chart: 'bar', points: ds.promQuery('nginx_requests_rate', minutes).series[0].points, color: '#006cc2' },
                   { name: 'errors', chart: 'bar', points: ds.promQuery('nginx_5xx_ratio', minutes).series[0].points.map(p => ({ ts: p.ts, value: p.value * 40 })), color: '#ec354b' },
@@ -136,9 +136,7 @@ export default function ServicePage() {
         )}
 
         {(tab === 'resources' || tab === 'changes' || tab === 'errors') && (
-          <Card title={TABS.find(t => t[0] === tab)?.[1] ?? ''} sub="本 tab 尚未实现（M1 后用真实数据填充）">
-            <div className="dim" style={{ padding: '20px 4px', fontSize: 13 }}>这个 tab 的数据依赖 M2 的实体归一化，先留位。</div>
-          </Card>
+          <Card title={TABS.find(t => t[0] === tab)?.[1] ?? ''}><div className="dim" style={{ padding: 16 }}>暂无数据</div></Card>
         )}
       </div>
     </PageWrap>

@@ -27,8 +27,10 @@ function genSeries(key: string, fromMin: number, base: number, amp: number, peri
   const end = Math.floor(now() / step) * step;
   const points: MetricPoint[] = [];
   for (let t = end - fromMin * 60000; t <= end; t += step) {
-    const phase = (t / (periodMin * 60000)) * 6.283;
-    const v = base + amp * Math.sin(phase + hash(key) * 6.283) + noise(key, Math.floor(t / step)) * amp * 0.35;
+    const p1 = 3 + Math.floor(hash(key) * 5);          // 3–7 分钟主周期
+    const p2 = 11 + Math.floor(hash(key + '2') * 13);  // 次级慢波，故意不整除
+    const phase = (t / (p1 * 60000)) * 6.283 + (t / (p2 * 60000)) * 3.1;
+    const v = base + amp * Math.sin(phase + hash(key) * 6.283) * 0.7 + noise(key, Math.floor(t / step)) * amp * 0.8;
     points.push({ ts: t, value: Math.max(0, Number(v.toFixed(3))) });
   }
   return { name: key, points, color, axis };
@@ -199,10 +201,13 @@ const CATALOG_BASE: Record<string, () => DomainCatalog> = {
 // ---------- trace 生成（SW segment / OTel span 归一化后同形） ----------
 function buildTrace(id: string, svc: Service, startMs: number, mode: 'ok' | 'slow' | 'error'): Trace {
   const entry = 40 + Math.floor(hash(id) * 120) + (mode === 'slow' ? 600 : 0);
-  const db = (mode === 'slow' ? 420 : 38) + Math.floor(hash(id + 'db') * 40);
-  const cache = 4 + Math.floor(hash(id + 'c') * 9);
-  const mq = 12 + Math.floor(hash(id + 'm') * 14);
-  const dep = 30 + Math.floor(hash(id + 'd') * 50);
+  // 子 span 严格 ⊂ 父 span：占父耗时的 35%–65%，起点落在父的前 20% 内
+  const fit = (frac: number) => Math.max(1, Math.round(entry * frac));
+  const db = fit(0.45 + hash(id + 'db') * 0.2);
+  const cache = Math.max(1, fit(0.03 + hash(id + 'c') * 0.05));
+  const mq = Math.max(1, fit(0.06 + hash(id + 'm') * 0.08));
+  const dep = fit(0.25 + hash(id + 'd') * 0.2);
+  const dbOff = Math.max(2, Math.round(entry * 0.04));
   const sid = id.slice(-6);
   const mk = (sfx: string, name: string, kind: Span['kind'], parent: string, off: number, dur: number, status: 'ok' | 'error', attrs: Span['attrs'] = {}): Span => ({
     spanId: sid + '-' + sfx, parentSpanId: parent ? sid + '-' + parent : '', name, service: svc.name,
@@ -210,15 +215,16 @@ function buildTrace(id: string, svc: Service, startMs: number, mode: 'ok' | 'slo
   });
   const spans: Span[] = [
     mk('00', 'GET /api/v1/orders', 'entry', '', 0, entry, mode === 'error' ? 'error' : 'ok', { 'http.route': '/api/v1/orders', 'http.status_code': mode === 'error' ? 500 : 200 }),
-    mk('01', 'SELECT orders WHERE user_id', 'db', '00', 6, db, 'ok', { 'db.system': 'mysql', 'db.statement': 'SELECT * FROM orders WHERE user_id=?', 'sw.component_id': 109 }),
-    mk('02', 'GET user:cache:7f2c', 'cache', '00', 4, cache, 'ok', { 'db.system': 'redis', 'cache.hit': true }),
+    mk('01', 'SELECT orders WHERE user_id', 'db', '00', dbOff, db, 'ok', { 'db.system': 'mysql', 'db.statement': 'SELECT * FROM orders WHERE user_id=?', 'sw.component_id': 109 }),
+    mk('02', 'GET user:cache:7f2c', 'cache', '00', 3, cache, 'ok', { 'db.system': 'redis', 'cache.hit': true }),
     { ...mk('03', 'pay-gateway POST /charge', 'rpc', '00', 12, dep, mode === 'error' ? 'error' : 'ok', { 'rpc.service': 'pay-gateway', 'sw.ref_type': 'CrossProcess' }), service: 'pay-gateway' },
-    mk('04', 'kafka produce order-topic', 'mq', '00', Math.max(2, entry - mq - 8), mq, 'ok', { 'messaging.system': 'kafka', 'messaging.destination': 'order-topic' }),
-    mk('05', 'SELECT user_profile', 'db', '01', 10, Math.round(db * 0.35), 'ok', { 'db.system': 'mysql', 'db.statement': 'SELECT * FROM user_profile WHERE id=?' }),
+    mk('04', 'kafka produce order-topic', 'mq', '00', Math.max(2, entry - mq - 4), mq, 'ok', { 'messaging.system': 'kafka', 'messaging.destination': 'order-topic' }),
+    mk('05', 'SELECT user_profile', 'db', '01', Math.round(db * 0.2), Math.round(db * 0.5), 'ok', { 'db.system': 'mysql', 'db.statement': 'SELECT * FROM user_profile WHERE id=?' }),
   ];
+  const end = Math.max(...spans.map(x => x.start + x.duration));
   return {
     traceId: id, source: svc.source, service: svc.name, start: startMs,
-    duration: entry, status: mode === 'error' ? 'error' : 'ok', spans, logCount: mode === 'error' ? 7 : 3,
+    duration: end - startMs, status: mode === 'error' ? 'error' : 'ok', spans, logCount: mode === 'error' ? 7 : 3,
   };
 }
 
