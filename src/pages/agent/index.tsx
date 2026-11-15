@@ -108,8 +108,8 @@ export default function AgentPage() {
           {tab === 'problems' && (
             <Card title="自动诊断" sub="规则引擎 + 根因分析（来自 server/internal/analyzer）">
               {pr.loading && <SkeletonRows n={5} />}
-              {!pr.loading && (pr.data ? String(pr.data.problems.length) : '' ?? 0) === 0 && <Empty main="没有活跃问题" why="当前时间窗内未触发规则" />}
-              {!pr.loading && (pr.data ? String(pr.data.problems.length) : '' ?? 0) > 0 && (
+              {!pr.loading && (pr.data?.problems.length ?? 0) === 0 && <Empty main="没有活跃问题" why="当前时间窗内未触发规则" />}
+              {!pr.loading && (pr.data?.problems.length ?? 0) > 0 && (
                 <Table<AProblem>
                   rowTone={r => (r.severity === 'critical' ? 'bad' : r.severity === 'warning' ? 'warn' : undefined)}
                   cols={[
