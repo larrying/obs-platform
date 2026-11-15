@@ -30,7 +30,9 @@ export default function Topology() {
     list.forEach((n, i) => pos.set(n.id, { x, y: 30 + i * 46 + (rows - list.length) * 23 }));
   });
   // 每类各自归一：服务间调用是 30 分钟采样（10²），工具/模型是全窗口（10³），不能共用一把尺
-  const peak = (kind: string) => Math.max(1, ...(map?.edges ?? []).filter(e => e.kind === kind).map(e => e.count));
+  // 后端服务间边的 kind 是 "call"，归一化时要并到 service 这一档，否则峰值取 1 → 线宽爆表
+  const bucketOf = (k: string) => (k === 'call' ? 'service' : k);
+  const peak = (kind: string) => Math.max(1, ...(map?.edges ?? []).filter(e => bucketOf(e.kind) === kind).map(e => e.count));
   const kindOf = (to: string) => (to.startsWith('tool:') ? 'tool' : to.startsWith('model:') ? 'model' : 'service');
 
   return (
@@ -49,7 +51,7 @@ export default function Topology() {
               <svg viewBox={`0 0 1000 ${H}`} width="100%" height={H} style={{ display: 'block' }}>
                 <defs>
                   {['service', 'tool', 'model'].map(k => (
-                    <marker key={k} id={'arw-' + k} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <marker key={k} id={'arw-' + k} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto-start-reverse">
                       <path d="M 0 0 L 10 5 L 0 10 z" fill={k === 'service' ? '#8b5cf6' : '#c9cdd6'} />
                     </marker>
                   ))}
@@ -58,7 +60,7 @@ export default function Topology() {
                   const a = pos.get(e.from), b = pos.get(e.to);
                   if (!a || !b) return null;
                   const kind = kindOf(e.to);
-                  const w = 1 + (e.count / peak(kind)) * 5;
+                  const w = Math.min(5, 1 + (e.count / peak(kind)) * 4);
                   const color = e.error_rate > 10 ? '#ec354b' : e.error_rate > 3 ? '#f99d00' : '#c9cdd6';
                   // 服务↔服务同列：从左侧绕出去，否则整条边会被节点矩形遮住
                   const d = kind === 'service'
