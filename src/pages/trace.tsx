@@ -32,6 +32,8 @@ export default function TracePage() {
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [view, setView] = useState('waterfall');
+  const [evals, setEvals] = useState<{ evaluator: string; score: number; label: string; reasoning?: string }[]>([]);
+  const [base, setBase] = useState<Record<string, unknown> | null>(null);
   const [sel, setSel] = useState<Span | null>(null);
   const [q, setQ] = useState('');
   const [onlyErr, setOnlyErr] = useState(false);
@@ -42,6 +44,8 @@ export default function TracePage() {
     setLoading(true); setErr(null);
     agentApi.trace(id).then(x => alive && setD(x)).catch(e => alive && setErr(String(e.message ?? e)))
       .finally(() => alive && setLoading(false));
+    agentApi.traceEvals(id).then(x => alive && setEvals((x.scores ?? []) as unknown as { evaluator: string; score: number; label: string; reasoning?: string }[])).catch(() => {});
+    agentApi.baseline(id).then(x => alive && setBase(x)).catch(() => {});
     return () => { alive = false; };
   }, [id]);
 
@@ -87,7 +91,7 @@ export default function TracePage() {
         <span className="spacer" />
         <span className="dim" style={{ fontSize: 12 }}>总耗时 {ms(total)}</span>
       </div>
-      <TabRow tabs={[['waterfall', '瀑布'], ['list', 'Span 列表', spans.length]]} value={view} onChange={setView} />
+      <TabRow tabs={[['waterfall', '瀑布'], ['list', 'Span 列表', spans.length], ['evals', '评估', evals.length], ['baseline', '健康基线']]} value={view} onChange={setView} />
           {view === 'waterfall' && (
             <div className="trace-split">
               <div className="trace-main">
@@ -131,6 +135,30 @@ export default function TracePage() {
                   </div>
                 ))}
               </aside>
+            </div>
+          )}
+          {view === 'evals' && (
+            <div className="pad">
+              <Card title="评估结果" sub={`${evals.length} 条`}>
+                {evals.length === 0 ? <Empty main="还没有评估" why="在质量页跑一次评估，或在 worker 覆盖窗口内等待" /> : (
+                  <Table dense cols={[
+                    { key: 'evaluator', label: '评估器' },
+                    { key: 'label', label: '结论', render: r => <Pill state={Number(r.score) >= 0.8 ? 'ok' : Number(r.score) >= 0.5 ? 'warn' : 'bad'}>{String(r.label)}</Pill> },
+                    { key: 'score', label: '得分', right: true, render: r => Number(r.score).toFixed(2) },
+                    { key: 'reasoning', label: '理由' },
+                  ]} rows={evals as unknown as Record<string, unknown>[]} />
+                )}
+              </Card>
+            </div>
+          )}
+          {view === 'baseline' && (
+            <div className="pad">
+              <Card title="与健康链路对比" sub="同服务、同入口的基线窗口">
+                <dl className="kv" style={{ padding: 0 }}>
+                  {Object.entries(base ?? {}).map(([k, v]) => (<div key={k} style={{ display: 'contents' }}><dt>{k}</dt><dd className="mono">{typeof v === 'object' ? JSON.stringify(v) : String(v)}</dd></div>))}
+                </dl>
+                {!base && <Empty main="没有基线数据" why="该服务窗口内没有足够健康样本" />}
+              </Card>
             </div>
           )}
           {view === 'list' && (

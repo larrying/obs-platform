@@ -64,7 +64,12 @@ export default function Alerts() {
               { key: 'window_s', label: '窗口', right: true, render: r => `${Math.round(r.window_s / 60)} 分钟` },
               { key: 'severity', label: '级别', render: r => <Pill state={r.severity === 'critical' ? 'bad' : 'warn'}>{r.severity}</Pill> },
               { key: 'enabled', label: '状态', render: r => <Pill state={r.enabled ? 'ok' : 'nodata'}>{r.enabled ? '启用' : '停用'}</Pill> },
-            ]} rows={rules} />
+            ]} rows={rules}
+              rowActions={r => <button onClick={async () => {
+                const res = await fetch('/api/v1/alert-rules/' + r.id, { method: 'DELETE' });
+                if (!res.ok) { toast('删除失败'); return; }
+                toast('已删除'); setRules((await agentApi.alertRules()).rules ?? []);
+              }}>删除</button>} />
           </Card>
         )}
         {tab === 'silences' && (
@@ -75,7 +80,12 @@ export default function Alerts() {
                 { key: 'matcher', label: '匹配' },
                 { key: 'reason', label: '原因' },
                 { key: 'until_ms', label: '截止' },
-              ]} rows={silences} />
+              ]} rows={silences}
+                rowActions={r => <button onClick={async () => {
+                  const res = await fetch('/api/v1/silences/' + r.id, { method: 'DELETE' });
+                  if (!res.ok) { toast('取消失败'); return; }
+                  toast('已取消静默'); setSilences((await agentApi.silences()).silences ?? []);
+                }}>取消</button>} />
             )}
           </Card>
         )}

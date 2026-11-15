@@ -1,9 +1,11 @@
 package api
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/obsplatform/obs/server/internal/alert"
@@ -230,8 +232,29 @@ func (s *Server) handleAlertEval(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 503, "alert engine not running")
 		return
 	}
-	s.engine.Evaluate(r.Context())
-	writeJSON(w, 200, map[string]any{"ok": true})
+	now := time.Now().UnixMilli()
+	if v := r.URL.Query().Get("at"); v != "" {
+		if x, err := strconv.ParseInt(v, 10, 64); err == nil && x > 0 {
+			now = x
+		}
+	} else if r.URL.Query().Get("anchor") == "latest" {
+		// 用最新一条链路的时间当“现在”，回灌数据也能演示告警
+		if latest, err := s.latestTraceMs(r.Context()); err == nil && latest > 0 {
+			now = latest
+		}
+	}
+	s.engine.EvaluateAt(r.Context(), now)
+	writeJSON(w, 200, map[string]any{"ok": true, "at": now})
 }
 
 var _ = alert.New
+
+// latestTraceMs 返回最新一条链路的时间，供“按最新数据评估”使用。
+func (s *Server) latestTraceMs(ctx context.Context) (int64, error) {
+	f := store.Filter{FromMs: 0, ToMs: time.Now().UnixMilli() + 3600_000, Limit: 1}
+	list, _, err := s.st.ListTraces(ctx, f)
+	if err != nil || len(list) == 0 {
+		return 0, err
+	}
+	return list[0].StartMs + list[0].DurationMs, nil
+}

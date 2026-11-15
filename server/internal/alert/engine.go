@@ -11,9 +11,9 @@ import (
 )
 
 type Engine struct {
-	st       store.Store
-	notifier *Notifier
-	interval time.Duration
+	st         store.Store
+	notifier   *Notifier
+	interval   time.Duration
 	pending    map[string]int64  // ruleID -> breach start (ms)
 	open       map[string]string // ruleID -> alert ID
 	recovering map[string]int64  // ruleID -> first non-breach time (hysteresis)
@@ -102,13 +102,16 @@ func (e *Engine) hydrate(ctx context.Context) {
 }
 
 // Evaluate runs every enabled rule once (also exposed via the API for testing).
-func (e *Engine) Evaluate(ctx context.Context) {
+// Evaluate 按当前时钟评估一次。
+func (e *Engine) Evaluate(ctx context.Context) { e.EvaluateAt(ctx, time.Now().UnixMilli()) }
+
+// EvaluateAt 允许指定“现在”，用于回放历史数据或演示（数据末尾早于当前时间时仍能看到告警）。
+func (e *Engine) EvaluateAt(ctx context.Context, now int64) {
 	rules, err := e.st.AlertRules(ctx, "")
 	if err != nil {
 		log.Printf("alert: load rules: %v", err)
 		return
 	}
-	now := time.Now().UnixMilli()
 	for i := range rules {
 		r := &rules[i]
 		if !r.Enabled {
@@ -128,7 +131,7 @@ func (e *Engine) Evaluate(ctx context.Context) {
 			if id, ok := e.open[r.ID]; ok {
 				_ = e.st.UpdateAlertStatus(ctx, id, "closed")
 				delete(e.open, r.ID)
-			delete(e.started, r.ID)
+				delete(e.started, r.ID)
 				e.notify(ctx, r, &store.Alert{ID: id, RuleID: r.ID, RuleName: r.Name,
 					Tenant: r.Tenant, Title: r.Name, Severity: r.Severity, Status: "closed",
 					Value: val, Threshold: r.Threshold, StartedMs: now, EndedMs: now}, "resolved")
@@ -150,7 +153,7 @@ func (e *Engine) Evaluate(ctx context.Context) {
 			_ = e.st.SaveAlert(ctx, &store.Alert{ID: id, RuleID: r.ID, RuleName: r.Name,
 				Tenant: r.Tenant, Title: title, Severity: r.Severity, Status: "open",
 				Message: fmt.Sprintf("当前值 %s%s，阈值 %s%s", trimNum(val), unit, r.Comparator, trimNum(r.Threshold)),
-				Value: val, Threshold: r.Threshold, StartedMs: e.started[r.ID],
+				Value:   val, Threshold: r.Threshold, StartedMs: e.started[r.ID],
 				Silenced: e.isSilenced(ctx, r, now)})
 			continue
 		}
@@ -158,8 +161,8 @@ func (e *Engine) Evaluate(ctx context.Context) {
 		a := &store.Alert{
 			ID: alertID, RuleID: r.ID, RuleName: r.Name, Tenant: r.Tenant,
 			Title: title, Severity: r.Severity, Status: "open",
-			Message:   fmt.Sprintf("当前值 %s%s，阈值 %s%s，窗口 %ds", trimNum(val), unit, r.Comparator, trimNum(r.Threshold), r.WindowS),
-			Value:     val, Threshold: r.Threshold, StartedMs: now,
+			Message: fmt.Sprintf("当前值 %s%s，阈值 %s%s，窗口 %ds", trimNum(val), unit, r.Comparator, trimNum(r.Threshold), r.WindowS),
+			Value:   val, Threshold: r.Threshold, StartedMs: now,
 		}
 		a.Silenced = e.isSilenced(ctx, r, now)
 		if err := e.st.SaveAlert(ctx, a); err != nil {
