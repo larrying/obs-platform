@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { CommandPalette, type Cmd } from './ui';
+import Copilot from './components/Copilot';
 import { IcCommand } from './icons';
 
 const GROUPS: { title: string; items: [string, string, string?][] }[] = [
@@ -47,6 +48,7 @@ export default function Shell() {
       <header className="topbar">
         <div className="brand"><i />Obs Platform</div>
         <div className="topbar-right">
+          <Copilot />
           <button className="btn btn-ghost" onClick={() => setCmdk(true)} title="命令面板"><IcCommand size={12} /><span className="kbd" style={{ border: 0 }}>K</span></button>
           <a className="btn btn-ghost" href="https://docs.datadoghq.com/" target="_blank" rel="noreferrer">帮助</a>
           <span className="dim" style={{ fontSize: 12, padding: "0 6px" }}>admin</span>

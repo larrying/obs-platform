@@ -138,7 +138,15 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   const chip = await waitFor(p, `document.body.innerText.includes('已选时段')`, 4000);
   check('链路页 直方图点击钻取时段', chip === true, `click=${drilled}`);
 
-  // 15) ⌘K 命令面板 → SLO
+  // 15) AI 助手面板（未配置时应给出引导）
+  await nav(p, '#/traces', 1200);
+  await p.ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='AI 助手');b&&b.click();return 'ok'})()`);
+  const copilot = await waitFor(p, `!!document.querySelector('.copilot')`, 3000);
+  const guided = copilot && await p.ev(`document.querySelector('.copilot').innerText.includes('还没有接入模型') || document.querySelector('.copilot').innerText.includes('发送')`);
+  check('AI 助手面板可用（未配置有引导）', copilot === true && guided === true);
+  await p.ev(`(()=>{const b=[...document.querySelectorAll('.copilot button')].find(x=>x.textContent.includes('✕'));b&&b.click();return 'ok'})()`);
+
+  // 16) ⌘K 命令面板 → SLO
   await nav(p, '#/traces', 1200);
   await p.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', modifiers: 2, key: 'k', code: 'KeyK', windowsVirtualKeyCode: 75 });
   await p.send('Input.dispatchKeyEvent', { type: 'keyUp', modifiers: 2, key: 'k', code: 'KeyK', windowsVirtualKeyCode: 75 });
