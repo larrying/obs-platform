@@ -57,3 +57,31 @@
 2. A2（直方图拖拽刷选）、A3（LIVE）
 3. A8/A9（hotspots/exceptions 面板）
 4. C5 渠道、C7 实验创建与 Prompt diff、C10 Copilot 流式验证
+
+## E. R2 验收新增条目（旧源码里确实有、清单漏写）
+| # | 能力 | 旧版证据 | 新版 | 状态 |
+|---|---|---|---|---|
+| A11 | chip 过滤条（就地改/删除/否定） | views.js:233-297 | traces.tsx chips | ✅ 基础版（无就地改值/否定切换）|
+| A12 | 行多选 + 复制 ID + 导出所选 | views.js:762-835 | 无 | ❌ |
+| A13 | 键盘 j/k/Enter/x/a/Esc | views.js:812-830 | 无 | ❌ |
+| A14 | 延迟分布 → duration 刷选 | views.js:690-700 | traces.tsx 延迟分布面板 | ✅ |
+| A15 | 服务端排序 | views.js:782-790 | Table onSort → order/desc | ✅ |
+| A16 | 分组分析 / 归因视图 | views.js:568-628,1065-1128 | 无 | ❌ |
+| A17 | 行内预览抽屉 | views.js:1722-1756 | 抽屉组件存在，链路未用 | ⚠️ |
+| A18 | facet 值搜索 + 计数随 query | views.js:999-1042 | facet 搜索有；计数未随 query | ⚠️ |
+| A19 | 查询运行按钮/内联错误/历史 | views.js:122-231 | datalist；无运行按钮/错误提示 | ⚠️ |
+| B9 | span 级 Errors/Evaluations/Attributes JSON | views.js:1758-1885 | 详情有 IO/错误；无 JSON 视图 | ⚠️ |
+| B10 | 搜索为高亮非过滤（保留祖先） | charts.js:855,865 | 现在是过滤，会丢层级 | ⚠️ |
+| B11 | 行内 token/cost/自身耗时条/跨服务⇢/折叠+N/Ctrl+滚轮 | charts.js:881-905,950-960 | 无 | ❌ |
+| B12 | ?span= 深链 + 自动选中 + 只看关键路径 | views.js:1442-1455 | 已接 | ✅ |
+| B13 | 根因候选 + rc-banner + 看该服务错误 | views.js:1483-1500 | 根因高亮有；banner/下钻无 | ⚠️ |
+| C11 | 概览成功率 hero + 图表 brush/下钻 + by_kind | views.js:20-30,343-360 | 无 | ❌ |
+| C12 | 首运行引导 + 发测试链路 + OTLP 自检 | views.js:2705-2799 | 后端有 selftest，前端无入口 | ❌ |
+| C13 | 评估器失败样本抽屉 | views.js:2315-2343 | 无 | ❌ |
+| C14 | 实验通过率详情 + A/B Δ | views.js:2424-2547 | 实验能建，无结果页 | ❌ |
+| C15 | 告警详情抽屉 + 渠道 CRUD/测试 | views.js:3159-3250 | 渠道 tab 有；告警详情页有 | ✅ |
+| C16 | 会话失败轮次 + 问 Copilot | views.js:1981-1994 | 失败轮次无卡；Copilot 有面板 | ⚠️ |
+| D7 | 响应式列自适应丢弃 | views.js:741-757 | 无 | ❌ |
+| D8 | 刷新进度非阻塞 | views.js:542-552 | 无 | ❌ |
+
+**当前分母 56 条。**
