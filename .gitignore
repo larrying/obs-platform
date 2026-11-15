@@ -1,0 +1,11 @@
+node_modules/
+dist/
+webui/
+web/ui/assets/
+.vite/
+*.log
+data/
+*.db
+*.db-shm
+*.db-wal
+.DS_Store

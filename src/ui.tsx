@@ -1,0 +1,479 @@
+// ============================================================================
+// 组件层：按 Datadog 实测版式实现（两行页头 / 三段式列表 / 抽屉详情）
+// 全部无 UI 库，只有 echarts 用于时序图。
+// ============================================================================
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import * as echarts from 'echarts';
+import type { MetricPoint, MetricSeries, Span } from './types';
+
+export function PageWrap({ children }: { children: ReactNode }) { return <div className="page">{children}</div>; }
+
+// ---------- 格式化 ----------
+export const nf = (v: number) => (v >= 1e9 ? (v / 1e9).toFixed(1) + 'B' : v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : v >= 1e4 ? (v / 1e3).toFixed(1) + 'k' : String(Math.round(v)));
+export const ms = (v: number) => (v < 1000 ? (v < 1 ? v.toFixed(2) : Math.round(v)) + 'ms' : (v / 1000).toFixed(2) + 's');
+export const pct = (v: number, d = 1) => v.toFixed(d) + '%';
+export const ts = (t: number) => new Date(t).toLocaleTimeString('zh-CN', { hour12: false });
+export const tsFull = (t: number) => new Date(t).toLocaleString('zh-CN', { hour12: false });
+
+// ---------- 页头：标题行 48 + 查询行 56（永不合并不省略） ----------
+export function TitleRow({ title, crumb, actions }: { title: ReactNode; crumb?: ReactNode; actions?: ReactNode }) {
+  return (
+    <div className="ph-title">
+      {crumb && <span className="crumb">{crumb}</span>}
+      <h1>{title}</h1>
+      {actions && <div className="ph-actions">{actions}</div>}
+    </div>
+  );
+}
+
+export function QueryRow({ value, onChange, onEnter, placeholder = '过滤：service:order-api status:error', right, label }: {
+  value: string; onChange: (v: string) => void; onEnter?: () => void;
+  placeholder?: string; right?: ReactNode; label?: string;
+}) {
+  return (
+    <div className="queryrow">
+      <div className="qbox">
+        <span className="dim">🔍</span>
+        {label && <span className="qlabel">{label}</span>}
+        <input
+          value={value}
+          placeholder={placeholder}
+          onChange={e => onChange(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter') onEnter?.(); }}
+        />
+        {value && <button className="btn btn-ghost" style={{ height: 24, padding: '0 6px' }} onClick={() => onChange('')}>✕</button>}
+      </div>
+      {right}
+    </div>
+  );
+}
+
+export function TabRow({ tabs, value, onChange }: { tabs: [string, string, number?][]; value: string; onChange: (k: string) => void }) {
+  return (
+    <div className="tabs">
+      {tabs.map(([k, label, count]) => (
+        <button key={k} className={'tab' + (k === value ? ' on' : '')} onClick={() => onChange(k)}>
+          {label}{count != null && <span className="count">{count}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export interface Range { value: string; compare: 'off' | 'prev' | 'yesterday' | 'week' }
+export const RANGE_OPTS: [string, string][] = [['15m', '过去 15 分钟'], ['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时']];
+
+export function TimePicker({ value, compare = 'off', onChange, onCompare }: {
+  value: string; compare?: Range['compare']; onChange: (v: string) => void; onCompare?: (c: Range['compare']) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const label = RANGE_OPTS.find(r => r[0] === value)?.[1] ?? value;
+  const cmpLabel = { off: '不对比', prev: '对比上一时段', yesterday: '对比昨日同期', week: '对比上周同期' }[compare];
+  return (
+    <div style={{ position: 'relative' }}>
+      <button className="btn qtime row" style={{ justifyContent: 'space-between', paddingRight: 8 }} onClick={() => setOpen(o => !o)}>
+        <span>⏱ {label}</span>
+        <span className="dim" style={{ fontSize: 11 }}>{compare !== 'off' ? '· 对比中' : ''} ▾</span>
+      </button>
+      {open && (
+        <>
+          <div style={{ position: 'fixed', inset: 0, zIndex: 50 }} onClick={() => setOpen(false)} />
+          <div className="menu">
+            {RANGE_OPTS.map(([k, l]) => (
+              <button key={k} className={'menu-item' + (k === value ? ' on' : '')} onClick={() => { onChange(k); setOpen(false); }}>{l}</button>
+            ))}
+            <div className="menu-sep" />
+            <div className="menu-label">Compare to（对比基线）</div>
+            {([['off', '不对比'], ['prev', '对比上一时段'], ['yesterday', '对比昨日同期'], ['week', '对比上周同期']] as [Range['compare'], string][]).map(([k, l]) => (
+              <button key={k} className={'menu-item' + (k === compare ? ' on' : '')} onClick={() => { onCompare?.(k); setOpen(false); }}>{l}</button>
+            ))}
+            <div className="menu-foot">{cmpLabel} · 开启后图中出现灰色虚线基线</div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ---------- 三段式：facet 面板 ----------
+export interface FacetGroup { title: string; items: { label: string; count: number; on?: boolean }[] }
+
+export function Facets({ groups, onToggle, total }: { groups: FacetGroup[]; onToggle?: (g: string, v: string) => void; total?: number }) {
+  const [f, setF] = useState('');
+  const all = groups.reduce((a, g) => a + g.items.length, 0);
+  const shown = groups.reduce((a, g) => a + g.items.filter(i => !f || i.label.toLowerCase().includes(f.toLowerCase())).length, 0);
+  return (
+    <aside className="facets">
+      <div className="facet-search">
+        <input placeholder="搜索分面值…" value={f} onChange={e => setF(e.target.value)} />
+        <div className="facet-meta"><span className="dim">显示 {shown} / {all}</span><button className="btn btn-ghost" style={{ height: 22, padding: '0 6px' }}>+ 添加</button></div>
+      </div>
+      {groups.map(g => {
+        const items = g.items.filter(i => !f || i.label.toLowerCase().includes(f.toLowerCase()));
+        if (!items.length) return <div className="facet-group" key={g.title}><h5>▾ {g.title}</h5><div className="facet-row dim">无匹配值</div></div>;
+        return (
+          <div className="facet-group" key={g.title}>
+            <h5>▾ {g.title}</h5>
+            {items.map(it => (
+              <div className={'facet-row' + (it.on ? ' on' : '')} key={it.label} onClick={() => onToggle?.(g.title, it.label)}>
+                <input type="checkbox" readOnly checked={!!it.on} />
+                <span className="mono" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.label}</span>
+                <span className="c">{nf(it.count)}</span>
+              </div>
+            ))}
+          </div>
+        );
+      })}
+      {total != null && <div className="facet-total">共 {nf(total)} 条</div>}
+    </aside>
+  );
+}
+
+export function ResultsHeader({ label, right }: { label: ReactNode; right?: ReactNode }) {
+  return (
+    <div className="results-head">
+      <span className="dim" style={{ fontSize: 12 }}>{label}</span>
+      <span className="spacer" />
+      {right}
+    </div>
+  );
+}
+
+export function ViewsBar({ name = '我的视图', onSave, right }: { name?: string; onSave?: () => void; right?: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="viewsbar">
+      <div style={{ position: 'relative' }}>
+        <button className="btn btn-ghost" onClick={() => setOpen(o => !o)}>⊞ Views ▾</button>
+        {open && (
+          <>
+            <div style={{ position: 'fixed', inset: 0, zIndex: 50 }} onClick={() => setOpen(false)} />
+            <div className="menu" style={{ left: 0 }}>
+              <div className="menu-label">已保存的视图</div>
+              <button className="menu-item on">{name}</button>
+              <button className="menu-item">生产环境 · 错误优先</button>
+              <button className="menu-item">昨日基线对比</button>
+              <div className="menu-sep" />
+              <button className="menu-item" onClick={() => { onSave?.(); setOpen(false); }}>保存当前视图…</button>
+              <button className="menu-item">设为默认视图</button>
+            </div>
+          </>
+        )}
+      </div>
+      <span className="view-name">{name}</span>
+      <button className="btn btn-ghost" title="更多">⋮</button>
+      <span className="spacer" />
+      {right}
+    </div>
+  );
+}
+
+export function Toolbar({ children }: { children?: ReactNode }) {
+  return <div className="toolbar">{children}</div>;
+}
+
+export function Card({ title, sub, right, children, bodyClass }: { title: string; sub?: string; right?: ReactNode; children?: ReactNode; bodyClass?: string }) {
+  return (
+    <section className="card">
+      <header className="card-head">
+        <div className="card-title">{title}</div>
+        {sub && <div className="card-sub">{sub}</div>}
+        {right && <div className="spacer" style={{ flex: 1 }} />}
+        {right}
+      </header>
+      <div className={'card-body ' + (bodyClass ?? '')}>{children}</div>
+    </section>
+  );
+}
+
+export function Kpi({ label, value, foot, tone = 'neutral', actions = true }: { label: string; value: ReactNode; foot?: string; tone?: 'neutral' | 'warn' | 'bad'; actions?: boolean }) {
+  return (
+    <div className={'kpi tone-' + tone}>
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <div className="kpi-label">{label}</div>
+        {actions && <span className="kpi-actions"><button title="换图型">⌄</button><button title="导出到看板">↗</button></span>}
+      </div>
+      <div className="kpi-value">{value}</div>
+      {foot && <div className="kpi-foot">{foot}</div>}
+    </div>
+  );
+}
+
+export function Pill({ state, children }: { state: 'ok' | 'warn' | 'bad' | 'nodata' | 'plain'; children: ReactNode }) {
+  return <span className={'pill ' + state}>{children}</span>;
+}
+
+export function TagChip({ k, v }: { k: string; v: string }) {
+  return <span className="tagchip"><span className="k">{k}</span><span className="v">{v}</span></span>;
+}
+
+export interface Col<T> { key: string; label: string; right?: boolean; sortable?: boolean; cls?: string; render?: (r: T) => ReactNode }
+export function Table<T extends object>({ cols, rows, onRow, dense, logs, rowTone, rowActions, initialSort }: {
+  cols: Col<T>[]; rows: T[]; onRow?: (r: T) => void; dense?: boolean; logs?: boolean;
+  rowTone?: (r: T) => 'ok' | 'warn' | 'bad' | undefined;
+  rowActions?: (r: T) => ReactNode;
+  initialSort?: { key: string; dir: 'asc' | 'desc' };
+}) {
+  const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(initialSort ?? null);
+  const sorted = useMemo(() => {
+    if (!sort) return rows;
+    const val = (r: T) => {
+      const v = (r as Record<string, unknown>)[sort.key];
+      return typeof v === 'number' ? v : String(v ?? '');
+    };
+    const dir = sort.dir === 'asc' ? 1 : -1;
+    // 只对「有可比值」的列排序；对象/数组列保持原序，避免出现神秘排序
+    return [...rows].sort((a, b) => {
+      const va = val(a), vb = val(b);
+      if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * dir;
+      return String(va).localeCompare(String(vb), 'zh-CN') * dir;
+    });
+  }, [rows, sort, cols]);
+
+  return (
+    <div className="tbl-wrap">
+      <table className={'tbl' + (dense ? ' dense' : '') + (logs ? ' logs' : '')}>
+        <thead><tr>
+          {cols.map(c => {
+            const on = sort?.key === c.key;
+            return (
+              <th key={c.key}
+                className={(c.right ? 'num ' : '') + (c.sortable ? 'sortable' : '')}
+                aria-sort={on ? (sort!.dir === 'asc' ? 'ascending' : 'descending') : undefined}
+                onClick={() => c.sortable && setSort(s0 => s0?.key === c.key ? { key: c.key, dir: s0.dir === 'asc' ? 'desc' : 'asc' } : { key: c.key, dir: 'desc' })}>
+                {c.label}
+                {c.sortable && <span className="sort-ind">{on ? (sort!.dir === 'asc' ? '↑' : '↓') : '⇅'}</span>}
+              </th>
+            );
+          })}
+          {rowActions && <th className="actions-col" />}
+        </tr></thead>
+        <tbody>
+          {sorted.length === 0 && (
+            <tr><td colSpan={cols.length + (rowActions ? 1 : 0)}><Empty main="没有匹配的数据" why="调整查询条件或时间范围" /></td></tr>
+          )}
+          {sorted.map((r, i) => {
+            const tone = rowTone?.(r);
+            return (
+              <tr key={i} className={'clickable' + (tone ? ' t-' + tone : '')} onClick={() => onRow?.(r)}>
+                {cols.map(c => <td key={c.key} className={(c.right ? 'num ' : '') + (c.cls ?? '')}>{c.render ? c.render(r) : String((r as Record<string, unknown>)[c.key] ?? '—')}</td>)}
+                {rowActions && <td className="actions-col"><span className="row-actions" onClick={e => e.stopPropagation()}>{rowActions(r)}</span></td>}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// ---------- 图表 ----------
+const PALETTE = ['#632ca6', '#006cc2', '#40c565', '#f99d00', '#ec354b'];
+
+export function Chart({ series, height = 220 }: { series: MetricSeries[]; height?: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const inst = useRef<echarts.ECharts | null>(null);
+  useEffect(() => {
+    if (!ref.current) return;
+    inst.current = echarts.init(ref.current);
+    const ro = new ResizeObserver(() => inst.current?.resize());
+    ro.observe(ref.current);
+    return () => { ro.disconnect(); inst.current?.dispose(); inst.current = null; };
+  }, []);
+  useEffect(() => {
+    if (!inst.current) return;
+    const hasRight = series.some(s => s.axis === 'right');
+    inst.current.setOption({
+      animation: false,
+      grid: { left: 48, right: hasRight ? 48 : 16, top: series.length > 1 ? 26 : 12, bottom: 22 },
+      tooltip: { trigger: 'axis', valueFormatter: (v: number) => nf(v) },
+      legend: series.length > 1 ? { top: 0, right: 0, itemHeight: 6, itemWidth: 10, textStyle: { color: '#4a5a66', fontSize: 11 } } : undefined,
+      xAxis: { type: 'time', axisLine: { lineStyle: { color: '#e3e5ed' } }, axisLabel: { color: '#8a949e', fontSize: 10 }, splitLine: { show: false } },
+      yAxis: [
+        { type: 'value', splitLine: { lineStyle: { color: '#f0f2f5' } }, axisLabel: { color: '#8a949e', fontSize: 10, formatter: (v: number) => nf(v) } },
+        { type: 'value', show: hasRight, splitLine: { show: false }, axisLabel: { color: '#8a949e', fontSize: 10, formatter: (v: number) => nf(v) } },
+      ],
+      series: series.map((s, i) => ({
+        name: s.name, type: s.chart === 'bar' ? 'bar' : 'line',
+        stack: s.chart === 'bar' ? 'total' : undefined,
+        barMaxWidth: 8, showSymbol: false, smooth: true,
+        yAxisIndex: s.axis === 'right' ? 1 : 0,
+        areaStyle: s.chart === 'bar' || s.axis === 'right' ? undefined : { opacity: 0.10 },
+        lineStyle: { width: 1.6, type: (s as MetricSeries & { dashed?: boolean }).dashed ? 'dashed' : 'solid', opacity: (s as MetricSeries & { dashed?: boolean }).dashed ? 0.55 : 1 },
+        itemStyle: { color: s.color ?? PALETTE[i % PALETTE.length], opacity: s.chart === 'bar' ? 0.85 : 1 },
+        data: s.points.map(p => [p.ts, p.value]),
+      })),
+    }, true);
+  }, [series]);
+  return <div ref={ref} style={{ height, width: '100%' }} />;
+}
+
+export function Histogram({ points, errors, height = 128, onSelect }: { points: MetricPoint[]; errors?: MetricPoint[]; height?: number; onSelect?: (from: number, to: number) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const inst = useRef<echarts.ECharts | null>(null);
+  const onSelectRef = useRef(onSelect);
+  useEffect(() => { onSelectRef.current = onSelect; }, [onSelect]);
+  useEffect(() => {
+    if (!ref.current) return;
+    inst.current = echarts.init(ref.current);
+    inst.current.on('click', (p: unknown) => {
+      const d = (p as { data?: [number, number] }).data;
+      if (d) onSelectRef.current?.(d[0] - 900000, d[0] + 900000);
+    });
+    const ro = new ResizeObserver(() => inst.current?.resize());
+    ro.observe(ref.current);
+    return () => { ro.disconnect(); inst.current?.dispose(); inst.current = null; };
+  }, []);
+  useEffect(() => {
+    const errMap = new Map((errors ?? []).map(e => [e.ts, e.value]));
+    inst.current?.setOption({
+      animation: false,
+      grid: { left: 40, right: 10, top: 8, bottom: 20 },
+      xAxis: { type: 'time', axisLabel: { color: '#8a949e', fontSize: 10 }, axisLine: { lineStyle: { color: '#e3e5ed' } } },
+      yAxis: { type: 'value', splitLine: { lineStyle: { color: '#f0f2f5' } }, axisLabel: { color: '#8a949e', fontSize: 10, formatter: (v: number) => nf(v) } },
+      tooltip: { trigger: 'axis' },
+      series: [
+        { name: '全部', type: 'bar', stack: 'h', data: points.map(p => [p.ts, p.value]), itemStyle: { color: '#632ca6', opacity: 0.45 }, barMaxWidth: 7 },
+        { name: '错误', type: 'bar', stack: 'h', data: points.map(p => [p.ts, errMap.get(p.ts) ?? 0]), itemStyle: { color: '#ec354b', opacity: 0.9 }, barMaxWidth: 7 },
+      ],
+      legend: { show: true, right: 0, top: -2, itemHeight: 6, itemWidth: 10, textStyle: { color: '#8a949e', fontSize: 11 } },
+    }, true);
+  }, [points, errors]);
+  return <div className="hist" style={{ height }}><div ref={ref} style={{ height: height - 2, width: '100%' }} /></div>;
+}
+
+// ---------- 瀑布：上瀑布下详情，行高 26 ----------
+const KIND_COLOR: Record<Span['kind'], string> = {
+  entry: '#632ca6', db: '#006cc2', cache: '#40c565', mq: '#f99d00', rpc: '#8b5cf6', internal: '#8a949e',
+};
+
+export function Waterfall({ spans, onSelect, bare }: { spans: Span[]; onSelect?: (s: Span) => void; bare?: boolean }) {
+  if (!spans.length) return <Empty main="无 span" why="该链路没有可展示的 span" />;
+  const root = spans[0].start;
+  const total = Math.max(...spans.map(s => s.start + s.duration)) - root || 1;
+  const depth = new Map<string, number>();
+  const walk = (s: Span, d: number) => {
+    depth.set(s.spanId, d);
+    spans.filter(x => x.parentSpanId === s.spanId).forEach(c => walk(c, d + 1));
+  };
+  walk(spans[0], 0);
+  return (
+    <div className="wf">
+      {!bare && <div className="wf-head"><span>span</span><span style={{ marginLeft: 'auto' }}>0 — {ms(total)}</span></div>}
+      {spans.map(s => {
+        const d = depth.get(s.spanId) ?? 1;
+        const left = ((s.start - root) / total) * 100;
+        const width = Math.max(0.4, (s.duration / total) * 100);
+        return (
+          <div className="wf-row" key={s.spanId} onClick={() => onSelect?.(s)}>
+            <div className="wf-name" style={{ paddingLeft: 10 + d * 14 }}>
+              <i className="dot" style={{ background: KIND_COLOR[s.kind] }} />
+              <span className="wf-kind">{s.kind}</span>
+              <span className="wf-text">{s.name}</span>
+              {s.status === 'error' && <Pill state="bad">error</Pill>}
+              <span className="wf-dur">{ms(s.duration)}</span>
+            </div>
+            <div className="wf-track">
+              <div className={'wf-bar' + (s.status === 'error' ? ' err' : '')} style={{ left: left + '%', width: width + '%', background: KIND_COLOR[s.kind] }} />
+            </div>
+          </div>
+        );
+      })}
+      <div className="wf-foot">
+        {(['entry', 'db', 'cache', 'mq', 'rpc'] as const).map(k => (
+          <span key={k}><i className="dot" style={{ background: KIND_COLOR[k] }} />{k}</span>
+        ))}
+        <span className="spacer" />
+        <span>共 {spans.length} span</span>
+      </div>
+    </div>
+  );
+}
+
+// ---------- 抽屉 / 空态 / 骨架 ----------
+export function Drawer({ title, onClose, children, width }: { title: ReactNode; onClose: () => void; children: ReactNode; width?: number }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return (
+    <>
+      <div className="drawer-mask" onClick={onClose} />
+      <aside className="drawer" style={width ? { width } : undefined}>
+        <div className="drawer-head">
+          <div style={{ fontWeight: 600, fontSize: 14, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{title}</div>
+          <button className="btn btn-ghost" onClick={onClose}>✕</button>
+        </div>
+        <div className="drawer-body">{children}</div>
+      </aside>
+    </>
+  );
+}
+
+export function Empty({ main, why, action }: { main: string; why?: string; action?: ReactNode }) {
+  return (
+    <div className="empty">
+      <div className="e-icon" />
+      <div className="e-main">{main}</div>
+      {why && <div className="e-why">{why}</div>}
+      {action}
+    </div>
+  );
+}
+
+export function SkeletonRows({ n = 6 }: { n?: number }) {
+  return <>{Array.from({ length: n }).map((_, i) => <div key={i} className="skel skel-row" />)}</>;
+}
+
+// ---------- 命令面板 ⌘K（居中 640，分组结果，↑↓ + ↵） ----------
+export interface Cmd { group: string; label: string; hint?: string; run: () => void }
+
+export function CommandPalette({ cmds, onClose }: { cmds: Cmd[]; onClose: () => void }) {
+  const [q, setQ] = useState('');
+  const [idx, setIdx] = useState(0);
+  const list = cmds.filter(c => !q || (c.group + c.label).toLowerCase().includes(q.toLowerCase()));
+  const groups = [...new Set(list.map(c => c.group))];
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+      if (e.key === 'ArrowDown') { e.preventDefault(); setIdx(i => Math.min(i + 1, list.length - 1)); }
+      if (e.key === 'ArrowUp') { e.preventDefault(); setIdx(i => Math.max(i - 1, 0)); }
+      if (e.key === 'Enter') { e.preventDefault(); const c = list[idx]; if (c) { c.run(); onClose(); } }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [list, idx, onClose]);
+  return (
+    <div className="cmdk-mask" onClick={onClose}>
+      <div className="cmdk" onClick={e => e.stopPropagation()}>
+        <input autoFocus placeholder="搜索页面、服务、看板…（↑↓ 选择，↵ 打开，Esc 关闭）" value={q} onChange={e => { setQ(e.target.value); setIdx(0); }} />
+        <div className="cmdk-list">
+          {groups.map(g => (
+            <div key={g}>
+              <div className="cmdk-group">{g}</div>
+              {list.filter(c => c.group === g).map(c => {
+                const i = list.indexOf(c);
+                return (
+                  <div key={c.label} className={'cmdk-item' + (i === idx ? ' on' : '')} onMouseEnter={() => setIdx(i)} onClick={() => { c.run(); onClose(); }}>
+                    <span>{c.label}</span>
+                    {c.hint && <span className="dim" style={{ marginLeft: 'auto', fontSize: 11 }}>{c.hint}</span>}
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+          {!list.length && <div className="empty" style={{ padding: 24 }}>没有匹配的命令</div>}
+        </div>
+        <div className="cmdk-foot"><span className="kbd">↵</span> 打开 <span className="kbd">↑↓</span> 选择 <span className="kbd">Esc</span> 关闭</div>
+      </div>
+    </div>
+  );
+}
+
+export function Kbd({ children }: { children: ReactNode }) { return <span className="kbd">{children}</span>; }
+
+export function LevelText({ level }: { level: 'INFO' | 'WARN' | 'ERROR' }) {
+  const color = level === 'ERROR' ? 'var(--bad)' : level === 'WARN' ? '#c47a00' : 'var(--t2)';
+  return <span style={{ color, fontWeight: level === 'INFO' ? 500 : 700, fontSize: 12 }}>{level}</span>;
+}
