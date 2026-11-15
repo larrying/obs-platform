@@ -487,3 +487,14 @@ export function LevelText({ level }: { level: 'INFO' | 'WARN' | 'ERROR' }) {
   const color = level === 'ERROR' ? 'var(--bad)' : level === 'WARN' ? '#c47a00' : 'var(--t2)';
   return <span style={{ color, fontWeight: level === 'INFO' ? 500 : 700, fontSize: 12 }}>{level}</span>;
 }
+
+// 状态枚举的单一真源：告警与问题共用，避免两页各写一份导致文案漂移
+export const STATUS_TEXT: Record<string, { label: string; state: 'bad' | 'warn' | 'ok' | 'plain' }> = {
+  open: { label: '活跃', state: 'bad' },
+  ack: { label: '已确认', state: 'warn' },
+  closed: { label: '已恢复', state: 'ok' },
+};
+export function StatusPill({ status }: { status: string }) {
+  const m = STATUS_TEXT[status] ?? { label: status, state: 'plain' as const };
+  return <Pill state={m.state}>{m.label}</Pill>;
+}

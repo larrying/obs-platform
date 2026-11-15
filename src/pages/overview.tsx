@@ -21,7 +21,7 @@ export default function Overview() {
     let alive = true;
     setLoading(true); setErr(null);
     Promise.all([agentApi.overview(win), agentApi.series(win), agentApi.problems(win), agentApi.breakdown(win, 'service')])
-      .then(([o, s, p, b]) => { if (!alive) return; setOv(o); setPts((s.series ?? []).slice(0, -1)); setProbs(p.problems ?? []); setSvcs(b.rows ?? []); setAt(Date.now()); })
+      .then(([o, s, p, b]) => { if (!alive) return; setOv(o); setPts(s.series ?? []); setProbs(p.problems ?? []); setSvcs(b.rows ?? []); setAt(Date.now()); })
       .catch(e => alive && setErr(String(e.message ?? e)))
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
@@ -29,11 +29,11 @@ export default function Overview() {
 
   const o = ov?.overview;
   const active = probs.filter(p => p.status !== 'closed');
-  const lagMs = (ov as unknown as { meta?: { rollup_lag_ms?: number } })?.meta?.rollup_lag_ms ?? 0;
+
   // /series 返回的是 span 级计数（metrics_1m），图里必须叫 Span，不能叫链路
   const series = [
     { name: 'Span 数', points: pts.map(p => ({ ts: p.ts_ms, value: p.count })) },
-    { name: '错误 span', points: pts.map(p => ({ ts: p.ts_ms, value: p.errors })) },
+    { name: '错误 span', color: '#ec354b', points: pts.map(p => ({ ts: p.ts_ms, value: p.errors })) },
   ];
   const lat = [
     { name: 'p50', points: pts.map(p => ({ ts: p.ts_ms, value: p.p50 })) },
@@ -42,7 +42,12 @@ export default function Overview() {
 
   return (
     <PageWrap>
-      <TitleRow title="概览" actions={<><span className="dim" style={{ fontSize: 12, marginRight: 8 }} title="数据写入到可视的延迟">{at ? `更新于 ${new Date(at).toLocaleTimeString('zh-CN', { hour12: false })}` : ''}{lagMs > 0 ? ` · 延迟 ${Math.round(lagMs / 1000)}s` : ''}</span><button className="btn" onClick={() => setTick(t => t + 1)}>刷新</button></>} />
+      <TitleRow title="概览" actions={<><span className="dim" style={{ fontSize: 12, marginRight: 8 }} title="数据写入到可视的延迟">${pts.length ? (() => {
+          const lastTs = pts[pts.length - 1].ts_ms;
+          const staleH = (Date.now() - lastTs) / 3600000;
+          const hhmm = new Date(lastTs).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' });
+          return `数据截至 ${hhmm}${staleH > 0.5 ? ` · 停更 ${staleH.toFixed(1)}h` : ''}`;
+        })() : (at ? `更新于 ${new Date(at).toLocaleTimeString('zh-CN', { hour12: false })}` : '')}</span><button className="btn" onClick={() => setTick(t => t + 1)}>刷新</button></>} />
       <div className="queryrow">
         <div className="seg">{WINDOWS.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div>
       </div>

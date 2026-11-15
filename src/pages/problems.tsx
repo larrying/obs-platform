@@ -1,12 +1,7 @@
 import { useEffect, useState } from 'react';
 import { agentApi, type AProblem } from '../data/agentApi';
-import { Card, Drawer, Empty, PageWrap, Pill, SkeletonRows, Table, TitleRow } from '../ui';
+import { Card, Drawer, Empty, PageWrap, Pill, SkeletonRows, StatusPill, Table, TitleRow } from '../ui';
 
-const STATUS: Record<string, { label: string; state: 'bad' | 'warn' | 'ok' | 'plain' }> = {
-  open: { label: '活跃', state: 'bad' },
-  ack: { label: '已确认', state: 'warn' },
-  closed: { label: '已恢复', state: 'ok' },
-};
 
 const W: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 
@@ -16,6 +11,7 @@ export default function Problems() {
   const [showClosed, setShowClosed] = useState(false);
   const [sel, setSel] = useState<AProblem | null>(null);
   const [loading, setLoading] = useState(true);
+  const view = showClosed ? rows : rows.filter(r => r.status !== 'closed');
   useEffect(() => {
     let alive = true; setLoading(true);
     agentApi.problems(win).then(r => alive && setRows(r.problems ?? [])).finally(() => alive && setLoading(false));
@@ -27,7 +23,10 @@ export default function Problems() {
       <div className="queryrow"><div className="seg">{W.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div></div>
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
         <Card title="自动诊断" sub="规则引擎 + 根因分析">
-          {loading ? <SkeletonRows n={6} /> : rows.length === 0 ? <Empty main="没有活跃问题" why="当前窗口内未触发规则" /> : (
+          {loading ? <SkeletonRows n={6} /> : view.length === 0 ? (
+            <Empty main={showClosed ? '没有匹配的问题' : '没有活跃问题'}
+              why={!showClosed && rows.length > 0 ? `${rows.length} 条已恢复 · 点右上「含已恢复」查看` : '当前窗口内未触发规则'} />
+          ) : (
             <Table<AProblem>
               rowTone={r => (r.severity === 'critical' ? 'bad' : r.severity === 'warning' ? 'warn' : undefined)}
               cols={[
@@ -35,9 +34,9 @@ export default function Problems() {
                 { key: 'title', label: '问题' },
                 { key: 'service', label: '对象' },
                 { key: 'impact', label: '影响' },
-                { key: 'status', label: '状态', render: r => { const m = STATUS[r.status] ?? { label: r.status, state: 'plain' as const }; return <Pill state={m.state}>{m.label}</Pill>; } },
+                { key: 'status', label: '状态', render: r => <StatusPill status={r.status} /> },
               ]}
-              rows={showClosed ? rows : rows.filter(r => r.status !== 'closed')}
+              rows={view}
               onRow={setSel}
             />
           )}
