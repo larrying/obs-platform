@@ -42,11 +42,11 @@ export default function Overview() {
 
   return (
     <PageWrap>
-      <TitleRow title="概览" actions={<><span className="dim" style={{ fontSize: 12, marginRight: 8 }} title="数据写入到可视的延迟">${pts.length ? (() => {
-          const lastTs = pts[pts.length - 1].ts_ms;
-          const staleH = (Date.now() - lastTs) / 3600000;
+      <TitleRow title="概览" actions={<><span className="dim" style={{ fontSize: 12, marginRight: 8 }} title="数据写入到可视的延迟">{pts.length ? (() => {
+          const lastTs = pts[pts.length - 1].ts_ms + 5 * 60000; // 桶的末端
+          const staleMin = (Date.now() - lastTs) / 60000;
           const hhmm = new Date(lastTs).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' });
-          return `数据截至 ${hhmm}${staleH > 0.5 ? ` · 停更 ${staleH.toFixed(1)}h` : ''}`;
+          return `数据截至 ${hhmm}${staleMin > 12 ? ` · 停更 ${staleMin < 60 ? Math.round(staleMin) + ' 分钟' : (staleMin / 60).toFixed(1) + ' 小时'}` : ''}`;
         })() : (at ? `更新于 ${new Date(at).toLocaleTimeString('zh-CN', { hour12: false })}` : '')}</span><button className="btn" onClick={() => setTick(t => t + 1)}>刷新</button></>} />
       <div className="queryrow">
         <div className="seg">{WINDOWS.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div>

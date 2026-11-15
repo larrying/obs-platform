@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { DOMAINS, avg, peak, series } from '../data/mock';
-import { Card, Chart, Kpi, PageWrap, Pill, Table, TitleRow, Toolbar, nf } from '../ui';
+import { Card, Chart, Kpi, PageWrap, Pill, Table, TitleRow, Toolbar } from '../ui';
 
 const W: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时']];
 
@@ -12,7 +12,8 @@ export default function MetricPage({ kind }: { kind: 'middleware' | 'db' | 'host
   const kpis = useMemo(() => spec.kpis.map(k => {
     const pts = series(k.key, win, k.base, k.amp, k.cap, k.unit);
     const v = k.key.includes('hit') || k.key.includes('mem') || k.key.includes('cpu') || k.key.includes('disk') ? avg(pts) : peak(pts);
-    return { ...k, value: v };
+    const isAvg = ['hit', 'mem', 'cpu', 'disk'].some(x => k.key.includes(x));
+    return { ...k, value: v, agg: isAvg ? '均值' : '峰值' };
   }), [spec, win]);
 
   return (
@@ -23,8 +24,8 @@ export default function MetricPage({ kind }: { kind: 'middleware' | 'db' | 'host
       <div className="pad fill" style={{ overflow: 'auto' }}>
         <div className="kpis" style={{ marginBottom: 10 }}>
           {kpis.map(k => (
-            <Kpi key={k.key} label={k.label} value={k.bad && k.value >= k.bad ? `${nf(k.value)}${k.unit}` : `${k.value.toFixed(k.unit === '%' ? 1 : 0)}${k.unit}`}
-              tone={k.bad && k.value >= k.bad ? 'bad' : 'neutral'} foot={k.bad ? `阈值 ${k.bad}${k.unit}` : win} actions={false} />
+            <Kpi key={k.key} label={k.label} value={`${k.value.toFixed(k.unit === '%' ? 1 : 0)}${k.unit}`}
+              tone={k.bad && k.value >= k.bad ? 'bad' : 'neutral'} foot={`${k.agg} · ${k.bad ? `阈值 ${k.bad}${k.unit}` : win}`} actions={false} />
           ))}
         </div>
         <div className="grid2" style={{ marginBottom: 10 }}>

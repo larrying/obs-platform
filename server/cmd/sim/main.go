@@ -183,8 +183,9 @@ func (g *genConfig) send(ctx context.Context, spans []*model.Span) {
 func (g *genConfig) backfillStream(ctx context.Context, window time.Duration, rate int) (int, error) {
 	rng := rand.New(rand.NewSource(g.seed))
 	total := int(window.Seconds()) * rate
-	if total > 60000 {
-		total = 60000
+	// 26h 回填要有足够样本，否则 5 分钟桶只有几十条、曲线被抹平
+	if total > 400000 {
+		total = 400000
 	}
 	step := window / time.Duration(maxInt(total, 1))
 	now := time.Now()
@@ -217,9 +218,9 @@ func (g *genConfig) backfillStream(ctx context.Context, window time.Duration, ra
 		}
 		// 偶发突发：同一时刻多打几条，制造尖峰
 		if rng.Float64() < 0.02 {
-			burst := 3 + rng.Intn(6)
+			burst := 6 + rng.Intn(14)
 			for k := 0; k < burst; k++ {
-				batch = append(batch, g.trace(rng, ts.Add(time.Duration(k)*time.Second))...)
+				batch = append(batch, g.trace(rng, ts.Add(time.Duration(k)*12*time.Second))...)
 			}
 		}
 		batch = append(batch, g.trace(rng, ts)...)
