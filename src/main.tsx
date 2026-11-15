@@ -21,6 +21,8 @@ import Platform from './pages/platform';
 import Dashboards from './pages/dashboards';
 import Topology from './pages/topology';
 import Slo from './pages/slo';
+import ProblemPage from './pages/problem';
+import Compare from './pages/compare';
 
 // 先建但还没做的页面统一走占位，避免死链（也避免假装有数据）
 function Todo({ name }: { name: string }) {
@@ -48,6 +50,8 @@ const router = createHashRouter([
       { path: 'db', element: <MetricPage kind="db" /> },
       { path: 'hosts', element: <MetricPage kind="host" /> },
       { path: 'problems', element: <Problems /> },
+      { path: 'problems/compare', element: <Compare /> },
+      { path: 'problems/:id', element: <ProblemPage /> },
       { path: 'alerts', element: <Alerts /> },
       { path: 'quality', element: <Quality /> },
       { path: 'platform', element: <Platform /> },

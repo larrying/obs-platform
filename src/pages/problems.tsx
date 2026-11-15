@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { agentApi, type AProblem } from '../data/agentApi';
 import { Card, Drawer, Empty, PageWrap, Pill, SkeletonRows, StatusPill, Table, TitleRow, toast } from '../ui';
 
@@ -6,6 +7,7 @@ import { Card, Drawer, Empty, PageWrap, Pill, SkeletonRows, StatusPill, Table, T
 const W: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 
 export default function Problems() {
+  const nav = useNavigate();
   const [win, setWin] = useState('6h');
   const [rows, setRows] = useState<AProblem[]>([]);
   const [showClosed, setShowClosed] = useState(false);
@@ -39,7 +41,7 @@ export default function Problems() {
                 { key: 'status', label: '状态', render: r => <StatusPill status={r.status} /> },
               ]}
               rows={view}
-              onRow={setSel}
+              onRow={r => nav('/problems/' + r.id)}
             />
           )}
         </Card>

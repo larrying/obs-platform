@@ -15,6 +15,9 @@ export default function Alerts() {
   const [dlg, setDlg] = useState<'' | 'rule' | 'silence'>('');
   const [form, setForm] = useState({ name: '', metric: 'error_rate', op: '>', threshold: '10', windowMin: '5', severity: 'warning', matchKey: 'service', matchValue: '', comment: '' });
   const [err, setErr] = useState<string>('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'open' | 'ack' | 'closed'>('all');
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
     let alive = true; setLoading(true);
     Promise.all([agentApi.alerts(win), agentApi.alertRules(), agentApi.silences()])
@@ -42,6 +45,33 @@ export default function Alerts() {
         <span className="dim" style={{ fontSize: 11 }}>规则与静默保存在平台内，动作会写审计</span>
       </div>
       <TabRow tabs={[['alerts', '告警记录', rows.length], ['rules', '规则', rules.length], ['silences', '静默', silences.length]]} value={tab} onChange={setTab} />
+      <div className="viewsbar">
+        {([['all', '全部'], ['open', '活跃'], ['ack', '已确认'], ['closed', '已关闭']] as const).map(([k, l]) => {
+          const n = k === 'all' ? rows.length : rows.filter(r => r.status === k).length;
+          return (
+            <button key={k} className={'btn' + (statusFilter === k ? ' btn-primary' : ' btn-ghost')} style={{ height: 26 }}
+              onClick={() => setStatusFilter(k)}>{l} {n}</button>
+          );
+        })}
+        <span className="spacer" />
+        {sel.size > 0 && <>
+          <span className="dim" style={{ fontSize: 12 }}>已选 {sel.size}</span>
+          <button className="btn" disabled={busy} onClick={async () => {
+            setBusy(true);
+            try {
+              for (const id of sel) await agentApi.alertAction(id, 'ack');
+              toast(`已确认 ${sel.size} 条`); setRows((await agentApi.alerts(win)).alerts ?? []); setSel(new Set());
+            } finally { setBusy(false); }
+          }}>批量确认</button>
+          <button className="btn" disabled={busy} onClick={async () => {
+            setBusy(true);
+            try {
+              for (const id of sel) await agentApi.alertAction(id, 'close');
+              toast(`已关闭 ${sel.size} 条`); setRows((await agentApi.alerts(win)).alerts ?? []); setSel(new Set());
+            } finally { setBusy(false); }
+          }}>批量关闭</button>
+        </>}
+      </div>
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
         {tab === 'rules' && (
           <Card title="告警规则" sub="阈值与窗口由规则引擎计算">
@@ -89,7 +119,7 @@ export default function Alerts() {
                 { key: 'started_ms', label: '开始', render: r => (r.started_ms ? new Date(r.started_ms).toLocaleTimeString('zh-CN', { hour12: false }) : '—') },
                 { key: 'status', label: '状态', render: r => <StatusPill status={r.status} /> },
               ]}
-              rows={rows}
+              rows={rows.filter(r => statusFilter === 'all' || r.status === statusFilter)}
               rowActions={r => (<>
                 {r.status !== 'ack' && r.status !== 'closed' && <button onClick={async () => { await agentApi.alertAction(r.id, 'ack'); toast('已确认'); setRows(await agentApi.alerts(win).then(x => x.alerts ?? [])); }}>确认</button>}
                 {r.status !== 'closed' && <button onClick={async () => { await agentApi.alertAction(r.id, 'close'); toast('已关闭'); setRows(await agentApi.alerts(win).then(x => x.alerts ?? [])); }}>关闭</button>}
