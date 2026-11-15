@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { agentApi, type AEvaluator, type AExperiment, type APrompt, type AScore } from '../data/agentApi';
-import { Card, Empty, Field, Input, Modal, PageWrap, Pill, SkeletonRows, Table, TabRow, TitleRow, nf, toast, ts } from '../ui';
+import { Card, Empty, Field, Input, Modal, PageWrap, Pill, Select, SkeletonRows, Table, TabRow, TitleRow, nf, toast, ts } from '../ui';
 
 const W: [string, string][] = [['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 
@@ -11,7 +11,10 @@ export default function Quality() {
   const [scores, setScores] = useState<AScore[]>([]);
   const [prompts, setPrompts] = useState<APrompt[]>([]);
   const [exps, setExps] = useState<AExperiment[]>([]);
-  const [dlg, setDlg] = useState<'' | 'prompt' | 'dataset'>('');
+  const [dlg, setDlg] = useState<'' | 'prompt' | 'dataset' | 'exp'>('');
+  const [ef, setEf] = useState({ name: '', dataset: '', prompt: '', version: '', model: '' });
+  const [diffA, setDiffA] = useState('');
+  const [diffB, setDiffB] = useState('');
   const [pf, setPf] = useState({ name: '', version: 'v1', body: '' });
   const [df, setDf] = useState({ name: '', query: '' });
   const [formErr, setFormErr] = useState('');
@@ -95,7 +98,10 @@ export default function Quality() {
           </Card>
           <div style={{ height: 10 }} />
           <Card title="离线实验" sub="数据集 × 变体 × 指标对比" right={
-            <button className="btn btn-ghost" onClick={() => { setFormErr(''); setDlg('dataset'); }}>+ 新建数据集</button>
+            <span className="row" style={{ gap: 6 }}>
+              <button className="btn btn-ghost" onClick={() => { setFormErr(''); setDlg('dataset'); }}>+ 新建数据集</button>
+              <button className="btn btn-ghost" onClick={() => { setFormErr(''); setDlg('exp'); }}>+ 新建实验</button>
+            </span>
           }>
             {loading ? <SkeletonRows n={4} /> : exps.length === 0 ? <Empty main="还没有实验" why="选一个数据集与两个 Prompt 版本即可跑一次对比" /> : (
               <Table<AExperiment> dense cols={[
@@ -112,11 +118,67 @@ export default function Quality() {
             <button className="btn btn-ghost" onClick={() => { setFormErr(''); setDlg('prompt'); }}>+ 新建版本</button>
           }>
             {loading ? <SkeletonRows n={4} /> : prompts.length === 0 ? <Empty main="还没有保存的 Prompt" why="可从一个链路详情里把输入模板另存为版本" /> : (
-              <Table<APrompt> dense cols={[{ key: 'name', label: '名称' }, { key: 'version', label: '版本' }, { key: 'updated_ms', label: '更新时间', render: r => (r.updated_ms ? ts(r.updated_ms) : '—') }]} rows={prompts} />
+              <>
+                <div className="row" style={{ gap: 8, marginBottom: 8 }}>
+                  <span className="dim" style={{ fontSize: 12 }}>版本对比</span>
+                  <select className="btn" value={diffA} onChange={e => setDiffA(e.target.value)}>
+                    <option value="">选 A</option>
+                    {prompts.map(p => <option key={(p.name ?? '') + (p.version ?? '')} value={(p.name ?? '') + '@' + (p.version ?? '')}>{p.name} {p.version}</option>)}
+                  </select>
+                  <select className="btn" value={diffB} onChange={e => setDiffB(e.target.value)}>
+                    <option value="">选 B</option>
+                    {prompts.map(p => <option key={'b' + (p.name ?? '') + (p.version ?? '')} value={(p.name ?? '') + '@' + (p.version ?? '')}>{p.name} {p.version}</option>)}
+                  </select>
+                </div>
+                {diffA && diffB && (
+                  <div className="grid2" style={{ marginBottom: 10 }}>
+                    {[diffA, diffB].map((k, i) => {
+                      const [n, v] = k.split('@');
+                      const p = prompts.find(x => x.name === n && x.version === v);
+                      return (
+                        <div key={k} style={{ border: '1px solid var(--line)', borderRadius: 4, padding: 8 }}>
+                          <div className="dim" style={{ fontSize: 11, marginBottom: 4 }}>{i === 0 ? 'A' : 'B'} · {n} {v}</div>
+                          <pre className="mono" style={{ margin: 0, fontSize: 11, whiteSpace: 'pre-wrap' }}>{p?.body || '(这个版本没有保存正文)'}</pre>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                <Table<APrompt> dense cols={[{ key: 'name', label: '名称' }, { key: 'version', label: '版本' }, { key: 'updated_ms', label: '更新时间', render: r => (r.updated_ms ? ts(r.updated_ms) : '—') }]} rows={prompts} />
+              </>
             )}
           </Card>
         )}
       </div>
+
+      {dlg === 'exp' && (
+        <Modal title="新建离线实验" onClose={() => setDlg('')} footer={<>
+          <button className="btn" onClick={() => setDlg('')}>取消</button>
+          <button className="btn btn-primary" onClick={async () => {
+            if (!ef.dataset) { setFormErr('请选择数据集'); return; }
+            try {
+              const res = await fetch('/api/v1/experiments', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name: ef.name || undefined, dataset_id: ef.dataset, prompt_name: ef.prompt || undefined, prompt_version: ef.version || undefined, model: ef.model || undefined }) });
+              if (!res.ok) throw new Error(await res.text());
+              toast('实验已创建');
+              setExps((await agentApi.experiments()).experiments ?? []);
+              setDlg('');
+            } catch (e) { setFormErr(String(e)); }
+          }}>创建</button>
+        </>}>
+          <Field label="实验名称" hint="可留空"><Input value={ef.name} onChange={v => setEf({ ...ef, name: v })} placeholder="回归 · v2 prompt" /></Field>
+          <Field label="数据集">
+            <Select value={ef.dataset} onChange={v => setEf({ ...ef, dataset: v })}
+              options={[['', '请选择'], ...datasets.map(d => [d.id, `${d.name || d.id} (${d.size ?? 0} 样本)`] as [string, string])]} />
+          </Field>
+          <div className="grid2">
+            <Field label="Prompt 名称"><Input value={ef.prompt} onChange={v => setEf({ ...ef, prompt: v })} placeholder="support-billing" /></Field>
+            <Field label="Prompt 版本"><Input value={ef.version} onChange={v => setEf({ ...ef, version: v })} placeholder="v2" /></Field>
+          </div>
+          <Field label="模型" hint="可留空=沿用线上"><Input value={ef.model} onChange={v => setEf({ ...ef, model: v })} placeholder="gpt-4o" /></Field>
+          {formErr && <div className="field-error">{formErr}</div>}
+        </Modal>
+      )}
 
       {dlg === 'prompt' && (
         <Modal title="新建 Prompt 版本" onClose={() => setDlg('')} footer={<>

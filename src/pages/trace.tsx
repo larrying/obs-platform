@@ -35,6 +35,10 @@ export default function TracePage() {
   const [evals, setEvals] = useState<{ evaluator: string; score: number; label: string; reasoning?: string }[]>([]);
   const [base, setBase] = useState<Record<string, unknown> | null>(null);
   const [sel, setSel] = useState<Span | null>(null);
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [flat, setFlat] = useState(false);
+  const [zoom, setZoom] = useState<[number, number] | null>(null);
+  const [rootCause, setRootCause] = useState<Set<string>>(new Set());
   const [q, setQ] = useState('');
   const [onlyErr, setOnlyErr] = useState(false);
 
@@ -45,7 +49,12 @@ export default function TracePage() {
     agentApi.trace(id).then(x => alive && setD(x)).catch(e => alive && setErr(String(e.message ?? e)))
       .finally(() => alive && setLoading(false));
     agentApi.traceEvals(id).then(x => alive && setEvals((x.scores ?? []) as unknown as { evaluator: string; score: number; label: string; reasoning?: string }[])).catch(() => {});
-    agentApi.baseline(id).then(x => alive && setBase(x)).catch(() => {});
+    agentApi.baseline(id).then(x => {
+      if (!alive) return;
+      setBase(x);
+      const bsp = (x as { bottleneck_span_id?: string; bottleneck?: string }).bottleneck_span_id;
+      if (bsp) setRootCause(new Set([bsp]));
+    }).catch(() => {});
     return () => { alive = false; };
   }, [id]);
 
@@ -96,9 +105,11 @@ export default function TracePage() {
         <button className="btn btn-ghost" onClick={() => document.getElementById('span-search')?.focus()} title="聚焦搜索（/）">/</button>
         <input id="span-search" className="btn" style={{ width: 240, textAlign: 'left' }} placeholder="搜索 span（按 / 聚焦）" value={q} onChange={e => setQ(e.target.value)} />
         <button className={'btn' + (onlyErr ? ' btn-primary' : '')} onClick={() => setOnlyErr(v => !v)}>只看错误</button>
+        <button className="btn" onClick={() => setCollapsed(new Set(spans.filter(x => spans.some(c => c.parentSpanId === x.spanId)).map(x => x.spanId)))}>折叠全部</button>
+        <button className="btn" onClick={() => setCollapsed(new Set())}>展开全部</button>
+        <button className={'btn' + (flat ? ' btn-primary' : '')} onClick={() => setFlat(v => !v)} title="按时间平铺，忽略层级">时间线</button>
+        {zoom && <button className="btn" onClick={() => setZoom(null)}>取消缩放</button>}
         <span className="dim" style={{ fontSize: 12 }}>{shown.length} / {spans.length} span</span>
-        <span className="spacer" />
-        <span className="dim" style={{ fontSize: 12 }}>总耗时 {ms(total)}</span>
       </div>
       <TabRow tabs={[['waterfall', '瀑布'], ['list', 'Span 列表', spans.length], ['evals', '评估', evals.length], ['baseline', '健康基线']]} value={view} onChange={setView} />
           {view === 'waterfall' && (
@@ -109,7 +120,9 @@ export default function TracePage() {
                   <div className="wf-head-ruler"><Ruler total={total} /></div>
                   <span className="wf-head-dur">{ms(total)}</span>
                 </div>
-                <Waterfall spans={shown} onSelect={setSel} bare />
+                <Waterfall spans={shown} onSelect={setSel} bare
+                  collapsed={collapsed} onToggle={(id) => setCollapsed(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; })}
+                  zoom={zoom} onZoom={setZoom} flat={flat} rootCause={rootCause} selectedId={sel?.spanId} />
                 {sel && (
                   <div className="pad" style={{ borderTop: '1px solid var(--line)' }}>
                     <Card title={`span · ${sel.name}`} sub={`${sel.kind} · ${ms(sel.duration)}`} right={<button className="btn btn-ghost" onClick={() => setSel(null)}>收起</button>}>

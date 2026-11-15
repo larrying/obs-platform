@@ -20,6 +20,7 @@ export default function Traces() {
   const [sp, setSp] = useSearchParams();
   const [win, setWin] = useState(sp.get('win') ?? '6h');
   const [q, setQ] = useState(sp.get('query') ?? '');
+  const [tick, setTick] = useState(0);
   const [rows, setRows] = useState<ATrace[]>([]);
   const [offset, setOffset] = useState(0);
   const [total, setTotal] = useState(0);
@@ -29,6 +30,11 @@ export default function Traces() {
   const [active, setActive] = useState<string[]>([]);
   const [expanded, setExpanded] = useState<string>('');
   const [range, setRange] = useState<{ from: number; to: number } | null>(null);
+  const [live, setLive] = useState(false);
+  const [panel, setPanel] = useState<'' | 'hotspots' | 'exceptions'>('');
+  const [brush, setBrush] = useState<{ x0: number; x1: number } | null>(null);
+  const [hot, setHot] = useState<{ operation?: { key: string; self_ms: number; count: number }[]; tool?: { key: string; self_ms: number; count: number }[]; total_self_ms?: number } | null>(null);
+  const [exc, setExc] = useState<{ type: string; message: string; count: number }[]>([]);
   const [hidden, setHidden] = useState<Set<string>>(() => {
     try { return new Set(JSON.parse(localStorage.getItem('obs:traceCols') ?? '[]')); } catch { return new Set(); }
   });
@@ -78,7 +84,23 @@ export default function Traces() {
       })));
     }).finally(() => alive && setLoading(false));
     return () => { alive = false; };
-  }, [win, q, range]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [win, q, range, tick]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // LIVE：每 3s 重新拉取（保持查询/窗口不变）
+  useEffect(() => {
+    if (!live) return;
+    const t = setInterval(() => setTick(v => v + 1), 3000);
+    return () => clearInterval(t);
+  }, [live]);
+
+  useEffect(() => {
+    if (panel === 'hotspots' && !hot) {
+      fetch('/api/v1/hotspots?from=30m').then(r => r.json()).then(setHot).catch(() => {});
+    }
+    if (panel === 'exceptions' && exc.length === 0) {
+      fetch('/api/v1/exceptions?from=' + win).then(r => r.json()).then(j => setExc(j.clusters ?? [])).catch(() => {});
+    }
+  }, [panel]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const hist = useMemo(() => pts.map(p => ({ ts: p.ts_ms, value: p.count })), [pts]);
   const errs = useMemo(() => pts.map(p => ({ ts: p.ts_ms, value: p.errors })), [pts]);
@@ -104,6 +126,7 @@ export default function Traces() {
           const next = [...saved.filter(v => v.name !== name), { name, query: q, win }];
           setSaved(next); localStorage.setItem(SAVED_KEY, JSON.stringify(next));
         }}>保存视图</button>
+        <button className={'btn' + (live ? ' btn-primary' : '')} onClick={() => setLive(v => !v)} title="每 3 秒自动刷新">{live ? '● LIVE' : '○ LIVE'}</button>
         <a className="btn" href={`/api/v1/export/traces.csv?from=${win}${q ? '&query=' + encodeURIComponent(q) : ''}`} download>导出 CSV</a>
         <span className="dim" style={{ fontSize: 12, marginLeft: 8 }}>{nf(total)} 条链路</span>
       </>} />
@@ -120,6 +143,47 @@ export default function Traces() {
         </div>
         <div className="seg">{W.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l.replace('过去 ', '')}</button>)}</div>
       </div>
+      <div className="viewsbar">
+        <button className={'btn' + (panel === 'hotspots' ? ' btn-primary' : ' btn-ghost')} style={{ height: 26 }} onClick={() => setPanel(p => p === 'hotspots' ? '' : 'hotspots')}>热点</button>
+        <button className={'btn' + (panel === 'exceptions' ? ' btn-primary' : ' btn-ghost')} style={{ height: 26 }} onClick={() => setPanel(p => p === 'exceptions' ? '' : 'exceptions')}>异常聚类</button>
+        <span className="spacer" />
+        {live && <span className="dim" style={{ fontSize: 11 }}>LIVE · 每 3 秒刷新</span>}
+      </div>
+      {panel === 'hotspots' && (
+        <div className="pad" style={{ paddingTop: 8 }}>
+          <Card title="热点（按自身耗时）" sub={`最近 30 分钟 · 采样 120 条慢链路 · 合计 ${hot?.total_self_ms ?? 0} ms`}>
+            {!hot ? <SkeletonRows n={3} /> : (
+              <div className="grid2">
+                {([['operation', '操作'], ['tool', '工具']] as const).map(([k, label]) => (
+                  <div key={k}>
+                    <div className="dim" style={{ fontSize: 11, marginBottom: 4 }}>{label}</div>
+                    {(hot[k] ?? []).slice(0, 8).map(x => (
+                      <div key={x.key} className="row" style={{ justifyContent: 'space-between', fontSize: 12, padding: '3px 0' }}>
+                        <span className="mono" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '70%' }}>{x.key || '(空)'}</span>
+                        <span className="tnum">{Math.round(x.self_ms)} ms · {x.count} 次</span>
+                      </div>
+                    ))}
+                    {(hot[k] ?? []).length === 0 && <div className="dim" style={{ fontSize: 12 }}>暂无</div>}
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+        </div>
+      )}
+      {panel === 'exceptions' && (
+        <div className="pad" style={{ paddingTop: 8 }}>
+          <Card title="异常聚类" sub={`${exc.length} 类 · 窗口 ${win}`}>
+            {exc.length === 0 ? <Empty main="没有异常" why="窗口内没有错误 span" /> : (
+              <Table dense cols={[
+                { key: 'type', label: '类型' },
+                { key: 'message', label: '消息' },
+                { key: 'count', label: '次数', right: true, sortable: true, render: r => nf(Number(r.count)) },
+              ]} rows={exc as unknown as Record<string, unknown>[]} />
+            )}
+          </Card>
+        </div>
+      )}
 
       {saved.length > 0 && (
         <div className="viewsbar">
@@ -142,15 +206,30 @@ export default function Traces() {
         <div className="dim" style={{ fontSize: 11, marginBottom: 2 }}>
           曲线：{pts.length > 1 ? `${new Date(pts[0].ts_ms).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })}–${new Date(pts[pts.length - 1].ts_ms).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })}` : '—'} · 分面计数按 Span 统计
         </div>
-        <div style={{ position: 'relative', cursor: 'crosshair', width: '100%', height: 96, overflow: 'hidden' }} title="点击任意位置钻取该时段"
-          onClick={(e) => {
+        <div style={{ position: 'relative', cursor: 'crosshair', width: '100%', height: 96, overflow: 'hidden' }} title="拖拽框选时间窗，点击选单桶"
+          onMouseDown={e => {
             const box = (e.currentTarget as HTMLDivElement).getBoundingClientRect();
-            const frac = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width));
-            if (pts.length < 2) return;
+            setBrush({ x0: (e.clientX - box.left) / box.width, x1: (e.clientX - box.left) / box.width });
+          }}
+          onMouseMove={e => {
+            if (!brush) return;
+            const box = (e.currentTarget as HTMLDivElement).getBoundingClientRect();
+            setBrush({ ...brush, x1: (e.clientX - box.left) / box.width });
+          }}
+          onMouseUp={() => {
+            if (!brush || pts.length < 2) { setBrush(null); return; }
+            const a = Math.min(brush.x0, brush.x1), b = Math.max(brush.x0, brush.x1);
             const t0 = pts[0].ts_ms, t1 = pts[pts.length - 1].ts_ms;
-            const ts = t0 + (t1 - t0) * frac;
-            setRange({ from: Math.round(ts - 150000), to: Math.round(ts + 150000) });
-          }}>
+            if (Math.abs(b - a) < 0.01) {
+              const ts = t0 + (t1 - t0) * ((a + b) / 2);
+              setRange({ from: Math.round(ts - 150000), to: Math.round(ts + 150000) });
+            } else {
+              setRange({ from: Math.round(t0 + (t1 - t0) * a), to: Math.round(t0 + (t1 - t0) * b) });
+            }
+            setBrush(null);
+          }}
+          onMouseLeave={() => setBrush(null)}>
+          {brush && <div style={{ position: 'absolute', top: 0, bottom: 0, left: `${Math.min(brush.x0, brush.x1) * 100}%`, width: `${Math.abs(brush.x1 - brush.x0) * 100}%`, background: 'rgba(0,108,194,.12)', borderLeft: '1px solid var(--primary)', borderRight: '1px solid var(--primary)', pointerEvents: 'none', zIndex: 2 }} />}
           <Chart height={92} series={[
             { name: 'span', points: hist.map(p => ({ ts: p.ts, value: p.value })), chart: 'bar', color: '#a78bd8' },
             { name: '错误', points: errs.map(p => ({ ts: p.ts, value: p.value })), chart: 'bar', color: '#ec354b' },

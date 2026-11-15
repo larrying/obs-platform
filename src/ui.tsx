@@ -364,44 +364,99 @@ const KIND_COLOR: Record<Span['kind'], string> = {
   llm: '#632ca6', tool: '#006cc2', agent: '#7c3aed', chain: '#0ea5a4',
 };
 
-export function Waterfall({ spans, onSelect, bare }: { spans: Span[]; onSelect?: (s: Span) => void; bare?: boolean }) {
+export function Waterfall({ spans, onSelect, bare, collapsed, onToggle, zoom, onZoom, flat = false, rootCause, selectedId }: {
+  spans: Span[]; onSelect?: (s: Span) => void; bare?: boolean;
+  collapsed?: Set<string>; onToggle?: (id: string) => void;
+  zoom?: [number, number] | null; onZoom?: (z: [number, number] | null) => void;
+  flat?: boolean; rootCause?: Set<string>; selectedId?: string;
+}) {
   if (!spans.length) return <Empty main="无 span" why="该链路没有可展示的 span" />;
-  const root = spans[0].start;
-  const total = Math.max(...spans.map(s => s.start + s.duration)) - root || 1;
+  const byId = new Map(spans.map(s => [s.spanId, s]));
+  const children = new Map<string, Span[]>();
+  for (const s of spans) {
+    const list = children.get(s.parentSpanId) || [];
+    list.push(s); children.set(s.parentSpanId, list);
+  }
   const depth = new Map<string, number>();
+  const visible: Span[] = [];
   const walk = (s: Span, d: number) => {
-    depth.set(s.spanId, d);
-    spans.filter(x => x.parentSpanId === s.spanId).forEach(c => walk(c, d + 1));
+    depth.set(s.spanId, d); visible.push(s);
+    if (flat || collapsed?.has(s.spanId)) return;
+    for (const c of (children.get(s.spanId) || []).sort((a, b) => a.start - b.start)) walk(c, d + 1);
   };
-  walk(spans[0], 0);
+  const roots = spans.filter(s => !s.parentSpanId || !byId.has(s.parentSpanId));
+  for (const r of (flat ? [...spans].sort((a, b) => a.start - b.start) : roots)) walk(r, 0);
+
+  const t0 = zoom ? zoom[0] : Math.min(...spans.map(s => s.start));
+  const t1 = zoom ? zoom[1] : Math.max(...spans.map(s => s.start + s.duration));
+  const win = Math.max(1, t1 - t0);
+  const rows = flat ? visible : visible;
+
+  // 拖拽框选缩放
+  const [drag, setDrag] = useState<{ x0: number; x1: number } | null>(null);
+  const trackRef = useRef<HTMLDivElement>(null);
+  const frac = (clientX: number) => {
+    const box = trackRef.current?.getBoundingClientRect();
+    if (!box) return 0;
+    return Math.min(1, Math.max(0, (clientX - box.left) / box.width));
+  };
+  const commitZoom = () => {
+    if (!drag || !onZoom) { setDrag(null); return; }
+    const a = Math.min(drag.x0, drag.x1), b = Math.max(drag.x0, drag.x1);
+    if (b - a < 0.02) { setDrag(null); return; }
+    onZoom([t0 + win * a, t0 + win * b]);
+    setDrag(null);
+  };
+
   return (
     <div className="wf">
-      {!bare && <div className="wf-head"><span>span</span><span style={{ marginLeft: 'auto' }}>0 — {ms(total)}</span></div>}
-      {spans.map(s => {
-        const d = depth.get(s.spanId) ?? 1;
-        const left = ((s.start - root) / total) * 100;
-        const width = Math.max(0.4, (s.duration / total) * 100);
-        return (
-          <div className="wf-row" key={s.spanId} onClick={() => onSelect?.(s)}>
-            <div className="wf-name" style={{ paddingLeft: 10 + d * 14 }}>
-              <i className="dot" style={{ background: KIND_COLOR[s.kind] }} />
-              <span className="wf-kind">{s.kind}</span>
-              <span className="wf-text">{s.name}</span>
-              {s.status === 'error' && <Pill state="bad">error</Pill>}
-              <span className="wf-dur">{ms(s.duration)}</span>
+      {!bare && <div className="wf-head"><span>span</span><span style={{ marginLeft: 'auto' }}>{ms(win)}{zoom ? ' · 已缩放' : ''}</span></div>}
+      <div ref={trackRef} style={{ position: 'relative' }}
+        onMouseDown={e => onZoom && setDrag({ x0: frac(e.clientX), x1: frac(e.clientX) })}
+        onMouseMove={e => drag && setDrag({ ...drag, x1: frac(e.clientX) })}
+        onMouseUp={commitZoom}
+        onMouseLeave={() => drag && commitZoom()}>
+        {drag && (
+          <div style={{ position: 'absolute', top: 0, bottom: 0, left: `${Math.min(drag.x0, drag.x1) * 100}%`, width: `${Math.abs(drag.x1 - drag.x0) * 100}%`, background: 'rgba(0,108,194,.10)', borderLeft: '1px solid var(--primary)', borderRight: '1px solid var(--primary)', pointerEvents: 'none', zIndex: 1 }} />
+        )}
+        {rows.map(s => {
+          const d = depth.get(s.spanId) ?? 0;
+          const left = ((s.start - t0) / win) * 100;
+          const width = Math.max(0.3, (s.duration / win) * 100);
+          if (left > 100 || left + width < 0) return null;
+          const hasKids = (children.get(s.spanId) || []).length > 0;
+          const isCollapsed = collapsed?.has(s.spanId);
+          return (
+            <div className="wf-row" key={s.spanId} onClick={() => onSelect?.(s)}
+              style={selectedId === s.spanId ? { background: 'var(--surface-3)' } : undefined}>
+              <div className="wf-name" style={{ paddingLeft: 6 + d * 14 }}>
+                {hasKids && !flat ? (
+                  <button className="wf-caret" onClick={e => { e.stopPropagation(); onToggle?.(s.spanId); }}>{isCollapsed ? '▸' : '▾'}</button>
+                ) : <span style={{ width: 12, flex: '0 0 12px' }} />}
+                <i className="dot" style={{ background: KIND_COLOR[s.kind] ?? '#8a949e' }} />
+                <span className="wf-kind">{s.kind}</span>
+                <span className="wf-text">{s.name}</span>
+                {s.status === 'error' && <Pill state="bad">error</Pill>}
+                <span className="wf-dur">{ms(s.duration)}</span>
+              </div>
+              <div className="wf-track">
+                <div className={'wf-bar' + (s.status === 'error' ? ' err' : '')}
+                  style={{
+                    left: left + '%', width: width + '%',
+                    background: rootCause?.has(s.spanId) ? 'var(--bad)' : (KIND_COLOR[s.kind] ?? '#8a949e'),
+                    outline: rootCause?.has(s.spanId) ? '2px solid rgba(236,53,75,.35)' : undefined,
+                  }} />
+              </div>
             </div>
-            <div className="wf-track">
-              <div className={'wf-bar' + (s.status === 'error' ? ' err' : '')} style={{ left: left + '%', width: width + '%', background: KIND_COLOR[s.kind] }} />
-            </div>
-          </div>
-        );
-      })}
+          );
+        })}
+      </div>
       <div className="wf-foot">
         {([...new Set(spans.map(x => x.kind))] as Span['kind'][]).map(k => (
           <span key={k}><i className="dot" style={{ background: KIND_COLOR[k] ?? '#8a949e' }} />{k}</span>
         ))}
         <span className="spacer" />
-        <span>共 {spans.length} span</span>
+        <span>{spans.length} span · {rows.length} 可见</span>
       </div>
     </div>
   );

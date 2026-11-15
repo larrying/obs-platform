@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { agentApi, type AAlert, type AAlertRule, type ASilence } from '../data/agentApi';
+import { agentApi, type AAlert, type AAlertRule, type AChannel, type ASilence } from '../data/agentApi';
 import { useNavigate } from 'react-router-dom';
 import { Card, Empty, Field, Input, Modal, PageWrap, Pill, Select, SkeletonRows, StatusPill, Table, TabRow, TitleRow, nf, toast } from '../ui';
 
@@ -14,16 +14,17 @@ export default function Alerts() {
   const [tab, setTab] = useState('alerts');
   const [rules, setRules] = useState<AAlertRule[]>([]);
   const [silences, setSilences] = useState<ASilence[]>([]);
-  const [dlg, setDlg] = useState<'' | 'rule' | 'silence'>('');
-  const [form, setForm] = useState({ name: '', metric: 'error_rate', op: '>', threshold: '10', windowMin: '5', severity: 'warning', matchKey: 'service', matchValue: '', comment: '' });
+  const [channels, setChannels] = useState<AChannel[]>([]);
+  const [dlg, setDlg] = useState<'' | 'rule' | 'silence' | 'channel'>('');
+  const [form, setForm] = useState({ name: '', metric: 'error_rate', op: '>', threshold: '10', windowMin: '5', severity: 'warning', matchKey: 'service', matchValue: '', comment: '', chName: '', chType: 'webhook', chUrl: '' });
   const [err, setErr] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'open' | 'ack' | 'closed'>('all');
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let alive = true; setLoading(true);
-    Promise.all([agentApi.alerts(win), agentApi.alertRules(), agentApi.silences()])
-      .then(([a, r, si]) => { if (!alive) return; setRows(a.alerts ?? []); setRules(r.rules ?? []); setSilences(si.silences ?? []); })
+    Promise.all([agentApi.alerts(win), agentApi.alertRules(), agentApi.silences(), agentApi.channels()])
+      .then(([a, r, si, ch]) => { if (!alive) return; setRows(a.alerts ?? []); setRules(r.rules ?? []); setSilences(si.silences ?? []); setChannels(ch.channels ?? []); })
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
   }, [win]);
@@ -46,7 +47,7 @@ export default function Alerts() {
         <span className="spacer" />
         <span className="dim" style={{ fontSize: 11 }}>规则与静默保存在平台内，动作会写审计</span>
       </div>
-      <TabRow tabs={[['alerts', '告警记录', rows.length], ['rules', '规则', rules.length], ['silences', '静默', silences.length]]} value={tab} onChange={setTab} />
+      <TabRow tabs={[['alerts', '告警记录', rows.length], ['rules', '规则', rules.length], ['silences', '静默', silences.length], ['channels', '通知渠道', channels.length]]} value={tab} onChange={setTab} />
       <div className="viewsbar">
         {([['all', '全部'], ['open', '活跃'], ['ack', '已确认'], ['closed', '已关闭']] as const).map(([k, l]) => {
           const n = k === 'all' ? rows.length : rows.filter(r => r.status === k).length;
@@ -109,6 +110,25 @@ export default function Alerts() {
             )}
           </Card>
         )}
+        {tab === 'channels' && (
+          <Card title="通知渠道" sub={`${channels.length} 个 · 发送失败会写 last_error`} right={
+            <button className="btn btn-ghost" onClick={() => { setErr(''); setDlg('channel'); }}>+ 新建渠道</button>
+          }>
+            {channels.length === 0 ? <Empty main="还没有通知渠道" why="新建 webhook / 企微机器人后，规则才会真的通知到人" /> : (
+              <Table<AChannel> dense cols={[
+                { key: 'name', label: '名称' },
+                { key: 'type', label: '类型', render: r => <Pill state="plain">{r.type}</Pill> },
+                { key: 'config', label: '地址', render: r => <span className="mono" style={{ fontSize: 11 }}>{(r.config?.url ?? '').slice(0, 48)}</span> },
+                { key: 'enabled', label: '状态', render: r => <Pill state={r.enabled ? 'ok' : 'nodata'}>{r.enabled ? '启用' : '停用'}</Pill> },
+                { key: 'last_error', label: '最近错误', render: r => r.last_error ? <span style={{ color: 'var(--bad)' }}>{r.last_error}</span> : '—' },
+              ]} rows={channels}
+                rowActions={r => (<>
+                  <button onClick={async () => { try { await agentApi.testChannel(r.id); toast('已发送测试'); } catch (e) { toast('测试失败：' + String(e)); } }}>测试</button>
+                  <button onClick={async () => { if (await agentApi.deleteChannel(r.id)) { toast('已删除'); setChannels((await agentApi.channels()).channels ?? []); } }}>删除</button>
+                </>)} />
+            )}
+          </Card>
+        )}
         {tab === 'alerts' && (
         <Card title="告警记录" sub="规则引擎计算 · 按开始时间倒序">
           {loading ? <SkeletonRows n={6} /> : rows.length === 0 ? <Empty main="没有告警" why="当前窗口内未触发规则" /> : (
@@ -158,6 +178,24 @@ export default function Alerts() {
             <Field label="窗口" hint="分钟"><Input value={form.windowMin} onChange={v => setForm({ ...form, windowMin: v })} placeholder="5" /></Field>
           </div>
           <Field label="级别"><Select value={form.severity} onChange={v => setForm({ ...form, severity: v })} options={[['warning', '警告'], ['critical', '严重']]} /></Field>
+          {err && <div className="field-error">{err}</div>}
+        </Modal>
+      )}
+
+      {dlg === 'channel' && (
+        <Modal title="新建通知渠道" onClose={() => setDlg('')} footer={<>
+          <button className="btn" onClick={() => setDlg('')}>取消</button>
+          <button className="btn btn-primary" onClick={async () => {
+            if (!form.chName.trim() || !form.chUrl.trim()) { setErr('名称与地址必填'); return; }
+            try {
+              await agentApi.createChannel(form.chName.trim(), form.chType, { url: form.chUrl.trim() });
+              toast('渠道已创建'); setChannels((await agentApi.channels()).channels ?? []); setDlg('');
+            } catch (e) { setErr(String(e)); }
+          }}>创建</button>
+        </>}>
+          <Field label="名称"><Input value={form.chName} onChange={v => setForm({ ...form, chName: v })} placeholder="值班群机器人" /></Field>
+          <Field label="类型"><Select value={form.chType} onChange={v => setForm({ ...form, chType: v })} options={[['webhook', 'Webhook（通用）'], ['wecom', '企业微信机器人'], ['email', '邮件']]} /></Field>
+          <Field label="地址" hint="webhook URL 或邮箱"><Input value={form.chUrl} onChange={v => setForm({ ...form, chUrl: v })} placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..." /></Field>
           {err && <div className="field-error">{err}</div>}
         </Modal>
       )}
