@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { agentApi, type AEvaluator, type AExperiment, type APrompt, type AScore } from '../data/agentApi';
-import { Card, Empty, PageWrap, Pill, SkeletonRows, Table, TabRow, TitleRow, nf, toast, ts } from '../ui';
+import { Card, Empty, Field, Input, Modal, PageWrap, Pill, SkeletonRows, Table, TabRow, TitleRow, nf, toast, ts } from '../ui';
 
 const W: [string, string][] = [['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 
@@ -11,6 +11,10 @@ export default function Quality() {
   const [scores, setScores] = useState<AScore[]>([]);
   const [prompts, setPrompts] = useState<APrompt[]>([]);
   const [exps, setExps] = useState<AExperiment[]>([]);
+  const [dlg, setDlg] = useState<'' | 'prompt' | 'dataset'>('');
+  const [pf, setPf] = useState({ name: '', version: 'v1', body: '' });
+  const [df, setDf] = useState({ name: '', query: '' });
+  const [formErr, setFormErr] = useState('');
   const [datasets, setDatasets] = useState<{ id: string; name?: string; size?: number; query?: string; from_ms?: number; to_ms?: number; created_ms?: number }[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -91,15 +95,7 @@ export default function Quality() {
           </Card>
           <div style={{ height: 10 }} />
           <Card title="离线实验" sub="数据集 × 变体 × 指标对比" right={
-            <button className="btn btn-ghost" onClick={async () => {
-              const name = prompt('数据集名称', 'support-golden')?.trim();
-              if (!name) return;
-              const winMs = ({ '6h': 6, '24h': 24, '168h': 168 } as Record<string, number>)[win] * 3600000;
-              try {
-                await agentApi.createDataset(name, { fromMs: Date.now() - winMs, toMs: Date.now(), limit: 50 });
-                toast('已按当前窗口采样'); setDatasets((await agentApi.datasets()).datasets ?? []);
-              } catch (e) { toast('失败：' + String(e)); }
-            }}>+ 新建数据集</button>
+            <button className="btn btn-ghost" onClick={() => { setFormErr(''); setDlg('dataset'); }}>+ 新建数据集</button>
           }>
             {loading ? <SkeletonRows n={4} /> : exps.length === 0 ? <Empty main="还没有实验" why="选一个数据集与两个 Prompt 版本即可跑一次对比" /> : (
               <Table<AExperiment> dense cols={[
@@ -113,13 +109,7 @@ export default function Quality() {
         </>)}
         {tab === 'prompts' && (
           <Card title="Prompt 版本" sub="版本与 diff 由控制面管理" right={
-            <button className="btn btn-ghost" onClick={async () => {
-              const name = prompt('Prompt 名称', 'support-billing')?.trim();
-              if (!name) return;
-              const version = prompt('版本号', 'v1')?.trim() || 'v1';
-              const body = prompt('模板内容', '你是客服助手，请基于以下上下文回答：{{context}}') ?? '';
-              try { await agentApi.createPrompt(name, version, body); toast('已创建'); window.location.reload(); } catch (e) { toast('失败：' + String(e)); }
-            }}>+ 新建版本</button>
+            <button className="btn btn-ghost" onClick={() => { setFormErr(''); setDlg('prompt'); }}>+ 新建版本</button>
           }>
             {loading ? <SkeletonRows n={4} /> : prompts.length === 0 ? <Empty main="还没有保存的 Prompt" why="可从一个链路详情里把输入模板另存为版本" /> : (
               <Table<APrompt> dense cols={[{ key: 'name', label: '名称' }, { key: 'version', label: '版本' }, { key: 'updated_ms', label: '更新时间', render: r => (r.updated_ms ? ts(r.updated_ms) : '—') }]} rows={prompts} />
@@ -127,6 +117,51 @@ export default function Quality() {
           </Card>
         )}
       </div>
+
+      {dlg === 'prompt' && (
+        <Modal title="新建 Prompt 版本" onClose={() => setDlg('')} footer={<>
+          <button className="btn" onClick={() => setDlg('')}>取消</button>
+          <button className="btn btn-primary" onClick={async () => {
+            if (!pf.name.trim() || !pf.version.trim()) { setFormErr('名称与版本必填'); return; }
+            try {
+              await agentApi.createPrompt(pf.name.trim(), pf.version.trim(), pf.body);
+              toast('已创建 ' + pf.name + ' ' + pf.version);
+              setPrompts((await agentApi.prompts()).prompts ?? []);
+              setDlg('');
+            } catch (e) { setFormErr(String(e)); }
+          }}>创建</button>
+        </>}>
+          <div className="grid2">
+            <Field label="名称"><Input value={pf.name} onChange={v => setPf({ ...pf, name: v })} placeholder="support-billing" /></Field>
+            <Field label="版本"><Input value={pf.version} onChange={v => setPf({ ...pf, version: v })} placeholder="v1" /></Field>
+          </div>
+          <Field label="模板内容" hint="支持 {{变量}}">
+            <textarea className="input mono" value={pf.body} onChange={e => setPf({ ...pf, body: e.target.value })} placeholder="你是客服助手，请基于以下上下文回答：{{context}}" />
+          </Field>
+          {formErr && <div className="field-error">{formErr}</div>}
+        </Modal>
+      )}
+
+      {dlg === 'dataset' && (
+        <Modal title="新建数据集" onClose={() => setDlg('')} footer={<>
+          <button className="btn" onClick={() => setDlg('')}>取消</button>
+          <button className="btn btn-primary" onClick={async () => {
+            if (!df.name.trim()) { setFormErr('名称必填'); return; }
+            const winMs = ({ '6h': 6, '24h': 24, '168h': 168 } as Record<string, number>)[win] * 3600000;
+            try {
+              await agentApi.createDataset(df.name.trim(), { fromMs: Date.now() - winMs, toMs: Date.now(), limit: 50, query: df.query });
+              toast('已按 ' + win + ' 窗口采样');
+              setDatasets((await agentApi.datasets()).datasets ?? []);
+              setDlg('');
+            } catch (e) { setFormErr(String(e)); }
+          }}>按 {win} 采样</button>
+        </>}>
+          <Field label="名称"><Input value={df.name} onChange={v => setDf({ ...df, name: v })} placeholder="support-golden" /></Field>
+          <Field label="过滤查询" hint="可留空=全部"><Input value={df.query} onChange={v => setDf({ ...df, query: v })} placeholder="status:error" mono /></Field>
+          <div className="dim" style={{ fontSize: 12 }}>将按当前时间窗（{win}）采样最多 50 条链路。</div>
+          {formErr && <div className="field-error">{formErr}</div>}
+        </Modal>
+      )}
     </PageWrap>
   );
 }

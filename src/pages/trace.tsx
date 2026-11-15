@@ -58,6 +58,14 @@ export default function TracePage() {
     attrs: { model: s.model ?? '', tool: s.tool_name ?? '', tokens: `${s.input_tokens ?? 0}/${s.output_tokens ?? 0}`, cost: s.cost_usd ?? 0, ...(s.error_msg ? { error: s.error_msg } : {}) },
   })), [d]);
 
+  const byService = useMemo(() => {
+    const m = new Map<string, number>();
+    spans.forEach(x => m.set(x.service, (m.get(x.service) ?? 0) + x.duration));
+    const total = [...m.values()].reduce((a, b) => a + b, 0) || 1;
+    return [...m.entries()].map(([service, dur]) => ({ service, dur, pct: (dur / total) * 100 })).sort((a, b) => b.dur - a.dur);
+  }, [spans]);
+
+
   const shown = spans.filter(s => (!q || s.name.toLowerCase().includes(q.toLowerCase()) || s.service.includes(q)) && (!onlyErr || s.status === 'error'));
   const selfTime = (sp: Span) => Math.max(0, sp.duration - spans.filter(c => c.parentSpanId === sp.spanId).reduce((a, c) => a + c.duration, 0));
   const total = spans.length ? Math.max(...spans.map(s => s.start + s.duration)) - spans[0].start : 0;
@@ -85,7 +93,8 @@ export default function TracePage() {
       {!loading && !err && (
         <>
           <div className="Toolbar toolbar" style={{ gap: 8 }}>
-        <input className="btn" style={{ width: 240, textAlign: 'left' }} placeholder="搜索 span 名称 / 服务" value={q} onChange={e => setQ(e.target.value)} />
+        <button className="btn btn-ghost" onClick={() => document.getElementById('span-search')?.focus()} title="聚焦搜索（/）">/</button>
+        <input id="span-search" className="btn" style={{ width: 240, textAlign: 'left' }} placeholder="搜索 span（按 / 聚焦）" value={q} onChange={e => setQ(e.target.value)} />
         <button className={'btn' + (onlyErr ? ' btn-primary' : '')} onClick={() => setOnlyErr(v => !v)}>只看错误</button>
         <span className="dim" style={{ fontSize: 12 }}>{shown.length} / {spans.length} span</span>
         <span className="spacer" />
@@ -125,15 +134,19 @@ export default function TracePage() {
                 )}
               </div>
               <aside className="legend-col">
-                <div className="legend-head">span<span className="spacer" />耗时</div>
-                {spans.map(s => (
-                  <div className="legend-row" key={s.spanId}>
+                <div className="legend-head">服务<span className="spacer" />% 执行时间</div>
+                {byService.map(x => (
+                  <div className="legend-row" key={x.service}>
                     <span className="legend-dot" />
-                    <span className="legend-name">{s.name}</span>
-                    <span className="legend-pct">{ms(s.duration)}</span>
-                    <span className="legend-bar"><i style={{ width: `${(s.duration / Math.max(1, total)) * 100}%` }} /></span>
+                    <span className="legend-name">{x.service}</span>
+                    <span className="legend-pct">{x.pct.toFixed(1)}%</span>
+                    <span className="legend-bar"><i style={{ width: x.pct + '%' }} /></span>
                   </div>
                 ))}
+                <div className="legend-foot">
+                  自身耗时合计 {ms([...byService].reduce((a, b) => a + b.dur, 0))}<br />
+                  点击左侧 span 查看详情
+                </div>
               </aside>
             </div>
           )}

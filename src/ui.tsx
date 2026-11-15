@@ -507,3 +507,46 @@ export function toast(msg: string) {
   document.body.appendChild(el);
   setTimeout(() => el.remove(), 2200);
 }
+
+// ---------- 对话框 / 表单：替代 prompt() 链，支持校验与错误提示 ----------
+export function Modal({ title, onClose, children, footer, wide }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return (
+    <div className="cmdk-mask" onClick={onClose}>
+      <div className="modal" style={wide ? { width: 720 } : undefined} onClick={e => e.stopPropagation()}>
+        <div className="modal-head">
+          <div className="modal-title">{title}</div>
+          <button className="btn btn-ghost" onClick={onClose}>✕</button>
+        </div>
+        <div className="modal-body">{children}</div>
+        {footer && <div className="modal-foot">{footer}</div>}
+      </div>
+    </div>
+  );
+}
+
+export function Field({ label, hint, error, children }: { label: string; hint?: string; error?: string; children: ReactNode }) {
+  return (
+    <label className="field">
+      <div className="field-label">{label}{hint && <span className="field-hint">{hint}</span>}</div>
+      {children}
+      {error && <div className="field-error">{error}</div>}
+    </label>
+  );
+}
+
+export function Input({ value, onChange, placeholder, mono }: { value: string; onChange: (v: string) => void; placeholder?: string; mono?: boolean }) {
+  return <input className={'input' + (mono ? ' mono' : '')} value={value} placeholder={placeholder} onChange={e => onChange(e.target.value)} />;
+}
+
+export function Select({ value, onChange, options }: { value: string; onChange: (v: string) => void; options: [string, string][] }) {
+  return (
+    <select className="input" value={value} onChange={e => onChange(e.target.value)}>
+      {options.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+    </select>
+  );
+}

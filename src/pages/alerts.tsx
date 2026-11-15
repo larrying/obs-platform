@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { agentApi, type AAlert, type AAlertRule, type ASilence } from '../data/agentApi';
-import { Card, Empty, PageWrap, Pill, SkeletonRows, StatusPill, Table, TabRow, TitleRow, nf, toast } from '../ui';
+import { Card, Empty, Field, Input, Modal, PageWrap, Pill, Select, SkeletonRows, StatusPill, Table, TabRow, TitleRow, nf, toast } from '../ui';
 
 
 const W: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
@@ -12,6 +12,9 @@ export default function Alerts() {
   const [tab, setTab] = useState('alerts');
   const [rules, setRules] = useState<AAlertRule[]>([]);
   const [silences, setSilences] = useState<ASilence[]>([]);
+  const [dlg, setDlg] = useState<'' | 'rule' | 'silence'>('');
+  const [form, setForm] = useState({ name: '', metric: 'error_rate', op: '>', threshold: '10', windowMin: '5', severity: 'warning', matchKey: 'service', matchValue: '', comment: '' });
+  const [err, setErr] = useState<string>('');
   useEffect(() => {
     let alive = true; setLoading(true);
     Promise.all([agentApi.alerts(win), agentApi.alertRules(), agentApi.silences()])
@@ -24,31 +27,16 @@ export default function Alerts() {
       <TitleRow title="告警" actions={<span className="dim" style={{ fontSize: 12 }}>{rows.filter(a => a.status === 'open').length} 个活跃</span>} />
       <div className="queryrow"><div className="seg">{W.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div></div>
       <div className="viewsbar">
+        <button className="btn" onClick={() => { setErr(''); setDlg('rule'); }}>+ 新建规则</button>
+        <button className="btn" onClick={() => { setErr(''); setDlg('silence'); }}>+ 新建静默</button>
         <button className="btn" onClick={async () => {
-          const name = prompt('规则名称', '错误率过高')?.trim();
-          if (!name) return;
-          const metric = prompt('指标（error_rate / p95_latency / cost / requests / tool_error_rate）', 'error_rate')?.trim() || 'error_rate';
-          const th = Number(prompt('阈值（%）', '10') || '10');
           try {
-            const res = await fetch('/api/v1/alert-rules', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ name, metric, comparator: '>', threshold: th, window_s: 300, severity: 'warning', enabled: true }) });
+            const res = await fetch('/api/v1/alerts/eval?anchor=latest', { method: 'POST' });
             if (!res.ok) throw new Error(await res.text());
-            toast('规则已创建'); setRules((await agentApi.alertRules()).rules ?? []);
+            const j = await res.json();
+            toast('已按最新数据评估（' + new Date(j.at).toLocaleTimeString('zh-CN', { hour12: false }) + '）');
+            setRows((await agentApi.alerts(win)).alerts ?? []);
           } catch (e) { toast('失败：' + String(e)); }
-        }}>+ 新建规则</button>
-        <button className="btn" onClick={async () => {
-          const m = prompt('静默匹配（如 service:cs-agent）', 'service:cs-agent')?.trim();
-          if (!m) return;
-          try {
-            const [k, v] = m.includes(':') ? m.split(':') : ['service', m];
-            const res = await fetch('/api/v1/silences', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ matchers: { [k.trim()]: v.trim() }, comment: '手工静默', end_ms: Date.now() + 3600_000 }) });
-            if (!res.ok) throw new Error(await res.text());
-            toast('已静默 1 小时（仅匹配 ' + m + '）'); setSilences((await agentApi.silences()).silences ?? []);
-          } catch (e) { toast('失败：' + String(e)); }
-        }}>+ 新建静默</button>
-        <button className="btn" onClick={async () => {
-          try { await fetch('/api/v1/alerts/eval', { method: 'POST' }); toast('已按规则评估一次'); setRows((await agentApi.alerts(win)).alerts ?? []); } catch (e) { toast('失败：' + String(e)); }
         }}>立即评估</button>
         <span className="spacer" />
         <span className="dim" style={{ fontSize: 11 }}>规则与静默保存在平台内，动作会写审计</span>
@@ -111,6 +99,57 @@ export default function Alerts() {
         </Card>
         )}
       </div>
+
+      {dlg === 'rule' && (
+        <Modal title="新建告警规则" onClose={() => setDlg('')} footer={<>
+          <button className="btn" onClick={() => setDlg('')}>取消</button>
+          <button className="btn btn-primary" onClick={async () => {
+            if (!form.name.trim()) { setErr('请填写规则名称'); return; }
+            const th = Number(form.threshold);
+            if (!isFinite(th) || th <= 0) { setErr('阈值必须是正数'); return; }
+            try {
+              const res = await fetch('/api/v1/alert-rules', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name: form.name.trim(), metric: form.metric, comparator: form.op, threshold: th, window_s: Number(form.windowMin) * 60, severity: form.severity, enabled: true }) });
+              if (!res.ok) throw new Error(await res.text());
+              toast('规则已创建'); setRules((await agentApi.alertRules()).rules ?? []); setDlg('');
+            } catch (e) { setErr(String(e)); }
+          }}>创建</button>
+        </>}>
+          <Field label="规则名称"><Input value={form.name} onChange={v => setForm({ ...form, name: v })} placeholder="如：错误率过高" /></Field>
+          <div className="grid2">
+            <Field label="指标"><Select value={form.metric} onChange={v => setForm({ ...form, metric: v })} options={[['error_rate', '错误率 %'], ['p95_latency', 'P95 延迟 ms'], ['cost', '成本 USD'], ['requests', '请求数'], ['tool_error_rate', '工具失败率 %']]} /></Field>
+            <Field label="条件"><Select value={form.op} onChange={v => setForm({ ...form, op: v })} options={[['>', '大于'], ['<', '小于']]} /></Field>
+          </div>
+          <div className="grid2">
+            <Field label="阈值"><Input value={form.threshold} onChange={v => setForm({ ...form, threshold: v })} placeholder="10" /></Field>
+            <Field label="窗口" hint="分钟"><Input value={form.windowMin} onChange={v => setForm({ ...form, windowMin: v })} placeholder="5" /></Field>
+          </div>
+          <Field label="级别"><Select value={form.severity} onChange={v => setForm({ ...form, severity: v })} options={[['warning', '警告'], ['critical', '严重']]} /></Field>
+          {err && <div className="field-error">{err}</div>}
+        </Modal>
+      )}
+
+      {dlg === 'silence' && (
+        <Modal title="新建静默" onClose={() => setDlg('')} footer={<>
+          <button className="btn" onClick={() => setDlg('')}>取消</button>
+          <button className="btn btn-primary" onClick={async () => {
+            if (!form.matchValue.trim()) { setErr('请填写匹配值'); return; }
+            try {
+              const res = await fetch('/api/v1/silences', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ matchers: { [form.matchKey]: form.matchValue.trim() }, comment: form.comment || '手工静默', end_ms: Date.now() + 3600_000 }) });
+              if (!res.ok) throw new Error(await res.text());
+              toast('已静默 1 小时'); setSilences((await agentApi.silences()).silences ?? []); setDlg('');
+            } catch (e) { setErr(String(e)); }
+          }}>静默 1 小时</button>
+        </>}>
+          <div className="grid2">
+            <Field label="匹配字段"><Select value={form.matchKey} onChange={v => setForm({ ...form, matchKey: v })} options={[['service', '服务'], ['agent', 'Agent'], ['env', '环境']]} /></Field>
+            <Field label="匹配值"><Input value={form.matchValue} onChange={v => setForm({ ...form, matchValue: v })} placeholder="cs-agent" /></Field>
+          </div>
+          <Field label="备注" hint="可留空"><Input value={form.comment} onChange={v => setForm({ ...form, comment: v })} placeholder="如：发布窗口" /></Field>
+          {err && <div className="field-error">{err}</div>}
+        </Modal>
+      )}
     </PageWrap>
   );
 }

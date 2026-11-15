@@ -1,0 +1,129 @@
+// 交互验收：CDP 真点页面，断言 DOM 变化。node scripts/uitest.mjs [base] [cdp]
+const BASE = process.argv[2] || 'http://127.0.0.1:18700';
+const CDP = process.argv[3] || 'http://127.0.0.1:9333';
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+const results = [];
+const check = (name, ok, detail = '') => { results.push({ name, ok }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  · ' + detail : ''}`); };
+
+async function open(url) {
+  const r = await fetch(`${CDP}/json/new?${encodeURIComponent(url)}`, { method: 'PUT' });
+  const t = await r.json();
+  const ws = new WebSocket(t.webSocketDebuggerUrl);
+  await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
+  let id = 0; const pending = new Map();
+  ws.onmessage = (ev) => { const m = JSON.parse(ev.data); if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } };
+  const send = (method, params = {}) => new Promise(res => { const i = ++id; pending.set(i, res); ws.send(JSON.stringify({ id: i, method, params })); });
+  await send('Page.enable'); await send('Runtime.enable');
+  const ev = async (expr) => (await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true })).result?.result?.value;
+  return { id: t.id, ws, send, ev, close: async () => { try { await fetch(`${CDP}/json/close/${t.id}`); } catch {} ws.close(); } };
+}
+
+async function waitFor(p, expr, timeout = 8000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeout) { if (await p.evalJs) {} if (await p.ev(expr)) return true; await sleep(150); }
+  return false;
+}
+const text = (s) => `document.body.innerText.includes(${JSON.stringify(s)})`;
+const tabLabels = `[...document.querySelectorAll('button.tab')].map(b=>b.textContent)`;
+
+async function clickTab(p, label) {
+  const found = await waitFor(p, `[...document.querySelectorAll('button.tab')].some(b=>b.textContent.includes(${JSON.stringify(label)}))`);
+  if (!found) return { ok: false, active: '' };
+  await p.ev(`(()=>{const b=[...document.querySelectorAll('button.tab')].find(x=>x.textContent.includes(${JSON.stringify(label)}));b&&b.click();return 'ok'})()`);
+  await sleep(500);
+  const active = await p.ev(`[...document.querySelectorAll('button.tab.on')].map(b=>b.textContent).join('|')`);
+  return { ok: active.includes(label), active };
+}
+
+async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stringify(hash)}; 'ok'`); await sleep(wait); }
+
+(async () => {
+  const p = await open(`${BASE}/#/traces`);
+  await sleep(1800);
+  await waitFor(p, `!!document.querySelector('.tbl tbody tr')`);
+
+  // 1) facet → 查询条件
+  const before = await p.ev(`document.querySelector('.qbox input')?.value || ''`);
+  await p.ev(`(()=>{const el=[...document.querySelectorAll('.facet-row')].find(n=>n.textContent.includes('error'));el&&el.click();return 'ok'})()`);
+  await sleep(1500);
+  const after = await p.ev(`document.querySelector('.qbox input')?.value || ''`);
+  check('链路页 facet 点击写入查询条件', after.includes('status:error'), `"${before}" → "${after}"`);
+
+  // 2) 行展开
+  await p.ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='清空');b&&b.click();return 'ok'})()`);
+  await sleep(1200);
+  const row = await p.ev(`(()=>{const tr=document.querySelector('.tbl tbody tr');tr&&tr.click();return !!tr})()`);
+  const summary = row && await waitFor(p, text('链路摘要'));
+  check('链路页 行展开出现摘要卡', !!summary, `row=${row}`);
+
+  // 3) 保存视图入口
+  check('链路页 存在「保存视图」', await p.ev(`[...document.querySelectorAll('button')].some(b=>b.textContent.includes('保存视图'))`) === true);
+
+  // 4) 告警：规则 tab
+  await nav(p, '#/alerts');
+  const r = await clickTab(p, '规则');
+  check('告警页 规则 tab', r.ok, `active=${r.active}`);
+  check('告警页 规则表渲染', await waitFor(p, text('告警规则')));
+
+  // 5) 告警：新建静默 对话框可打开
+  await p.ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('新建静默'));b&&b.click();return 'ok'})()`);
+  const dlg = await waitFor(p, `!!document.querySelector('.modal')`);
+  check('告警页 「新建静默」打开对话框', dlg === true);
+  await p.ev(`(()=>{const b=[...document.querySelectorAll('.modal button')].find(x=>x.textContent.includes('取消'));b&&b.click();return 'ok'})()`);
+  await sleep(400);
+
+  // 6) 质量：评分记录 + 实验
+  await nav(p, '#/quality');
+  const s1 = await clickTab(p, '评分记录');
+  check('质量页 评分记录 tab', s1.ok, `active=${s1.active}`);
+  const s2 = await clickTab(p, '实验');
+  check('质量页 实验 tab', s2.ok, `active=${s2.active}`);
+  check('质量页 数据集卡渲染', await waitFor(p, text('数据集')));
+
+  // 7) 质量：新建数据集 对话框
+  await p.ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('新建数据集'));b&&b.click();return 'ok'})()`);
+  check('质量页 「新建数据集」打开对话框', await waitFor(p, `!!document.querySelector('.modal')`));
+  await p.ev(`(()=>{const b=[...document.querySelectorAll('.modal button')].find(x=>x.textContent.includes('取消'));b&&b.click();return 'ok'})()`);
+  await sleep(300);
+
+  // 8) 平台：管道
+  await nav(p, '#/platform');
+  const pt = await clickTab(p, '管道');
+  check('平台页 管道 tab', pt.ok, `active=${pt.active}`);
+  check('平台页 管道计数器', await waitFor(p, text('接收 span')));
+
+  // 9) SLO 切换目标
+  await nav(p, '#/slo', 1800);
+  await p.ev(`(()=>{const s=document.querySelector('select');s.value='99';s.dispatchEvent(new Event('change',{bubbles:true}));return 'ok'})()`);
+  check('SLO 页 切换目标生效', await waitFor(p, `document.body.innerText.includes('目标 99%')`));
+
+  // 10) 链路详情：评估 / 基线 tab
+  const tid = await p.ev(`fetch('/api/v1/traces?from=1h&limit=1').then(r=>r.json()).then(j=>j.traces?.[0]?.trace_id||'')`);
+  if (tid) {
+    await nav(p, `#/trace/${tid}`, 2000);
+    await waitFor(p, `[...document.querySelectorAll('button.tab')].length>=3`);
+    const e1 = await clickTab(p, '评估');
+    check('链路详情 评估 tab', e1.ok, `active=${e1.active}`);
+    const e2 = await clickTab(p, '健康基线');
+    check('链路详情 健康基线 tab', e2.ok, `active=${e2.active}`);
+  } else check('链路详情 tab', false, 'no trace');
+
+  // 11) ⌘K 命令面板 → SLO
+  await nav(p, '#/traces', 1200);
+  await p.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', modifiers: 2, key: 'k', code: 'KeyK', windowsVirtualKeyCode: 75 });
+  await p.send('Input.dispatchKeyEvent', { type: 'keyUp', modifiers: 2, key: 'k', code: 'KeyK', windowsVirtualKeyCode: 75 });
+  const palette = await waitFor(p, `!!document.querySelector('.cmdk input')`, 3000);
+  if (palette) {
+    await p.ev(`(()=>{const i=document.querySelector('.cmdk input');const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;set.call(i,'SLO');i.dispatchEvent(new Event('input',{bubbles:true}));return 'ok'})()`);
+    await sleep(400);
+    await p.ev(`document.querySelector('.cmdk input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));'ok'`);
+    await sleep(1200);
+    const hash = await p.ev('location.hash');
+    check('⌘K 打开并跳转', hash.includes('slo'), `hash=${hash}`);
+  } else check('⌘K 打开命令面板', false);
+
+  await p.close();
+  const failed = results.filter(x => !x.ok).length;
+  console.log(`\n${results.length - failed}/${results.length} passed`);
+  process.exit(failed ? 1 : 0);
+})().catch(e => { console.error('uitest crashed:', e); process.exit(2); });
