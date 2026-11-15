@@ -1,143 +1,114 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ds } from '../data';
-import { Chart, Kpi, PageWrap, Pill, Table, TitleRow, QueryRow, TimePicker, TabRow, Card, Toolbar, TagChip, nf, pct, ms, ts } from '../ui';
-import { useRange, shiftForCompare } from '../hooks';
+import { agentApi, type ATrace, type Row, type SeriesPoint } from '../data/agentApi';
+import { Card, Chart, Empty, Kpi, PageWrap, Pill, SkeletonRows, Table, TabRow, TitleRow, ms, nf, pct, ts } from '../ui';
 
-// Datadog：每张图右上两个动作 —— ⌄ 换图型、↗ 导出到看板
-function CardActions() {
-  return <span className="row" style={{ gap: 2 }}>
-    <button className="btn btn-ghost" style={{ height: 22, padding: '0 4px' }} title="换图型">⌄</button>
-    <button className="btn btn-ghost" style={{ height: 22, padding: '0 4px' }} title="导出到看板">↗</button>
-  </span>;
-}
-
-const TABS: [string, string][] = [
-  ['summary', '服务概要'], ['deps', '依赖关系'], ['traces', '链路'], ['logs', '日志'],
-  ['resources', '资源'], ['changes', '最近变更'], ['errors', '错误'],
-];
+const WINDOWS: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 
 export default function ServicePage() {
   const { name = '' } = useParams();
   const nav = useNavigate();
-  const { range, setRange, compare, setCompare, minutes } = useRange();
-  const [tab, setTab] = useState('summary');
-  const [q, setQ] = useState('');
-  const svc = ds.services().find(s => s.name === name) ?? ds.services()[0];
-  // 过滤框必须真的生效（复审 A5）：链路按 id/trace 过滤，日志交给数据层过滤
-  const traces = ds.traces(svc.name, 24).filter(t => !q || t.traceId.includes(q) || t.status.includes(q)).slice(0, 8);
-  const logs = ds.logs({ service: svc.name, text: q, n: 40, fromMin: minutes });
+  const [win, setWin] = useState('6h');
+  const [tab, setTab] = useState('traces');
+  const [row, setRow] = useState<Row | null>(null);
+  const [series, setSeries] = useState<SeriesPoint[]>([]);
+  const [traces, setTraces] = useState<ATrace[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
 
-  const linkScore = ['service', 'pod', 'trace_id'].filter(k =>
-    svc.link.metric.includes(k) || svc.link.trace.includes(k) || svc.link.log.includes(k)).length;
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    Promise.all([
+      agentApi.breakdown(win, 'service'),
+      agentApi.series(win, name),
+      agentApi.traceOf(win, name, 50),
+    ]).then(([b, s, t]) => {
+      if (!alive) return;
+      setRow((b.rows ?? []).find(r => r.key === name) ?? null);
+      setSeries(s.series ?? []);
+      setTraces(t.traces ?? []);
+      setTotal(t.total ?? 0);
+    }).finally(() => alive && setLoading(false));
+    return () => { alive = false; };
+  }, [name, win]);
+
+  const errRate = row ? (row.errors / Math.max(1, row.count)) * 100 : 0;
 
   return (
     <PageWrap>
       <TitleRow
-        title={<span className="row" style={{ gap: 8 }}>
-          <span className="brand" style={{ fontSize: 13, marginRight: 0 }}><i style={{ width: 14, height: 14 }} /></span>
-          {svc.name}
-          <Pill state="plain">{svc.source === 'skywalking' ? 'SkyWalking' : 'OTel'}</Pill>
-        </span>}
+        title={<span className="row" style={{ gap: 8 }}>{name}<Pill state={errRate > 12 ? 'bad' : errRate > 1 ? 'warn' : 'ok'}>{errRate > 12 ? 'ALERT' : errRate > 1 ? 'WARN' : 'OK'}</Pill></span>}
         crumb="应用 ›"
-        actions={<><button className="btn">Service Info</button><button className="btn">Dashboards ▾</button></>}
+        actions={<><button className="btn" onClick={() => nav('/apps')}>返回列表</button></>}
       />
-      <div className="pad" style={{ padding: '6px 16px', borderBottom: '1px solid var(--line)' }}>
-        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-          <TagChip k="env" v="prod" /><TagChip k="version" v="v2.4.1" /><TagChip k="pod" v={svc.pods[0]} />
-          <span className="spacer" />
-          <span className="dim" style={{ fontSize: 12 }}>关联完整度 {linkScore}/3</span>
-        </div>
+      <div className="queryrow">
+        <div className="seg">{WINDOWS.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div>
       </div>
       <div className="statusbar">
-        <span style={{ background: 'var(--bad)', flexGrow: 2 }}>ALERT 2</span>
-        <span style={{ background: 'var(--warn)', flexGrow: 3 }}>WARN 3</span>
-        <span style={{ background: 'var(--nodata)', flexGrow: 1 }}>NO DATA 1</span>
-        <span style={{ background: 'var(--ok)', flexGrow: 44 }}>OK 44</span>
+        <span style={{ background: 'var(--bad)', flexGrow: Math.max(1, row?.errors ?? 0) }}>错误 {nf(row?.errors ?? 0)}</span>
+        <span style={{ background: 'var(--ok)', flexGrow: Math.max(1, (row?.count ?? 1) - (row?.errors ?? 0)) }}>正常 {nf((row?.count ?? 0) - (row?.errors ?? 0))}</span>
       </div>
-      <QueryRow value={q} onChange={setQ} placeholder="在本次服务内过滤链路 / 日志…" right={<TimePicker value={range} compare={compare} onChange={setRange} onCompare={setCompare} />} />
-      <TabRow tabs={TABS.map(([k, l]) => [k, l, k === 'traces' ? traces.length : k === 'logs' ? logs.length : undefined] as [string, string, number?])} value={tab} onChange={setTab} />
 
       <div className="pad fill" style={{ overflow: 'auto' }}>
-        {tab === 'summary' && (
-          <>
-            <div className="kpis" style={{ marginBottom: 10 }}>
-              <Kpi label="请求速率" value={nf(svc.rps)} foot="req/s" />
-              <Kpi label="错误率" value={pct(svc.err, 2)} tone={svc.err > 1 ? 'bad' : 'warn'} foot="5xx / 总数" />
-              <Kpi label="p95 延迟" value={ms(svc.p95)} foot={range} />
-              <Kpi label="Apdex 得分" value="0.94" foot="目标 0.90" />
-              <Kpi label="关联键" value={`${linkScore}/3`} foot="service · pod · trace_id" tone={linkScore < 3 ? 'warn' : 'neutral'} />
-            </div>
-            <div className="grid2">
-              <Card title="请求数与错误" sub="按版本堆叠" right={<CardActions />}>
-                <Chart height={200} series={[
-                  { name: 'hits', chart: 'bar', points: ds.promQuery('nginx_requests_rate', minutes).series[0].points, color: '#006cc2' },
-                  { name: 'errors', chart: 'bar', points: ds.promQuery('nginx_5xx_ratio', minutes).series[0].points.map(p => ({ ts: p.ts, value: p.value * 40 })), color: '#ec354b' },
-                  ...(compare === 'off' ? [] : [{ name: 'hits（基线）', dashed: true, points: shiftForCompare(ds.promQuery('nginx_requests_rate', minutes).series[0].points, compare, minutes) }]),
-                ]} />
-              </Card>
-              <Card title="延迟分布" sub="p50 由 p95 推算，仅示意" right={<CardActions />}>
-                <Chart height={200} series={[
-                  { name: 'p50', points: ds.promQuery('nginx_upstream_p95', minutes).series[0].points.map(p => ({ ts: p.ts, value: p.value * 0.25 })) },
-                  { name: 'p95', points: ds.promQuery('nginx_upstream_p95', minutes).series[0].points },
-                  ...(compare === 'off' ? [] : [{ name: 'p95（基线）', dashed: true, points: shiftForCompare(ds.promQuery('nginx_upstream_p95', minutes).series[0].points, compare, minutes) }]),
-                ]} />
-              </Card>
-            </div>
-          </>
-        )}
+        <div className="kpis" style={{ marginBottom: 10 }}>
+          <Kpi label="Span 数" value={row ? nf(row.count) : '—'} foot={win} actions={false} />
+          <Kpi label="错误率" value={row ? pct(errRate, 2) : '—'} tone={errRate > 12 ? 'bad' : 'warn'} foot={row ? `${nf(row.errors)} 条失败` : ''} actions={false} />
+          <Kpi label="p95 延迟" value={row ? ms(row.p95) : '—'} foot="端到端" actions={false} />
+          <Kpi label="平均延迟" value={row ? ms(row.avg_ms) : '—'} foot="全量 span" actions={false} />
+          <Kpi label="成本" value={row ? `$${row.cost_usd.toFixed(2)}` : '—'} foot="按模型价目表" actions={false} />
+          <Kpi label="Token" value={row ? nf(row.tokens) : '—'} foot="输入 + 输出" actions={false} />
+        </div>
 
-        {tab === 'traces' && (
-          <>
-            <Toolbar><span className="dim">最近 {traces.length} 条 · 来源 {svc.source === 'skywalking' ? 'SkyWalking GraphQL' : 'OTel'}</span></Toolbar>
-            <Table
-              cols={[
-                { key: 'traceId', label: 'trace_id', render: r => <a className="mono" onClick={() => nav('/trace/' + r.traceId)}>{String(r.traceId).slice(0, 22)}</a> },
-                { key: 'spans', label: 'span', right: true, render: r => String((r.spans as unknown[]).length) },
-                { key: 'duration', label: '耗时', right: true, render: r => ms(r.duration as number) },
-                { key: 'status', label: '状态', render: r => <Pill state={r.status === 'ok' ? 'ok' : 'bad'}>{String(r.status)}</Pill> },
-                { key: 'start', label: '开始时间', render: r => ts(r.start as number) },
-                { key: 'logCount', label: '关联日志', right: true, render: r => String(r.logCount) },
-              ]}
-              rows={traces as unknown as Record<string, unknown>[]}
-              onRow={r => nav('/trace/' + r.traceId)}
-            />
-          </>
-        )}
-
-        {tab === 'logs' && (
-          <>
-            <Toolbar><span className="dim">{logs.length} 条 · 来源 Doris / ES 双写 · 缺 trace_id 的行不可跳转</span></Toolbar>
-            <Table logs
-              cols={[
-                { key: 'ts', label: '时间', render: r => ts(r.ts as number) },
-                { key: 'level', label: '级别', render: r => <Pill state={r.level === 'ERROR' ? 'bad' : r.level === 'WARN' ? 'warn' : 'ok'}>{String(r.level)}</Pill> },
-                { key: 'index', label: '来源', render: r => <Pill state="plain">{String(r.index)}</Pill> },
-                { key: 'body', label: '内容' },
-                { key: 'traceId', label: 'trace', render: r => r.traceId ? <a className="mono" onClick={() => nav('/trace/' + r.traceId)}>跳转</a> : <span className="dim">—</span> },
-              ]}
-              rows={logs as unknown as Record<string, unknown>[]}
-            />
-          </>
-        )}
-
-        {tab === 'deps' && (
-          <Card title="依赖关系" sub="下游服务 / 中间件（来自 trace 的 parent-child 关系）">
-            <Table
-              cols={[{ key: 'to', label: '下游' }, { key: 'type', label: '类型' }, { key: 'calls', label: '调用数', right: true }, { key: 'err', label: '错误率', right: true }, { key: 'p95', label: 'p95', right: true }]}
-              rows={[
-                { to: 'mysql-order-01', type: 'db', calls: 12400, err: '0.2%', p95: '38ms' },
-                { to: 'redis-cache-01', type: 'cache', calls: 22100, err: '0.0%', p95: '4ms' },
-                { to: 'kafka: order-topic', type: 'mq', calls: 8300, err: '0.1%', p95: '12ms' },
-                { to: 'pay-gateway', type: 'rpc', calls: 4100, err: '1.8%', p95: '640ms' },
-              ]}
-            />
+        <div style={{ marginBottom: 10 }}>
+          <Card title="Span 流量与错误" sub={`${name} · ${win}`}>
+            {loading ? <SkeletonRows n={4} /> : <Chart height={190} series={[
+              { name: 'Span 数', points: series.map(p => ({ ts: p.ts_ms, value: p.count })) },
+              { name: '错误 span', points: series.map(p => ({ ts: p.ts_ms, value: p.errors })) },
+            ]} />}
           </Card>
-        )}
+        </div>
 
-        {(tab === 'resources' || tab === 'changes' || tab === 'errors') && (
-          <Card title={TABS.find(t => t[0] === tab)?.[1] ?? ''}><div className="dim" style={{ padding: 16 }}>暂无数据</div></Card>
-        )}
+        <TabRow tabs={[['traces', '链路', nf(total)], ['errors', '错误', nf(row?.errors ?? 0)]]} value={tab} onChange={setTab} />
+        <div style={{ paddingTop: 10 }}>
+          {tab === 'traces' && (
+            <Card title="最近链路" sub={`${nf(total)} 条 · 点击查看瀑布`}>
+              {loading ? <SkeletonRows n={8} /> : traces.length === 0 ? <Empty main="没有链路" why="换一个时间范围" /> : (
+                <Table<ATrace>
+                  dense
+                  rowTone={r => (r.error_count ? 'bad' : 'ok')}
+                  cols={[
+                    { key: 'trace_id', label: '链路 ID', render: r => <span className="mono">{r.trace_id.slice(0, 16)}</span> },
+                    { key: 'agent', label: 'Agent' },
+                    { key: 'name', label: '入口 span' },
+                    { key: 'duration_ms', label: '耗时', right: true, sortable: true, render: r => ms(r.duration_ms) },
+                    { key: 'span_count', label: 'Span', right: true, sortable: true },
+                    { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => `$${(r.cost_usd ?? 0).toFixed(4)}` },
+                    { key: 'start_ms', label: '开始', render: r => ts(r.start_ms) },
+                  ]}
+                  rows={traces}
+                  onRow={r => nav('/trace/' + r.trace_id)}
+                />
+              )}
+            </Card>
+          )}
+          {tab === 'errors' && (
+            <Card title="失败链路" sub={`${nf(row?.errors ?? 0)} 条`}>
+              <Table<ATrace>
+                dense
+                cols={[
+                  { key: 'trace_id', label: '链路 ID', render: r => <span className="mono">{r.trace_id.slice(0, 16)}</span> },
+                  { key: 'agent', label: 'Agent' },
+                  { key: 'error_count', label: '错误 span', right: true, render: r => <span style={{ color: 'var(--bad)', fontWeight: 700 }}>{r.error_count}</span> },
+                  { key: 'duration_ms', label: '耗时', right: true, render: r => ms(r.duration_ms) },
+                  { key: 'start_ms', label: '开始', render: r => ts(r.start_ms) },
+                ]}
+                rows={traces.filter(t => t.error_count > 0)}
+                onRow={r => nav('/trace/' + r.trace_id)}
+              />
+            </Card>
+          )}
+        </div>
       </div>
     </PageWrap>
   );

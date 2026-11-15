@@ -1,72 +1,93 @@
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ds } from '../data';
-import { Card, Chart, Kpi, PageWrap, Pill, Table, TitleRow, QueryRow, TimePicker, nf, pct, ms } from '../ui';
-import { useRange } from '../hooks';
+import { agentApi, type AOverview, type AProblem, type Row, type SeriesPoint } from '../data/agentApi';
+import { Card, Chart, Empty, Kpi, PageWrap, Pill, SkeletonRows, Table, TitleRow, ms, nf, pct } from '../ui';
 
-const DOMAINS: { id: string; name: string; route: string; source: string; kpi: [string, string, 'ok' | 'warn' | 'bad'][] }[] = [
-  { id: 'app', name: '应用', route: '/apps', source: 'SkyWalking + OTel', kpi: [['服务', '6', 'ok'], ['p95', '182ms', 'ok'], ['错误率', '0.42%', 'warn']] },
-  { id: 'middleware', name: '中间件', route: '/middleware', source: 'Prometheus exporter', kpi: [['Kafka lag', '12.4k', 'warn'], ['ES 拒绝', '6/min', 'warn'], ['Nginx 5xx', '0.8%', 'ok']] },
-  { id: 'db', name: '数据库', route: '/db', source: 'mysqld / redis exporter', kpi: [['慢查询', '37/min', 'warn'], ['主从延迟', '1.8s', 'warn'], ['命中率', '96.2%', 'ok']] },
-  { id: 'host', name: '主机', route: '/hosts', source: 'node_exporter', kpi: [['主机', '48', 'ok'], ['CPU 均值', '41%', 'ok'], ['磁盘>85%', '2 台', 'bad']] },
-  { id: 'log', name: '日志', route: '/logs', source: 'Doris + Elasticsearch', kpi: [['双写', '是', 'ok'], ['日均', '2.4 TB', 'ok'], ['trace_id 注入率', '73%', 'warn']] },
-];
+const WINDOWS: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 
 export default function Overview() {
   const nav = useNavigate();
-  const { range, setRange, compare, setCompare, minutes } = useRange();
-  const sources = ds.sources();
-  const svcs = ds.services();
+  const [win, setWin] = useState('6h');
+  const [ov, setOv] = useState<AOverview | null>(null);
+  const [pts, setPts] = useState<SeriesPoint[]>([]);
+  const [probs, setProbs] = useState<AProblem[]>([]);
+  const [svcs, setSvcs] = useState<Row[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
+  const [at, setAt] = useState<number>(0);
+
+  useEffect(() => {
+    let alive = true;
+    setLoading(true); setErr(null);
+    Promise.all([agentApi.overview(win), agentApi.series(win), agentApi.problems(win), agentApi.breakdown(win, 'service')])
+      .then(([o, s, p, b]) => { if (!alive) return; setOv(o); setPts(s.series ?? []); setProbs(p.problems ?? []); setSvcs(b.rows ?? []); setAt(Date.now()); })
+      .catch(e => alive && setErr(String(e.message ?? e)))
+      .finally(() => alive && setLoading(false));
+    return () => { alive = false; };
+  }, [win, tick]);
+
+  const o = ov?.overview;
+  // /series 返回的是 span 级计数（metrics_1m），图里必须叫 Span，不能叫链路
+  const series = [
+    { name: 'Span 数', points: pts.map(p => ({ ts: p.ts_ms, value: p.count })) },
+    { name: '错误 span', points: pts.map(p => ({ ts: p.ts_ms, value: p.errors })) },
+  ];
+  const lat = [
+    { name: 'p50', points: pts.map(p => ({ ts: p.ts_ms, value: p.p50 })) },
+    { name: 'p95', points: pts.map(p => ({ ts: p.ts_ms, value: p.p95 })) },
+  ];
+
   return (
     <PageWrap>
-      <TitleRow title="概览" actions={<><button className="btn">导出</button><button className="btn btn-primary">新建看板</button></>} />
-      <QueryRow value="" onChange={() => {}} placeholder="搜索服务、指标或日志…" right={<TimePicker value={range} compare={compare} onChange={setRange} onCompare={setCompare} />} />
+      <TitleRow title="概览" actions={<><span className="dim" style={{ fontSize: 12, marginRight: 8 }}>{at ? `更新于 ${new Date(at).toLocaleTimeString('zh-CN', { hour12: false })}` : ''}</span><button className="btn" onClick={() => setTick(t => t + 1)}>刷新</button></>} />
+      <div className="queryrow">
+        <div className="seg">{WINDOWS.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div>
+      </div>
       <div className="pad fill" style={{ overflow: 'auto' }}>
-        <div className="kpis" style={{ marginBottom: 12 }}>
-          <Kpi label="服务数" value={svcs.length} foot="SkyWalking 4 · OTel 2" />
-          <Kpi label="请求速率" value={nf(svcs.reduce((a, s) => a + s.rps, 0))} foot="req/s 合计" />
-          <Kpi label="错误率" value={pct(svcs.reduce((a, s) => a + s.err, 0) / svcs.length)} tone="warn" foot="按服务平均" />
-          <Kpi label="p95 延迟" value={ms(Math.max(...svcs.map(s => s.p95)))} tone="warn" foot="最慢服务" />
-          <Kpi label="数据源" value={sources.length} foot="Prom · SW · Doris · ES" />
+        {err && <Card title="加载失败"><span style={{ color: 'var(--bad)' }}>{err}</span></Card>}
+
+        <div className="kpis" style={{ marginBottom: 10 }}>
+          <Kpi label="链路" value={o ? nf(o.traces) : '—'} foot={win} actions={false} />
+          <Kpi label="Span" value={o ? nf(o.spans) : '—'} foot="含子 span" actions={false} />
+          <Kpi label="错误率" value={o ? pct(o.error_rate) : '—'} tone={o && o.error_rate > 10 ? 'bad' : 'warn'} foot={o ? `${nf(o.errors)} 条失败` : ''} actions={false} />
+          <Kpi label="p95 延迟" value={o ? ms(o.p95) : '—'} foot="端到端" actions={false} />
+          <Kpi label="成本" value={o ? `$${o.cost_usd.toFixed(2)}` : '—'} foot="按模型价目表" actions={false} />
+          <Kpi label="Token" value={o ? nf(o.tokens) : '—'} foot="输入 + 输出" actions={false} />
         </div>
 
-        <div className="grid3" style={{ marginBottom: 12 }}>
-          {DOMAINS.map(d => (
-            <div key={d.id} className="card" style={{ cursor: 'pointer' }} onClick={() => nav(d.route)}>
-              <div className="card-head"><div className="card-title">{d.name}</div><div className="card-sub">{d.source}</div></div>
-              <div className="card-body">
-                {d.kpi.map(([k, v, st]) => (
-                  <div className="row" key={k} style={{ justifyContent: 'space-between', padding: '3px 0' }}>
-                    <span className="dim" style={{ fontSize: 12 }}>{k}</span>
-                    <span className="row" style={{ gap: 6 }}>
-                      <b style={{ fontVariantNumeric: 'tabular-nums' }}>{v}</b>
-                      <Pill state={st}>{st === 'ok' ? 'OK' : st === 'warn' ? 'WARN' : 'ALERT'}</Pill>
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ))}
+        <div className="grid2" style={{ marginBottom: 10 }}>
+          <Card title="Span 流量与错误" sub={win}>
+            {loading ? <SkeletonRows n={4} /> : <Chart height={200} series={series} />}
+          </Card>
+          <Card title="延迟分位" sub="p50 / p95">
+            {loading ? <SkeletonRows n={4} /> : <Chart height={200} series={lat} />}
+          </Card>
         </div>
 
         <div className="grid2">
-          <Card title="请求速率与错误" sub={range}>
-            <Chart series={[
-              { name: 'req/s', points: ds.promQuery('nginx_requests_rate', minutes).series[0].points },
-              { name: 'errors/s', points: ds.promQuery('nginx_5xx_ratio', minutes).series[0].points, axis: 'right' },
-            ]} height={200} />
-          </Card>
-          <Card title="数据源状态" sub="已接入 4 个源">
+          <Card title="服务分布" sub={`${svcs.length} 个服务 · 按 Span 统计`}>
             <Table
-              cols={[
-                { key: 'name', label: '数据源' },
-                { key: 'role', label: '职责' },
-                { key: 'mode', label: '接入方式' },
-                { key: 'latency', label: '延迟', right: true, render: r => `${r.latency}ms` },
-                { key: 'state', label: '状态', render: r => <Pill state={r.state === 'ok' ? 'ok' : 'warn'}>{r.state === 'ok' ? 'OK' : 'WARN'}</Pill> },
-              ]}
-              rows={sources as unknown as Record<string, unknown>[]}
               dense
+              cols={[
+                { key: 'key', label: '服务', render: r => <a onClick={() => nav('/apps/' + r.key)}>{String(r.key)}</a> },
+                { key: 'count', label: 'Span', right: true, sortable: true, render: r => nf(Number(r.count)) },
+                { key: 'errors', label: '错误', right: true, render: r => (Number(r.errors) ? <span style={{ color: 'var(--bad)' }}>{nf(Number(r.errors))}</span> : '0') },
+                { key: 'p95', label: 'p95', right: true, render: r => ms(Number(r.p95)) },
+                { key: 'share', label: '占比', right: true, render: r => pct(Number(r.share)) },
+              ]}
+              rows={svcs as unknown as Record<string, unknown>[]}
             />
+          </Card>
+          <Card title="最近问题" sub={`${probs.length} 个活跃`} right={<button className="btn btn-ghost" onClick={() => nav('/agent')}>查看全部</button>}>
+            {loading && <SkeletonRows n={4} />}
+            {!loading && probs.length === 0 && <Empty main="没有活跃问题" why="当前窗口内未触发规则" />}
+            {!loading && probs.slice(0, 4).map(p => (
+              <div key={p.id} className="row" style={{ padding: '8px 0', borderBottom: '1px solid var(--line)', gap: 8 }}>
+                <Pill state={p.severity === 'critical' ? 'bad' : 'warn'}>{p.severity === 'critical' ? 'CRITICAL' : 'WARN'}</Pill>
+                <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.title}</span>
+              </div>
+            ))}
           </Card>
         </div>
       </div>

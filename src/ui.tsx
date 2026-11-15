@@ -296,7 +296,7 @@ export function Chart({ series, height = 220 }: { series: MetricSeries[]; height
       animation: false,
       grid: { left: 52, right: hasRight ? 56 : 16, top: 10, bottom: series.length > 1 ? 34 : 24 },
       tooltip: { trigger: 'axis', valueFormatter: (v: number) => nf(v) },
-      legend: series.length > 1 ? { bottom: 0, left: 44, icon: 'rect', itemHeight: 9, itemWidth: 9, itemGap: 16, textStyle: { color: '#4a5a66', fontSize: 12 } } : undefined,
+      legend: series.length > 1 ? { bottom: 0, left: 52, icon: 'rect', itemHeight: 12, itemWidth: 12, itemGap: 16, textStyle: { color: '#4a5a66', fontSize: 12 } } : undefined,
       xAxis: { type: 'time', axisLine: { lineStyle: { color: '#e3e5ed' } }, axisLabel: { color: '#4a5a66', fontSize: 12 }, splitLine: { show: false } },
       yAxis: [
         { type: 'value', splitNumber: 4, splitLine: { lineStyle: { color: '#f0f2f5' } }, axisLabel: { color: '#4a5a66', fontSize: 12, formatter: (v: number) => axf(v, peakLeft) } },

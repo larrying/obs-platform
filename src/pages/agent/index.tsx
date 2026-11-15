@@ -53,13 +53,13 @@ export default function AgentPage() {
   return (
     <PageWrap>
       <TitleRow
-        title={<span className="row" style={{ gap: 8 }}>Agent 可观测<Pill state="plain">本地存储</Pill></span>}
+        title="Agent 可观测"
         actions={<><button className="btn" onClick={() => { ov.reload(); tr.reload(); pr.reload(); se.reload(); }}>刷新</button></>}
       />
       <div className="queryrow">
         <div className="seg">{WINDOWS.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div>
         <span className="spacer" />
-        <span className="dim" style={{ fontSize: 12 }}>数据源 · obs-platform 本地库（OTLP）</span>
+        
       </div>
 
       <div className="pad fill" style={{ overflow: 'auto' }}>
@@ -83,7 +83,7 @@ export default function AgentPage() {
           {tab === 'traces' && (
             <Card title="最近链路" sub={`${nf(tr.data?.total ?? 0)} 条 · 点击查看瀑布`}>
               {tr.loading && <SkeletonRows n={8} />}
-              {!tr.loading && (tr.data?.traces.length ?? 0) === 0 && <Empty main="该时间窗内没有链路" why="换一个时间范围，或用 cmd/sim 灌入演示流量" />}
+              {!tr.loading && (tr.data?.traces.length ?? 0) === 0 && <Empty main="该时间窗内没有链路" why="换一个时间范围试试" />}
               {!tr.loading && (tr.data?.traces.length ?? 0) > 0 && (
                 <Table<ATrace>
                   dense
@@ -106,7 +106,7 @@ export default function AgentPage() {
           )}
 
           {tab === 'problems' && (
-            <Card title="自动诊断" sub="规则引擎 + 根因分析（来自 server/internal/analyzer）">
+            <Card title="自动诊断" sub="规则引擎 + 根因分析自动生成">
               {pr.loading && <SkeletonRows n={5} />}
               {!pr.loading && (pr.data?.problems.length ?? 0) === 0 && <Empty main="没有活跃问题" why="当前时间窗内未触发规则" />}
               {!pr.loading && (pr.data?.problems.length ?? 0) > 0 && (

@@ -170,7 +170,7 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
 
 /* ---------- 状态条（Datadog 服务页那条彩色条） ---------- */
 .statusbar { height: 26px; display: flex; align-items: center; overflow: hidden; font-size: 10px; font-weight: 700; color: #fff; }
-.statusbar span { display: flex; align-items: center; height: 100%; padding: 0 8px; white-space: nowrap; }
+.statusbar span { display: flex; align-items: center; justify-content: center; height: 100%; padding: 0 8px; white-space: nowrap; flex-basis: 0; }
 
 /* ---------- 抽屉（详情不跳页） ---------- */
 .drawer-mask { position: fixed; inset: 0; background: rgba(20, 25, 35, .35); z-index: 40; }
