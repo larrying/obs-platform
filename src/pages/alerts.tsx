@@ -30,8 +30,9 @@ export default function Alerts() {
           const metric = prompt('指标（error_rate / p95_latency / cost / requests / tool_error_rate）', 'error_rate')?.trim() || 'error_rate';
           const th = Number(prompt('阈值（%）', '10') || '10');
           try {
-            await fetch('/api/v1/alert-rules', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            const res = await fetch('/api/v1/alert-rules', { method: 'POST', headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ name, metric, comparator: '>', threshold: th, window_s: 300, severity: 'warning', enabled: true }) });
+            if (!res.ok) throw new Error(await res.text());
             toast('规则已创建'); setRules((await agentApi.alertRules()).rules ?? []);
           } catch (e) { toast('失败：' + String(e)); }
         }}>+ 新建规则</button>
@@ -39,9 +40,11 @@ export default function Alerts() {
           const m = prompt('静默匹配（如 service:cs-agent）', 'service:cs-agent')?.trim();
           if (!m) return;
           try {
-            await fetch('/api/v1/silences', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ matcher: m, reason: '手工静默', until_ms: Date.now() + 3600_000 }) });
-            toast('已静默 1 小时'); setSilences((await agentApi.silences()).silences ?? []);
+            const [k, v] = m.includes(':') ? m.split(':') : ['service', m];
+            const res = await fetch('/api/v1/silences', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ matchers: { [k.trim()]: v.trim() }, comment: '手工静默', end_ms: Date.now() + 3600_000 }) });
+            if (!res.ok) throw new Error(await res.text());
+            toast('已静默 1 小时（仅匹配 ' + m + '）'); setSilences((await agentApi.silences()).silences ?? []);
           } catch (e) { toast('失败：' + String(e)); }
         }}>+ 新建静默</button>
         <button className="btn" onClick={async () => {
