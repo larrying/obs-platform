@@ -23,6 +23,7 @@ export default function Traces() {
   const [loading, setLoading] = useState(true);
   const [active, setActive] = useState<string[]>([]);
   const [expanded, setExpanded] = useState<string>('');
+  const [range, setRange] = useState<{ from: number; to: number } | null>(null);
   const [saved, setSaved] = useState<SavedView[]>(() => {
     try { return JSON.parse(localStorage.getItem(SAVED_KEY) ?? '[]'); } catch { return []; }
   });
@@ -39,8 +40,8 @@ export default function Traces() {
     let alive = true;
     setLoading(true);
     Promise.all([
-      agentApi.tracesQuery(win, q, 60, 0),
-      agentApi.series(win, q ? { query: q } : {}),
+      agentApi.tracesQuery(win, q, 60, 0, range),
+      agentApi.series(win, { ...(q ? { query: q } : {}) }),
       agentApi.facets(win),
     ]).then(([t, s, f]) => {
       if (!alive) return;
@@ -51,7 +52,7 @@ export default function Traces() {
       })));
     }).finally(() => alive && setLoading(false));
     return () => { alive = false; };
-  }, [win, q]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [win, q, range]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const hist = useMemo(() => pts.map(p => ({ ts: p.ts_ms, value: p.count })), [pts]);
   const errs = useMemo(() => pts.map(p => ({ ts: p.ts_ms, value: p.errors })), [pts]);
@@ -101,10 +102,19 @@ export default function Traces() {
       )}
 
       <div style={{ padding: '4px 12px 0', borderBottom: '1px solid var(--line)' }}>
+        {range && (
+          <div className="row" style={{ gap: 8, marginBottom: 4 }}>
+            <span className="pill plain">已选时段 {new Date(range.from).toLocaleTimeString('zh-CN', { hour12: false })}–{new Date(range.to).toLocaleTimeString('zh-CN', { hour12: false })}</span>
+            <button className="btn btn-ghost" style={{ height: 22 }} onClick={() => setRange(null)}>清除时段</button>
+          </div>
+        )}
         <div className="dim" style={{ fontSize: 11, marginBottom: 2 }}>
           曲线：{pts.length > 1 ? `${new Date(pts[0].ts_ms).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })}–${new Date(pts[pts.length - 1].ts_ms).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })}` : '—'} · 分面计数按 Span 统计
         </div>
-        <Chart height={92} series={[
+        <Chart height={92} onPick={(ts) => {
+          const bucket = pts.length > 1 ? pts[1].ts_ms - pts[0].ts_ms : 5 * 60000;
+          setRange({ from: ts - bucket / 2, to: ts + bucket / 2 });
+        }} series={[
           { name: 'span', points: hist.map(p => ({ ts: p.ts, value: p.value })), chart: 'bar', color: '#a78bd8' },
           { name: '错误', points: errs.map(p => ({ ts: p.ts, value: p.value })), chart: 'bar', color: '#ec354b' },
         ]} />

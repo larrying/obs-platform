@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { agentApi, type AAlert, type AAlertRule, type ASilence } from '../data/agentApi';
+import { useNavigate } from 'react-router-dom';
 import { Card, Empty, Field, Input, Modal, PageWrap, Pill, Select, SkeletonRows, StatusPill, Table, TabRow, TitleRow, nf, toast } from '../ui';
 
 
 const W: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 
 export default function Alerts() {
+  const nav = useNavigate();
   const [win, setWin] = useState('24h');
   const [rows, setRows] = useState<AAlert[]>([]);
   const [loading, setLoading] = useState(true);
@@ -120,6 +122,7 @@ export default function Alerts() {
                 { key: 'status', label: '状态', render: r => <StatusPill status={r.status} /> },
               ]}
               rows={rows.filter(r => statusFilter === 'all' || r.status === statusFilter)}
+              onRow={r => nav('/alerts/' + r.id)}
               rowActions={r => (<>
                 {r.status !== 'ack' && r.status !== 'closed' && <button onClick={async () => { await agentApi.alertAction(r.id, 'ack'); toast('已确认'); setRows(await agentApi.alerts(win).then(x => x.alerts ?? [])); }}>确认</button>}
                 {r.status !== 'closed' && <button onClick={async () => { await agentApi.alertAction(r.id, 'close'); toast('已关闭'); setRows(await agentApi.alerts(win).then(x => x.alerts ?? [])); }}>关闭</button>}

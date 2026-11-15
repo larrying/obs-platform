@@ -277,12 +277,16 @@ export function Table<T extends object>({ cols, rows, onRow, dense, logs, rowTon
 // ---------- 图表 ----------
 const PALETTE = ['#632ca6', '#006cc2', '#40c565', '#f99d00', '#ec354b'];
 
-export function Chart({ series, height = 220 }: { series: MetricSeries[]; height?: number }) {
+export function Chart({ series, height = 220, onPick }: { series: MetricSeries[]; height?: number; onPick?: (ts: number) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const inst = useRef<echarts.ECharts | null>(null);
   useEffect(() => {
     if (!ref.current) return;
     inst.current = echarts.init(ref.current);
+    inst.current.on('click', (p: unknown) => {
+      const d = (p as { data?: [number, number] }).data;
+      if (d && onPick) onPick(d[0]);
+    });
     const ro = new ResizeObserver(() => inst.current?.resize());
     ro.observe(ref.current);
     return () => { ro.disconnect(); inst.current?.dispose(); inst.current = null; };

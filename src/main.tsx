@@ -23,6 +23,7 @@ import Topology from './pages/topology';
 import Slo from './pages/slo';
 import ProblemPage from './pages/problem';
 import Compare from './pages/compare';
+import AlertPage from './pages/alert';
 
 // 先建但还没做的页面统一走占位，避免死链（也避免假装有数据）
 function Todo({ name }: { name: string }) {
@@ -53,6 +54,7 @@ const router = createHashRouter([
       { path: 'problems/compare', element: <Compare /> },
       { path: 'problems/:id', element: <ProblemPage /> },
       { path: 'alerts', element: <Alerts /> },
+      { path: 'alerts/:id', element: <AlertPage /> },
       { path: 'quality', element: <Quality /> },
       { path: 'platform', element: <Platform /> },
       { path: 'dashboards', element: <Dashboards /> },
