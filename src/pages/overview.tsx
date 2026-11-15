@@ -50,14 +50,14 @@ export default function Overview() {
         <div className="kpis" style={{ marginBottom: 10 }}>
           <Kpi label="链路" value={o ? nf(o.traces) : '—'} foot={win} actions={false} />
           <Kpi label="Span" value={o ? nf(o.spans) : '—'} foot="含子 span" actions={false} />
-          <Kpi label="错误率" value={o ? pct(o.error_rate) : '—'} tone={o && o.error_rate > 10 ? 'bad' : 'warn'} foot={o ? `${nf(o.errors)} 条失败` : ''} actions={false} />
+          <Kpi label="链路错误率" value={o ? pct(o.error_rate) : '—'} tone={o && o.error_rate > 10 ? 'bad' : 'warn'} foot={o ? `${nf(o.errors)} 条失败链路` : ''} actions={false} />
           <Kpi label="p95 延迟" value={o ? ms(o.p95) : '—'} foot="端到端" actions={false} />
           <Kpi label="成本" value={o ? `$${o.cost_usd.toFixed(2)}` : '—'} foot="按模型价目表" actions={false} />
           <Kpi label="Token" value={o ? nf(o.tokens) : '—'} foot="输入 + 输出" actions={false} />
         </div>
 
         <div className="grid2" style={{ marginBottom: 10 }}>
-          <Card title="Span 流量与错误" sub={win}>
+          <Card title="Span 流量与错误 span" sub={win}>
             {loading ? <SkeletonRows n={4} /> : <Chart height={200} series={series} />}
           </Card>
           <Card title="延迟分位" sub="p50 / p95">

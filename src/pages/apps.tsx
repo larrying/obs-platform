@@ -34,7 +34,7 @@ export default function Apps() {
               cols={[
                 { key: 'key', label: '服务', render: r => <a onClick={e => { e.stopPropagation(); nav('/apps/' + r.key); }}>{r.key}</a> },
                 { key: 'count', label: 'Span', right: true, sortable: true, render: r => nf(r.count) },
-                { key: 'errors', label: '错误率', right: true, sortable: true, render: r => pct((r.errors / Math.max(1, r.count)) * 100, 2) },
+                { key: 'errors', label: 'Span 错误率', right: true, sortable: true, render: r => pct((r.errors / Math.max(1, r.count)) * 100, 2) },
                 { key: 'p95', label: 'p95', right: true, sortable: true, render: r => ms(r.p95) },
                 { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => `$${r.cost_usd.toFixed(2)}` },
                 { key: 'share', label: '占比', right: true, render: r => (

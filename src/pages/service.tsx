@@ -53,7 +53,7 @@ export default function ServicePage() {
       <div className="pad fill" style={{ overflow: 'auto' }}>
         <div className="kpis" style={{ marginBottom: 10 }}>
           <Kpi label="Span 数" value={row ? nf(row.count) : '—'} foot={win} actions={false} />
-          <Kpi label="错误率" value={row ? pct(errRate, 2) : '—'} tone={errRate > 12 ? 'bad' : 'warn'} foot={row ? `${nf(row.errors)} 条失败` : ''} actions={false} />
+          <Kpi label="Span 错误率" value={row ? pct(errRate, 2) : '—'} tone={errRate > 12 ? 'bad' : 'warn'} foot={row ? `${nf(row.errors)} 条失败` : ''} actions={false} />
           <Kpi label="p95 延迟" value={row ? ms(row.p95) : '—'} foot="端到端" actions={false} />
           <Kpi label="平均延迟" value={row ? ms(row.avg_ms) : '—'} foot="全量 span" actions={false} />
           <Kpi label="成本" value={row ? `$${row.cost_usd.toFixed(2)}` : '—'} foot="按模型价目表" actions={false} />
