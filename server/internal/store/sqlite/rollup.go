@@ -505,9 +505,9 @@ func (d *DB) Series(ctx context.Context, f store.Filter, stepMs int64) ([]model.
 	if canRollup(f) && d.hasRollup(ctx, f.FromMs, f.ToMs) {
 		return d.seriesRollup(ctx, f, stepMs)
 	}
-	// 回退到明细时也要覆盖用户选的窗口，否则「6 小时」的图只有 2 小时、与 KPI 对不上。
-	// 单实例规模（百万级 span + start_ms 索引）下 24h 明细扫描可接受。
-	return d.seriesRaw(ctx, clampRaw(f, 24*3600_000), stepMs)
+	// 明细回退覆盖到 6 小时：再长就要扫几百万行，请求会超时。
+	// 覆盖不足时由前端在图表副标题里如实标出「曲线实际区间」，不假装是整窗。
+	return d.seriesRaw(ctx, clampRaw(f, 6*3600_000), stepMs)
 }
 
 func (d *DB) Overview(ctx context.Context, f store.Filter) (*model.Overview, error) {

@@ -43,7 +43,8 @@ export default function Overview() {
   return (
     <PageWrap>
       <TitleRow title="概览" actions={<><span className="dim" style={{ fontSize: 12, marginRight: 8 }} title="数据写入到可视的延迟">{pts.length ? (() => {
-          const lastTs = pts[pts.length - 1].ts_ms + 5 * 60000; // 桶的末端
+          const bucket = pts.length > 1 ? pts[1].ts_ms - pts[0].ts_ms : 5 * 60000;
+          const lastTs = pts[pts.length - 1].ts_ms + bucket; // 桶的末端
           const staleMin = (Date.now() - lastTs) / 60000;
           const hhmm = new Date(lastTs).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' });
           return `数据截至 ${hhmm}${staleMin > 12 ? ` · 停更 ${staleMin < 60 ? Math.round(staleMin) + ' 分钟' : (staleMin / 60).toFixed(1) + ' 小时'}` : ''}`;
@@ -64,10 +65,10 @@ export default function Overview() {
         </div>
 
         <div className="grid2" style={{ marginBottom: 10 }}>
-          <Card title="Span 流量与错误 span" sub={win}>
+          <Card title="Span 流量与错误 span" sub={pts.length > 1 ? `${new Date(pts[0].ts_ms).toLocaleTimeString("zh-CN",{hour12:false,hour:"2-digit",minute:"2-digit"})}–${new Date(pts[pts.length-1].ts_ms).toLocaleTimeString("zh-CN",{hour12:false,hour:"2-digit",minute:"2-digit"})} · ${Math.round((pts[1].ts_ms-pts[0].ts_ms)/60000)} 分钟粒度` : win}>
             {loading ? <SkeletonRows n={4} /> : <Chart height={200} series={series} />}
           </Card>
-          <Card title="延迟分位" sub="p50 / p95">
+          <Card title="延迟分位" sub="p50 / p95 · 与左图同区间">
             {loading ? <SkeletonRows n={4} /> : <Chart height={200} series={lat} />}
           </Card>
         </div>

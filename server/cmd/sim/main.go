@@ -217,10 +217,12 @@ func (g *genConfig) backfillStream(ctx context.Context, window time.Duration, ra
 			continue
 		}
 		// 偶发突发：同一时刻多打几条，制造尖峰
+		// 突发：持续 2 分钟、每 15 秒多打 1–2 条，形成"速率抬升"而不是单桶针
 		if rng.Float64() < 0.02 {
-			burst := 6 + rng.Intn(14)
-			for k := 0; k < burst; k++ {
-				batch = append(batch, g.trace(rng, ts.Add(time.Duration(k)*12*time.Second))...)
+			for k := 0; k < 8; k++ {
+				for j := 0; j <= rng.Intn(2); j++ {
+					batch = append(batch, g.trace(rng, ts.Add(time.Duration(k)*15*time.Second))...)
+				}
 			}
 		}
 		batch = append(batch, g.trace(rng, ts)...)
