@@ -638,8 +638,10 @@ func (d *DB) ListTraces(ctx context.Context, f store.Filter) ([]model.TraceSumma
 	if err := d.r.QueryRowContext(ctx, "SELECT COUNT(*) FROM traces WHERE "+w, args...).Scan(&total); err != nil {
 		return nil, 0, err
 	}
+	// 默认按时间倒序：列表的第一屏必须是“刚刚发生”的链路。
+	// 只有显式 desc=0（f.DescSet 为 true 且 Desc 为 false）才升序。
 	dir := "DESC"
-	if !f.Desc && f.OrderBy == "start_ms" {
+	if f.DescSet && !f.Desc {
 		dir = "ASC"
 	}
 	q := fmt.Sprintf(`SELECT tenant, env, trace_id, service, agent, name, session_id, user_id,

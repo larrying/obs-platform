@@ -84,7 +84,11 @@ export default function Traces() {
       <div className="queryrow">
         <div className="qbox">
           <span className="dim" style={{ fontSize: 12 }}>查询</span>
-          <input value={q} onChange={e => setQ(e.target.value)} placeholder="service:cs-agent status:error duration:>3000" />
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder="输入查询，如 service:cs-agent status:error" />
+          {!q && (
+            <button className="btn btn-ghost" style={{ height: 24, fontSize: 11, color: 'var(--primary)' }}
+              onClick={() => setQ('status:error')}>示例：只看错误</button>
+          )}
           {q && <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => { setQ(''); setActive([]); }}>清空</button>}
         </div>
         <div className="seg">{W.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l.replace('过去 ', '')}</button>)}</div>
@@ -101,7 +105,7 @@ export default function Traces() {
         </div>
       )}
 
-      <div style={{ padding: '4px 12px 0', borderBottom: '1px solid var(--line)' }}>
+      <div style={{ padding: '4px 12px 0', borderBottom: '1px solid var(--line)', width: '100%', boxSizing: 'border-box' }}>
         {range && (
           <div className="row" style={{ gap: 8, marginBottom: 4 }}>
             <span className="pill plain">已选时段 {new Date(range.from).toLocaleTimeString('zh-CN', { hour12: false })}–{new Date(range.to).toLocaleTimeString('zh-CN', { hour12: false })}</span>
@@ -111,7 +115,7 @@ export default function Traces() {
         <div className="dim" style={{ fontSize: 11, marginBottom: 2 }}>
           曲线：{pts.length > 1 ? `${new Date(pts[0].ts_ms).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })}–${new Date(pts[pts.length - 1].ts_ms).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })}` : '—'} · 分面计数按 Span 统计
         </div>
-        <div style={{ position: 'relative', cursor: 'crosshair' }} title="点击任意位置钻取该时段"
+        <div style={{ position: 'relative', cursor: 'crosshair', width: '100%', height: 96, overflow: 'hidden' }} title="点击任意位置钻取该时段"
           onClick={(e) => {
             const box = (e.currentTarget as HTMLDivElement).getBoundingClientRect();
             const frac = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width));
@@ -128,7 +132,7 @@ export default function Traces() {
       </div>
 
       <div className="split" style={{ flex: 1, minHeight: 0 }}>
-        <Facets groups={facets} total={total} onToggle={toggle} />
+        <Facets groups={facets} total={total} unit="按 Span 计数" onToggle={toggle} />
         <div className="maincol">
           {loading && <div className="pad"><SkeletonRows n={8} /></div>}
           {!loading && rows.length === 0 && <Empty main="没有匹配的链路" why="清空查询条件或换一个时间范围" action={<button className="btn" onClick={() => { setQ(''); setActive([]); }}>清空筛选</button>} />}
@@ -149,6 +153,7 @@ export default function Traces() {
                 { key: 'start_ms', label: '开始', sortable: true, render: r => ts(r.start_ms) },
               ]}
               rows={rows}
+              rowActions={r => <button onClick={() => nav('/trace/' + r.trace_id)}>打开</button>}
             />
           )}
           {!loading && rows.length > 0 && rows.length < total && (

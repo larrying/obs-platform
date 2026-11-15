@@ -64,6 +64,8 @@ type Filter struct {
 	// OrderBy is a whitelisted column: start_ms | duration_ms | cost_usd.
 	OrderBy string
 	Desc    bool
+	// DescSet 表示调用方显式指定了方向；未指定时列表默认按时间倒序。
+	DescSet bool
 }
 
 // Normalize applies safe defaults so query code never has to.
@@ -80,6 +82,7 @@ func (f *Filter) Normalize() {
 	if f.Offset < 0 {
 		f.Offset = 0
 	}
+	_ = f.DescSet
 	switch f.OrderBy {
 	case "duration_ms", "cost_usd", "span_count":
 	default:
@@ -107,8 +110,8 @@ type Expr struct {
 
 // Leaf is a single predicate.
 type Leaf struct {
-	Field  string  // service|status|model|... |duration|cost|tokens|text
-	Cmp    string  // eq|like|gt|gte|lt|lte|text
+	Field  string // service|status|model|... |duration|cost|tokens|text
+	Cmp    string // eq|like|gt|gte|lt|lte|text
 	Value  string
 	Num    float64
 	HasNum bool
@@ -165,7 +168,7 @@ func ExprWithout(e *Expr, fields ...string) *Expr {
 
 // Facet is one value of a facet dimension plus its frequency.
 type Facet struct {
-	Field string `json:"field"`
+	Field string      `json:"field"`
 	Items []FacetItem `json:"items"`
 }
 
@@ -179,11 +182,11 @@ type FacetItem struct {
 
 // TableStat is used by the platform view to show storage growth.
 type TableStat struct {
-	Name    string `json:"name"`
-	Rows    int64  `json:"rows"`
-	Bytes   int64  `json:"bytes"`
-	OldestMs int64 `json:"oldest_ms"`
-	NewestMs int64 `json:"newest_ms"`
+	Name     string `json:"name"`
+	Rows     int64  `json:"rows"`
+	Bytes    int64  `json:"bytes"`
+	OldestMs int64  `json:"oldest_ms"`
+	NewestMs int64  `json:"newest_ms"`
 }
 
 // AuditEntry is one access-log record.
@@ -238,7 +241,7 @@ type Problem struct {
 	Status     string  `json:"status"`   // open|ack|closed
 	RootCause  string  `json:"root_cause"`
 	Impact     string  `json:"impact"`
-	Evidence   string  `json:"evidence"`    // JSON
+	Evidence   string  `json:"evidence"` // JSON
 	Suggestion string  `json:"suggestion"`
 	FirstMs    int64   `json:"first_ms"`
 	LastMs     int64   `json:"last_ms"`
@@ -247,23 +250,23 @@ type Problem struct {
 	Assignee   string  `json:"assignee"`
 
 	// Dynatrace-style problem classification and impact model.
-	Category   string `json:"category"`     // errors|slowdowns|resource|availability|quality
-	RootEntity string `json:"root_entity"`  // canonical root cause entity (service/tool/model)
-	Impacted   string `json:"impacted"`     // JSON []ImpactedEntity
-	Events     string `json:"events"`       // JSON []ProblemEvent
+	Category   string `json:"category"`    // errors|slowdowns|resource|availability|quality
+	RootEntity string `json:"root_entity"` // canonical root cause entity (service/tool/model)
+	Impacted   string `json:"impacted"`    // JSON []ImpactedEntity
+	Events     string `json:"events"`      // JSON []ProblemEvent
 	DurationMs int64  `json:"duration_ms"`
 	ClosedMs   int64  `json:"closed_ms"`
-	Frequent   int64  `json:"frequent"`     // times this pattern recurred
+	Frequent   int64  `json:"frequent"` // times this pattern recurred
 }
 
 // ImpactedEntity is one Smartscape-like entity affected by a problem.
 type ImpactedEntity struct {
-	ID        string `json:"id"`
-	Type      string `json:"type"` // service|tool|model|agent|frontend
-	Name      string `json:"name"`
-	Issue     string `json:"issue"`
-	Events    int64  `json:"events"`
-	IsRoot    bool   `json:"is_root"`
+	ID        string  `json:"id"`
+	Type      string  `json:"type"` // service|tool|model|agent|frontend
+	Name      string  `json:"name"`
+	Issue     string  `json:"issue"`
+	Events    int64   `json:"events"`
+	IsRoot    bool    `json:"is_root"`
 	ErrorRate float64 `json:"error_rate,omitempty"`
 	P95Ms     float64 `json:"p95_ms,omitempty"`
 }
@@ -395,16 +398,16 @@ type Store interface {
 
 // Whitelisted group-by columns. Anything outside this map is rejected.
 var BreakdownFields = map[string]string{
-	"service":        "service",
-	"agent":          "agent",
-	"kind":           "kind",
-	"model":          "model",
-	"tool":           "tool_name",
-	"status":         "status",
-	"env":            "env",
-	"tenant":         "tenant",
-	"prompt":         "prompt_name",
-	"provider":       "gen_ai_system",
-	"finish_reason":  "finish_reason",
-	"user":           "user_id",
+	"service":       "service",
+	"agent":         "agent",
+	"kind":          "kind",
+	"model":         "model",
+	"tool":          "tool_name",
+	"status":        "status",
+	"env":           "env",
+	"tenant":        "tenant",
+	"prompt":        "prompt_name",
+	"provider":      "gen_ai_system",
+	"finish_reason": "finish_reason",
+	"user":          "user_id",
 }

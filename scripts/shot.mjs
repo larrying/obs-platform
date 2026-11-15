@@ -1,0 +1,20 @@
+// 用 CDP 截图（比 chromium --screenshot 稳定）：node scripts/shot.mjs <url> <out.png> [w] [h]
+const [url, out, w = 1600, h = 900] = process.argv.slice(2);
+const CDP = process.env.CDP || 'http://127.0.0.1:9333';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const r = await fetch(`${CDP}/json/new?${encodeURIComponent(url)}`, { method: 'PUT' });
+const t = await r.json();
+const ws = new WebSocket(t.webSocketDebuggerUrl);
+await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
+let id = 0; const p = new Map();
+ws.onmessage = e => { const m = JSON.parse(e.data); if (m.id && p.has(m.id)) { p.get(m.id)(m); p.delete(m.id); } };
+const send = (method, params = {}) => new Promise(res => { const i = ++id; p.set(i, res); ws.send(JSON.stringify({ id: i, method, params })); });
+await send('Page.enable');
+await send('Emulation.setDeviceMetricsOverride', { width: +w, height: +h, deviceScaleFactor: 1, mobile: false });
+await sleep(3500);
+const shot = await send('Page.captureScreenshot', { format: 'png' });
+const buf = Buffer.from(shot.result.data, 'base64');
+const fs = await import('node:fs');
+fs.writeFileSync(out, buf);
+console.log('saved', out, buf.length);
+await fetch(`${CDP}/json/close/${t.id}`); ws.close();
