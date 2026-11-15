@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentobs/agentobs/internal/model"
+	"github.com/agentobs/obs-platform/server/internal/model"
 )
 
 const sample = `{

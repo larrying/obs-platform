@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agentobs/agentobs/internal/model"
-	"github.com/agentobs/agentobs/internal/store"
+	"github.com/agentobs/obs-platform/server/internal/model"
+	"github.com/agentobs/obs-platform/server/internal/store"
 )
 
 // Hypothesis is one ranked explanation of a symptom.

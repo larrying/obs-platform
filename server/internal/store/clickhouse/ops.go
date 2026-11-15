@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agentobs/agentobs/internal/store"
+	"github.com/agentobs/obs-platform/server/internal/store"
 )
 
 func (d *DB) insertRows(ctx context.Context, table string, cols string, rows []any) error {

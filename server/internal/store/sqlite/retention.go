@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/agentobs/agentobs/internal/store"
+	"github.com/agentobs/obs-platform/server/internal/store"
 )
 
 // Prune enforces the retention policy without long write transactions.

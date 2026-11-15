@@ -8,7 +8,7 @@ import (
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/ptrace"
 
-	"github.com/agentobs/agentobs/internal/model"
+	"github.com/agentobs/obs-platform/server/internal/model"
 )
 
 // ---------------------------------------------------------------------------

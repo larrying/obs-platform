@@ -7,7 +7,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/agentobs/agentobs/internal/model"
+	"github.com/agentobs/obs-platform/server/internal/model"
 )
 
 // Result is one evaluation outcome.

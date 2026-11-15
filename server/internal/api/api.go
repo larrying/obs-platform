@@ -21,16 +21,16 @@ import (
 	"time"
 	_ "time/tzdata"
 
-	"github.com/agentobs/agentobs/internal/ai"
-	"github.com/agentobs/agentobs/internal/alert"
-	"github.com/agentobs/agentobs/internal/config"
-	"github.com/agentobs/agentobs/internal/control"
-	"github.com/agentobs/agentobs/internal/cost"
-	"github.com/agentobs/agentobs/internal/eval"
-	"github.com/agentobs/agentobs/internal/ingest"
-	"github.com/agentobs/agentobs/internal/query"
-	"github.com/agentobs/agentobs/internal/store"
-	webassets "github.com/agentobs/agentobs/web"
+	"github.com/agentobs/obs-platform/server/internal/ai"
+	"github.com/agentobs/obs-platform/server/internal/alert"
+	"github.com/agentobs/obs-platform/server/internal/config"
+	"github.com/agentobs/obs-platform/server/internal/control"
+	"github.com/agentobs/obs-platform/server/internal/cost"
+	"github.com/agentobs/obs-platform/server/internal/eval"
+	"github.com/agentobs/obs-platform/server/internal/ingest"
+	"github.com/agentobs/obs-platform/server/internal/query"
+	"github.com/agentobs/obs-platform/server/internal/store"
+	webassets "github.com/agentobs/obs-platform/server/web"
 )
 
 // Server wires config, storage, the ingest pipeline and the HTTP mux.

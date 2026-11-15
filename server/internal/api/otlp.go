@@ -19,8 +19,8 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
-	"github.com/agentobs/agentobs/internal/ingest"
-	"github.com/agentobs/agentobs/internal/model"
+	"github.com/agentobs/obs-platform/server/internal/ingest"
+	"github.com/agentobs/obs-platform/server/internal/model"
 )
 
 // ---------------------------------------------------------------------------

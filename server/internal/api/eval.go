@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/agentobs/agentobs/internal/eval"
-	"github.com/agentobs/agentobs/internal/store"
+	"github.com/agentobs/obs-platform/server/internal/eval"
+	"github.com/agentobs/obs-platform/server/internal/store"
 )
 
 func (s *Server) handleEvaluationsPage(w http.ResponseWriter, r *http.Request) {

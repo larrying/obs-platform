@@ -10,7 +10,7 @@ import (
 	tracev1 "go.opentelemetry.io/proto/otlp/trace/v1"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/agentobs/agentobs/internal/model"
+	"github.com/agentobs/obs-platform/server/internal/model"
 )
 
 // ---------------------------------------------------------------------------

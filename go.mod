@@ -1,4 +1,4 @@
-module github.com/agentobs/agentobs
+module github.com/agentobs/obs-platform
 
 go 1.26.0
 

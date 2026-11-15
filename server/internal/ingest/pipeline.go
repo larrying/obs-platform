@@ -16,10 +16,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/agentobs/agentobs/internal/config"
-	"github.com/agentobs/agentobs/internal/cost"
-	"github.com/agentobs/agentobs/internal/model"
-	"github.com/agentobs/agentobs/internal/store"
+	"github.com/agentobs/obs-platform/server/internal/config"
+	"github.com/agentobs/obs-platform/server/internal/cost"
+	"github.com/agentobs/obs-platform/server/internal/model"
+	"github.com/agentobs/obs-platform/server/internal/store"
 )
 
 // Pipeline is the ingest tier: sharded queues -> batch -> store.

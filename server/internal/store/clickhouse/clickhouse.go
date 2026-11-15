@@ -20,9 +20,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/agentobs/agentobs/internal/config"
-	"github.com/agentobs/agentobs/internal/model"
-	"github.com/agentobs/agentobs/internal/store"
+	"github.com/agentobs/obs-platform/server/internal/config"
+	"github.com/agentobs/obs-platform/server/internal/model"
+	"github.com/agentobs/obs-platform/server/internal/store"
 )
 
 type DB struct {

@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agentobs/agentobs/internal/control"
-	"github.com/agentobs/agentobs/internal/eval"
-	"github.com/agentobs/agentobs/internal/query"
-	"github.com/agentobs/agentobs/internal/store"
+	"github.com/agentobs/obs-platform/server/internal/control"
+	"github.com/agentobs/obs-platform/server/internal/eval"
+	"github.com/agentobs/obs-platform/server/internal/query"
+	"github.com/agentobs/obs-platform/server/internal/store"
 )
 
 // ---------------------------------------------------------------------------

@@ -5,8 +5,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/agentobs/agentobs/internal/model"
-	"github.com/agentobs/agentobs/internal/store"
+	"github.com/agentobs/obs-platform/server/internal/model"
+	"github.com/agentobs/obs-platform/server/internal/store"
 )
 
 func (s *Server) handlePipeline(w http.ResponseWriter, r *http.Request) {
