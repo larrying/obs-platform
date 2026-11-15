@@ -23,8 +23,9 @@ export default function Traces() {
   const [q, setQ] = useState(sp.get('query') ?? '');
   const [tick, setTick] = useState(0);
   const [rows, setRows] = useState<ATrace[]>([]);
-  const [pageSize, setPageSize] = useState(60);
+  const [pageSize, setPageSize] = useState(50);
   const [page, setPage] = useState(0);
+  const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>({ key: 'start_ms', dir: 'desc' });
   const [total, setTotal] = useState(0);
   const [pts, setPts] = useState<SeriesPoint[]>([]);
   const [facets, setFacets] = useState<FacetGroup[]>([]);
@@ -33,7 +34,8 @@ export default function Traces() {
   const [expanded, setExpanded] = useState<string>('');
   const [range, setRange] = useState<{ from: number; to: number } | null>(null);
   const [live, setLive] = useState(false);
-  const [panel, setPanel] = useState<'' | 'hotspots' | 'exceptions'>('');
+  const [panel, setPanel] = useState<'' | 'hotspots' | 'exceptions' | 'latency'>('');
+  const [dist, setDist] = useState<{ from_ms: number; to_ms: number; count: number }[]>([]);
   const [brush, setBrush] = useState<{ x0: number; x1: number } | null>(null);
   const [hot, setHot] = useState<{ operation?: HotItem[]; tool?: HotItem[]; model?: HotItem[]; service?: HotItem[] } | null>(null);
   const [hotTotal, setHotTotal] = useState(0);
@@ -75,7 +77,7 @@ export default function Traces() {
     let alive = true;
     setLoading(true);
     Promise.all([
-      agentApi.tracesQuery(win, q, pageSize, page * pageSize, range),
+      agentApi.tracesQuery(win, q, pageSize, page * pageSize, range, sort),
       agentApi.series(win, { ...(q ? { query: q } : {}) }),
       agentApi.facets(win),
     ]).then(([t, s, f]) => {
@@ -87,7 +89,7 @@ export default function Traces() {
       })));
     }).finally(() => alive && setLoading(false));
     return () => { alive = false; };
-  }, [win, q, range, tick, page, pageSize]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [win, q, range, tick, page, pageSize, sort]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // LIVE：每 3s 重新拉取（保持查询/窗口不变）
   useEffect(() => {
@@ -100,11 +102,15 @@ export default function Traces() {
     if (panel === 'hotspots' && !hot) {
       fetch('/api/v1/hotspots?from=30m').then(r => r.json()).then(j => { setHot(j.hotspots ?? {}); setHotTotal(j.total_self_ms ?? 0); }).catch(() => {});
     }
+    if (panel === 'latency' && dist.length === 0) {
+      agentApi.tracesDistribution(win).then(j => setDist(j.buckets ?? [])).catch(() => {});
+    }
     if (panel === 'exceptions' && exc.length === 0) {
       fetch('/api/v1/exceptions?from=' + win).then(r => r.json()).then(j => setExc(j.clusters ?? [])).catch(() => {});
     }
   }, [panel]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const chips = useMemo(() => q.split(/\s+/).filter(Boolean).map(t => ({ term: t })), [q]);
   const hist = useMemo(() => pts.map(p => ({ ts: p.ts_ms, value: p.count })), [pts]);
   const errs = useMemo(() => pts.map(p => ({ ts: p.ts_ms, value: p.errors })), [pts]);
 
@@ -150,12 +156,47 @@ export default function Traces() {
         </div>
         <div className="seg">{W.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l.replace('过去 ', '')}</button>)}</div>
       </div>
+      {chips.length > 0 && (
+        <div className="viewsbar" style={{ gap: 6 }}>
+          <span className="dim" style={{ fontSize: 11 }}>筛选</span>
+          {chips.map(c => (
+            <span key={c.term} className="chip">
+              <span className="mono">{c.term}</span>
+              <button onClick={() => setQ(chips.filter(x => x.term !== c.term).map(x => x.term).join(' '))}>✕</button>
+            </span>
+          ))}
+          <span className="spacer" />
+          <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => setQ('')}>清空</button>
+        </div>
+      )}
       <div className="viewsbar">
         <button className={'btn' + (panel === 'hotspots' ? ' btn-primary' : ' btn-ghost')} style={{ height: 26 }} onClick={() => setPanel(p => p === 'hotspots' ? '' : 'hotspots')}>热点</button>
         <button className={'btn' + (panel === 'exceptions' ? ' btn-primary' : ' btn-ghost')} style={{ height: 26 }} onClick={() => setPanel(p => p === 'exceptions' ? '' : 'exceptions')}>异常聚类</button>
+        <button className={'btn' + (panel === 'latency' ? ' btn-primary' : ' btn-ghost')} style={{ height: 26 }} onClick={() => setPanel(p => p === 'latency' ? '' : 'latency')}>延迟分布</button>
         <span className="spacer" />
         {live && <span className="dim" style={{ fontSize: 11 }}>LIVE · 每 3 秒刷新</span>}
       </div>
+      {panel === 'latency' && (
+        <div className="pad" style={{ paddingTop: 8 }}>
+          <Card title="延迟分布" sub="点柱形把时长范围写入查询（对齐旧版 duration 刷选）">
+            {dist.length === 0 ? <Empty main="没有延迟分布" why="窗口内没有链路" /> : (
+              <div className="hbars">
+                {dist.map(b => {
+                  const max = Math.max(1, ...dist.map(x => x.count));
+                  return (
+                    <div key={b.from_ms} className="hbar" style={{ cursor: 'pointer' }} title={`${b.from_ms}–${b.to_ms}ms · ${b.count} 条`}
+                      onClick={() => setQ(`duration:>=${b.from_ms} duration:<${b.to_ms}`)}>
+                      <span className="hbar-label">{b.from_ms}ms</span>
+                      <span className="hbar-track"><i className="hbar-fill" style={{ width: `${(b.count / max) * 100}%` }} /></span>
+                      <span className="hbar-val">{nf(b.count)}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </Card>
+        </div>
+      )}
       {panel === 'hotspots' && (
         <div className="pad" style={{ paddingTop: 8 }}>
           <Card title="热点（按自身耗时）" sub={`最近 30 分钟 · 采样 120 条慢链路 · 合计 ${hotTotal} ms`}>
@@ -185,7 +226,11 @@ export default function Traces() {
               <Table dense cols={[
                 { key: 'type', label: '类型' },
                 { key: 'message', label: '消息' },
+                { key: 'service', label: '服务', render: r => String(r.service ?? '—') },
+                { key: 'tool', label: '工具', render: r => String(r.tool ?? '—') },
                 { key: 'count', label: '次数', right: true, sortable: true, render: r => nf(Number(r.count)) },
+                { key: 'last_ms', label: '最近', render: r => (Number(r.last_ms) ? new Date(Number(r.last_ms)).toLocaleTimeString('zh-CN', { hour12: false }) : '—') },
+                { key: 'trace_id', label: '样例链路', render: r => (r.trace_id ? <a className="mono" onClick={e => { e.stopPropagation(); nav('/trace/' + r.trace_id); }}>{String(r.trace_id).slice(0, 12)}</a> : '—') },
               ]} rows={exc as unknown as Record<string, unknown>[]} />
             )}
           </Card>
@@ -252,6 +297,8 @@ export default function Traces() {
           {!loading && rows.length > 0 && (
             <Table<ATrace>
               dense
+              sort={sort}
+              onSort={s => { setSort(s); setPage(0); }}
               rowTone={r => (r.error_count ? 'bad' : 'ok')}
               onRow={r => setExpanded(expanded === r.trace_id ? '' : r.trace_id)}
               cols={([

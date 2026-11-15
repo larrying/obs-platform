@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { agentApi, type ATraceDetail } from '../data/agentApi';
 import { Card, Empty, PageWrap, Pill, SkeletonRows, Table, TabRow, TagChip, TitleRow, Waterfall, ms, nf, ts, tsFull } from '../ui';
 import type { Span } from '../types';
@@ -27,6 +27,7 @@ function Ruler({ total }: { total: number }) {
 
 export default function TracePage() {
   const { id = '' } = useParams();
+  const [sp, setSp] = useSearchParams();
   const nav = useNavigate();
   const [d, setD] = useState<ATraceDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -39,8 +40,10 @@ export default function TracePage() {
   const [flat, setFlat] = useState(false);
   const [zoom, setZoom] = useState<[number, number] | null>(null);
   const [rootCause, setRootCause] = useState<Set<string>>(new Set());
+
   const [q, setQ] = useState('');
   const [onlyErr, setOnlyErr] = useState(false);
+  const [onlyCritical, setOnlyCritical] = useState(false);
 
 
   useEffect(() => {
@@ -68,17 +71,34 @@ export default function TracePage() {
     attrs: { model: s.model ?? '', tool: s.tool_name ?? '', tokens: `${s.input_tokens ?? 0}/${s.output_tokens ?? 0}`, cost: s.cost_usd ?? 0, ...(s.error_msg ? { error: s.error_msg } : {}) },
   })), [d]);
 
-  const byService = useMemo(() => {
+
+
+  const selfTimeOf = (x: Span) => Math.max(0, x.duration - spans.filter(c => c.parentSpanId === x.spanId).reduce((a, c) => a + c.duration, 0));
+  const total = spans.length ? Math.max(...spans.map(s => s.start + s.duration)) - spans[0].start : 0;
+  const shown = spans.filter(s => {
+    if (q && !(s.name.toLowerCase().includes(q.toLowerCase()) || s.service.includes(q))) return false;
+    if (onlyErr && s.status !== 'error') return false;
+    if (onlyCritical) return selfTimeOf(s) >= total * 0.35;
+    return true;
+  });
+    const byService = useMemo(() => {
     const m = new Map<string, number>();
     spans.forEach(x => m.set(x.service, (m.get(x.service) ?? 0) + x.duration));
     const total = [...m.values()].reduce((a, b) => a + b, 0) || 1;
     return [...m.entries()].map(([service, dur]) => ({ service, dur, pct: (dur / total) * 100 })).sort((a, b) => b.dur - a.dur);
   }, [spans]);
+  const picked = useRef(false);
+  useEffect(() => {
+    if (picked.current || spans.length === 0) return;
+    picked.current = true;
+    const want = sp.get('span');
+    const target = want ? spans.find(x => x.spanId === want) : (spans.find(x => x.status === 'error') ?? null);
+    if (target) {
+      setSel(target);
+      if (!want) { sp.set('span', target.spanId); setSp(sp, { replace: true }); }
+    }
+  }, [spans]); // eslint-disable-line react-hooks/exhaustive-deps
 
-
-  const shown = spans.filter(s => (!q || s.name.toLowerCase().includes(q.toLowerCase()) || s.service.includes(q)) && (!onlyErr || s.status === 'error'));
-  const selfTime = (sp: Span) => Math.max(0, sp.duration - spans.filter(c => c.parentSpanId === sp.spanId).reduce((a, c) => a + c.duration, 0));
-  const total = spans.length ? Math.max(...spans.map(s => s.start + s.duration)) - spans[0].start : 0;
   const sm = d?.summary;
 
   return (
@@ -107,6 +127,7 @@ export default function TracePage() {
         <button className="btn btn-ghost" onClick={() => document.getElementById('span-search')?.focus()} title="聚焦搜索（/）">/</button>
         <input id="span-search" className="btn" style={{ width: 240, textAlign: 'left' }} placeholder="搜索 span（按 / 聚焦）" value={q} onChange={e => setQ(e.target.value)} />
         <button className={'btn' + (onlyErr ? ' btn-primary' : '')} onClick={() => setOnlyErr(v => !v)}>只看错误</button>
+        <button className={'btn' + (onlyCritical ? ' btn-primary' : '')} onClick={() => setOnlyCritical(v => !v)} title="自身耗时 ≥ 总耗时 35%">只看关键路径</button>
         <button className="btn" onClick={() => setCollapsed(new Set(spans.filter(x => spans.some(c => c.parentSpanId === x.spanId)).map(x => x.spanId)))}>折叠全部</button>
         <button className="btn" onClick={() => setCollapsed(new Set())}>展开全部</button>
         <button className={'btn' + (flat ? ' btn-primary' : '')} onClick={() => setFlat(v => !v)} title="按时间平铺，忽略层级">时间线</button>
@@ -122,8 +143,9 @@ export default function TracePage() {
                   <div className="wf-head-ruler"><Ruler total={total} /></div>
                   <span className="wf-head-dur">{ms(total)}</span>
                 </div>
-                <Waterfall spans={shown} onSelect={setSel} bare
+                <Waterfall spans={shown} bare
                   collapsed={collapsed} onToggle={(id) => setCollapsed(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; })}
+                  onSelect={x => { setSel(x); const next = new URLSearchParams(sp); next.set('span', x.spanId); setSp(next, { replace: true }); }}
                   zoom={zoom} onZoom={setZoom} flat={flat} rootCause={rootCause} selectedId={sel?.spanId} />
                 {sel && (
                   <div className="pad" style={{ borderTop: '1px solid var(--line)' }}>
@@ -134,7 +156,7 @@ export default function TracePage() {
                         <dt>服务</dt><dd>{sel.service}</dd>
                         <dt>类型</dt><dd>{sel.kind}</dd>
                         <dt>耗时</dt><dd>{ms(sel.duration)}</dd>
-                        <dt>自身耗时</dt><dd>{ms(selfTime(sel))}</dd>
+                        <dt>自身耗时</dt><dd>{ms(selfTimeOf(sel))}</dd>
                         {Object.entries(sel.attrs).filter(([, v]) => v !== '' && v !== undefined).map(([k, v]) => (<div key={k} style={{ display: 'contents' }}><dt>{k}</dt><dd className="mono">{String(v)}</dd></div>))}
                         {(d?.spans ?? []).filter(x => x.span_id === sel.spanId).map(x => (
                           <div key="io" style={{ display: 'contents' }}>
@@ -220,7 +242,7 @@ export default function TracePage() {
                       { key: 'kind', label: '类型', render: r => <Pill state="plain">{(r as Span).kind}</Pill> },
                       { key: 'service', label: '服务' },
                       { key: 'duration', label: '耗时', right: true, sortable: true, render: r => ms((r as Span).duration) },
-                      { key: 'self', label: '自身耗时', right: true, render: r => ms(selfTime(r as Span)) },
+                      { key: 'self', label: '自身耗时', right: true, render: r => ms(selfTimeOf(r as Span)) },
                       { key: 'status', label: '状态', render: r => <Pill state={(r as Span).status === 'ok' ? 'ok' : 'bad'}>{(r as Span).status}</Pill> },
                       { key: 'start', label: '开始', sortable: true, render: r => ts((r as Span).start) },
                     ]}

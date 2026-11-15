@@ -352,3 +352,15 @@ textarea.input { height: auto; padding: 8px 10px; min-height: 84px; resize: vert
 /* 时间轴刷选带：只覆盖条形区，不与行点击冲突 */
 .wf-brush { position: relative; height: 10px; margin-left: 420px; margin-right: 68px; background: var(--surface-2); border-bottom: 1px solid var(--line); cursor: crosshair; }
 .wf-brush:hover { background: #eef4ff; }
+/* 瀑布条行右侧与刷选带对齐（68px 耗时列） */
+.wf-row { padding-right: 68px; }
+/* 分页器固定在表格底部 */
+.pager { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); background: var(--surface); position: sticky; bottom: 0; }
+.chip { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 4px 0 8px; border: 1px solid var(--line-2); border-radius: 12px; font-size: 12px; background: #fff; }
+.chip button { border: 0; background: none; color: var(--t3); cursor: pointer; font-size: 11px; line-height: 1; }
+.hbars { display: flex; flex-direction: column; gap: 3px; }
+.hbar { display: grid; grid-template-columns: 80px 1fr 64px; gap: 8px; align-items: center; font-size: 12px; }
+.hbar-label { color: var(--t3); text-align: right; font-variant-numeric: tabular-nums; }
+.hbar-track { height: 12px; background: var(--surface-2); border-radius: 2px; overflow: hidden; }
+.hbar-fill { display: block; height: 12px; background: #a78bd8; }
+.hbar-val { text-align: right; font-variant-numeric: tabular-nums; }

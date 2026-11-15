@@ -218,13 +218,20 @@ export function TagChip({ k, v }: { k: string; v: string }) {
 }
 
 export interface Col<T> { key: string; label: string; right?: boolean; sortable?: boolean; cls?: string; render?: (r: T) => ReactNode }
-export function Table<T extends object>({ cols, rows, onRow, dense, logs, rowTone, rowActions, initialSort }: {
+export function Table<T extends object>({ cols, rows, onRow, dense, logs, rowTone, rowActions, initialSort, sort: controlledSort, onSort }: {
   cols: Col<T>[]; rows: T[]; onRow?: (r: T) => void; dense?: boolean; logs?: boolean;
   rowTone?: (r: T) => 'ok' | 'warn' | 'bad' | undefined;
   rowActions?: (r: T) => ReactNode;
   initialSort?: { key: string; dir: 'asc' | 'desc' };
+  sort?: { key: string; dir: 'asc' | 'desc' } | null;
+  onSort?: (s: { key: string; dir: 'asc' | 'desc' }) => void;
 }) {
-  const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(initialSort ?? null);
+  const [innerSort, setInnerSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(initialSort ?? null);
+  const sort = controlledSort !== undefined ? controlledSort : innerSort;
+  const setSort = (fn: (s0: { key: string; dir: 'asc' | 'desc' } | null) => { key: string; dir: 'asc' | 'desc' }) => {
+    const next = fn(sort ?? null);
+    if (onSort) onSort(next); else setInnerSort(next);
+  };
   const sorted = useMemo(() => {
     if (!sort) return rows;
     const val = (r: T) => {
