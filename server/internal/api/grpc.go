@@ -15,7 +15,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
-	"github.com/agentobs/obs-platform/server/internal/ingest"
+	"github.com/obsplatform/obs/server/internal/ingest"
 )
 
 // ---------------------------------------------------------------------------
@@ -35,10 +35,10 @@ type traceServiceServer struct {
 func (t *traceServiceServer) Export(ctx context.Context, req *collectorv1.ExportTraceServiceRequest) (*collectorv1.ExportTraceServiceResponse, error) {
 	tenant, env := "default", "prod"
 	if md, ok := metadata.FromIncomingContext(ctx); ok {
-		if v := firstMetadata(md, "x-agentobs-tenant"); v != "" {
+		if v := firstMetadata(md, "x-obs-tenant"); v != "" {
 			tenant = v
 		}
-		if v := firstMetadata(md, "x-agentobs-env"); v != "" {
+		if v := firstMetadata(md, "x-obs-env"); v != "" {
 			env = v
 		}
 	}

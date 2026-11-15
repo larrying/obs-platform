@@ -18,7 +18,7 @@ Base: `http://<host>:8686`（UI 与 REST 同端口）；OTLP: `http://<host>:431
 
 ```bash
 curl -X POST localhost:4318/v1/traces -H 'Content-Type: application/json' \
-  -H 'X-AgentObs-Tenant: cs' -d @examples/trace.json
+  -H 'X-Obs Platform-Tenant: cs' -d @examples/trace.json
 ```
 
 响应语义与 OTLP 规范一致：
@@ -29,7 +29,7 @@ curl -X POST localhost:4318/v1/traces -H 'Content-Type: application/json' \
 - 报文损坏 → `400`（gRPC `INVALID_ARGUMENT`）
 - 编码不支持 → `415`
 
-响应头 `X-AgentObs-Accepted` / `X-AgentObs-Rejected` 便于客户端观测。
+响应头 `X-Obs Platform-Accepted` / `X-Obs Platform-Rejected` 便于客户端观测。
 
 ## 查询
 

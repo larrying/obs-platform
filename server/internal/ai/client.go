@@ -41,7 +41,7 @@ func New(cfg Config) *Client {
 		cfg.MaxOutputTokens = 2000
 	}
 	if cfg.SessionID == "" {
-		cfg.SessionID = "agentobs-ai"
+		cfg.SessionID = "obs-ai"
 	}
 	return &Client{cfg: cfg, http: &http.Client{Timeout: cfg.Timeout}}
 }
@@ -186,7 +186,7 @@ func (c *Client) CompleteWithToolsMax(ctx context.Context, msgs []Message, tools
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Authorization", "Bearer "+c.cfg.APIKey)
 	httpReq.Header.Set("x-opencode-session", c.cfg.SessionID)
-	httpReq.Header.Set("User-Agent", "agentobs/1.0 (+ai-analysis)")
+	httpReq.Header.Set("User-Agent", "obs/1.0 (+ai-analysis)")
 
 	start := time.Now()
 	resp, err := c.http.Do(httpReq)
@@ -247,7 +247,7 @@ func (c *Client) Complete(ctx context.Context, system, user string, jsonMode boo
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Authorization", "Bearer "+c.cfg.APIKey)
 	httpReq.Header.Set("x-opencode-session", c.cfg.SessionID)
-	httpReq.Header.Set("User-Agent", "agentobs/1.0 (+ai-analysis)")
+	httpReq.Header.Set("User-Agent", "obs/1.0 (+ai-analysis)")
 
 	start := time.Now()
 	resp, err := c.http.Do(httpReq)

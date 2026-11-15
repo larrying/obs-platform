@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/agentobs/obs-platform/server/internal/store"
+	"github.com/obsplatform/obs/server/internal/store"
 )
 
 // Column maps for the two base tables.

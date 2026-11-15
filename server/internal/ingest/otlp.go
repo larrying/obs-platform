@@ -10,7 +10,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	semconv "go.opentelemetry.io/otel/semconv/v1.40.0"
 
-	"github.com/agentobs/obs-platform/server/internal/model"
+	"github.com/obsplatform/obs/server/internal/model"
 )
 
 // ---------------------------------------------------------------------------
@@ -36,8 +36,8 @@ type rawSpan struct {
 // buildSpan turns the neutral representation into the stored model.
 func buildSpan(sp rawSpan, res map[string]any, tenant, env string, now time.Time) *model.Span {
 	s := &model.Span{
-		Tenant:     str(res, "agentobs.tenant", tenant),
-		Env:        str(res, "deployment.environment", str(res, "agentobs.env", env)),
+		Tenant:     str(res, "obs.tenant", tenant),
+		Env:        str(res, "deployment.environment", str(res, "obs.env", env)),
 		TraceID:    sp.TraceID,
 		SpanID:     sp.SpanID,
 		ParentID:   sp.ParentID,
@@ -138,11 +138,11 @@ func applyGenAIAttrs(s *model.Span) {
 	s.OutputPreview = firstNonEmpty(
 		get(aGenAICompletion0Content, semconv.GenAIToolCallResultKey, aOutputValue, semconv.GenAIOutputMessagesKey, aLLMOutput),
 		get(aOutput))
-	s.CostUSD = parseFloat(get(aAgentObsCostUSD, aLLMCost))
+	s.CostUSD = parseFloat(get(aObsCostUSD, aLLMCost))
 	if get(semconv.GenAIUsageCacheReadInputTokensKey, aGenAIUsageCachedTokens, aCacheReadInputTokens) != "" {
 		s.CacheHit = true
 	}
-	switch strings.ToLower(get(aAgentObsSpanKind)) {
+	switch strings.ToLower(get(aObsSpanKind)) {
 	case "llm":
 		s.Kind = model.KindLLM
 	case "tool":
@@ -169,7 +169,7 @@ func applyGenAIAttrs(s *model.Span) {
 
 // Attribute names we accept on top of the official semantic conventions:
 // earlier drafts of the GenAI conventions and vendor dialects (OpenLLMetry,
-// Datadog/OpenAI, AgentObs' own extras).
+// Datadog/OpenAI, Obs' own extras).
 const (
 	aGenAISystemLegacy          = attribute.Key("gen_ai.system") // pre-1.37 name of gen_ai.provider.name
 	aLLMProvider                = attribute.Key("llm.provider")
@@ -203,11 +203,11 @@ const (
 	aOutputValue                = attribute.Key("output.value")
 	aInput                      = attribute.Key("input")
 	aOutput                     = attribute.Key("output")
-	aAgentObsCostUSD            = attribute.Key("agentobs.cost_usd")
+	aObsCostUSD            = attribute.Key("obs.cost_usd")
 	aLLMCost                    = attribute.Key("llm.cost")
 	aGenAIUsageCachedTokens     = attribute.Key("gen_ai.usage.cached_tokens")
 	aCacheReadInputTokens       = attribute.Key("cache_read.input_tokens")
-	aAgentObsSpanKind           = attribute.Key("agentobs.span_kind")
+	aObsSpanKind           = attribute.Key("obs.span_kind")
 )
 
 func inferKind(s *model.Span, get func(...string) string) model.SpanKind {
@@ -238,7 +238,7 @@ func inferKind(s *model.Span, get func(...string) string) model.SpanKind {
 	return model.KindOther
 }
 
-// ParseSpansJSON decodes the native AgentObs span format (also used by the
+// ParseSpansJSON decodes the native Obs span format (also used by the
 // synthetic generator and the CLI).
 func ParseSpansJSON(body []byte, tenant, env string, now time.Time) ([]*model.Span, error) {
 	var batch []*model.Span

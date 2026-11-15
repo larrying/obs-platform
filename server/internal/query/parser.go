@@ -20,7 +20,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/agentobs/obs-platform/server/internal/store"
+	"github.com/obsplatform/obs/server/internal/store"
 )
 
 // ---------------- lexer ----------------

@@ -38,7 +38,7 @@ func NewJudge(cfg JudgeConfig) *Judge {
 		cfg.Timeout = 25 * time.Second
 	}
 	if cfg.SessionID == "" {
-		cfg.SessionID = "agentobs-eval"
+		cfg.SessionID = "obs-eval"
 	}
 	return &Judge{cfg: cfg, client: &http.Client{Timeout: cfg.Timeout}}
 }

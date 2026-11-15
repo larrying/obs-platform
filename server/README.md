@@ -1,4 +1,4 @@
-# AgentObs · Agent 可观测平台
+# Obs Platform · Agent 可观测平台
 
 对标 **Datadog Agent Observability**（原 LLM Observability）与 **Dynatrace**，面向 AI Agent / LLM 应用
 的生产级可观测系统：**看清每一次 Agent 决策 —— 可追踪、可解释、可优化**。
@@ -14,7 +14,7 @@
 ## 1. 快速开始（本地验证，1 分钟）
 
 ```bash
-make build          # 产出 bin/agentobs 与 bin/sim（静态二进制，CGO_ENABLED=0）
+make build          # 产出 bin/obs 与 bin/sim（静态二进制，CGO_ENABLED=0）
 make demo           # 起服务(:8686) + OTLP/HTTP(:4318) + OTLP/gRPC(:4317) + 灌 3 小时演示流量
 # 打开 http://localhost:8686
 ```
@@ -22,15 +22,15 @@ make demo           # 起服务(:8686) + OTLP/HTTP(:4318) + OTLP/gRPC(:4317) + �
 用 ClickHouse 跑同一套（本地已起 CK 时）：
 
 ```bash
-AGENTOBS_STORAGE=clickhouse AGENTOBS_CH_ADDRS=127.0.0.1:8123 \
-AGENTOBS_CH_PASSWORD=agentobs ./bin/agentobs --addr=:8787 --otlp-addr=:4320
+OBS_STORAGE=clickhouse OBS_CH_ADDRS=127.0.0.1:8123 \
+OBS_CH_PASSWORD=obs ./bin/obs --addr=:8787 --otlp-addr=:4320
 ./scripts/e2e.sh http://localhost:8787     # 同一份 80 项断言
 ```
 
 或手动：
 
 ```bash
-./bin/agentobs --addr=:8686 --otlp-addr=:4318 &
+./bin/obs --addr=:8686 --otlp-addr=:4318 &
 ./bin/sim -url http://localhost:8686 -rate 10 -backfill 3h
 ```
 
@@ -82,7 +82,7 @@ python3 scripts/otel-conformance.py      # 独立一致性测试（12 项）
 - **概览**：图表**点击下钻**到对应时间窗、图例点击隐藏、**SLO 与错误预算**卡、数据新鲜度指示
 - 全局：骨架屏加载、面包屑、自动刷新、空状态引导
 
-## 4. 功能对照（Datadog / Dynatrace → AgentObs）
+## 4. 功能对照（Datadog / Dynatrace → Obs Platform）
 
 | 能力 | Datadog / Dynatrace | 本仓库 |
 |---|---|---|
@@ -114,17 +114,17 @@ python3 scripts/otel-conformance.py      # 独立一致性测试（12 项）
 
 ```
                 ┌──────────── 采集 ────────────┐
-Agent/SDK ──OTLP/HTTP──►  agentobs-ingest (无状态, HPA)
+Agent/SDK ──OTLP/HTTP──►  obs-ingest (无状态, HPA)
 curl/自研 ──JSON──────►        │
                                ├─ 校验/脱敏/成本/内容采样
-                               └─► Kafka(agentobs.spans, zstd)
+                               └─► Kafka(obs.spans, zstd)
                                          │
-                                 agentobs-writer (消费)
+                                 obs-writer (消费)
                                          │ 批量异步写
                                          ▼
               ClickHouse 集群 (ReplicatedMergeTree, 30d TTL → 对象存储)
                                          │
-                                 agentobs-query (无状态, HPA)
+                                 obs-query (无状态, HPA)
                                          │
                                     Web UI / REST / LDAP
 ```
@@ -134,7 +134,7 @@ curl/自研 ──JSON──────►        │
 目录：
 
 ```
-cmd/agentobs        服务入口（all/ingest/query/writer 四角色）
+cmd/obs        服务入口（all/ingest/query/writer 四角色）
 cmd/sim             合成流量 + 压测
 internal/api        HTTP 路由、中间件、RBAC、LDAP
 internal/ingest     分片队列、批处理、背压、spool、OTLP 解析、脱敏
@@ -160,8 +160,8 @@ clickhouse-client --queries-file internal/store/clickhouse/schema/cluster.sql
 cp config.example.yaml config.yaml   # 修改 storage=clickhouse, bus=kafka
 
 # 3) K8s
-helm upgrade --install agentobs deploy/helm/agentobs \
-  -f deploy/helm/agentobs/values.yaml \
+helm upgrade --install obs deploy/helm/obs \
+  -f deploy/helm/obs/values.yaml \
   --set kafka.brokers[0]=kafka-0:9092 \
   --set clickhouse.addrs[0]=clickhouse-0:8123
 ```
@@ -192,16 +192,16 @@ Helm 会分别创建 `ingest`（HPA，暴露 4318）、`query`（HPA，暴露 86
 ```bash
 # 本地验证：mock judge，不调用外部模型
 cat > .judge.env <<'EOF'
-AGENTOBS_JUDGE_MOCK=1
-AGENTOBS_EVAL_LOOKBACK_MIN=1440
+OBS_JUDGE_MOCK=1
+OBS_EVAL_LOOKBACK_MIN=1440
 EOF
 chmod 600 .judge.env
 
 # 接真实模型（任何 OpenAI 兼容端点）
 cat > .judge.env <<'EOF'
-AGENTOBS_JUDGE_BASE_URL=https://opencode.ai/zen/go/v1
-AGENTOBS_JUDGE_MODEL=deepseek-v4-flash
-AGENTOBS_JUDGE_API_KEY=sk-...
+OBS_JUDGE_BASE_URL=https://opencode.ai/zen/go/v1
+OBS_JUDGE_MODEL=deepseek-v4-flash
+OBS_JUDGE_API_KEY=sk-...
 EOF
 ```
 

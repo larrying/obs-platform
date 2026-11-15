@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agentobs/obs-platform/server/internal/ai"
-	"github.com/agentobs/obs-platform/server/internal/model"
-	"github.com/agentobs/obs-platform/server/internal/store"
+	"github.com/obsplatform/obs/server/internal/ai"
+	"github.com/obsplatform/obs/server/internal/model"
+	"github.com/obsplatform/obs/server/internal/store"
 )
 
 // aiToolResult is what a tool returns to the model: a compact JSON payload plus

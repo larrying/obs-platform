@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 # build ran at the same time.
 export GOMEMLIMIT="${GOMEMLIMIT:-900MiB}"
 export GOGC="${GOGC:-60}"
-BIN=./bin/agentobs
+BIN=./bin/obs
 ARGS="${ARGS:---addr=:8686 --otlp-addr=:4318}"
 mkdir -p data
 # Local-only env (AI keys etc.) — never committed.

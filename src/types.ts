@@ -1,11 +1,9 @@
 // 数据契约：所有页面只依赖这里的类型。
 // 真实后端接入时，改的是 data.ts 的实现，不是页面。
 
-// agentobs 迁入后它的数据以 'agentobs' 身份存在，和 SW/OTel 并列但独立打标，
-// 避免历史数据与未来 OTel 数据混淆（迁移方案见 docs/migration-from-agentobs.md）
-export type TraceSource = 'skywalking' | 'otel' | 'agentobs';
-// 数据来源分两类：remote = 联邦查询别人（prom/sw/doris/es），local = 我们自己的存储。
-// agentobs 迁入 = 第一个 local 源，所以接口现在就要能表达它。
+// 链路来源：外部 APM、外部 OTel、本平台自采（local）
+export type TraceSource = 'skywalking' | 'otel' | 'obs';
+// 数据来源分两类：remote = 联邦查询外部系统，local = 本平台自己的存储
 export type Origin = 'remote' | 'local';
 export type LogIndex = 'doris' | 'es';
 export type SpanKind = 'entry' | 'db' | 'cache' | 'mq' | 'rpc' | 'internal' | 'llm' | 'tool' | 'agent' | 'chain';

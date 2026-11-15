@@ -19,5 +19,5 @@ export default defineConfig({
     //   '/api/es':      { target: 'http://es.internal:9200', changeOrigin: true },
     // },
   },
-  build: { outDir: 'dist', sourcemap: true },
+  build: { outDir: 'server/web/ui', emptyOutDir: false, sourcemap: false },
 });

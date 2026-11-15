@@ -6,7 +6,7 @@
 
 ## 1. 支持的协议组合
 
-OTLP 规范定义 2 种传输 × 2 种编码，服务器 SHOULD 全支持。AgentObs 全部实现：
+OTLP 规范定义 2 种传输 × 2 种编码，服务器 SHOULD 全支持。Obs Platform 全部实现：
 
 | 传输 | 编码 | 端口 | 路径 / 方法 | 状态 |
 | --- | --- | --- | --- | --- |
@@ -25,16 +25,16 @@ OTLP 规范定义 2 种传输 × 2 种编码，服务器 SHOULD 全支持。Agen
 | `partial_success` | 被拒的 span 通过 `ExportTraceServiceResponse.partial_success` 回报，SDK 会打警告而不是静默丢弃 |
 | 背压 | HTTP `429 + Retry-After: 1`；gRPC `RESOURCE_EXHAUSTED(8)` + `grpc-retry-pushback-ms`，SDK 会退避重试 |
 | 认证 | `Authorization: Bearer <key>` 或 `X-API-Key`，可直接用 `OTEL_EXPORTER_OTLP_HEADERS` 传 |
-| 多租户 | `X-AgentObs-Tenant` / `X-AgentObs-Env` 头，或 resource 属性 `agentobs.tenant` / `deployment.environment` |
+| 多租户 | `X-Obs Platform-Tenant` / `X-Obs Platform-Env` 头，或 resource 属性 `obs.tenant` / `deployment.environment` |
 
 ## 2. 各语言最小片段（照抄即可）
 
-所有片段都假设 AgentObs 在 `agentobs.internal:4317`（gRPC）与 `:4318`（HTTP）。
+所有片段都假设 Obs Platform 在 `obs.internal:4317`（gRPC）与 `:4318`（HTTP）。
 
 ### Python
 
 ```bash
-export OTEL_EXPORTER_OTLP_ENDPOINT=http://agentobs.internal:4317   # 默认就是 grpc
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://obs.internal:4317   # 默认就是 grpc
 export OTEL_SERVICE_NAME=support-agent
 ```
 
@@ -52,7 +52,7 @@ trace.get_tracer_provider().add_span_processor(BatchSpanProcessor(OTLPSpanExport
 
 ```bash
 java -javaagent:opentelemetry-javaagent.jar \
-     -Dotel.exporter.otlp.endpoint=http://agentobs.internal:4317 \
+     -Dotel.exporter.otlp.endpoint=http://obs.internal:4317 \
      -Dotel.service.name=support-agent -jar app.jar
 ```
 
@@ -60,31 +60,31 @@ java -javaagent:opentelemetry-javaagent.jar \
 
 ```go
 exp, _ := otlptracehttp.New(ctx,
-    otlptracehttp.WithEndpoint("agentobs.internal:4318"),
+    otlptracehttp.WithEndpoint("obs.internal:4318"),
     otlptracehttp.WithInsecure(),
 )
 // 或者 grpc：
-//   otlptracegrpc.New(ctx, otlptracegrpc.WithEndpoint("agentobs.internal:4317"), otlptracegrpc.WithInsecure())
+//   otlptracegrpc.New(ctx, otlptracegrpc.WithEndpoint("obs.internal:4317"), otlptracegrpc.WithInsecure())
 ```
 
 ### Node / JavaScript
 
 ```bash
-export OTEL_EXPORTER_OTLP_ENDPOINT=http://agentobs.internal:4318
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://obs.internal:4318
 export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 ```
 
 ### .NET
 
 ```bash
-export OTEL_EXPORTER_OTLP_ENDPOINT=http://agentobs.internal:4317
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://obs.internal:4317
 export OTEL_EXPORTER_OTLP_PROTOCOL=grpc
 ```
 
 ### Ruby
 
 ```bash
-export OTEL_EXPORTER_OTLP_ENDPOINT=http://agentobs.internal:4318/v1/traces
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://obs.internal:4318/v1/traces
 export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
 ```
 
@@ -94,16 +94,16 @@ Collector 只要把 exporter 指过来即可，不用改任何 SDK：
 
 ```yaml
 exporters:
-  otlphttp/agentobs:
-    endpoint: http://agentobs-ingest:4318
+  otlphttp/obs:
+    endpoint: http://obs-ingest:4318
   # 或
-  otlp/agentobs:
-    endpoint: agentobs-ingest:4317
+  otlp/obs:
+    endpoint: obs-ingest:4317
     tls: { insecure: true }
 service:
   pipelines:
     traces:
-      exporters: [otlp/agentobs]
+      exporters: [otlp/obs]
 ```
 
 ## 3. 自证：怎么一条命令确认

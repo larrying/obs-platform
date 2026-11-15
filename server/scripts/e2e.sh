@@ -44,7 +44,7 @@ for p in "/healthz" "/readyz" "/metrics" "/api/v1/meta" \
          "/api/v1/slo?target=99&from=24h"; do
   check_status "$p"
 done
-for f in "/" "/style.css" "/js/app.js" "/js/api.js" "/js/ui.js" "/js/charts.js" "/js/views.js"; do
+for f in "/" "/index.html"; do
   check_status "$f"
 done
 
@@ -158,7 +158,7 @@ wait
 [ "$ERR" = "0" ] && ok "60 concurrent requests, 0 errors" || bad "$ERR/60 concurrent requests failed"
 
 echo "== 7. memory =="
-RSS=$(ps -o rss= -C agentobs 2>/dev/null | tr -d ' ' | sort -n | tail -1)
+RSS=$(ps -o rss= -C obs 2>/dev/null | tr -d ' ' | sort -n | tail -1)
 if [ -n "${RSS:-}" ]; then
   [ "$RSS" -lt 400000 ] && ok "resident memory $((RSS/1024))MB < 400MB" || bad "resident memory $((RSS/1024))MB >= 400MB"
 fi
@@ -212,7 +212,7 @@ elif command -v node >/dev/null 2>&1; then
   SMOKE_PORT=$((9850 + RANDOM % 300))
   SMOKE_PROF=$(mktemp -d)
   setsid nohup chromium-browser --headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage \
-    --user-data-dir="$SMOKE_PROF" --remote-debugging-port="$SMOKE_PORT" about:blank >/tmp/agentobs-smoke.log 2>&1 &
+    --user-data-dir="$SMOKE_PROF" --remote-debugging-port="$SMOKE_PORT" about:blank >/tmp/obs-smoke.log 2>&1 &
   sleep 4
   if CDP_PORT="$SMOKE_PORT" SITE="$BASE" timeout 600 node scripts/ui-smoke.mjs > /tmp/ui-smoke.$$ 2>&1; then
     ok "UI smoke: $(grep -c '^·' /tmp/ui-smoke.$$) routes render, no console errors, all controls clickable"

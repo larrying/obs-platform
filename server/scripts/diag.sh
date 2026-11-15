@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# AgentObs 部署自检：一条命令定位"页面打不开/报错"的原因。
+# Obs Platform 部署自检：一条命令定位"页面打不开/报错"的原因。
 #
 #   ./scripts/diag.sh            # 在部署目录（有 docker-compose.yml + .env）里运行
 #   PORT=18123 ./scripts/diag.sh # 自定义 HTTP 端口
@@ -18,7 +18,7 @@ CMP="docker compose"
 hr "1. 容器状态"
 $CMP ps 2>&1 | sed 's/^/  /'
 RUNNING=$($CMP ps --format '{{.Service}} {{.State}}' 2>/dev/null | awk '$2=="running"{print $1}' | tr '\n' ' ')
-for s in agentobs clickhouse; do
+for s in obs clickhouse; do
   case " $RUNNING " in
     *" $s "*) ok "$s 在运行" ;;
     *) bad "$s 没有运行" ;;
@@ -26,7 +26,7 @@ for s in agentobs clickhouse; do
 done
 
 hr "2. 最近日志（最后 15 行）"
-for s in agentobs clickhouse; do
+for s in obs clickhouse; do
   echo "  --- $s ---"
   $CMP logs --tail 15 "$s" 2>&1 | sed 's/^/  /'
 done
@@ -47,8 +47,8 @@ if [ "$STORE" = "clickhouse" ]; then
   [ -z "$CH" ] && CH=$(docker ps -q --filter "label=com.docker.compose.service=clickhouse" | head -1)
   if [ -n "$CH" ]; then
     PW=$(grep -E '^CH_PASSWORD=' .env 2>/dev/null | cut -d= -f2-)
-    docker exec "$CH" clickhouse-client --password "${PW:-agentobs}" --query "SELECT version()" 2>&1 | head -1 | sed 's/^/  CK 版本: /'
-    docker exec "$CH" clickhouse-client --password "${PW:-agentobs}" --query "SELECT count() FROM system.tables WHERE database='agentobs'" 2>&1 | head -1 | sed 's/^/  agentobs 表数量: /'
+    docker exec "$CH" clickhouse-client --password "${PW:-obs}" --query "SELECT version()" 2>&1 | head -1 | sed 's/^/  CK 版本: /'
+    docker exec "$CH" clickhouse-client --password "${PW:-obs}" --query "SELECT count() FROM system.tables WHERE database='obs'" 2>&1 | head -1 | sed 's/^/  obs 表数量: /'
   fi
 fi
 

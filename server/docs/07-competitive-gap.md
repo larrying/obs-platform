@@ -1,4 +1,4 @@
-# 三方对照：Dynatrace / Datadog / AgentObs
+# 三方对照：Dynatrace / Datadog / Obs Platform
 
 > 依据：Dynatrace 文档（Distributed Tracing powered by Grail、SLO app、Davis AI root cause、
 > Smartscape、fieldsets、filter segments）、Datadog 文档（Agent Observability、Trace Explorer
@@ -7,7 +7,7 @@
 
 ## 1. 数据模型与存储
 
-| 能力 | Dynatrace | Datadog | AgentObs |
+| 能力 | Dynatrace | Datadog | Obs Platform |
 |---|---|---|---|
 | 存储底座 | Grail（S3 级数据湖 + DQL 引擎） | 自研索引 + 多级保留 | SQLite / ClickHouse（rollup + TTL） |
 | 保留策略 | bucket + 保留期，按权限隔离 | 自定义 retention filter + 智能保留（15/30 天） | ✅ 30 天元数据 / 7 天内容 / 列级 TTL 🟡 |
@@ -17,7 +17,7 @@
 
 ## 2. 查询语言
 
-| 能力 | Dynatrace (DQL) | Datadog | AgentObs |
+| 能力 | Dynatrace (DQL) | Datadog | Obs Platform |
 |---|---|---|---|
 | 关键词 | `fetch spans \| filter ...` | `service:api "timeout"` | ✅ 子串 + 短语 |
 | AND / OR | ✅ `and` / `or` | ✅ `AND` / `OR` | 🟡 AND 隐式；**无 OR** |
@@ -31,7 +31,7 @@
 
 ## 3. 链路浏览与下钻
 
-| 能力 | Dynatrace | Datadog | AgentObs |
+| 能力 | Dynatrace | Datadog | Obs Platform |
 |---|---|---|---|
 | 瀑布图 | ✅ PurePath（含 code-level） | ✅ Flame graph + 折叠 | 🟡 自绘瀑布，**无折叠/缩放/搜索** |
 | Span 详情 | ✅ 多 tab，含 code / DB 语句 | ✅ Overview / Input-Output / Errors / Evaluations | ✅ 5 个 tab |
@@ -44,7 +44,7 @@
 
 ## 4. 智能诊断
 
-| 能力 | Dynatrace | Datadog | AgentObs |
+| 能力 | Dynatrace | Datadog | Obs Platform |
 |---|---|---|---|
 | 基线学习 | ✅ 自动基线（按实体/时段） | ✅ Watchdog 自动异常检测 | ❌ 固定阈值 |
 | 因果分析 | ✅ Davis：Smartscape 拓扑 + 变更关联 + 根因排序 | ✅ Insights：根因 + 影响 + 证据 + 建议 | 🟡 规则匹配，无拓扑、无变更关联 |
@@ -55,7 +55,7 @@
 
 ## 5. SLO / 告警 / 通知
 
-| 能力 | Dynatrace | Datadog | AgentObs |
+| 能力 | Dynatrace | Datadog | Obs Platform |
 |---|---|---|---|
 | SLI 定义 | ✅ DQL 或 metric-based | ✅ monitor-based SLO | 🟡 可用性 SLI（本次补） |
 | 错误预算 | ✅ | ✅ | 🟡 计算接口已加，页面待接 |
@@ -66,7 +66,7 @@
 
 ## 6. AI / 评估 / 实验（Datadog 强项）
 
-| 能力 | Dynatrace | Datadog | AgentObs |
+| 能力 | Dynatrace | Datadog | Obs Platform |
 |---|---|---|---|
 | 话题聚类 | ❌（可用 DQL + 外部模型） | ✅ UMAP+HDBSCAN + AI 命名 + 层级 + Outliers + 散点图 | 🟡 规则关键词分类，无层级/无散点图 |
 | 在线评估 | ❌ | ✅ 托管评估器 + 自定义 LLM-judge + 外部评估 + 用户反馈 | 🟡 评估器目录，**无执行器** |
@@ -77,7 +77,7 @@
 
 ## 7. 协作与平台
 
-| 能力 | Dynatrace | Datadog | AgentObs |
+| 能力 | Dynatrace | Datadog | Obs Platform |
 |---|---|---|---|
 | 服务目录 | ✅ Smartscape 实体 + owners | ✅ Service Catalog + scorecards | 🟡 资产目录（无 owner/依赖） |
 | 拓扑图 | ✅ Smartscape 实时依赖图 | ✅ Service Map | ❌ |
@@ -112,7 +112,7 @@
 
 ## 9. 界面交互：逐项对照（本次已改）
 
-| 交互 | Dynatrace | Datadog | AgentObs（改前 → 改后） |
+| 交互 | Dynatrace | Datadog | Obs Platform（改前 → 改后） |
 |---|---|---|---|
 | 全局跳转 | 搜索栏 | ⌘K 全局搜索 | ❌ → ✅ 命令面板（⌘K） |
 | 面包屑 | ✅ | ✅ | ❌ → ✅ |

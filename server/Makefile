@@ -7,7 +7,7 @@ BIN := bin
 .PHONY: help build build-all run demo seed test bench e2e vet clean vendor docker helm-lint offline fmt
 
 help:
-	@echo "make build     编译单二进制（agentobs）"
+	@echo "make build     编译单二进制（obs）"
 	@echo "make run       本地起服务（SQLite + 内存总线，端口 8686/4318）"
 	@echo "make demo      起服务并灌 3 小时演示流量"
 	@echo "make seed      仅灌数据"
@@ -19,7 +19,7 @@ help:
 	@echo "make helm-lint 校验 Helm chart"
 
 build:
-	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(BIN)/agentobs ./cmd/agentobs
+	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(BIN)/obs ./cmd/obs
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(BIN)/sim ./cmd/sim
 
 build-all:
@@ -54,14 +54,14 @@ vendor:
 	$(GO) mod vendor
 
 offline:
-	CGO_ENABLED=0 $(GO) build -mod=vendor -trimpath -ldflags "$(LDFLAGS)" -o $(BIN)/agentobs ./cmd/agentobs
+	CGO_ENABLED=0 $(GO) build -mod=vendor -trimpath -ldflags "$(LDFLAGS)" -o $(BIN)/obs ./cmd/obs
 	CGO_ENABLED=0 $(GO) build -mod=vendor -trimpath -ldflags "$(LDFLAGS)" -o $(BIN)/sim ./cmd/sim
 
 docker:
-	docker build --build-arg VERSION=$(VERSION) -t agentobs:$(VERSION) -t agentobs:latest .
+	docker build --build-arg VERSION=$(VERSION) -t obs:$(VERSION) -t obs:latest .
 
 helm-lint:
-	helm lint deploy/helm/agentobs
+	helm lint deploy/helm/obs
 
 clean:
 	rm -rf $(BIN) data

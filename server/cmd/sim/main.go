@@ -1,4 +1,4 @@
-// Command sim generates realistic agent traffic against a running AgentObs.
+// Command sim generates realistic agent traffic against a running Obs.
 //
 //	sim -url http://localhost:8686 -rate 50 -duration 60s
 //
@@ -24,7 +24,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/agentobs/obs-platform/server/internal/model"
+	"github.com/obsplatform/obs/server/internal/model"
 )
 
 type genConfig struct {
@@ -79,7 +79,7 @@ var models = []struct {
 }
 
 func main() {
-	url := flag.String("url", "http://localhost:8686", "AgentObs base URL")
+	url := flag.String("url", "http://localhost:8686", "Obs base URL")
 	rate := flag.Int("rate", 30, "traces per second")
 	dur := flag.Duration("duration", 30*time.Second, "how long to generate")
 	backfill := flag.Duration("backfill", 2*time.Hour, "spread generated traces over this window")

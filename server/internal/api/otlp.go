@@ -19,8 +19,8 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
-	"github.com/agentobs/obs-platform/server/internal/ingest"
-	"github.com/agentobs/obs-platform/server/internal/model"
+	"github.com/obsplatform/obs/server/internal/ingest"
+	"github.com/obsplatform/obs/server/internal/model"
 )
 
 // ---------------------------------------------------------------------------
@@ -120,8 +120,8 @@ func (s *Server) handleOTLPHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tenant := firstNonEmptyStr(r.Header.Get("X-AgentObs-Tenant"), "default")
-	env := firstNonEmptyStr(r.Header.Get("X-AgentObs-Env"), "prod")
+	tenant := firstNonEmptyStr(r.Header.Get("X-Obs-Tenant"), "default")
+	env := firstNonEmptyStr(r.Header.Get("X-Obs-Env"), "prod")
 
 	var spans []*model.Span
 	if enc == "protobuf" {
@@ -143,8 +143,8 @@ func (s *Server) handleOTLPHTTP(w http.ResponseWriter, r *http.Request) {
 
 // recordOTLPResult writes the OTLP-level response for an HTTP request.
 func (s *Server) recordOTLPResult(w http.ResponseWriter, res ingest.EnqueueResult, enc string) {
-	w.Header().Set("X-AgentObs-Accepted", strconv.Itoa(res.Accepted+res.Spooled))
-	w.Header().Set("X-AgentObs-Rejected", strconv.Itoa(res.Rejected+res.RateLimited+res.Dropped))
+	w.Header().Set("X-Obs-Accepted", strconv.Itoa(res.Accepted+res.Spooled))
+	w.Header().Set("X-Obs-Rejected", strconv.Itoa(res.Rejected+res.RateLimited+res.Dropped))
 
 	// Backpressure must be visible to the SDK: 429 is retryable, a 200 is not.
 	if res.Retryable() {
@@ -281,7 +281,7 @@ func (s *Server) selftestHTTP(name, addr string, protobuf bool) selftestResult {
 	ok := resp.StatusCode == http.StatusOK
 	res.OK = ok
 	res.Detail = fmt.Sprintf("HTTP %d · accepted=%s · body=%s", resp.StatusCode,
-		resp.Header.Get("X-AgentObs-Accepted"), truncateStr(string(rb), 120))
+		resp.Header.Get("X-Obs-Accepted"), truncateStr(string(rb), 120))
 	return res
 }
 

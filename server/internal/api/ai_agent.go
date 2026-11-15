@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agentobs/obs-platform/server/internal/ai"
-	"github.com/agentobs/obs-platform/server/internal/store"
+	"github.com/obsplatform/obs/server/internal/ai"
+	"github.com/obsplatform/obs/server/internal/store"
 )
 
 // aiStep is one tool invocation in an investigation (rendered as a timeline).

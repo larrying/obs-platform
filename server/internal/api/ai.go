@@ -11,16 +11,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agentobs/obs-platform/server/internal/ai"
-	"github.com/agentobs/obs-platform/server/internal/model"
-	"github.com/agentobs/obs-platform/server/internal/store"
+	"github.com/obsplatform/obs/server/internal/ai"
+	"github.com/obsplatform/obs/server/internal/model"
+	"github.com/obsplatform/obs/server/internal/store"
 )
 
 // ---------------------------------------------------------------------------
 // AI troubleshooting assistant (P0: explain a problem / alert / trace)
 // ---------------------------------------------------------------------------
 
-const aiSystemPrompt = `你是 AgentObs 的排障分析师，面向 LLM/Agent 可观测平台的值班工程师。
+const aiSystemPrompt = `你是 Obs 的排障分析师，面向 LLM/Agent 可观测平台的值班工程师。
 
 你会收到一份 JSON「上下文包」，里面是后端已经算好的事实：症状指标、影响实体（份额 = 该实体出现在多少条失败链路中）、错误族、异常聚类（含失败 span 属性/堆栈）、慢 span 热点、服务依赖、相关告警/问题，以及若干采样链路。
 
@@ -99,7 +99,7 @@ func (s *Server) handleAIMeta(w http.ResponseWriter, r *http.Request) {
 // (citations must exist) and persists the investigation.
 func (s *Server) handleAIExplain(w http.ResponseWriter, r *http.Request) {
 	if s.ai == nil || !s.cfg.AI.Enabled {
-		writeErr(w, 503, "AI analysis is not configured (set ai.enabled and AGENTOBS_AI_KEY)")
+		writeErr(w, 503, "AI analysis is not configured (set ai.enabled and OBS_AI_KEY)")
 		return
 	}
 	var body struct {

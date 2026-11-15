@@ -5,8 +5,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/agentobs/obs-platform/server/internal/model"
-	"github.com/agentobs/obs-platform/server/internal/store"
+	"github.com/obsplatform/obs/server/internal/model"
+	"github.com/obsplatform/obs/server/internal/store"
 )
 
 func (s *Server) handlePipeline(w http.ResponseWriter, r *http.Request) {
@@ -155,7 +155,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.SetCookie(w, &http.Cookie{
-		Name: "agentobs_session", Value: s.signSession(body.User, role),
+		Name: "obs_session", Value: s.signSession(body.User, role),
 		Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode,
 		Expires: time.Now().Add(12 * time.Hour),
 	})
@@ -163,7 +163,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
-	http.SetCookie(w, &http.Cookie{Name: "agentobs_session", Value: "", Path: "/", MaxAge: -1})
+	http.SetCookie(w, &http.Cookie{Name: "obs_session", Value: "", Path: "/", MaxAge: -1})
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 

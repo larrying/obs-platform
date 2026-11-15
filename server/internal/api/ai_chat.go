@@ -10,13 +10,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agentobs/obs-platform/server/internal/ai"
-	"github.com/agentobs/obs-platform/server/internal/store"
+	"github.com/obsplatform/obs/server/internal/ai"
+	"github.com/obsplatform/obs/server/internal/store"
 )
 
 // aiChatSystemPrompt drives the persistent assistant: conversational, but it
 // must answer from the context pack and cite refs (same rule as investigations).
-const aiChatSystemPrompt = `你是 AgentObs 的可观测助手，嵌在值班工程师当前页面的右侧面板里。
+const aiChatSystemPrompt = `你是 Obs 的可观测助手，嵌在值班工程师当前页面的右侧面板里。
 
 你会收到：
 1) 当前页面的上下文（路由、筛选、时间窗，可能还有具体问题/告警/链路）；
@@ -341,9 +341,9 @@ func parseChatAnswer(content string, pack *aiPack) (*aiChatAnswer, error) {
 func chatErrorHint(err error, finishReason string, maxTok int) string {
 	switch {
 	case errors.Is(err, errEmptyAnswer):
-		return fmt.Sprintf("模型没有返回内容（finish_reason=%q）。常见原因：输出被 max_tokens(%d) 用尽，或该模型只输出推理过程不输出正文。把 AGENTOBS_AI_MAX_TOKENS 调到 2048 以上，或换一个支持 JSON 输出的模型。", finishReason, maxTok)
+		return fmt.Sprintf("模型没有返回内容（finish_reason=%q）。常见原因：输出被 max_tokens(%d) 用尽，或该模型只输出推理过程不输出正文。把 OBS_AI_MAX_TOKENS 调到 2048 以上，或换一个支持 JSON 输出的模型。", finishReason, maxTok)
 	case errors.Is(err, errTruncatedAnswer) || strings.Contains(err.Error(), "unexpected end of JSON input"):
-		return fmt.Sprintf("模型输出被截断，JSON 没写完（finish_reason=%q，max_tokens=%d）。把 AGENTOBS_AI_MAX_TOKENS 调大，或让它少说一点。", finishReason, maxTok)
+		return fmt.Sprintf("模型输出被截断，JSON 没写完（finish_reason=%q，max_tokens=%d）。把 OBS_AI_MAX_TOKENS 调大，或让它少说一点。", finishReason, maxTok)
 	default:
 		return "回答格式不正确: " + err.Error()
 	}

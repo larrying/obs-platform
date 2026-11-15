@@ -11,13 +11,13 @@ BACKFILL="${BACKFILL:-3h}"
 echo "▸ building"
 make build >/dev/null
 
-if [ ! -f bin/agentobs ]; then echo "build failed"; exit 1; fi
+if [ ! -f bin/obs ]; then echo "build failed"; exit 1; fi
 
 mkdir -p data
 if "$(command -v curl)" -sf "http://localhost:${PORT}/healthz" >/dev/null 2>&1; then
   echo "▸ server already running on :${PORT}"
 else
-  echo "▸ starting agentobs (sqlite, memory bus)"
+  echo "▸ starting obs (sqlite, memory bus)"
   ARGS="--addr=:${PORT} --otlp-addr=:${OTLP}" \
   GOMEMLIMIT="${GOMEMLIMIT:-1200MiB}" GOGC="${GOGC:-60}" \
     setsid nohup ./scripts/serve.sh >data/supervisor.out 2>&1 &

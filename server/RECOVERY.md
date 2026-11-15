@@ -6,8 +6,8 @@
 
 删除发生时服务进程（PID 2783771）仍在运行，还持有二进制、SQLite 文件和 WAL 的句柄：
 
-1. `/proc/<pid>/exe` → 取回 `bin/agentobs`
-2. `/proc/<pid>/fd/11 + fd/18` → 取回 `agentobs.db` + WAL，`wal_checkpoint(TRUNCATE)` 合并
+1. `/proc/<pid>/exe` → 取回 `bin/obs`
+2. `/proc/<pid>/fd/11 + fd/18` → 取回 `obs.db` + WAL，`wal_checkpoint(TRUNCATE)` 合并
 3. `/proc/<pid>/fd/13/14` → 取回控制面库（Prompt / 数据集 / 实验）
 4. 二进制内嵌的 `web/static/**` 通过 HTTP 导出 → **前端源码 100% 完整**
 5. 后端 Go 源码：从 pi 会话记录（49MB JSONL）**按时间顺序回放**所有 `write` / `cat >` / Python 改写脚本，重建源码树，再用编译器逐项修复残留差异

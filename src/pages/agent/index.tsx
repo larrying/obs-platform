@@ -1,4 +1,4 @@
-// Agent 域（agentobs 迁入）：真实数据，来自 obs-platform 自己的后端 /api/v1
+// Agent 域：数据来自本平台自己的后端 /api/v1（OTLP 接入 + 本地存储）
 import { useEffect, useMemo, useState } from 'react';
 import { agentApi, type ATrace, type ATraceDetail, type AOverview, type AProblem, type ASession } from '../../data/agentApi';
 import {
@@ -44,7 +44,7 @@ export default function AgentPage() {
     spanId: s.span_id, parentSpanId: s.parent_span_id, name: s.tool_name ? `${s.name} · ${s.tool_name}` : s.name,
     service: s.service, kind: (['llm', 'tool', 'agent', 'chain', 'db', 'cache', 'mq', 'rpc', 'entry'].includes(s.kind) ? s.kind : 'internal') as Span['kind'],
     start: s.start_ms, duration: s.duration_ms, status: s.status === 'error' ? 'error' : 'ok',
-    source: 'agentobs', attrs: { model: s.model ?? '', tool: s.tool_name ?? '', tokens: `${s.input_tokens ?? 0}/${s.output_tokens ?? 0}`, cost: s.cost_usd ?? 0 },
+    source: 'obs', attrs: { model: s.model ?? '', tool: s.tool_name ?? '', tokens: `${s.input_tokens ?? 0}/${s.output_tokens ?? 0}`, cost: s.cost_usd ?? 0 },
   })), [detail]);
 
   const o = ov.data?.overview;

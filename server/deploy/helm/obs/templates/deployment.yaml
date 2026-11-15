@@ -1,11 +1,11 @@
-{{- range $c := (include "agentobs.components" . | fromYamlArray) }}
+{{- range $c := (include "obs.components" . | fromYamlArray) }}
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "agentobs.fullname" $ }}-{{ $c.name }}
+  name: {{ include "obs.fullname" $ }}-{{ $c.name }}
   labels:
-    {{- include "agentobs.labels" $ | nindent 4 }}
+    {{- include "obs.labels" $ | nindent 4 }}
     app.kubernetes.io/component: {{ $c.name }}
 spec:
   {{- if not $c.cfg.autoscaling.enabled }}
@@ -14,7 +14,7 @@ spec:
   revisionHistoryLimit: 5
   selector:
     matchLabels:
-      app.kubernetes.io/name: {{ include "agentobs.name" $ }}
+      app.kubernetes.io/name: {{ include "obs.name" $ }}
       app.kubernetes.io/instance: {{ $.Release.Name }}
       app.kubernetes.io/component: {{ $c.name }}
   template:
@@ -25,20 +25,20 @@ spec:
         {{- toYaml . | nindent 8 }}
         {{- end }}
       labels:
-        app.kubernetes.io/name: {{ include "agentobs.name" $ }}
+        app.kubernetes.io/name: {{ include "obs.name" $ }}
         app.kubernetes.io/instance: {{ $.Release.Name }}
         app.kubernetes.io/component: {{ $c.name }}
     spec:
-      serviceAccountName: {{ include "agentobs.serviceAccountName" $ }}
+      serviceAccountName: {{ include "obs.serviceAccountName" $ }}
       {{- with $.Values.imagePullSecrets }}
       imagePullSecrets: {{- toYaml . | nindent 8 }}
       {{- end }}
       securityContext: {{- toYaml $.Values.podSecurityContext | nindent 8 }}
       containers:
-        - name: agentobs
-          image: {{ include "agentobs.image" $ }}
+        - name: obs
+          image: {{ include "obs.image" $ }}
           imagePullPolicy: {{ $.Values.image.pullPolicy }}
-          args: ["--config", "/etc/agentobs/config.yaml"]
+          args: ["--config", "/etc/obs/config.yaml"]
           ports:
             {{- if eq $c.name "ingest" }}
             - { name: otlp, containerPort: {{ $c.port }} }
@@ -48,11 +48,11 @@ spec:
             - { name: http, containerPort: {{ $c.port }} }
             {{- end }}
           env:
-            - name: AGENTOBS_SESSION_SECRET
+            - name: OBS_SESSION_SECRET
               valueFrom: { secretKeyRef: { name: {{ $.Values.auth.existingSecret }}, key: session_secret } }
-            - name: AGENTOBS_LDAP_BIND_PASSWORD
+            - name: OBS_LDAP_BIND_PASSWORD
               valueFrom: { secretKeyRef: { name: {{ $.Values.auth.existingSecret }}, key: ldap_bind_password } }
-            - name: AGENTOBS_CH_PASSWORD
+            - name: OBS_CH_PASSWORD
               valueFrom: { secretKeyRef: { name: {{ $.Values.clickhouse.existingSecret }}, key: password } }
             - name: GOMEMLIMIT
               value: {{ $c.cfg.resources.limits.memory | quote }}
@@ -69,12 +69,12 @@ spec:
             initialDelaySeconds: 5
             periodSeconds: 10
           volumeMounts:
-            - { name: config, mountPath: /etc/agentobs }
-            - { name: spool, mountPath: /var/spool/agentobs }
+            - { name: config, mountPath: /etc/obs }
+            - { name: spool, mountPath: /var/spool/obs }
             - { name: tmp, mountPath: /tmp }
       volumes:
         - name: config
-          configMap: { name: {{ include "agentobs.fullname" $ }}-{{ $c.name }} }
+          configMap: { name: {{ include "obs.fullname" $ }}-{{ $c.name }} }
         - name: spool
           emptyDir:
             sizeLimit: {{ $.Values.pipeline.spoolSizeLimit }}

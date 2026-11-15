@@ -20,9 +20,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/agentobs/obs-platform/server/internal/config"
-	"github.com/agentobs/obs-platform/server/internal/model"
-	"github.com/agentobs/obs-platform/server/internal/store"
+	"github.com/obsplatform/obs/server/internal/config"
+	"github.com/obsplatform/obs/server/internal/model"
+	"github.com/obsplatform/obs/server/internal/store"
 )
 
 type DB struct {
@@ -47,7 +47,7 @@ func Open(cfg config.StorageConfig) (*DB, error) {
 			Transport: &http.Transport{MaxIdleConnsPerHost: 16, DisableKeepAlives: false}},
 	}
 	if d.db == "" {
-		d.db = "agentobs"
+		d.db = "obs"
 	}
 	if d.user == "" {
 		d.user = "default"

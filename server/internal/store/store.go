@@ -9,7 +9,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/agentobs/obs-platform/server/internal/model"
+	"github.com/obsplatform/obs/server/internal/model"
 )
 
 var ErrNotFound = errors.New("not found")

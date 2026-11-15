@@ -5,7 +5,7 @@
 # 只拿到镜像、没有源码的机器不要用这个文件：docker-compose.yml 里没有 build 段，
 # 直接用 `docker compose up -d` 即可。
 services:
-  agentobs:
+  obs:
     build:
       context: ../..
       dockerfile: Dockerfile

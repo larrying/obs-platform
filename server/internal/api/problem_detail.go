@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agentobs/obs-platform/server/internal/model"
-	"github.com/agentobs/obs-platform/server/internal/store"
+	"github.com/obsplatform/obs/server/internal/model"
+	"github.com/obsplatform/obs/server/internal/store"
 )
 
 // ProblemContext is what the UI needs to drill from a problem into evidence:
@@ -68,7 +68,7 @@ func (s *Server) problemContext(ctx context.Context, p *store.Problem) ProblemCo
 }
 
 func (s *Server) problemContextUncached(ctx context.Context, p *store.Problem) ProblemContext {
-	dbg := os.Getenv("AGENTOBS_DEBUG_TIMING") == "1"
+	dbg := os.Getenv("OBS_DEBUG_TIMING") == "1"
 	t0 := time.Now()
 	mark := func(name string) {
 		if dbg {

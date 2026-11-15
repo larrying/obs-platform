@@ -1,5 +1,5 @@
-# AgentObs 配置示例
-# 本地验证：直接 `./bin/agentobs`（默认值即 standalone，无需本文件）
+# Obs Platform 配置示例
+# 本地验证：直接 `./bin/obs`（默认值即 standalone，无需本文件）
 # 生产：按角色拆分配置，由 Helm values 渲染成三个 ConfigMap。
 
 role: all                     # all | ingest | query | writer
@@ -33,18 +33,18 @@ ingest:
     claude-3-5-sonnet: [3, 15]
 
 storage:
-  driver: sqlite               # compose 的 CH override 会用 AGENTOBS_STORAGE 覆盖它
+  driver: sqlite               # compose 的 CH override 会用 OBS_STORAGE 覆盖它
   sqlite:
-    path: "./data/agentobs.db"
+    path: "./data/obs.db"
     busy_timeout: 10s
     read_conns: 4              # 每个 reader 各自持有一份页缓存
     cache_kib: 65536           # 64MB：writer 64MB + 4 readers × 8MB ≈ 96MB 总占用
   clickhouse:
     addrs: []                  # ["clickhouse-0:8123","clickhouse-1:8123"]
-    database: agentobs
+    database: obs
     username: default
     password: ""
-    cluster: agentobs_cluster
+    cluster: obs_cluster
     async_insert: true
     max_open_conns: 16
 
@@ -52,8 +52,8 @@ bus:
   driver: memory               # ⚠️ kafka 未实现：填 kafka 会在启动时报错
   kafka:
     brokers: []                # ["kafka-0:9092","kafka-1:9092","kafka-2:9092"]
-    topic: agentobs.spans
-    group: agentobs-writer
+    topic: obs.spans
+    group: obs-writer
     batch_size: 5000
     linger: 100ms
     compression: zstd
@@ -64,7 +64,7 @@ auth:
   session_secret: ""           # 生产必须注入（32+ 随机字节）
   ldap:
     url: "ldap://ldap.corp.local:389"
-    bind_dn: "cn=svc-agentobs,ou=services,dc=corp,dc=local"
+    bind_dn: "cn=svc-obs,ou=services,dc=corp,dc=local"
     bind_password: ""          # 从 Secret 注入
     base_dn: "ou=people,dc=corp,dc=local"
     user_filter: "(uid=%s)"
@@ -81,9 +81,9 @@ retention:
   archive: true
   object_store:
     endpoint: "https://oss-cn-hangzhou.aliyuncs.com"
-    bucket: "corp-agentobs-archive"
+    bucket: "corp-obs-archive"
     region: "cn-hangzhou"
-    prefix: "agentobs/content/"
+    prefix: "obs/content/"
 
 eval:
   enabled: true
@@ -95,8 +95,8 @@ eval:
   judge:
     base_url: ""           # 任何 OpenAI 兼容端点，如 https://opencode.ai/zen/go/v1
     model: ""              # 如 deepseek-v4-flash
-    api_key: ""            # 建议用环境变量 AGENTOBS_JUDGE_API_KEY / .judge.env
-    session_id: "agentobs-eval"   # OpenCode Go 需要 x-opencode-session
+    api_key: ""            # 建议用环境变量 OBS_JUDGE_API_KEY / .judge.env
+    session_id: "obs-eval"   # OpenCode Go 需要 x-opencode-session
     timeout: 25s
     mock: false            # true = 不调用外部模型（本地验证）
 
@@ -105,14 +105,14 @@ sampling:
   always_keep_errors: true
   slow_threshold_ms: 5000
 
-# Copilot（AI 分析）。也可以用环境变量覆盖：AGENTOBS_AI_ENABLED / _BASE_URL /
+# Copilot（AI 分析）。也可以用环境变量覆盖：OBS_AI_ENABLED / _BASE_URL /
 # _MODEL / _KEY / _POLICY / _SESSION。不启用时「问 Copilot」会返回
 # "AI is not configured"，其余功能不受影响。
 ai:
   enabled: false
   base_url: ""                 # 任何 OpenAI 兼容端点根路径，如 http://llm-gateway:8000/v1
   model: ""                    # 如 qwen2.5-72b-instruct / deepseek-v4.1-flash
-  api_key: ""                  # 建议用 AGENTOBS_AI_KEY 注入
+  api_key: ""                  # 建议用 OBS_AI_KEY 注入
   data_policy: L2              # L0 指标名 / L1 聚合数值 / L2 脱敏样例
   timeout: 120s
   max_output_tokens: 1600           # 含 JSON 包装与推理开销；900 容易把 JSON 截断

@@ -12,7 +12,7 @@
 
 ## Pass 1 · 对照 Datadog Agent Observability（产品完整度）
 
-| 能力 | Datadog | AgentObs | 判定 | 证据/说明 |
+| 能力 | Datadog | Obs Platform | 判定 | 证据/说明 |
 |---|---|---|---|---|
 | Trace 列表（prompt-response 对） | ✅ | ✅ | 对齐 | `/api/v1/traces`，3h 30ms |
 | 查询语法 `AND/OR/()/-/*/@attr` | ✅ | 🟡 | 差 `@attr` | 自研解析器支持 OR/括号/通配/否定/数值；任意 span 属性过滤未做 |
@@ -43,7 +43,7 @@
 
 ## Pass 2 · 对照 Dynatrace（诊断与平台深度）
 
-| 能力 | Dynatrace | AgentObs | 判定 | 说明 |
+| 能力 | Dynatrace | Obs Platform | 判定 | 说明 |
 |---|---|---|---|---|
 | PurePath 瀑布 | ✅ | ✅ | 对齐 | self-time 并集算法、关键路径、瓶颈标记 |
 | Problems（严重度/影响/根因/证据/建议） | ✅ | ✅ | 形态对齐 | 规则产出，字段结构一致 |

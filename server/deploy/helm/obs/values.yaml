@@ -1,9 +1,9 @@
-# AgentObs Helm values — production shape.
+# Obs Platform Helm values — production shape.
 # Three deployments from one image: ingest (stateless), query (stateless),
 # writer (Kafka consumer -> ClickHouse).
 
 image:
-  repository: registry.corp.local/agentobs
+  repository: registry.corp.local/obs
   tag: "0.1.0"
   pullPolicy: IfNotPresent
 
@@ -66,7 +66,7 @@ query:
   ingress:
     enabled: true
     className: nginx
-    host: agentobs.corp.local
+    host: obs.corp.local
     tls: true
     annotations:
       nginx.ingress.kubernetes.io/proxy-body-size: "16m"
@@ -88,27 +88,27 @@ clickhouse:
   addrs:
     - clickhouse-0:8123
     - clickhouse-1:8123
-  database: agentobs
+  database: obs
   username: default
-  cluster: agentobs_cluster
+  cluster: obs_cluster
   asyncInsert: true
-  existingSecret: agentobs-clickhouse   # key: password
+  existingSecret: obs-clickhouse   # key: password
 
 kafka:
   brokers:
     - kafka-0:9092
     - kafka-1:9092
     - kafka-2:9092
-  topic: agentobs.spans
-  group: agentobs-writer
+  topic: obs.spans
+  group: obs-writer
   compression: zstd
 
 auth:
   mode: ldap
-  existingSecret: agentobs-auth         # keys: session_secret, ldap_bind_password, bootstrap_admin_token
+  existingSecret: obs-auth         # keys: session_secret, ldap_bind_password, bootstrap_admin_token
   ldap:
     url: "ldap://ldap.corp.local:389"
-    bindDN: "cn=svc-agentobs,ou=services,dc=corp,dc=local"
+    bindDN: "cn=svc-obs,ou=services,dc=corp,dc=local"
     baseDN: "ou=people,dc=corp,dc=local"
     userFilter: "(uid=%s)"
     startTLS: true
@@ -123,8 +123,8 @@ retention:
   archive: true
   objectStore:
     endpoint: "https://oss-cn-hangzhou.aliyuncs.com"
-    bucket: "corp-agentobs-archive"
-    prefix: "agentobs/content/"
+    bucket: "corp-obs-archive"
+    prefix: "obs/content/"
 
 sampling:
   contentPercent: 5      # keep content for 5% of successful traces

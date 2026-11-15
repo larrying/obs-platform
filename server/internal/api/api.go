@@ -21,16 +21,16 @@ import (
 	"time"
 	_ "time/tzdata"
 
-	"github.com/agentobs/obs-platform/server/internal/ai"
-	"github.com/agentobs/obs-platform/server/internal/alert"
-	"github.com/agentobs/obs-platform/server/internal/config"
-	"github.com/agentobs/obs-platform/server/internal/control"
-	"github.com/agentobs/obs-platform/server/internal/cost"
-	"github.com/agentobs/obs-platform/server/internal/eval"
-	"github.com/agentobs/obs-platform/server/internal/ingest"
-	"github.com/agentobs/obs-platform/server/internal/query"
-	"github.com/agentobs/obs-platform/server/internal/store"
-	webassets "github.com/agentobs/obs-platform/server/web"
+	"github.com/obsplatform/obs/server/internal/ai"
+	"github.com/obsplatform/obs/server/internal/alert"
+	"github.com/obsplatform/obs/server/internal/config"
+	"github.com/obsplatform/obs/server/internal/control"
+	"github.com/obsplatform/obs/server/internal/cost"
+	"github.com/obsplatform/obs/server/internal/eval"
+	"github.com/obsplatform/obs/server/internal/ingest"
+	"github.com/obsplatform/obs/server/internal/query"
+	"github.com/obsplatform/obs/server/internal/store"
+	webassets "github.com/obsplatform/obs/server/web"
 )
 
 // Server wires config, storage, the ingest pipeline and the HTTP mux.
@@ -105,7 +105,7 @@ func New(cfg *config.Config, st store.Store, pipe *ingest.Pipeline, costs *cost.
 	// store so it works with both SQLite and ClickHouse.
 	ctlPath := cfg.Storage.SQLite.Path
 	if ctlPath == "" {
-		ctlPath = "data/agentobs.db"
+		ctlPath = "data/obs.db"
 	}
 	if ctl, err := control.Open(ctlPath + ".control"); err == nil {
 		s.ctl = ctl
@@ -204,7 +204,7 @@ func (s *Server) auth(next http.Handler) http.Handler {
 		case "apikey":
 			if key := extractKey(r); key != "" && (key == s.cfg.Auth.BootstrapAdminToken || s.validKey(key)) {
 				p = principal{User: "api", Role: "admin"}
-			} else if c, err := r.Cookie("agentobs_session"); err == nil && c.Value != "" {
+			} else if c, err := r.Cookie("obs_session"); err == nil && c.Value != "" {
 				u, role, err := s.verifySession(c.Value)
 				if err != nil {
 					http.Error(w, "invalid session", http.StatusUnauthorized)
@@ -212,12 +212,12 @@ func (s *Server) auth(next http.Handler) http.Handler {
 				}
 				p = principal{User: u, Role: role}
 			} else {
-				w.Header().Set("WWW-Authenticate", `Basic realm="agentobs"`)
+				w.Header().Set("WWW-Authenticate", `Basic realm="obs"`)
 				http.Error(w, "authentication required", http.StatusUnauthorized)
 				return
 			}
 		case "ldap":
-			if c, err := r.Cookie("agentobs_session"); err == nil && c.Value != "" {
+			if c, err := r.Cookie("obs_session"); err == nil && c.Value != "" {
 				u, role, err := s.verifySession(c.Value)
 				if err != nil {
 					http.Error(w, "invalid session", http.StatusUnauthorized)
@@ -227,7 +227,7 @@ func (s *Server) auth(next http.Handler) http.Handler {
 			} else {
 				u, pw, ok := r.BasicAuth()
 				if !ok {
-					w.Header().Set("WWW-Authenticate", `Basic realm="agentobs"`)
+					w.Header().Set("WWW-Authenticate", `Basic realm="obs"`)
 					http.Error(w, "authentication required", http.StatusUnauthorized)
 					return
 				}
@@ -505,7 +505,7 @@ func (s *Server) mountUI() {
 	if s.cfg.HTTP.StaticDir != "" {
 		root = os.DirFS(s.cfg.HTTP.StaticDir)
 	} else {
-		sub, err := fs.Sub(webassets.FS, "static")
+		sub, err := fs.Sub(webassets.FS, "ui")
 		if err != nil {
 			log.Printf("embedded UI unavailable: %v", err)
 			return

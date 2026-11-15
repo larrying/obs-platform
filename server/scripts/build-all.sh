@@ -9,7 +9,7 @@ for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
   echo "▸ ${os}/${arch}"
   CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
     -ldflags "-s -w -X main.version=$VERSION" \
-    -o "dist/agentobs_${VERSION}_${os}_${arch}" ./cmd/agentobs
+    -o "dist/obs_${VERSION}_${os}_${arch}" ./cmd/obs
   CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
     -ldflags "-s -w -X main.version=$VERSION" \
     -o "dist/sim_${VERSION}_${os}_${arch}" ./cmd/sim

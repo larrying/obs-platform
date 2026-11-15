@@ -1,4 +1,4 @@
-# AgentObs × Dynatrace 排障对标（持续迭代清单）
+# Obs Platform × Dynatrace 排障对标（持续迭代清单）
 
 本文是「排障能力」的迭代台账：每一轮先对照 Dynatrace 官方文档列出差距，再落地、
 验证，然后进入下一轮。参考文档（直连抓取，代理 7890 对 https 仍不可用）：
@@ -11,7 +11,7 @@
 
 ## Dynatrace Problems 模型（拆解）
 
-| 能力 | Dynatrace 行为 | AgentObs 现状 |
+| 能力 | Dynatrace 行为 | Obs Platform 现状 |
 | --- | --- | --- |
 | 问题分类 | Category（errors / slowdowns / resource / availability）、Severity（critical→info） | ✅ `Problem.Category` + severity |
 | 问题列表 | 顶部问题趋势图、Open 置顶、状态/类别/影响/严重度过滤、CSV 导出、多选对比 | ✅ 趋势图 + 过滤 + Open 置顶 + CSV；⬜ 多选对比 |
@@ -241,7 +241,7 @@ curl -s 'localhost:8686/api/v1/rootcause?from=...&to=...' | jq .root_entity
 
 | # | 现象 | 根因 | 修复 |
 | --- | --- | --- | --- |
-| 1 | 默认多出一个黑框（`service:cs-agent`、`service:service:`） | 浏览器**原生 autofill** 下拉（历史输入值）叠在自定义菜单上 | 输入框加 `autocomplete=off / name=agentobs-query`；并确保同一时刻只有一个 `.autocomplete` |
+| 1 | 默认多出一个黑框（`service:cs-agent`、`service:service:`） | 浏览器**原生 autofill** 下拉（历史输入值）叠在自定义菜单上 | 输入框加 `autocomplete=off / name=obs-query`；并确保同一时刻只有一个 `.autocomplete` |
 | 2 | 输入 `service` 后菜单下方大片空白 | 同上：原生下拉与自定义菜单重叠 | 同上；菜单高度改为贴合内容（1 条=84px） |
 | 3 | 耗时/SPANS/TOKEN/成本 的值与表头错位 | `th` 统一左对齐，数值 `td` 右对齐 | `th.num` 右对齐（实测表头与单元格右边缘差值 0px） |
 | 4 | 第一行默认高亮；点其它行不高亮 | `focusIdx` 初始为 0；行点击只开抽屉不改选中 | 初始 `-1`；表格加事件委托，点击即高亮（实测点第 3 行 → 高亮 index=2） |

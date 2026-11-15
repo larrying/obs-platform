@@ -1,14 +1,14 @@
--- AgentObs production schema (ClickHouse).
+-- obs production schema (ClickHouse).
 -- Design goals: 30-day retention for span metadata, 7-day retention for
 -- prompt/completion payloads (column-level TTL), and 1-minute rollups that
 -- dashboards read instead of raw spans.
 
-CREATE DATABASE IF NOT EXISTS agentobs ON CLUSTER {cluster};
+CREATE DATABASE IF NOT EXISTS obs ON CLUSTER {cluster};
 
 -- ---------------------------------------------------------------------------
 -- Raw spans
 -- ---------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS agentobs.spans ON CLUSTER {cluster}
+CREATE TABLE IF NOT EXISTS obs.spans ON CLUSTER {cluster}
 (
     tenant          LowCardinality(String) DEFAULT 'default',
     env             LowCardinality(String) DEFAULT 'prod',
@@ -47,24 +47,24 @@ CREATE TABLE IF NOT EXISTS agentobs.spans ON CLUSTER {cluster}
     events          String CODEC(ZSTD(3)) TTL toDateTime(start_ms / 1000) + INTERVAL 7 DAY,
     ingested_ms     Int64
 )
-ENGINE = ReplicatedMergeTree('/clickhouse/tables/{shard}/agentobs/spans', '{replica}')
+ENGINE = ReplicatedMergeTree('/clickhouse/tables/{shard}/obs/spans', '{replica}')
 PARTITION BY toDate(start_ms / 1000)
 ORDER BY (tenant, service, start_ms, trace_id, span_id)
 TTL toDateTime(start_ms / 1000) + INTERVAL 30 DAY TO VOLUME 'cold'
 SETTINGS index_granularity = 8192, ttl_only_drop_parts = 1;
 
 -- Deduplicate retries at the storage layer.
-ALTER TABLE agentobs.spans ON CLUSTER {cluster}
+ALTER TABLE obs.spans ON CLUSTER {cluster}
     ADD INDEX IF NOT EXISTS ix_trace trace_id TYPE bloom_filter GRANULARITY 4;
 
-CREATE TABLE IF NOT EXISTS agentobs.spans_all ON CLUSTER {cluster}
-AS agentobs.spans
-ENGINE = Distributed('{cluster}', agentobs, spans, cityHash64(tenant, trace_id));
+CREATE TABLE IF NOT EXISTS obs.spans_all ON CLUSTER {cluster}
+AS obs.spans
+ENGINE = Distributed('{cluster}', obs, spans, cityHash64(tenant, trace_id));
 
 -- ---------------------------------------------------------------------------
 -- Trace and session rollups (written by the writer tier)
 -- ---------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS agentobs.traces ON CLUSTER {cluster}
+CREATE TABLE IF NOT EXISTS obs.traces ON CLUSTER {cluster}
 (
     tenant LowCardinality(String), env LowCardinality(String), team LowCardinality(String),
     trace_id String, service LowCardinality(String), agent LowCardinality(String),
@@ -75,32 +75,32 @@ CREATE TABLE IF NOT EXISTS agentobs.traces ON CLUSTER {cluster}
     status LowCardinality(String), models String, tools String,
     is_root UInt8, updated_ms Int64
 )
-ENGINE = ReplicatedReplacingMergeTree('/clickhouse/tables/{shard}/agentobs/traces', '{replica}', updated_ms)
+ENGINE = ReplicatedReplacingMergeTree('/clickhouse/tables/{shard}/obs/traces', '{replica}', updated_ms)
 PARTITION BY toDate(start_ms / 1000)
 ORDER BY (tenant, trace_id)
 TTL toDateTime(start_ms / 1000) + INTERVAL 30 DAY;
 
-CREATE TABLE IF NOT EXISTS agentobs.traces_all ON CLUSTER {cluster}
-AS agentobs.traces ENGINE = Distributed('{cluster}', agentobs, traces, cityHash64(tenant, trace_id));
+CREATE TABLE IF NOT EXISTS obs.traces_all ON CLUSTER {cluster}
+AS obs.traces ENGINE = Distributed('{cluster}', obs, traces, cityHash64(tenant, trace_id));
 
-CREATE TABLE IF NOT EXISTS agentobs.sessions ON CLUSTER {cluster}
+CREATE TABLE IF NOT EXISTS obs.sessions ON CLUSTER {cluster}
 (
     tenant LowCardinality(String), session_id String, user_id String, agent LowCardinality(String),
     start_ms Int64, end_ms Int64, turns Int64, traces Int64, error_count Int64,
     input_tokens Int64, output_tokens Int64, cost_usd Float64, satisfaction Float64, updated_ms Int64
 )
-ENGINE = ReplicatedReplacingMergeTree('/clickhouse/tables/{shard}/agentobs/sessions', '{replica}', updated_ms)
+ENGINE = ReplicatedReplacingMergeTree('/clickhouse/tables/{shard}/obs/sessions', '{replica}', updated_ms)
 PARTITION BY toDate(start_ms / 1000)
 ORDER BY (tenant, session_id)
 TTL toDateTime(start_ms / 1000) + INTERVAL 30 DAY;
 
-CREATE TABLE IF NOT EXISTS agentobs.sessions_all ON CLUSTER {cluster}
-AS agentobs.sessions ENGINE = Distributed('{cluster}', agentobs, sessions, cityHash64(tenant, session_id));
+CREATE TABLE IF NOT EXISTS obs.sessions_all ON CLUSTER {cluster}
+AS obs.sessions ENGINE = Distributed('{cluster}', obs, sessions, cityHash64(tenant, session_id));
 
 -- ---------------------------------------------------------------------------
 -- 1-minute rollups via materialized view (dashboards read only this)
 -- ---------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS agentobs.metrics_1m ON CLUSTER {cluster}
+CREATE TABLE IF NOT EXISTS obs.metrics_1m ON CLUSTER {cluster}
 (
     bucket DateTime,
     tenant LowCardinality(String),
@@ -119,13 +119,13 @@ CREATE TABLE IF NOT EXISTS agentobs.metrics_1m ON CLUSTER {cluster}
     p95 AggregateFunction(quantile(0.95), UInt64),
     p99 AggregateFunction(quantile(0.99), UInt64)
 )
-ENGINE = ReplicatedAggregatingMergeTree('/clickhouse/tables/{shard}/agentobs/metrics_1m', '{replica}')
+ENGINE = ReplicatedAggregatingMergeTree('/clickhouse/tables/{shard}/obs/metrics_1m', '{replica}')
 PARTITION BY toDate(bucket)
 ORDER BY (tenant, service, agent, kind, model, status, bucket)
 TTL bucket + INTERVAL 400 DAY;
 
-CREATE MATERIALIZED VIEW IF NOT EXISTS agentobs.metrics_1m_mv ON CLUSTER {cluster}
-TO agentobs.metrics_1m AS
+CREATE MATERIALIZED VIEW IF NOT EXISTS obs.metrics_1m_mv ON CLUSTER {cluster}
+TO obs.metrics_1m AS
 SELECT
     toStartOfMinute(toDateTime(start_ms / 1000)) AS bucket,
     tenant, service, agent, kind, model, status,
@@ -138,19 +138,19 @@ SELECT
     quantileState(0.5)(duration_ms)                AS p50,
     quantileState(0.95)(duration_ms)               AS p95,
     quantileState(0.99)(duration_ms)               AS p99
-FROM agentobs.spans
+FROM obs.spans
 GROUP BY bucket, tenant, service, agent, kind, model, status;
 
 -- Query example (rollup):
 -- SELECT bucket, sum(count), sumMerge(p95)
--- FROM agentobs.metrics_1m
+-- FROM obs.metrics_1m
 -- WHERE tenant='default' AND bucket >= now() - INTERVAL 1 HOUR
 -- GROUP BY bucket ORDER BY bucket;
 
 -- ---------------------------------------------------------------------------
 -- Operational tables
 -- ---------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS agentobs.problems ON CLUSTER {cluster}
+CREATE TABLE IF NOT EXISTS obs.problems ON CLUSTER {cluster}
 (
     id String, tenant LowCardinality(String), service LowCardinality(String),
     title String, severity LowCardinality(String), status LowCardinality(String),
@@ -159,26 +159,26 @@ CREATE TABLE IF NOT EXISTS agentobs.problems ON CLUSTER {cluster}
     category LowCardinality(String), root_entity String, impacted String, events String,
     duration_ms Int64, closed_ms Int64, frequent Int64
 )
-ENGINE = ReplicatedReplacingMergeTree('/clickhouse/tables/{shard}/agentobs/problems', '{replica}', last_ms)
+ENGINE = ReplicatedReplacingMergeTree('/clickhouse/tables/{shard}/obs/problems', '{replica}', last_ms)
 ORDER BY id;
 
-CREATE TABLE IF NOT EXISTS agentobs.eval_scores ON CLUSTER {cluster}
+CREATE TABLE IF NOT EXISTS obs.eval_scores ON CLUSTER {cluster}
 (
     run_id String, trace_id String, span_id String, evaluator LowCardinality(String),
     score Float64, label LowCardinality(String), reasoning String,
     source LowCardinality(String), ts_ms Int64
 )
-ENGINE = ReplicatedMergeTree('/clickhouse/tables/{shard}/agentobs/eval_scores', '{replica}')
+ENGINE = ReplicatedMergeTree('/clickhouse/tables/{shard}/obs/eval_scores', '{replica}')
 PARTITION BY toDate(ts_ms / 1000)
 ORDER BY (evaluator, ts_ms, trace_id)
 TTL toDateTime(ts_ms / 1000) + INTERVAL 180 DAY;
 
-CREATE TABLE IF NOT EXISTS agentobs.audit_log ON CLUSTER {cluster}
+CREATE TABLE IF NOT EXISTS obs.audit_log ON CLUSTER {cluster}
 (
     ts_ms Int64, user LowCardinality(String), role LowCardinality(String),
     action LowCardinality(String), target String, detail String, ip String
 )
-ENGINE = ReplicatedMergeTree('/clickhouse/tables/{shard}/agentobs/audit_log', '{replica}')
+ENGINE = ReplicatedMergeTree('/clickhouse/tables/{shard}/obs/audit_log', '{replica}')
 PARTITION BY toDate(ts_ms / 1000)
 ORDER BY ts_ms
 TTL toDateTime(ts_ms / 1000) + INTERVAL 365 DAY;
@@ -189,7 +189,7 @@ TTL toDateTime(ts_ms / 1000) + INTERVAL 365 DAY;
 
 
 -- AI investigations: one row per analysis (audit + share + replay).
-CREATE TABLE IF NOT EXISTS agentobs.ai_investigations
+CREATE TABLE IF NOT EXISTS obs.ai_investigations
 (
     id String, tenant LowCardinality(String), kind LowCardinality(String), target String,
     model String, status LowCardinality(String), verdict LowCardinality(String),
@@ -204,14 +204,14 @@ ORDER BY (tenant, created_ms, id);
 -- Upgrade path: CREATE TABLE IF NOT EXISTS never adds columns to an existing
 -- table, so new fields must be applied explicitly. Keep this list append-only.
 -- ---------------------------------------------------------------------------
-ALTER TABLE agentobs.problems ADD COLUMN IF NOT EXISTS category LowCardinality(String) DEFAULT '';
-ALTER TABLE agentobs.problems ADD COLUMN IF NOT EXISTS root_entity String DEFAULT '';
-ALTER TABLE agentobs.problems ADD COLUMN IF NOT EXISTS impacted String DEFAULT '[]';
-ALTER TABLE agentobs.problems ADD COLUMN IF NOT EXISTS events String DEFAULT '[]';
-ALTER TABLE agentobs.problems ADD COLUMN IF NOT EXISTS duration_ms Int64 DEFAULT 0;
-ALTER TABLE agentobs.problems ADD COLUMN IF NOT EXISTS closed_ms Int64 DEFAULT 0;
-ALTER TABLE agentobs.problems ADD COLUMN IF NOT EXISTS frequent Int64 DEFAULT 1;
-ALTER TABLE agentobs.spans ADD COLUMN IF NOT EXISTS prompt_name LowCardinality(String) DEFAULT '';
-ALTER TABLE agentobs.spans ADD COLUMN IF NOT EXISTS prompt_version LowCardinality(String) DEFAULT '';
-ALTER TABLE agentobs.traces ADD COLUMN IF NOT EXISTS kinds String DEFAULT '';
-ALTER TABLE agentobs.traces ADD COLUMN IF NOT EXISTS prompts String DEFAULT '';
+ALTER TABLE obs.problems ADD COLUMN IF NOT EXISTS category LowCardinality(String) DEFAULT '';
+ALTER TABLE obs.problems ADD COLUMN IF NOT EXISTS root_entity String DEFAULT '';
+ALTER TABLE obs.problems ADD COLUMN IF NOT EXISTS impacted String DEFAULT '[]';
+ALTER TABLE obs.problems ADD COLUMN IF NOT EXISTS events String DEFAULT '[]';
+ALTER TABLE obs.problems ADD COLUMN IF NOT EXISTS duration_ms Int64 DEFAULT 0;
+ALTER TABLE obs.problems ADD COLUMN IF NOT EXISTS closed_ms Int64 DEFAULT 0;
+ALTER TABLE obs.problems ADD COLUMN IF NOT EXISTS frequent Int64 DEFAULT 1;
+ALTER TABLE obs.spans ADD COLUMN IF NOT EXISTS prompt_name LowCardinality(String) DEFAULT '';
+ALTER TABLE obs.spans ADD COLUMN IF NOT EXISTS prompt_version LowCardinality(String) DEFAULT '';
+ALTER TABLE obs.traces ADD COLUMN IF NOT EXISTS kinds String DEFAULT '';
+ALTER TABLE obs.traces ADD COLUMN IF NOT EXISTS prompts String DEFAULT '';

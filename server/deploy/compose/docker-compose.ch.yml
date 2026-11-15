@@ -2,19 +2,19 @@
 #
 #   docker compose -f docker-compose.yml -f docker-compose.ch.yml up -d
 #
-# 表结构由 agentobs 自己创建（DDL 已嵌入二进制，见
+# 表结构由 obs 自己创建（DDL 已嵌入二进制，见
 # internal/store/clickhouse/schema/single.sql），所以不需要挂载任何 SQL 文件，
 # 也不需要先手工执行 schema —— 只需要一个干净的 ClickHouse 镜像。
 services:
-  agentobs:
+  obs:
     environment:
-      AGENTOBS_STORAGE: clickhouse
-      AGENTOBS_CH_ADDRS: clickhouse:8123
-      AGENTOBS_CH_DATABASE: agentobs
-      AGENTOBS_CH_USER: default
-      AGENTOBS_CH_PASSWORD: ${CH_PASSWORD:-agentobs}
+      OBS_STORAGE: clickhouse
+      OBS_CH_ADDRS: clickhouse:8123
+      OBS_CH_DATABASE: obs
+      OBS_CH_USER: default
+      OBS_CH_PASSWORD: ${CH_PASSWORD:-obs}
       # 单节点由本进程建表；集群版（ReplicatedMergeTree + ON CLUSTER）设为 0
-      AGENTOBS_CH_AUTO_SCHEMA: "1"
+      OBS_CH_AUTO_SCHEMA: "1"
     depends_on:
       clickhouse:
         condition: service_healthy
@@ -24,12 +24,12 @@ services:
     ulimits:
       nofile: { soft: 262144, hard: 262144 }
     environment:
-      CLICKHOUSE_DB: agentobs
+      CLICKHOUSE_DB: obs
       CLICKHOUSE_USER: default
-      CLICKHOUSE_PASSWORD: ${CH_PASSWORD:-agentobs}
+      CLICKHOUSE_PASSWORD: ${CH_PASSWORD:-obs}
       CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
     # 只有需要从宿主机直连 CK 调试时才需要暴露；生产可以整段注释掉，
-    # agentobs 走 compose 内部网络访问 clickhouse:8123。
+    # obs 走 compose 内部网络访问 clickhouse:8123。
     ports:
       - "8123:8123"
       - "9000:9000"
@@ -47,7 +47,7 @@ services:
     stop_grace_period: 30s
     healthcheck:
       # clickhouse-client ships with the image; wget does not always exist.
-      test: ["CMD", "clickhouse-client", "--user", "default", "--password", "${CH_PASSWORD:-agentobs}", "--query", "SELECT 1"]
+      test: ["CMD", "clickhouse-client", "--user", "default", "--password", "${CH_PASSWORD:-obs}", "--query", "SELECT 1"]
       interval: 10s
       timeout: 5s
       start_period: 30s

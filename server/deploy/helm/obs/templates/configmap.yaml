@@ -1,11 +1,11 @@
-{{- range $c := (include "agentobs.components" . | fromYamlArray) }}
+{{- range $c := (include "obs.components" . | fromYamlArray) }}
 ---
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ include "agentobs.fullname" $ }}-{{ $c.name }}
+  name: {{ include "obs.fullname" $ }}-{{ $c.name }}
   labels:
-    {{- include "agentobs.labels" $ | nindent 4 }}
+    {{- include "obs.labels" $ | nindent 4 }}
     app.kubernetes.io/component: {{ $c.name }}
 data:
   config.yaml: |
@@ -21,7 +21,7 @@ data:
       batch_rows: {{ $.Values.pipeline.batchRows }}
       batch_interval: {{ $.Values.pipeline.batchInterval }}
       rate_limit_per_second: {{ $.Values.pipeline.rateLimitPerSecond }}
-      spool_dir: "/var/spool/agentobs"
+      spool_dir: "/var/spool/obs"
     storage:
       driver: clickhouse
       clickhouse:

@@ -1,4 +1,4 @@
-# AgentObs 产品规格（对标 Datadog Agent Observability / Dynatrace）
+# Obs Platform 产品规格（对标 Datadog Agent Observability / Dynatrace）
 
 > 本文件是开发依据。所有功能项都必须能追溯到 Datadog 或 Dynatrace 的对应能力，
 > 不允许凭空发明"看起来高级"但没人用的功能。
@@ -26,7 +26,7 @@
 
 ## 2. 功能对照表（必须实现）
 
-| # | 能力 | Datadog / Dynatrace 原名 | AgentObs 实现 | 视角 |
+| # | 能力 | Datadog / Dynatrace 原名 | Obs Platform 实现 | 视角 |
 |---|---|---|---|---|
 | 1 | 会话/链路列表 | Traces (prompt-response pairs) | `/traces` 表格 + facet | dev/ops |
 | 2 | 统一查询语法 | `service:x @attr:>=20 -"y"` | 自研解析器：字段、短语、否定、比较、通配 | 全 |
@@ -57,7 +57,7 @@
 
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
-│ [Logo] AgentObs   [视角: 开发 ▾]   [环境: prod ▾] [团队: 全部 ▾]      │
+│ [Logo] Obs Platform   [视角: 开发 ▾]   [环境: prod ▾] [团队: 全部 ▾]      │
 │                   🔍 查询栏 (service:chat env:prod @cost:>0.01)       │
 │                                     [时间范围 ▾] [自动刷新] [用户▾]   │
 ├──────┬───────────────────────────────────────────────────────────────┤

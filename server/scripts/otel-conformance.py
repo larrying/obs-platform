@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""OTLP conformance test against a running AgentObs instance.
+"""OTLP conformance test against a running obs instance.
 
-This deliberately does NOT use any AgentObs code to build payloads: the OTLP
+This deliberately does NOT use any obs code to build payloads: the OTLP
 messages are defined here from the official field numbers and serialised by
 google's protobuf runtime, so a passing run means a real SDK would also work.
 

@@ -5,8 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agentobs/obs-platform/server/internal/model"
-	"github.com/agentobs/obs-platform/server/internal/store"
+	"github.com/obsplatform/obs/server/internal/model"
+	"github.com/obsplatform/obs/server/internal/store"
 )
 
 func (d *DB) SaveEvalRun(ctx context.Context, r *store.EvalRun) error {
@@ -259,7 +259,7 @@ func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, 
 		limit = 100
 	}
 	b := &q{}
-	b.write("SELECT run_id, trace_id, span_id, evaluator, score, label, reasoning, source, ts_ms FROM agentobs.eval_scores")
+	b.write("SELECT run_id, trace_id, span_id, evaluator, score, label, reasoning, source, ts_ms FROM obs.eval_scores")
 	var where []string
 	if evaluator != "" {
 		where = append(where, "evaluator = "+b.s(evaluator))
@@ -281,7 +281,7 @@ func (d *DB) EvalSeries(ctx context.Context, fromMs, toMs, stepMs int64) ([]stor
 	}
 	b := &q{}
 	b.write("SELECT intDiv(ts_ms, " + b.i(stepMs) + ") * " + b.i(stepMs) + " AS b, count() AS c," +
-		" countIf(score >= 0.7) AS p, avg(score) AS a FROM agentobs.eval_scores WHERE ts_ms >= " +
+		" countIf(score >= 0.7) AS p, avg(score) AS a FROM obs.eval_scores WHERE ts_ms >= " +
 		b.i(fromMs) + " AND ts_ms < " + b.i(toMs) + " GROUP BY b ORDER BY b")
 	var out []store.EvalPoint
 	err := d.queryJSON(ctx, b.String(), b.argsList(), func(row map[string]jsonRaw) error {

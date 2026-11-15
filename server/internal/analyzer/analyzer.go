@@ -17,8 +17,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agentobs/obs-platform/server/internal/model"
-	"github.com/agentobs/obs-platform/server/internal/store"
+	"github.com/obsplatform/obs/server/internal/model"
+	"github.com/obsplatform/obs/server/internal/store"
 )
 
 type Analyzer struct {
@@ -77,7 +77,7 @@ func (a *Analyzer) scan(ctx context.Context) {
 		}
 		prevToolP95[t.Key] = t.P95
 	}
-	if os.Getenv("AGENTOBS_DEBUG_ANALYZER") == "1" {
+	if os.Getenv("OBS_DEBUG_ANALYZER") == "1" {
 		log.Printf("analyzer scan: tools=%d from=%d to=%d", len(tools), from, to)
 	}
 	if err == nil {

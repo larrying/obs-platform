@@ -1,4 +1,4 @@
-// Package model defines the core data model of AgentObs.
+// Package model defines the core data model of Obs.
 //
 // The schema follows the OpenTelemetry GenAI semantic conventions
 // (gen_ai.system, gen_ai.request.model, gen_ai.usage.*,

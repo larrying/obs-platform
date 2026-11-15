@@ -61,8 +61,8 @@ ai:
   provider: openai_compatible
   base_url: https://opencode.ai/zen/go/v1
   model: deepseek-v4-pro
-  api_key_env: AGENTOBS_AI_KEY      # 只从环境变量读
-  session_id: agentobs-ai           # OpenCode Go 需要 x-opencode-session
+  api_key_env: OBS_AI_KEY      # 只从环境变量读
+  session_id: obs-ai           # OpenCode Go 需要 x-opencode-session
   data_policy: L2                   # L0 聚合 | L1 +错误文本 | L2 +prompt/工具入参出参
   sample_traces: 3
   timeout: 90s

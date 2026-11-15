@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/agentobs/obs-platform/server/internal/store"
+	"github.com/obsplatform/obs/server/internal/store"
 )
 
 // Config controls sampling and budget.

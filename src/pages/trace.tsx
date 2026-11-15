@@ -51,7 +51,7 @@ export default function TracePage() {
         title={<span className="row" style={{ gap: 8 }}>
           <Pill state={trace.status === 'ok' ? 'ok' : 'bad'}>{trace.status}</Pill>
           <span style={{ fontSize: 15, fontVariantNumeric: 'tabular-nums' }}>{ms(trace.duration)}</span>
-          <Pill state="plain">{trace.source === 'skywalking' ? 'SkyWalking' : trace.source === 'otel' ? 'OTel' : 'agentobs'}</Pill>
+          <Pill state="plain">{trace.source === 'skywalking' ? 'SkyWalking' : trace.source === 'otel' ? 'OTel' : 'obs'}</Pill>
         </span>}
         actions={<><button className="btn" onClick={() => nav('/apps/' + trace.service)}>服务页 ↗</button><button className="btn btn-primary" onClick={() => navigator.clipboard?.writeText(location.href)}>复制链接</button></>}
       />

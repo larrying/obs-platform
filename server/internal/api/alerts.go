@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/agentobs/obs-platform/server/internal/alert"
-	"github.com/agentobs/obs-platform/server/internal/store"
+	"github.com/obsplatform/obs/server/internal/alert"
+	"github.com/obsplatform/obs/server/internal/store"
 )
 
 func newID(prefix string) string {

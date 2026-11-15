@@ -35,7 +35,7 @@
 ### 2. Kafka 生产/消费
 
 - 生产者（ingest）：`segmentio/kafka-go` 或 `franz-go`；按 `trace_id` 做 key 保证同链路同分区。
-- 消费者（writer）：消费组 `agentobs-writer`，批量 5000 条或 1s，写 CH。
+- 消费者（writer）：消费组 `obs-writer`，批量 5000 条或 1s，写 CH。
 - 位点提交在 CH 写入成功之后（至少一次），依赖 `ReplacingMergeTree` 去重。
 
 ### 3. 评估 worker
@@ -89,7 +89,7 @@
 | # | 问题 | 影响 | 修复 |
 |---|---|---|---|
 | 13 | `/healthz`、`/readyz`、`/metrics` 被鉴权拦截 | K8s 探针失败 → Pod 反复重启 | 探针与指标始终放行 |
-| 14 | `bootstrap_admin_token` 没有环境变量入口 | 无法在容器里配置 | 新增 `AGENTOBS_BOOTSTRAP_ADMIN_TOKEN` |
+| 14 | `bootstrap_admin_token` 没有环境变量入口 | 无法在容器里配置 | 新增 `OBS_BOOTSTRAP_ADMIN_TOKEN` |
 | 15 | 多个 supervisor 叠加 | 端口冲突、2s 一次崩溃循环（实测 263 次） | `flock` 单实例 + 指数退避 + 启动失败返回非 0 |
 | 16 | 批量导入后仪表盘少算 | 新建数据集首屏数字偏小 | 查询时 `ensureRollup()` 同步补齐（互斥，防击穿） |
 | 17 | 时间框选后 `to` 未进 URL | 切页丢失自定义区间 | URL 保留 `to` + 下拉显示「自定义时间段」 |
@@ -213,5 +213,5 @@ E2E: 70 项全部通过（含命令面板、CSV、SLO、rollup 一致性）
 
 - `docker run ... clickhouse/clickhouse-server:26.4`（限内存 1.2G + config.d 单文件挂载）
 - schema：`deploy/clickhouse/schema-single.sql`
-- `AGENTOBS_STORAGE=clickhouse ./bin/agentobs --addr=:8787`
+- `OBS_STORAGE=clickhouse ./bin/obs --addr=:8787`
 - `./scripts/e2e.sh http://localhost:8787` → **80/80 通过**（含 13 个页面真实渲染）

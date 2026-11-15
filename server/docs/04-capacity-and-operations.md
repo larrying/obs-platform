@@ -34,7 +34,7 @@
 ## 2. K8s 部署
 
 ```bash
-helm upgrade --install agentobs deploy/helm/agentobs -n observability --create-namespace \
+helm upgrade --install obs deploy/helm/obs -n observability --create-namespace \
   -f values-prod.yaml
 ```
 
@@ -63,7 +63,7 @@ helm upgrade --install agentobs deploy/helm/agentobs -n observability --create-n
 
 | 症状 | 判断 | 处理 |
 |---|---|---|
-| `agentobs_ingest_dropped_spans_total` 上升 | 下游写入跟不上 | 看 CH 写入延迟；扩容 writer；检查是否 merge 风暴 |
+| `obs_ingest_dropped_spans_total` 上升 | 下游写入跟不上 | 看 CH 写入延迟；扩容 writer；检查是否 merge 风暴 |
 | `queue_depth` 持续 > 50% | 消费能力不足 | 加 ingest 副本或降低 batch_interval |
 | `/readyz` 失败 | 存储不可用 | 检查 CH 连接与认证；ingest 仍可接收（spool 兜底） |
 | 磁盘 spool 增长 | 长时间下游中断 | 确认 CH 恢复后会自动回放；必要时扩 spool sizeLimit |
@@ -77,7 +77,7 @@ auth:
   session_secret: <32B 随机>
   ldap:
     url: ldap://ldap.corp.local:389
-    bind_dn: cn=svc-agentobs,ou=services,dc=corp,dc=local
+    bind_dn: cn=svc-obs,ou=services,dc=corp,dc=local
     bind_password: <Secret>
     base_dn: ou=people,dc=corp,dc=local
     user_filter: (uid=%s)
@@ -94,17 +94,17 @@ auth:
 ## 7. 备份
 
 - ClickHouse：`BACKUP ... TO S3(...)` 或依赖副本重建。
-- 平台元数据（租户、API Key、告警规则）：`agentobs-meta` 库单独备份。
+- 平台元数据（租户、API Key、告警规则）：`obs-meta` 库单独备份。
 - SQLite（本地/小规模）：停机或 `.backup` 在线备份。
 
 ## 8. 自监控
 
 ```yaml
-- alert: AgentObsIngestDrop
-  expr: rate(agentobs_ingest_dropped_spans_total[5m]) > 0
+- alert: Obs PlatformIngestDrop
+  expr: rate(obs_ingest_dropped_spans_total[5m]) > 0
   for: 10m
-- alert: AgentObsQueueDepth
-  expr: agentobs_ingest_queue_depth > 10000
+- alert: Obs PlatformQueueDepth
+  expr: obs_ingest_queue_depth > 10000
 ```
 
 ---
@@ -195,18 +195,18 @@ volumes:
 ### 9.4 单机启动（本地验证）
 
 ```bash
-docker run -d --name agentobs-ch -p 8123:8123 \
+docker run -d --name obs-ch -p 8123:8123 \
   --memory=1200m -v $PWD/ch-data:/var/lib/clickhouse \
   -v $PWD/limits.xml:/etc/clickhouse-server/config.d/limits.xml:ro \
-  -e CLICKHOUSE_USER=default -e CLICKHOUSE_PASSWORD=agentobs \
+  -e CLICKHOUSE_USER=default -e CLICKHOUSE_PASSWORD=obs \
   -e CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1 \
   clickhouse/clickhouse-server:26.4
 
-docker exec -i agentobs-ch clickhouse-client --user default --password agentobs \
+docker exec -i obs-ch clickhouse-client --user default --password obs \
   --multiquery < internal/store/clickhouse/schema/cluster.sql
 
-AGENTOBS_STORAGE=clickhouse AGENTOBS_CH_ADDRS=127.0.0.1:8123 \
-AGENTOBS_CH_PASSWORD=agentobs ./bin/agentobs --addr=:8787
+OBS_STORAGE=clickhouse OBS_CH_ADDRS=127.0.0.1:8123 \
+OBS_CH_PASSWORD=obs ./bin/obs --addr=:8787
 ```
 
 ### 9.5 实测数据（318k spans，单机 CK 26.4）

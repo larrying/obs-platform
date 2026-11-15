@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agentobs/obs-platform/server/internal/ingest"
-	"github.com/agentobs/obs-platform/server/internal/model"
-	"github.com/agentobs/obs-platform/server/internal/store"
+	"github.com/obsplatform/obs/server/internal/ingest"
+	"github.com/obsplatform/obs/server/internal/model"
+	"github.com/obsplatform/obs/server/internal/store"
 )
 
 func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
@@ -31,20 +31,20 @@ func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	st := s.pipe.Stats()
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4")
-	fmt.Fprintf(w, "# HELP agentobs_ingest_accepted_spans_total Accepted spans.\n")
-	fmt.Fprintf(w, "# TYPE agentobs_ingest_accepted_spans_total counter\nagentobs_ingest_accepted_spans_total %d\n", st.AcceptedSpans)
-	fmt.Fprintf(w, "# TYPE agentobs_ingest_rejected_spans_total counter\nagentobs_ingest_rejected_spans_total %d\n", st.RejectedSpans)
-	fmt.Fprintf(w, "# TYPE agentobs_ingest_dropped_spans_total counter\nagentobs_ingest_dropped_spans_total %d\n", st.DroppedSpans)
-	fmt.Fprintf(w, "# TYPE agentobs_ingest_queue_depth gauge\nagentobs_ingest_queue_depth %d\n", st.QueueDepth)
-	fmt.Fprintf(w, "# TYPE agentobs_ingest_qps gauge\nagentobs_ingest_qps %f\n", st.IngestQPS)
-	fmt.Fprintf(w, "# TYPE agentobs_ingest_flush_ms gauge\nagentobs_ingest_flush_ms %f\n", st.FlushLatencyMs)
-	fmt.Fprintf(w, "# TYPE agentobs_ingest_rate_limited_total counter\nagentobs_ingest_rate_limited_total %d\n", st.RateLimited)
-	fmt.Fprintf(w, "# TYPE agentobs_build_info gauge\nagentobs_build_info{version=%q} 1\n", s.version)
+	fmt.Fprintf(w, "# HELP obs_ingest_accepted_spans_total Accepted spans.\n")
+	fmt.Fprintf(w, "# TYPE obs_ingest_accepted_spans_total counter\nobs_ingest_accepted_spans_total %d\n", st.AcceptedSpans)
+	fmt.Fprintf(w, "# TYPE obs_ingest_rejected_spans_total counter\nobs_ingest_rejected_spans_total %d\n", st.RejectedSpans)
+	fmt.Fprintf(w, "# TYPE obs_ingest_dropped_spans_total counter\nobs_ingest_dropped_spans_total %d\n", st.DroppedSpans)
+	fmt.Fprintf(w, "# TYPE obs_ingest_queue_depth gauge\nobs_ingest_queue_depth %d\n", st.QueueDepth)
+	fmt.Fprintf(w, "# TYPE obs_ingest_qps gauge\nobs_ingest_qps %f\n", st.IngestQPS)
+	fmt.Fprintf(w, "# TYPE obs_ingest_flush_ms gauge\nobs_ingest_flush_ms %f\n", st.FlushLatencyMs)
+	fmt.Fprintf(w, "# TYPE obs_ingest_rate_limited_total counter\nobs_ingest_rate_limited_total %d\n", st.RateLimited)
+	fmt.Fprintf(w, "# TYPE obs_build_info gauge\nobs_build_info{version=%q} 1\n", s.version)
 	var ms runtime.MemStats
 	runtime.ReadMemStats(&ms)
-	fmt.Fprintf(w, "# TYPE agentobs_go_heap_bytes gauge\nagentobs_go_heap_bytes %d\n", ms.HeapAlloc)
-	fmt.Fprintf(w, "# TYPE agentobs_go_sys_bytes gauge\nagentobs_go_sys_bytes %d\n", ms.Sys)
-	fmt.Fprintf(w, "# TYPE agentobs_go_gc_total counter\nagentobs_go_gc_total %d\n", ms.NumGC)
+	fmt.Fprintf(w, "# TYPE obs_go_heap_bytes gauge\nobs_go_heap_bytes %d\n", ms.HeapAlloc)
+	fmt.Fprintf(w, "# TYPE obs_go_sys_bytes gauge\nobs_go_sys_bytes %d\n", ms.Sys)
+	fmt.Fprintf(w, "# TYPE obs_go_gc_total counter\nobs_go_gc_total %d\n", ms.NumGC)
 }
 
 func (s *Server) handleNativeIngest(w http.ResponseWriter, r *http.Request) {
@@ -53,8 +53,8 @@ func (s *Server) handleNativeIngest(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	tenant := firstNonEmpty(r.Header.Get("X-AgentObs-Tenant"), "default")
-	env := firstNonEmpty(r.Header.Get("X-AgentObs-Env"), "prod")
+	tenant := firstNonEmpty(r.Header.Get("X-Obs-Tenant"), "default")
+	env := firstNonEmpty(r.Header.Get("X-Obs-Env"), "prod")
 	spans, err := ingest.ParseSpansJSON(body, tenant, env, time.Now())
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())

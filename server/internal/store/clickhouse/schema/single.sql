@@ -1,4 +1,4 @@
--- AgentObs ClickHouse schema — single node (dev / validation).
+-- obs ClickHouse schema — single node (dev / validation).
 -- Production uses schema.sql (ReplicatedMergeTree + ON CLUSTER).
 --
 -- Design:
@@ -8,9 +8,9 @@
 --     by materialized views (1-minute buckets, quantile states for latency).
 --   * trace/session lists also come from rollups, so no GROUP BY over raw spans.
 
-CREATE DATABASE IF NOT EXISTS agentobs;
+CREATE DATABASE IF NOT EXISTS obs;
 
-CREATE TABLE IF NOT EXISTS agentobs.spans
+CREATE TABLE IF NOT EXISTS obs.spans
 (
     tenant          LowCardinality(String) DEFAULT 'default',
     env             LowCardinality(String) DEFAULT 'prod',
@@ -54,15 +54,15 @@ TTL toDateTime(start_ms / 1000) + INTERVAL 30 DAY
 SETTINGS index_granularity = 8192, deduplicate_merge_projection_mode = 'drop';
 
 -- Time-range dashboards/queries use this projection instead of the primary key.
-ALTER TABLE agentobs.spans ADD PROJECTION IF NOT EXISTS by_time (
+ALTER TABLE obs.spans ADD PROJECTION IF NOT EXISTS by_time (
     SELECT * ORDER BY (tenant, service, start_ms, trace_id)
 );
-ALTER TABLE agentobs.spans MATERIALIZE PROJECTION by_time;
+ALTER TABLE obs.spans MATERIALIZE PROJECTION by_time;
 
 -- ---------------------------------------------------------------------------
 -- 1-minute rollups (dashboards read only these)
 -- ---------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS agentobs.metrics_1m
+CREATE TABLE IF NOT EXISTS obs.metrics_1m
 (
     bucket     DateTime,
     tenant     LowCardinality(String),
@@ -87,15 +87,15 @@ PARTITION BY toDate(bucket)
 ORDER BY (tenant, service, agent, kind, model, provider, prompt, status, bucket)
 TTL bucket + INTERVAL 400 DAY;
 
-CREATE MATERIALIZED VIEW IF NOT EXISTS agentobs.metrics_1m_mv TO agentobs.metrics_1m AS
+CREATE MATERIALIZED VIEW IF NOT EXISTS obs.metrics_1m_mv TO obs.metrics_1m AS
 SELECT toStartOfMinute(toDateTime(start_ms / 1000)) AS bucket,
        tenant, env, service, agent, kind, model, gen_ai_system AS provider, prompt_name AS prompt, status,
        count() AS cnt, countIf(status = 'error') AS errors, sum(duration_ms) AS sum_dur,
        sum(input_tokens) AS sum_in, sum(output_tokens) AS sum_out, sum(cost_usd) AS cost,
        quantileState(0.5)(duration_ms) AS dur
-FROM agentobs.spans GROUP BY bucket, tenant, env, service, agent, kind, model, provider, prompt, status;
+FROM obs.spans GROUP BY bucket, tenant, env, service, agent, kind, model, provider, prompt, status;
 
-CREATE TABLE IF NOT EXISTS agentobs.tool_1m
+CREATE TABLE IF NOT EXISTS obs.tool_1m
 (
     bucket   DateTime,
     tenant   LowCardinality(String),
@@ -112,14 +112,14 @@ PARTITION BY toDate(bucket)
 ORDER BY (tenant, env, tool, bucket)
 TTL bucket + INTERVAL 400 DAY;
 
-CREATE MATERIALIZED VIEW IF NOT EXISTS agentobs.tool_1m_mv TO agentobs.tool_1m AS
+CREATE MATERIALIZED VIEW IF NOT EXISTS obs.tool_1m_mv TO obs.tool_1m AS
 SELECT toStartOfMinute(toDateTime(start_ms / 1000)) AS bucket, tenant, env, tool_name AS tool,
        count() AS cnt, countIf(status = 'error') AS errors, sum(duration_ms) AS sum_dur,
        sum(cost_usd) AS cost, quantileState(0.5)(duration_ms) AS dur
-FROM agentobs.spans WHERE kind = 'tool' AND tool_name <> ''
+FROM obs.spans WHERE kind = 'tool' AND tool_name <> ''
 GROUP BY bucket, tenant, env, tool;
 
-CREATE TABLE IF NOT EXISTS agentobs.trace_1m
+CREATE TABLE IF NOT EXISTS obs.trace_1m
 (
     bucket   DateTime,
     tenant   LowCardinality(String),
@@ -139,16 +139,16 @@ ORDER BY (tenant, env, service, status, bucket)
 TTL bucket + INTERVAL 400 DAY;
 
 -- One row per trace (root span = parent_id ''): trace list comes from here.
-CREATE MATERIALIZED VIEW IF NOT EXISTS agentobs.trace_1m_mv TO agentobs.trace_1m AS
+CREATE MATERIALIZED VIEW IF NOT EXISTS obs.trace_1m_mv TO obs.trace_1m AS
 SELECT toStartOfMinute(toDateTime(start_ms / 1000)) AS bucket, tenant, env, service, status,
        count() AS cnt, countIf(status = 'error') AS errors,
        sum(input_tokens) AS sum_in, sum(output_tokens) AS sum_out, sum(cost_usd) AS cost,
        quantileState(0.5)(duration_ms) AS dur
-FROM agentobs.spans WHERE parent_id = ''
+FROM obs.spans WHERE parent_id = ''
 GROUP BY bucket, tenant, env, service, status;
 
 -- Session rollup (multi-turn view)
-CREATE TABLE IF NOT EXISTS agentobs.sessions_1m
+CREATE TABLE IF NOT EXISTS obs.sessions_1m
 (
     tenant     LowCardinality(String),
     session_id String,
@@ -167,20 +167,20 @@ ENGINE = AggregatingMergeTree
 ORDER BY (tenant, session_id)
 TTL toDateTime(start_ms / 1000) + INTERVAL 30 DAY;
 
-CREATE MATERIALIZED VIEW IF NOT EXISTS agentobs.sessions_1m_mv TO agentobs.sessions_1m AS
+CREATE MATERIALIZED VIEW IF NOT EXISTS obs.sessions_1m_mv TO obs.sessions_1m AS
 SELECT tenant, session_id, anyState(user_id) AS user_id, anyState(agent) AS agent,
        min(start_ms) AS start_ms, max(end_ms) AS end_ms,
        sum(if(kind = 'agent' AND parent_id = '', 1, 0)) AS turns,
        sum(if(parent_id = '', 1, 0)) AS traces,
        sum(if(status = 'error', 1, 0)) AS errors,
        sum(input_tokens) AS sum_in, sum(output_tokens) AS sum_out, sum(cost_usd) AS cost
-FROM agentobs.spans WHERE session_id <> ''
+FROM obs.spans WHERE session_id <> ''
 GROUP BY tenant, session_id;
 
 -- ---------------------------------------------------------------------------
 -- Operational tables
 -- ---------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS agentobs.problems
+CREATE TABLE IF NOT EXISTS obs.problems
 (
     id String, tenant LowCardinality(String), service LowCardinality(String),
     title String, severity LowCardinality(String), status LowCardinality(String),
@@ -191,7 +191,7 @@ CREATE TABLE IF NOT EXISTS agentobs.problems
 )
 ENGINE = ReplacingMergeTree(last_ms) ORDER BY id;
 
-CREATE TABLE IF NOT EXISTS agentobs.audit_log
+CREATE TABLE IF NOT EXISTS obs.audit_log
 (
     ts_ms Int64, user LowCardinality(String), role LowCardinality(String),
     action LowCardinality(String), target String, detail String, ip String
@@ -199,7 +199,7 @@ CREATE TABLE IF NOT EXISTS agentobs.audit_log
 ENGINE = MergeTree PARTITION BY toDate(ts_ms / 1000) ORDER BY ts_ms
 TTL toDateTime(ts_ms / 1000) + INTERVAL 365 DAY;
 
-CREATE TABLE IF NOT EXISTS agentobs.eval_runs
+CREATE TABLE IF NOT EXISTS obs.eval_runs
 (
     id String, tenant LowCardinality(String), evaluator LowCardinality(String),
     target LowCardinality(String), status LowCardinality(String),
@@ -208,7 +208,7 @@ CREATE TABLE IF NOT EXISTS agentobs.eval_runs
 )
 ENGINE = ReplacingMergeTree(updated_ms) ORDER BY id;
 
-CREATE TABLE IF NOT EXISTS agentobs.eval_scores
+CREATE TABLE IF NOT EXISTS obs.eval_scores
 (
     run_id String, trace_id String, span_id String, evaluator LowCardinality(String),
     score Float64, label LowCardinality(String), reasoning String,
@@ -216,7 +216,7 @@ CREATE TABLE IF NOT EXISTS agentobs.eval_scores
 )
 ENGINE = MergeTree PARTITION BY toDate(ts_ms / 1000) ORDER BY (evaluator, ts_ms);
 
-CREATE TABLE IF NOT EXISTS agentobs.alert_rules
+CREATE TABLE IF NOT EXISTS obs.alert_rules
 (
     id String, tenant LowCardinality(String), name String, metric LowCardinality(String),
     comparator LowCardinality(String), threshold Float64, window_s Int32, for_s Int32,
@@ -225,7 +225,7 @@ CREATE TABLE IF NOT EXISTS agentobs.alert_rules
 )
 ENGINE = ReplacingMergeTree(updated_ms) ORDER BY id;
 
-CREATE TABLE IF NOT EXISTS agentobs.alerts
+CREATE TABLE IF NOT EXISTS obs.alerts
 (
     id String, rule_id String, rule_name String, tenant LowCardinality(String),
     title String, severity LowCardinality(String), status LowCardinality(String),
@@ -234,14 +234,14 @@ CREATE TABLE IF NOT EXISTS agentobs.alerts
 )
 ENGINE = ReplacingMergeTree(updated_ms) ORDER BY id;
 
-CREATE TABLE IF NOT EXISTS agentobs.alert_channels
+CREATE TABLE IF NOT EXISTS obs.alert_channels
 (
     id String, name String, type LowCardinality(String), config String, enabled UInt8,
     created_ms Int64, last_sent_ms Int64, last_error String, updated_ms Int64
 )
 ENGINE = ReplacingMergeTree(updated_ms) ORDER BY id;
 
-CREATE TABLE IF NOT EXISTS agentobs.silences
+CREATE TABLE IF NOT EXISTS obs.silences
 (
     id String, matchers String, start_ms Int64, end_ms Int64, comment String,
     creator String, created_ms Int64, updated_ms Int64
@@ -250,7 +250,7 @@ ENGINE = ReplacingMergeTree(updated_ms) ORDER BY id;
 
 
 -- AI investigations: one row per analysis (audit + share + replay).
-CREATE TABLE IF NOT EXISTS agentobs.ai_investigations
+CREATE TABLE IF NOT EXISTS obs.ai_investigations
 (
     id String, tenant LowCardinality(String), kind LowCardinality(String), target String,
     model String, status LowCardinality(String), verdict LowCardinality(String),
@@ -265,14 +265,14 @@ ORDER BY (tenant, created_ms, id);
 -- Upgrade path: CREATE TABLE IF NOT EXISTS never adds columns to an existing
 -- table, so new fields must be applied explicitly. Keep this list append-only.
 -- ---------------------------------------------------------------------------
-ALTER TABLE agentobs.problems ADD COLUMN IF NOT EXISTS category LowCardinality(String) DEFAULT '';
-ALTER TABLE agentobs.problems ADD COLUMN IF NOT EXISTS root_entity String DEFAULT '';
-ALTER TABLE agentobs.problems ADD COLUMN IF NOT EXISTS impacted String DEFAULT '[]';
-ALTER TABLE agentobs.problems ADD COLUMN IF NOT EXISTS events String DEFAULT '[]';
-ALTER TABLE agentobs.problems ADD COLUMN IF NOT EXISTS duration_ms Int64 DEFAULT 0;
-ALTER TABLE agentobs.problems ADD COLUMN IF NOT EXISTS closed_ms Int64 DEFAULT 0;
-ALTER TABLE agentobs.problems ADD COLUMN IF NOT EXISTS frequent Int64 DEFAULT 1;
-ALTER TABLE agentobs.spans ADD COLUMN IF NOT EXISTS prompt_name LowCardinality(String) DEFAULT '';
-ALTER TABLE agentobs.spans ADD COLUMN IF NOT EXISTS prompt_version LowCardinality(String) DEFAULT '';
-ALTER TABLE agentobs.traces ADD COLUMN IF NOT EXISTS kinds String DEFAULT '';
-ALTER TABLE agentobs.traces ADD COLUMN IF NOT EXISTS prompts String DEFAULT '';
+ALTER TABLE obs.problems ADD COLUMN IF NOT EXISTS category LowCardinality(String) DEFAULT '';
+ALTER TABLE obs.problems ADD COLUMN IF NOT EXISTS root_entity String DEFAULT '';
+ALTER TABLE obs.problems ADD COLUMN IF NOT EXISTS impacted String DEFAULT '[]';
+ALTER TABLE obs.problems ADD COLUMN IF NOT EXISTS events String DEFAULT '[]';
+ALTER TABLE obs.problems ADD COLUMN IF NOT EXISTS duration_ms Int64 DEFAULT 0;
+ALTER TABLE obs.problems ADD COLUMN IF NOT EXISTS closed_ms Int64 DEFAULT 0;
+ALTER TABLE obs.problems ADD COLUMN IF NOT EXISTS frequent Int64 DEFAULT 1;
+ALTER TABLE obs.spans ADD COLUMN IF NOT EXISTS prompt_name LowCardinality(String) DEFAULT '';
+ALTER TABLE obs.spans ADD COLUMN IF NOT EXISTS prompt_version LowCardinality(String) DEFAULT '';
+ALTER TABLE obs.traces ADD COLUMN IF NOT EXISTS kinds String DEFAULT '';
+ALTER TABLE obs.traces ADD COLUMN IF NOT EXISTS prompts String DEFAULT '';

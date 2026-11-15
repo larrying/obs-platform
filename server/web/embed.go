@@ -1,7 +1,10 @@
-// Package webembeds the static UI so the binary is fully self-contained.
+// Package web embeds the built single-page UI so the binary is self-contained.
 package web
 
 import "embed"
 
-//go:embed static
+// UIAssets holds the Vite build output (index.html + assets/*). It is produced
+// by `make ui`; a placeholder index.html is committed so a clean checkout
+// still compiles.
+//go:embed ui
 var FS embed.FS

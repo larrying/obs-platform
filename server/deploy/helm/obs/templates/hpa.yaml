@@ -1,18 +1,18 @@
-{{- range $c := (include "agentobs.components" . | fromYamlArray) }}
+{{- range $c := (include "obs.components" . | fromYamlArray) }}
 {{- if $c.cfg.autoscaling.enabled }}
 ---
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
-  name: {{ include "agentobs.fullname" $ }}-{{ $c.name }}
+  name: {{ include "obs.fullname" $ }}-{{ $c.name }}
   labels:
-    {{- include "agentobs.labels" $ | nindent 4 }}
+    {{- include "obs.labels" $ | nindent 4 }}
     app.kubernetes.io/component: {{ $c.name }}
 spec:
   scaleTargetRef:
     apiVersion: apps/v1
     kind: Deployment
-    name: {{ include "agentobs.fullname" $ }}-{{ $c.name }}
+    name: {{ include "obs.fullname" $ }}-{{ $c.name }}
   minReplicas: {{ $c.cfg.autoscaling.minReplicas }}
   maxReplicas: {{ $c.cfg.autoscaling.maxReplicas }}
   metrics:

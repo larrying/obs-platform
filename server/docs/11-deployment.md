@@ -6,11 +6,11 @@
 
 | 场景 | 形态 | 命令 | 依赖 |
 | --- | --- | --- | --- |
-| 本地试用 / Demo | 单进程 + SQLite | `./bin/agentobs --addr=:8686 --otlp-addr=:4318` | 无 |
-| 单机生产（< 5k span/s） | 单进程 + ClickHouse | `./bin/agentobs --storage=clickhouse --config ch.yaml` | ClickHouse |
+| 本地试用 / Demo | 单进程 + SQLite | `./bin/obs --addr=:8686 --otlp-addr=:4318` | 无 |
+| 单机生产（< 5k span/s） | 单进程 + ClickHouse | `./bin/obs --storage=clickhouse --config ch.yaml` | ClickHouse |
 | 容器化（单容器） | compose 默认 | `docker compose -f deploy/compose/docker-compose.yml up -d` | Docker |
 | 容器化（+ClickHouse） | compose override | `docker compose -f …/docker-compose.yml -f …/docker-compose.ch.yml up -d` | Docker |
-| 内网 K8s（单副本） | Helm（只开 query/all） | `helm install agentobs deploy/helm/agentobs` | K8s |
+| 内网 K8s（单副本） | Helm（只开 query/all） | `helm install obs deploy/helm/obs` | K8s |
 | 内网 K8s（多副本拆分） | ❌ 不可用，见第五节 | — | 需要先实现 Kafka 总线 |
 
 ## 二、可用形态
@@ -19,8 +19,8 @@
 
 ```bash
 make build
-./bin/agentobs --addr=:8686 --otlp-addr=:4318
-# 数据默认落在 ./data/agentobs.db
+./bin/obs --addr=:8686 --otlp-addr=:4318
+# 数据默认落在 ./data/obs.db
 ```
 
 - 一个进程承担：HTTP/UI、OTLP 接入、rollup 聚合、问题检测、告警、评估
@@ -31,7 +31,7 @@ make build
 
 ```bash
 # 1. 建表（单机版 schema；集群用 schema.sql）
-# 单节点不需要手工建表：agentobs 启动时用内嵌 DDL 自动创建
+# 单节点不需要手工建表：obs 启动时用内嵌 DDL 自动创建
 # 集群版才需要手工执行：
 clickhouse-client --multiquery < internal/store/clickhouse/schema/cluster.sql
 
@@ -42,11 +42,11 @@ storage:
   driver: clickhouse
   clickhouse:
     addrs: ["127.0.0.1:8123"]
-    database: agentobs
+    database: obs
     username: default
     password: <pwd>
 YAML
-./bin/agentobs --config ch.yaml --addr=:8686 --otlp-addr=:4318
+./bin/obs --config ch.yaml --addr=:8686 --otlp-addr=:4318
 ```
 
 - CH 侧三张 AggregatingMergeTree 聚合表 + 物化视图，查询不扫原始 span
@@ -68,7 +68,7 @@ YAML
 
 ```bash
 cd deploy/compose
-cp .env.example .env          # 改 AGENTOBS_IMAGE / CLICKHOUSE_IMAGE / CH_PASSWORD
+cp .env.example .env          # 改 OBS_IMAGE / CLICKHOUSE_IMAGE / CH_PASSWORD
 
 # C1 单容器 + SQLite
 docker compose up -d
@@ -78,7 +78,7 @@ docker compose up -d
 docker compose up -d
 ```
 
-已实测（两个镜像从零启动）：ClickHouse 容器 healthy → agentobs 启动时用**内嵌 DDL
+已实测（两个镜像从零启动）：ClickHouse 容器 healthy → obs 启动时用**内嵌 DDL
 自动建表** → OTLP protobuf/gzip/JSON/gRPC 四条路径全部 200 → 数据可查。
 
 要点：
@@ -87,14 +87,14 @@ docker compose up -d
   `-f docker-compose.build.yml`
 - 不需要挂载 SQL：建表 DDL 已 `go:embed` 进二进制（`internal/store/clickhouse/schema`）
 - 用 override 文件而不是 compose profile：profile 会连带启动默认服务，两个
-  `agentobs` 会抢 8686 端口
-- 内网 registry 只改 `.env` 的 `AGENTOBS_IMAGE` / `CLICKHOUSE_IMAGE`，不动 compose
+  `obs` 会抢 8686 端口
+- 内网 registry 只改 `.env` 的 `OBS_IMAGE` / `CLICKHOUSE_IMAGE`，不动 compose
 
 
 ### 出问题先跑自检
 
 ```bash
-cd /opt/agentobs
+cd /opt/obs
 ./diag.sh            # 或 bash <(curl -s ...)，纯只读
 ```
 
@@ -117,11 +117,11 @@ cd /opt/agentobs
 
 优先级：`config.yaml` < `.env`（仅当该变量非空）< 命令行 flag。
 
-> 留空的 `AGENTOBS_*` 会被忽略，所以 `.env` 里不填就完全以 `config.yaml` 为准。
-> 这也意味着：**改采样率、批量、限流、保留期请改 `config.yaml`**，不要指望在 `.env` 里设（除了上表那几项密钥，其它 `AGENTOBS_*` 不会透传进容器）。
+> 留空的 `OBS_*` 会被忽略，所以 `.env` 里不填就完全以 `config.yaml` 为准。
+> 这也意味着：**改采样率、批量、限流、保留期请改 `config.yaml`**，不要指望在 `.env` 里设（除了上表那几项密钥，其它 `OBS_*` 不会透传进容器）。
 
-结构性变量（必须用 env，因为 override 文件要改它们）：`AGENTOBS_STORAGE`、
-`AGENTOBS_SQLITE_PATH`、`AGENTOBS_CH_*`。
+结构性变量（必须用 env，因为 override 文件要改它们）：`OBS_STORAGE`、
+`OBS_SQLITE_PATH`、`OBS_CH_*`。
 
 ### docker-compose.ch.yml 为什么只有几行
 
@@ -150,9 +150,9 @@ docker compose -f docker-compose.yml -f docker-compose.ch.yml up -d
 Compose 把两份文件 **按服务合并**，所以 `docker-compose.yml` 里的所有环境变量、
 端口、卷、healthcheck 全部继承，`.ch.yml` 只写“换成 ClickHouse 后需要变的部分”：
 
-- `AGENTOBS_STORAGE` / `AGENTOBS_CH_*`（存储后端换成 CH）
+- `OBS_STORAGE` / `OBS_CH_*`（存储后端换成 CH）
 - `clickhouse` 服务定义（镜像、卷、健康检查）
-- `depends_on`（等 CH healthy 再起 agentobs）
+- `depends_on`（等 CH healthy 再起 obs）
 
 合并结果可以自己看：
 
@@ -166,25 +166,25 @@ Copilot 是唯一需要外部依赖的功能：一个 **OpenAI 兼容**的 `/cha
 不配也能跑，只是页面上的「问 Copilot」会返回 `AI is not configured`。
 
 配置走环境变量，写在 `deploy/compose/.env`（compose 会自动读取）。Copilot 放在
-`.env` 而不是 `config.yaml` 的原因：`AGENTOBS_AI_KEY` 是密钥，和它配套的
+`.env` 而不是 `config.yaml` 的原因：`OBS_AI_KEY` 是密钥，和它配套的
 base_url/model 放在一起最不容易漏。
 
 | 变量 | 说明 | 示例 |
 | --- | --- | --- |
-| `AGENTOBS_AI_ENABLED` | `1` 开启 | `1` |
-| `AGENTOBS_AI_BASE_URL` | OpenAI 兼容根路径（**不带** `/chat/completions`） | `http://llm-gateway.intra:8000/v1` |
-| `AGENTOBS_AI_MODEL` | 模型名 | `qwen2.5-72b-instruct` |
-| `AGENTOBS_AI_KEY` | API Key（内网无鉴权时随便填一个非空值） | `sk-xxx` |
-| `AGENTOBS_AI_POLICY` | 发给模型的数据范围 `L0/L1/L2` | `L2`（默认，含脱敏样例） |
-| `AGENTOBS_AI_SESSION` | 可选，网关的会话/追踪 ID | — |
+| `OBS_AI_ENABLED` | `1` 开启 | `1` |
+| `OBS_AI_BASE_URL` | OpenAI 兼容根路径（**不带** `/chat/completions`） | `http://llm-gateway.intra:8000/v1` |
+| `OBS_AI_MODEL` | 模型名 | `qwen2.5-72b-instruct` |
+| `OBS_AI_KEY` | API Key（内网无鉴权时随便填一个非空值） | `sk-xxx` |
+| `OBS_AI_POLICY` | 发给模型的数据范围 `L0/L1/L2` | `L2`（默认，含脱敏样例） |
+| `OBS_AI_SESSION` | 可选，网关的会话/追踪 ID | — |
 
 ```bash
 # deploy/compose/.env
-AGENTOBS_AI_ENABLED=1
-AGENTOBS_AI_BASE_URL=http://llm-gateway.intra:8000/v1
-AGENTOBS_AI_MODEL=qwen2.5-72b-instruct
-AGENTOBS_AI_KEY=sk-internal-xxx
-AGENTOBS_AI_POLICY=L2
+OBS_AI_ENABLED=1
+OBS_AI_BASE_URL=http://llm-gateway.intra:8000/v1
+OBS_AI_MODEL=qwen2.5-72b-instruct
+OBS_AI_KEY=sk-internal-xxx
+OBS_AI_POLICY=L2
 ```
 
 改完 `docker compose up -d` 重启即生效（配置在启动时读取，不支持热加载）。
@@ -211,13 +211,13 @@ curl -s "localhost:8686/api/v1/ai/chat?format=json&payload=$PAYLOAD" | jq '.answ
   docker build \
     --build-arg GO_IMAGE=docker.1panel.live/library/golang \
     --build-arg RUNTIME_IMAGE=docker.1panel.live/library/alpine:3.20 \
-    -t agentobs:latest .
+    -t obs:latest .
   ```
 
 - 构建期内存受限（`GOGC=40 GOMEMLIMIT=1200MiB go build -p 2`），
   避免在 2C/3.5GB 这类小机器上构建时把宿主机 OOM
 - 运行阶段用数值 UID `65532:65532`，任何基础镜像都能保持非 root
-- 镜像内含 `/agentobs` 与 `/sim`（造数据用）
+- 镜像内含 `/obs` 与 `/sim`（造数据用）
 
 实测（本机）：镜像 29MB，容器启动后 RSS **11.9MB**，`/healthz` 200，
 写入+查询链路通。
@@ -235,7 +235,7 @@ curl -s "localhost:8686/api/v1/ai/chat?format=json&payload=$PAYLOAD" | jq '.answ
 | `bus` | `memory` | ✅ 唯一实现 |
 | | `kafka` | ❌ 只有配置校验，无生产者/消费者 |
 | `auth.mode` | `none` | ✅ 默认 |
-| | `apikey` | ✅ `X-API-Key` + `AGENTOBS_BOOTSTRAP_ADMIN_TOKEN` |
+| | `apikey` | ✅ `X-API-Key` + `OBS_BOOTSTRAP_ADMIN_TOKEN` |
 | | `ldap` | ✅ `ldapBind`（AD/LDAP 绑定 + 角色映射） |
 | `retention` | `metadata_days=30` / `content_days=7` | ✅ `Prune` 每小时执行 |
 | `sampling.head_percent` | 默认 100 | ✅ 内容字段采样（错误链路始终保留） |
@@ -260,15 +260,15 @@ curl localhost:8686/metrics   # Prometheus 指标
 ### 环境变量（覆盖 config.yaml）
 
 ```
-AGENTOBS_ROLE AGENTOBS_STORAGE AGENTOBS_BUS AGENTOBS_HTTP_ADDR AGENTOBS_OTLP_ADDR
-AGENTOBS_SQLITE_PATH AGENTOBS_CH_ADDRS AGENTOBS_CH_PASSWORD
-AGENTOBS_KAFKA_BROKERS AGENTOBS_RATE_LIMIT
-AGENTOBS_AUTH_MODE AGENTOBS_BOOTSTRAP_ADMIN_TOKEN AGENTOBS_SESSION_SECRET
-AGENTOBS_LDAP_URL AGENTOBS_LDAP_BASE_DN AGENTOBS_LDAP_BIND_DN AGENTOBS_LDAP_BIND_PASSWORD
-AGENTOBS_EVAL_ENABLED AGENTOBS_EVAL_BATCH AGENTOBS_EVAL_LOOKBACK_MIN AGENTOBS_EVAL_MAX_PER_DAY
-AGENTOBS_JUDGE_BASE_URL AGENTOBS_JUDGE_MODEL AGENTOBS_JUDGE_API_KEY AGENTOBS_JUDGE_MOCK
-AGENTOBS_AI_ENABLED AGENTOBS_AI_BASE_URL AGENTOBS_AI_MODEL AGENTOBS_AI_KEY
-AGENTOBS_AI_SESSION AGENTOBS_AI_POLICY
+OBS_ROLE OBS_STORAGE OBS_BUS OBS_HTTP_ADDR OBS_OTLP_ADDR
+OBS_SQLITE_PATH OBS_CH_ADDRS OBS_CH_PASSWORD
+OBS_KAFKA_BROKERS OBS_RATE_LIMIT
+OBS_AUTH_MODE OBS_BOOTSTRAP_ADMIN_TOKEN OBS_SESSION_SECRET
+OBS_LDAP_URL OBS_LDAP_BASE_DN OBS_LDAP_BIND_DN OBS_LDAP_BIND_PASSWORD
+OBS_EVAL_ENABLED OBS_EVAL_BATCH OBS_EVAL_LOOKBACK_MIN OBS_EVAL_MAX_PER_DAY
+OBS_JUDGE_BASE_URL OBS_JUDGE_MODEL OBS_JUDGE_API_KEY OBS_JUDGE_MOCK
+OBS_AI_ENABLED OBS_AI_BASE_URL OBS_AI_MODEL OBS_AI_KEY
+OBS_AI_SESSION OBS_AI_POLICY
 ```
 
 ## 四、部署形态与角色的关系
@@ -321,7 +321,7 @@ AGENTOBS_AI_SESSION AGENTOBS_AI_POLICY
 | `GOMEMLIMIT` | `min(宿主机内存 × 0.35, 2GiB)` | 2C/3.5GB 机器用 900MiB |
 | SQLite `cache_kib` | 小机 65536（64MB） | writer 独享，readers 各取 1/8 |
 | SQLite `read_conns` | 小机 4 | 每个 reader 各持一份页缓存，**会相乘** |
-| 容器 `mem_limit` | agentobs 1g / clickhouse 2g | 防止单容器拖垮宿主机 |
+| 容器 `mem_limit` | obs 1g / clickhouse 2g | 防止单容器拖垮宿主机 |
 | 构建期 | `GOGC=40 GOMEMLIMIT=1200MiB go build -p 2` | 编译峰值约 1.5GB |
 
 > 实测教训：在 2C/3.5GB 机器上，`GOMEMLIMIT=1200MiB` 的服务 + 8 个 SQLite

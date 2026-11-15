@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/agentobs/obs-platform/server/internal/store"
+	"github.com/obsplatform/obs/server/internal/store"
 )
 
 // Notifier delivers alert events to the configured channels.
@@ -61,7 +61,7 @@ func (n *Notifier) Send(ctx context.Context, ids []string, r *store.AlertRule, a
 // Test sends a synthetic event (used by the "test" button in the UI).
 func (n *Notifier) Test(ctx context.Context, c store.Channel) error {
 	r := &store.AlertRule{ID: "test", Name: "测试告警", Severity: "info", Metric: "error_rate", Threshold: 5, Comparator: ">"}
-	a := &store.Alert{ID: "test", Title: "AgentObs 通道测试", Status: "open", Value: 1, Threshold: 5,
+	a := &store.Alert{ID: "test", Title: "Obs 通道测试", Status: "open", Value: 1, Threshold: 5,
 		Message: "这是一条测试消息，收到即表示通道配置正确。", StartedMs: time.Now().UnixMilli()}
 	err := n.sendOne(ctx, c, r, a, "test")
 	msg := ""

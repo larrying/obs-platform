@@ -1,4 +1,4 @@
-// Package config loads AgentObs configuration from YAML with environment
+// Package config loads Obs configuration from YAML with environment
 // overrides. A single binary runs in three shapes:
 //
 //	standalone (local validation): --role=all --storage=sqlite --bus=memory
@@ -195,7 +195,7 @@ type SamplingConfig struct {
 }
 
 // Default returns a standalone, zero-dependency configuration suitable for
-// local validation (this is what `agentobs` uses with no config file).
+// local validation (this is what `obs` uses with no config file).
 func Default() *Config {
 	c := &Config{Role: "all"}
 	c.HTTP.Addr = ":8686"
@@ -220,21 +220,21 @@ func Default() *Config {
 	c.Ingest.CostTable = DefaultCostTable()
 
 	c.Storage.Driver = "sqlite"
-	c.Storage.SQLite.Path = "./data/agentobs.db"
+	c.Storage.SQLite.Path = "./data/obs.db"
 	c.Storage.SQLite.BusyTimeout = 10 * time.Second
 	c.Storage.SQLite.ReadConns = 4
 	c.Storage.SQLite.CacheKiB = 32 * 1024
 
-	c.Storage.ClickHouse.Database = "agentobs"
+	c.Storage.ClickHouse.Database = "obs"
 	c.Storage.ClickHouse.AutoSchema = true
 	c.Storage.ClickHouse.Username = "default"
-	c.Storage.ClickHouse.Cluster = "agentobs_cluster"
+	c.Storage.ClickHouse.Cluster = "obs_cluster"
 	c.Storage.ClickHouse.AsyncInsert = true
 	c.Storage.ClickHouse.MaxOpenConns = 16
 
 	c.Bus.Driver = "memory"
-	c.Bus.Kafka.Topic = "agentobs.spans"
-	c.Bus.Kafka.Group = "agentobs-writer"
+	c.Bus.Kafka.Topic = "obs.spans"
+	c.Bus.Kafka.Group = "obs-writer"
 	c.Bus.Kafka.BatchSize = 5000
 	c.Bus.Kafka.Linger = 100 * time.Millisecond
 	c.Bus.Kafka.Compression = "zstd"
@@ -250,7 +250,7 @@ func Default() *Config {
 	c.Eval.BatchSize = 10
 	c.Eval.MaxPerDay = 500
 	c.Eval.SlowThresholdMs = 8000
-	c.Eval.Judge.SessionID = "agentobs-eval"
+	c.Eval.Judge.SessionID = "obs-eval"
 	c.Eval.Judge.Timeout = 25 * time.Second
 	c.Sampling.HeadPercent = 100
 	c.Sampling.AlwaysKeepErrors = true
@@ -298,65 +298,65 @@ func Load(path string) (*Config, error) {
 }
 
 func (c *Config) applyEnv() {
-	if v := os.Getenv("AGENTOBS_ROLE"); v != "" {
+	if v := os.Getenv("OBS_ROLE"); v != "" {
 		c.Role = v
 	}
-	if v := os.Getenv("AGENTOBS_HTTP_ADDR"); v != "" {
+	if v := os.Getenv("OBS_HTTP_ADDR"); v != "" {
 		c.HTTP.Addr = v
 	}
-	if v := os.Getenv("AGENTOBS_OTLP_ADDR"); v != "" {
+	if v := os.Getenv("OBS_OTLP_ADDR"); v != "" {
 		c.Ingest.OTLPAddr = v
 	}
-	if v := os.Getenv("AGENTOBS_GRPC_ADDR"); v != "" {
+	if v := os.Getenv("OBS_GRPC_ADDR"); v != "" {
 		c.Ingest.GRPCAddr = v
 	}
-	if v := os.Getenv("AGENTOBS_STORAGE"); v != "" {
+	if v := os.Getenv("OBS_STORAGE"); v != "" {
 		c.Storage.Driver = v
 	}
-	if v := os.Getenv("AGENTOBS_SQLITE_PATH"); v != "" {
+	if v := os.Getenv("OBS_SQLITE_PATH"); v != "" {
 		c.Storage.SQLite.Path = v
 	}
-	if v := os.Getenv("AGENTOBS_CH_ADDRS"); v != "" {
+	if v := os.Getenv("OBS_CH_ADDRS"); v != "" {
 		c.Storage.ClickHouse.Addrs = strings.Split(v, ",")
 	}
-	if v := os.Getenv("AGENTOBS_CH_PASSWORD"); v != "" {
+	if v := os.Getenv("OBS_CH_PASSWORD"); v != "" {
 		c.Storage.ClickHouse.Password = v
 	}
-	if v := os.Getenv("AGENTOBS_CH_DATABASE"); v != "" {
+	if v := os.Getenv("OBS_CH_DATABASE"); v != "" {
 		c.Storage.ClickHouse.Database = v
 	}
-	if v := os.Getenv("AGENTOBS_CH_USER"); v != "" {
+	if v := os.Getenv("OBS_CH_USER"); v != "" {
 		c.Storage.ClickHouse.Username = v
 	}
-	if v := os.Getenv("AGENTOBS_CH_AUTO_SCHEMA"); v != "" {
+	if v := os.Getenv("OBS_CH_AUTO_SCHEMA"); v != "" {
 		c.Storage.ClickHouse.AutoSchema = v == "1" || v == "true"
 	}
-	if v := os.Getenv("AGENTOBS_RETENTION_METADATA_DAYS"); v != "" {
+	if v := os.Getenv("OBS_RETENTION_METADATA_DAYS"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
 			c.Retention.MetadataDays = n
 		}
 	}
-	if v := os.Getenv("AGENTOBS_RETENTION_CONTENT_DAYS"); v != "" {
+	if v := os.Getenv("OBS_RETENTION_CONTENT_DAYS"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
 			c.Retention.ContentDays = n
 		}
 	}
-	if v := os.Getenv("AGENTOBS_AI_ENABLED"); v != "" {
+	if v := os.Getenv("OBS_AI_ENABLED"); v != "" {
 		c.AI.Enabled = v == "1" || v == "true"
 	}
-	if v := os.Getenv("AGENTOBS_AI_BASE_URL"); v != "" {
+	if v := os.Getenv("OBS_AI_BASE_URL"); v != "" {
 		c.AI.BaseURL = v
 	}
-	if v := os.Getenv("AGENTOBS_AI_MODEL"); v != "" {
+	if v := os.Getenv("OBS_AI_MODEL"); v != "" {
 		c.AI.Model = v
 	}
-	if v := os.Getenv("AGENTOBS_AI_KEY"); v != "" {
+	if v := os.Getenv("OBS_AI_KEY"); v != "" {
 		c.AI.APIKey = v
 	}
-	if v := os.Getenv("AGENTOBS_AI_POLICY"); v != "" {
+	if v := os.Getenv("OBS_AI_POLICY"); v != "" {
 		c.AI.DataPolicy = v
 	}
-	if v := os.Getenv("AGENTOBS_AI_SESSION"); v != "" {
+	if v := os.Getenv("OBS_AI_SESSION"); v != "" {
 		c.AI.SessionID = v
 	}
 	// Tuning knobs that a container deployment may want without mounting a
@@ -366,14 +366,14 @@ func (c *Config) applyEnv() {
 		key string
 		dst *int
 	}{
-		{"AGENTOBS_INGEST_SHARDS", &c.Ingest.Shards},
-		{"AGENTOBS_INGEST_QUEUE_SIZE", &c.Ingest.QueueSize},
-		{"AGENTOBS_INGEST_BATCH_ROWS", &c.Ingest.BatchRows},
-		{"AGENTOBS_INGEST_MAX_SPANS", &c.Ingest.MaxSpansPerRequest},
-		{"AGENTOBS_SQLITE_READ_CONNS", &c.Storage.SQLite.ReadConns},
-		{"AGENTOBS_SQLITE_CACHE_KIB", &c.Storage.SQLite.CacheKiB},
-		{"AGENTOBS_SAMPLING_HEAD_PERCENT", &c.Sampling.HeadPercent},
-		{"AGENTOBS_AI_MAX_TOKENS", &c.AI.MaxOutputTokens},
+		{"OBS_INGEST_SHARDS", &c.Ingest.Shards},
+		{"OBS_INGEST_QUEUE_SIZE", &c.Ingest.QueueSize},
+		{"OBS_INGEST_BATCH_ROWS", &c.Ingest.BatchRows},
+		{"OBS_INGEST_MAX_SPANS", &c.Ingest.MaxSpansPerRequest},
+		{"OBS_SQLITE_READ_CONNS", &c.Storage.SQLite.ReadConns},
+		{"OBS_SQLITE_CACHE_KIB", &c.Storage.SQLite.CacheKiB},
+		{"OBS_SAMPLING_HEAD_PERCENT", &c.Sampling.HeadPercent},
+		{"OBS_AI_MAX_TOKENS", &c.AI.MaxOutputTokens},
 	} {
 		if v := os.Getenv(e.key); v != "" {
 			if n, err := strconv.Atoi(v); err == nil {
@@ -381,82 +381,82 @@ func (c *Config) applyEnv() {
 			}
 		}
 	}
-	if v := os.Getenv("AGENTOBS_HTTP_MAX_BODY_BYTES"); v != "" {
+	if v := os.Getenv("OBS_HTTP_MAX_BODY_BYTES"); v != "" {
 		if n, err := strconv.ParseInt(v, 10, 64); err == nil {
 			c.HTTP.MaxBodyBytes = n
 		}
 	}
-	if v := os.Getenv("AGENTOBS_INGEST_SPOOL_DIR"); v != "" {
+	if v := os.Getenv("OBS_INGEST_SPOOL_DIR"); v != "" {
 		c.Ingest.SpoolDir = v
 	}
-	if v := os.Getenv("AGENTOBS_AI_TIMEOUT"); v != "" {
+	if v := os.Getenv("OBS_AI_TIMEOUT"); v != "" {
 		if d, err := time.ParseDuration(v); err == nil {
 			c.AI.Timeout = d
 		}
 	}
-	if v := os.Getenv("AGENTOBS_SAMPLING_SLOW_MS"); v != "" {
+	if v := os.Getenv("OBS_SAMPLING_SLOW_MS"); v != "" {
 		if n, err := strconv.ParseInt(v, 10, 64); err == nil {
 			c.Sampling.SlowThresholdMs = n
 		}
 	}
-	if v := os.Getenv("AGENTOBS_BUS"); v != "" {
+	if v := os.Getenv("OBS_BUS"); v != "" {
 		c.Bus.Driver = v
 	}
-	if v := os.Getenv("AGENTOBS_KAFKA_BROKERS"); v != "" {
+	if v := os.Getenv("OBS_KAFKA_BROKERS"); v != "" {
 		c.Bus.Kafka.Brokers = strings.Split(v, ",")
 	}
-	if v := os.Getenv("AGENTOBS_AUTH_MODE"); v != "" {
+	if v := os.Getenv("OBS_AUTH_MODE"); v != "" {
 		c.Auth.Mode = v
 	}
-	if v := os.Getenv("AGENTOBS_BOOTSTRAP_ADMIN_TOKEN"); v != "" {
+	if v := os.Getenv("OBS_BOOTSTRAP_ADMIN_TOKEN"); v != "" {
 		c.Auth.BootstrapAdminToken = v
 	}
-	if v := os.Getenv("AGENTOBS_LDAP_URL"); v != "" {
+	if v := os.Getenv("OBS_LDAP_URL"); v != "" {
 		c.Auth.LDAP.URL = v
 	}
-	if v := os.Getenv("AGENTOBS_LDAP_BIND_DN"); v != "" {
+	if v := os.Getenv("OBS_LDAP_BIND_DN"); v != "" {
 		c.Auth.LDAP.BindDN = v
 	}
-	if v := os.Getenv("AGENTOBS_LDAP_BIND_PASSWORD"); v != "" {
+	if v := os.Getenv("OBS_LDAP_BIND_PASSWORD"); v != "" {
 		c.Auth.LDAP.BindPassword = v
 	}
-	if v := os.Getenv("AGENTOBS_LDAP_BASE_DN"); v != "" {
+	if v := os.Getenv("OBS_LDAP_BASE_DN"); v != "" {
 		c.Auth.LDAP.BaseDN = v
 	}
-	if v := os.Getenv("AGENTOBS_SESSION_SECRET"); v != "" {
+	if v := os.Getenv("OBS_SESSION_SECRET"); v != "" {
 		c.Auth.SessionSecret = v
 	}
-	if v := os.Getenv("AGENTOBS_JUDGE_BASE_URL"); v != "" {
+	if v := os.Getenv("OBS_JUDGE_BASE_URL"); v != "" {
 		c.Eval.Judge.BaseURL = v
 	}
-	if v := os.Getenv("AGENTOBS_JUDGE_MODEL"); v != "" {
+	if v := os.Getenv("OBS_JUDGE_MODEL"); v != "" {
 		c.Eval.Judge.Model = v
 	}
-	if v := os.Getenv("AGENTOBS_JUDGE_API_KEY"); v != "" {
+	if v := os.Getenv("OBS_JUDGE_API_KEY"); v != "" {
 		c.Eval.Judge.APIKey = v
 	}
-	if v := os.Getenv("AGENTOBS_JUDGE_MOCK"); v == "1" || v == "true" {
+	if v := os.Getenv("OBS_JUDGE_MOCK"); v == "1" || v == "true" {
 		c.Eval.Judge.Mock = true
 	}
-	if v := os.Getenv("AGENTOBS_EVAL_ENABLED"); v == "0" || v == "false" {
+	if v := os.Getenv("OBS_EVAL_ENABLED"); v == "0" || v == "false" {
 		c.Eval.Enabled = false
 	}
-	if v := os.Getenv("AGENTOBS_EVAL_LOOKBACK_MIN"); v != "" {
+	if v := os.Getenv("OBS_EVAL_LOOKBACK_MIN"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
 			c.Eval.Lookback = time.Duration(n) * time.Minute
 		}
 	}
-	if v := os.Getenv("AGENTOBS_EVAL_BATCH"); v != "" {
+	if v := os.Getenv("OBS_EVAL_BATCH"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
 			c.Eval.BatchSize = n
 		}
 	}
-	if v := os.Getenv("AGENTOBS_EVAL_MAX_PER_DAY"); v != "" {
+	if v := os.Getenv("OBS_EVAL_MAX_PER_DAY"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
 			c.Eval.MaxPerDay = n
 		}
 	}
-	if v := os.Getenv("AGENTOBS_RATE_LIMIT"); v != "" {
+	if v := os.Getenv("OBS_RATE_LIMIT"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
 			c.Ingest.RateLimitPerSecond = n
 		}

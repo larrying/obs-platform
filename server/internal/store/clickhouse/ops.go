@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agentobs/obs-platform/server/internal/store"
+	"github.com/obsplatform/obs/server/internal/store"
 )
 
 func (d *DB) insertRows(ctx context.Context, table string, cols string, rows []any) error {
@@ -506,7 +506,7 @@ func (d *DB) PromptUsage(ctx context.Context, f store.Filter) ([]store.PromptUsa
 	b := &q{}
 	b.write("SELECT prompt_name, prompt_version, count() AS cnt, countIf(status='error') AS errs," +
 		" avg(duration_ms) AS avg_ms, sum(cost_usd) AS cost, sum(input_tokens+output_tokens) AS tokens" +
-		" FROM agentobs.spans WHERE prompt_name <> '' AND start_ms >= " + b.i(f.FromMs) +
+		" FROM obs.spans WHERE prompt_name <> '' AND start_ms >= " + b.i(f.FromMs) +
 		" AND start_ms < " + b.i(f.ToMs))
 	if f.Service != "" {
 		b.write(" AND service = " + b.s(f.Service))

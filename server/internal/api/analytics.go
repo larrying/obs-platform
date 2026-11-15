@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agentobs/obs-platform/server/internal/model"
-	"github.com/agentobs/obs-platform/server/internal/store"
+	"github.com/obsplatform/obs/server/internal/model"
+	"github.com/obsplatform/obs/server/internal/store"
 )
 
 // handleAnalytics powers the explorer's "Analyze" / Top List view: group by one
@@ -82,7 +82,7 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 		Detail: fmt.Sprintf("rows=%d query=%s", len(traces), r.URL.RawQuery), IP: clientIP(r),
 	})
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	w.Header().Set("Content-Disposition", `attachment; filename="agentobs-traces.csv"`)
+	w.Header().Set("Content-Disposition", `attachment; filename="obs-traces.csv"`)
 	cw := csv.NewWriter(w)
 	defer cw.Flush()
 	_ = cw.Write([]string{"trace_id", "start_time", "service", "agent", "name", "session_id",

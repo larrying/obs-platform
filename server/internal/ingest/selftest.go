@@ -58,10 +58,10 @@ func (s SelfTestSpan) ProtoRequest() *collectorv1.ExportTraceServiceRequest {
 		ResourceSpans: []*tracev1.ResourceSpans{{
 			Resource: &resourcev1.Resource{Attributes: []*commonv1.KeyValue{
 				kvString("service.name", s.Service),
-				kvString("telemetry.sdk.language", "agentobs-selftest"),
+				kvString("telemetry.sdk.language", "obs-selftest"),
 			}},
 			ScopeSpans: []*tracev1.ScopeSpans{{
-				Scope: &commonv1.InstrumentationScope{Name: "agentobs.selftest", Version: "1.0.0"},
+				Scope: &commonv1.InstrumentationScope{Name: "obs.selftest", Version: "1.0.0"},
 				Spans: []*tracev1.Span{{
 					TraceId:           traceID,
 					SpanId:            spanID,
@@ -93,8 +93,8 @@ func (s SelfTestSpan) ProtobufRequest() []byte {
 func (s SelfTestSpan) JSONRequest() []byte {
 	return []byte(fmt.Sprintf(`{"resourceSpans":[{"resource":{"attributes":[`+
 		`{"key":"service.name","value":{"stringValue":%q}},`+
-		`{"key":"telemetry.sdk.language","value":{"stringValue":"agentobs-selftest"}}]},`+
-		`"scopeSpans":[{"scope":{"name":"agentobs.selftest"},"spans":[{"traceId":%q,"spanId":%q,`+
+		`{"key":"telemetry.sdk.language","value":{"stringValue":"obs-selftest"}}]},`+
+		`"scopeSpans":[{"scope":{"name":"obs.selftest"},"spans":[{"traceId":%q,"spanId":%q,`+
 		`"name":%q,"kind":"SPAN_KIND_CLIENT",`+
 		`"startTimeUnixNano":"%d","endTimeUnixNano":"%d",`+
 		`"attributes":[`+

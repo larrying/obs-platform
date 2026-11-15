@@ -1,8 +1,8 @@
-{{- define "agentobs.name" -}}
+{{- define "obs.name" -}}
 {{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
-{{- define "agentobs.fullname" -}}
+{{- define "obs.fullname" -}}
 {{- if .Values.fullnameOverride -}}
 {{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" -}}
 {{- else -}}
@@ -15,23 +15,23 @@
 {{- end -}}
 {{- end -}}
 
-{{- define "agentobs.labels" -}}
-app.kubernetes.io/name: {{ include "agentobs.name" . }}
+{{- define "obs.labels" -}}
+app.kubernetes.io/name: {{ include "obs.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
 {{- end -}}
 
-{{- define "agentobs.serviceAccountName" -}}
+{{- define "obs.serviceAccountName" -}}
 {{- if .Values.serviceAccount.create -}}
-{{- default (include "agentobs.fullname" .) .Values.serviceAccount.name -}}
+{{- default (include "obs.fullname" .) .Values.serviceAccount.name -}}
 {{- else -}}
 {{- default "default" .Values.serviceAccount.name -}}
 {{- end -}}
 {{- end -}}
 
-{{- define "agentobs.components" -}}
+{{- define "obs.components" -}}
 {{- $base := . -}}
 {{- list
   (dict "name" "ingest" "role" "ingest" "cfg" .Values.ingest "port" .Values.ingest.service.port "kind" "ingest")
@@ -40,6 +40,6 @@ helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version }}
 -}}
 {{- end -}}
 
-{{- define "agentobs.image" -}}
+{{- define "obs.image" -}}
 {{- printf "%s:%s" .Values.image.repository (.Values.image.tag | default .Chart.AppVersion) -}}
 {{- end -}}

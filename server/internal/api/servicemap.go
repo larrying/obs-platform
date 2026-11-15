@@ -8,8 +8,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/agentobs/obs-platform/server/internal/model"
-	"github.com/agentobs/obs-platform/server/internal/store"
+	"github.com/obsplatform/obs/server/internal/model"
+	"github.com/obsplatform/obs/server/internal/store"
 )
 
 // ServiceNode is one node of the service map: a service, tool or model with the
@@ -226,7 +226,7 @@ func (s *Server) sampleServiceEdges(ctx context.Context, f store.Filter, sample 
 			}
 		}
 	}
-	if os.Getenv("AGENTOBS_DEBUG_MAP") == "1" {
+	if os.Getenv("OBS_DEBUG_MAP") == "1" {
 		log.Printf("servicemap: traces=%d spans=%d byTrace=%d pairs=%d", len(traces), len(spans), len(byTrace), len(agg))
 	}
 	out := make([]svcPair, 0, len(agg))

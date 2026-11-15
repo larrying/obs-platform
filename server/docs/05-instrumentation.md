@@ -10,13 +10,13 @@
 
 | 你的 SDK | 指向 | 环境变量 |
 | --- | --- | --- |
-| Python / Java / .NET / 大多数发行版 | `:4317`（gRPC） | `OTEL_EXPORTER_OTLP_ENDPOINT=http://agentobs:4317` |
-| Go / Node / Rust | `:4318`（HTTP protobuf） | `OTEL_EXPORTER_OTLP_ENDPOINT=http://agentobs:4318` |
+| Python / Java / .NET / 大多数发行版 | `:4317`（gRPC） | `OTEL_EXPORTER_OTLP_ENDPOINT=http://obs:4317` |
+| Go / Node / Rust | `:4318`（HTTP protobuf） | `OTEL_EXPORTER_OTLP_ENDPOINT=http://obs:4318` |
 
 Python 示例：
 
 ```bash
-export OTEL_EXPORTER_OTLP_ENDPOINT=http://agentobs:4317
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://obs:4317
 export OTEL_SERVICE_NAME=support-agent
 ```
 
@@ -34,13 +34,13 @@ Java Agent（零代码）：
 
 ```bash
 java -javaagent:opentelemetry-javaagent.jar \
-     -Dotel.exporter.otlp.endpoint=http://agentobs:4317 \
+     -Dotel.exporter.otlp.endpoint=http://obs:4317 \
      -Dotel.service.name=support-agent -jar app.jar
 ```
 
 ## 2. 给 span 打上 GenAI 语义属性
 
-接入通了之后，AgentObs 靠 OTel GenAI 语义约定把属性映射成模型 / token / 成本 / 工具：
+接入通了之后，Obs Platform 靠 OTel GenAI 语义约定把属性映射成模型 / token / 成本 / 工具：
 
 ```python
 span.set_attribute("gen_ai.system", "openai")
@@ -72,7 +72,7 @@ from openinference.instrumentation.langchain import LangChainInstrumentor
 LangChainInstrumentor().instrument(tracer_provider=trace.get_tracer_provider())
 ```
 
-框架产生的 span 会自动带 `gen_ai.*` / `llm.*` 属性，AgentObs 识别
+框架产生的 span 会自动带 `gen_ai.*` / `llm.*` 属性，Obs Platform 识别
 `agent / chain / llm / tool / retriever` 类型并计算成本。
 
 ## 4. 原生 JSON（不想引入 OTel）
@@ -109,10 +109,10 @@ curl -X POST localhost:8686/api/v1/ingest/spans \
 
 ## 6. 多租户
 
-- HTTP 头：`X-AgentObs-Tenant`、`X-AgentObs-Env`
-- 或 resource 属性：`agentobs.tenant`、`deployment.environment`
+- HTTP 头：`X-Obs Platform-Tenant`、`X-Obs Platform-Env`
+- 或 resource 属性：`obs.tenant`、`deployment.environment`
 - 每个租户可在 `tenants` 表配置配额与保留期。
-- SDK 侧也可以直接用 `OTEL_RESOURCE_ATTRIBUTES=agentobs.tenant=cs,deployment.environment=prod`。
+- SDK 侧也可以直接用 `OTEL_RESOURCE_ATTRIBUTES=obs.tenant=cs,deployment.environment=prod`。
 
 ## 7. 验证接入
 

@@ -1,10 +1,10 @@
-// Command agentobs is the single binary that runs every tier of the platform:
+// Command obs is the single binary that runs every tier of the platform:
 // ingest, writer, query/UI, and the diagnostic analyzer.
 //
-//	agentobs --role=all                       # local validation (SQLite)
-//	agentobs --role=ingest  --bus=kafka       # production ingest tier
-//	agentobs --role=writer  --bus=kafka       # production writer tier
-//	agentobs --role=query   --storage=clickhouse
+//	obs --role=all                       # local validation (SQLite)
+//	obs --role=ingest  --bus=kafka       # production ingest tier
+//	obs --role=writer  --bus=kafka       # production writer tier
+//	obs --role=query   --storage=clickhouse
 package main
 
 import (
@@ -25,16 +25,16 @@ import (
 	"time"
 	_ "time/tzdata"
 
-	"github.com/agentobs/obs-platform/server/internal/alert"
-	"github.com/agentobs/obs-platform/server/internal/analyzer"
-	"github.com/agentobs/obs-platform/server/internal/api"
-	"github.com/agentobs/obs-platform/server/internal/config"
-	"github.com/agentobs/obs-platform/server/internal/cost"
-	"github.com/agentobs/obs-platform/server/internal/eval"
-	"github.com/agentobs/obs-platform/server/internal/ingest"
-	"github.com/agentobs/obs-platform/server/internal/store"
-	"github.com/agentobs/obs-platform/server/internal/store/clickhouse"
-	"github.com/agentobs/obs-platform/server/internal/store/sqlite"
+	"github.com/obsplatform/obs/server/internal/alert"
+	"github.com/obsplatform/obs/server/internal/analyzer"
+	"github.com/obsplatform/obs/server/internal/api"
+	"github.com/obsplatform/obs/server/internal/config"
+	"github.com/obsplatform/obs/server/internal/cost"
+	"github.com/obsplatform/obs/server/internal/eval"
+	"github.com/obsplatform/obs/server/internal/ingest"
+	"github.com/obsplatform/obs/server/internal/store"
+	"github.com/obsplatform/obs/server/internal/store/clickhouse"
+	"github.com/obsplatform/obs/server/internal/store/sqlite"
 )
 
 var version = "0.1.0-dev"
@@ -42,7 +42,7 @@ var version = "0.1.0-dev"
 // runHealthCheck lets container healthchecks work in distroless images (no
 // shell, no curl). Exit 0 when /healthz answers 200.
 func runHealthCheck() int {
-	addr := os.Getenv("AGENTOBS_HEALTH_ADDR")
+	addr := os.Getenv("OBS_HEALTH_ADDR")
 	if addr == "" {
 		addr = "127.0.0.1:8686"
 	}
@@ -73,7 +73,7 @@ func main() {
 	)
 	flag.Parse()
 	if *showVer {
-		log.Println("agentobs", version)
+		log.Println("obs", version)
 		return
 	}
 	if *healthChk {
@@ -153,7 +153,7 @@ func main() {
 
 	errc := make(chan error, 3)
 	go func() {
-		log.Printf("agentobs %s role=%s storage=%s bus=%s ui=http://localhost%s",
+		log.Printf("obs %s role=%s storage=%s bus=%s ui=http://localhost%s",
 			version, cfg.Role, cfg.Storage.Driver, cfg.Bus.Driver, cfg.HTTP.Addr)
 		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errc <- err
