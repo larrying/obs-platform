@@ -17,6 +17,7 @@ import Alerts from './pages/alerts';
 import Quality from './pages/quality';
 import Platform from './pages/platform';
 import Dashboards from './pages/dashboards';
+import Topology from './pages/topology';
 
 // 先建但还没做的页面统一走占位，避免死链（也避免假装有数据）
 function Todo({ name }: { name: string }) {
@@ -46,6 +47,7 @@ const router = createHashRouter([
       { path: 'quality', element: <Quality /> },
       { path: 'platform', element: <Platform /> },
       { path: 'dashboards', element: <Dashboards /> },
+      { path: 'topology', element: <Topology /> },
       { path: '*', element: <Todo name="页面不存在" /> },
     ],
   },

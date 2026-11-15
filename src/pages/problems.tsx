@@ -46,8 +46,8 @@ export default function Problems() {
         <Drawer title={sel.title} onClose={() => setSel(null)}>
           <div className="pad" style={{ paddingTop: 12 }}>
             <div className="row" style={{ gap: 8, marginBottom: 10 }}>
-              <Pill state={sel.severity === 'critical' ? 'bad' : 'warn'}>{sel.severity}</Pill>
-              <Pill state="plain">{sel.status}</Pill>
+              <Pill state={sel.severity === 'critical' ? 'bad' : 'warn'}>{sel.severity === 'critical' ? '严重' : sel.severity === 'warning' ? '警告' : '提示'}</Pill>
+              <StatusPill status={sel.status} />
             </div>
             <dl className="kv" style={{ padding: 0 }}>
               <dt>服务</dt><dd>{sel.service}</dd>

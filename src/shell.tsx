@@ -7,7 +7,7 @@ const GROUPS: { title: string; items: [string, string, string?][] }[] = [
   { title: '观测', items: [['/', '概览'], ['/apps', '应用'], ['/sessions', '会话'], ['/patterns', '话题']] },
   { title: '领域', items: [['/logs', '日志'], ['/middleware', '中间件'], ['/db', '数据库'], ['/hosts', '主机']] },
   { title: 'AI', items: [['/agent', 'Agent'], ['/quality', '质量']] },
-  { title: '排查', items: [['/problems', '问题'], ['/alerts', '告警'], ['/dashboards', '看板']] },
+  { title: '排查', items: [['/problems', '问题'], ['/alerts', '告警'], ['/topology', '服务地图'], ['/dashboards', '看板']] },
   { title: '平台', items: [['/platform', '平台']] },
 ];
 
@@ -28,6 +28,7 @@ export default function Shell() {
     { group: '页面', label: '问题', hint: '/problems', run: () => nav('/problems') },
     { group: '页面', label: '告警', hint: '/alerts', run: () => nav('/alerts') },
     { group: '页面', label: '质量', hint: '/quality', run: () => nav('/quality') },
+    { group: '页面', label: '服务地图', hint: '/topology', run: () => nav('/topology') },
     { group: '页面', label: '看板', hint: '/dashboards', run: () => nav('/dashboards') },
     { group: '页面', label: '平台', hint: '/platform', run: () => nav('/platform') },
   ];

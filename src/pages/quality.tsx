@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { agentApi, type AEvaluator, type APrompt, type AScore } from '../data/agentApi';
+import { agentApi, type AEvaluator, type AExperiment, type APrompt, type AScore } from '../data/agentApi';
 import { Card, Empty, PageWrap, Pill, SkeletonRows, Table, TabRow, TitleRow, ts, nf } from '../ui';
 
 const W: [string, string][] = [['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
@@ -10,12 +10,13 @@ export default function Quality() {
   const [evs, setEvs] = useState<AEvaluator[]>([]);
   const [scores, setScores] = useState<AScore[]>([]);
   const [prompts, setPrompts] = useState<APrompt[]>([]);
+  const [exps, setExps] = useState<AExperiment[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let alive = true; setLoading(true);
-    Promise.all([agentApi.evaluators(win), agentApi.scores(win), agentApi.prompts()])
-      .then(([e, s, p]) => { if (!alive) return; setEvs(e.evaluators ?? []); setScores(s.scores ?? []); setPrompts(p.prompts ?? []); })
+    Promise.all([agentApi.evaluators(win), agentApi.scores(win), agentApi.prompts(), agentApi.experiments()])
+      .then(([e, s, p, x]) => { if (!alive) return; setEvs(e.evaluators ?? []); setScores(s.scores ?? []); setPrompts(p.prompts ?? []); setExps(x.experiments ?? []); })
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
   }, [win]);
@@ -24,7 +25,7 @@ export default function Quality() {
     <PageWrap>
       <TitleRow title="质量" actions={<span className="dim" style={{ fontSize: 12 }}>{nf(scores.length)} 条评分</span>} />
       <div className="queryrow"><div className="seg">{W.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div></div>
-      <TabRow tabs={[['evals', '评估器', evs.length], ['scores', '评分记录', scores.length], ['prompts', 'Prompt 版本', prompts.length]]} value={tab} onChange={setTab} />
+      <TabRow tabs={[['evals', '评估器', evs.length], ['scores', '评分记录', scores.length], ['prompts', 'Prompt 版本', prompts.length], ['experiments', '实验', exps.length]]} value={tab} onChange={setTab} />
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
         {tab === 'evals' && (
           <Card title="评估器" sub="内置 + 自定义 LLM-as-judge">
@@ -59,6 +60,18 @@ export default function Quality() {
                 ]}
                 rows={scores}
               />
+            )}
+          </Card>
+        )}
+        {tab === 'experiments' && (
+          <Card title="离线实验" sub="数据集 × 变体 × 指标对比">
+            {loading ? <SkeletonRows n={4} /> : exps.length === 0 ? <Empty main="还没有实验" why="选一个数据集与两个 Prompt 版本即可跑一次对比" /> : (
+              <Table<AExperiment> dense cols={[
+                { key: 'id', label: '实验' },
+                { key: 'name', label: '名称', render: r => r.name || '—' },
+                { key: 'dataset', label: '数据集', render: r => r.dataset || '—' },
+                { key: 'status', label: '状态', render: r => <Pill state="plain">{r.status || 'draft'}</Pill> },
+              ]} rows={exps} />
             )}
           </Card>
         )}

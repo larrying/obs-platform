@@ -209,6 +209,19 @@ func (g *genConfig) backfillStream(ctx context.Context, window time.Duration, ra
 		default:
 		}
 		ts := now.Add(-window + time.Duration(i)*step)
+		// 昼夜形状：凌晨低、上午与下午双峰。真实流量不会是一条水平线。
+		hour := float64(ts.Hour()) + float64(ts.Minute())/60
+		shape := 0.30 + 0.70*math.Exp(-math.Pow((hour-14)/4.0, 2)) + 0.22*math.Exp(-math.Pow((hour-9.5)/2.2, 2))
+		if rng.Float64() > shape {
+			continue
+		}
+		// 偶发突发：同一时刻多打几条，制造尖峰
+		if rng.Float64() < 0.02 {
+			burst := 3 + rng.Intn(6)
+			for k := 0; k < burst; k++ {
+				batch = append(batch, g.trace(rng, ts.Add(time.Duration(k)*time.Second))...)
+			}
+		}
 		batch = append(batch, g.trace(rng, ts)...)
 		if len(batch) >= 1500 {
 			if err := flush(); err != nil {
