@@ -557,3 +557,28 @@ export function Select({ value, onChange, options }: { value: string; onChange: 
     </select>
   );
 }
+
+// ---------- 列选择器（Datadog 的表头齿轮） ----------
+export interface ColDef { key: string; label: string }
+export function ColumnChooser({ all, hidden, onToggle, storageKey }: { all: ColDef[]; hidden: Set<string>; onToggle: (k: string) => void; storageKey: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div style={{ position: 'relative' }}>
+      <button className="btn btn-ghost" style={{ height: 26 }} onClick={() => setOpen(o => !o)} title={`列设置（${storageKey}）`}>⚙ 列</button>
+      {open && (
+        <>
+          <div style={{ position: 'fixed', inset: 0, zIndex: 50 }} onClick={() => setOpen(false)} />
+          <div className="menu" style={{ right: 0, left: 'auto', minWidth: 180 }}>
+            <div className="menu-label">显示列</div>
+            {all.map(c => (
+              <label key={c.key} className="menu-item row" style={{ cursor: 'pointer', justifyContent: 'flex-start', gap: 8 }}>
+                <input type="checkbox" readOnly checked={!hidden.has(c.key)} onClick={() => onToggle(c.key)} />
+                <span>{c.label}</span>
+              </label>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

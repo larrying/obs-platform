@@ -2,11 +2,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { agentApi, type ATrace, type SeriesPoint } from '../data/agentApi';
-import { Card, Chart, Empty, Facets, PageWrap, Pill, SkeletonRows, Table, TitleRow, TagChip, ms, nf, ts } from '../ui';
+import { Card, Chart, ColumnChooser, Empty, Facets, PageWrap, Pill, SkeletonRows, Table, TitleRow, TagChip, ms, nf, ts } from '../ui';
 import type { FacetGroup } from '../ui';
 
 const W: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 const SAVED_KEY = 'obs:savedViews';
+const ALL_COLS = [
+  { key: 'trace_id', label: '链路 ID' }, { key: 'service', label: '服务' }, { key: 'agent', label: 'Agent' },
+  { key: 'name', label: '入口' }, { key: 'duration_ms', label: '耗时' }, { key: 'span_count', label: 'Span' },
+  { key: 'error_count', label: '错误' }, { key: 'cost_usd', label: '成本' }, { key: 'start_ms', label: '开始' },
+];
 
 interface SavedView { name: string; query: string; win: string }
 
@@ -24,6 +29,27 @@ export default function Traces() {
   const [active, setActive] = useState<string[]>([]);
   const [expanded, setExpanded] = useState<string>('');
   const [range, setRange] = useState<{ from: number; to: number } | null>(null);
+  const [hidden, setHidden] = useState<Set<string>>(() => {
+    try { return new Set(JSON.parse(localStorage.getItem('obs:traceCols') ?? '[]')); } catch { return new Set(); }
+  });
+  const toggleCol = (k: string) => {
+    setHidden(prev => {
+      const next = new Set(prev);
+      next.has(k) ? next.delete(k) : next.add(k);
+      localStorage.setItem('obs:traceCols', JSON.stringify([...next]));
+      return next;
+    });
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === '/' && !(e.target as HTMLElement)?.closest('input,textarea')) {
+        e.preventDefault();
+        document.querySelector<HTMLInputElement>('.qbox input')?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const [saved, setSaved] = useState<SavedView[]>(() => {
     try { return JSON.parse(localStorage.getItem(SAVED_KEY) ?? '[]'); } catch { return []; }
   });
@@ -71,6 +97,7 @@ export default function Traces() {
   return (
     <PageWrap>
       <TitleRow title="链路" actions={<>
+        <ColumnChooser all={ALL_COLS} hidden={hidden} onToggle={toggleCol} storageKey="obs:traceCols" />
         <button className="btn" onClick={() => {
           const name = prompt('视图名称', `${q || '全部链路'} · ${win}`)?.trim();
           if (!name) return;
@@ -141,17 +168,17 @@ export default function Traces() {
               dense
               rowTone={r => (r.error_count ? 'bad' : 'ok')}
               onRow={r => setExpanded(expanded === r.trace_id ? '' : r.trace_id)}
-              cols={[
-                { key: 'trace_id', label: '链路 ID', render: r => <span className="mono">{r.trace_id.slice(0, 16)}</span> },
+              cols={([
+                { key: 'trace_id', label: '链路 ID', render: (r: ATrace) => <span className="mono">{r.trace_id.slice(0, 16)}</span> },
                 { key: 'service', label: '服务' },
                 { key: 'agent', label: 'Agent' },
                 { key: 'name', label: '入口' },
-                { key: 'duration_ms', label: '耗时', right: true, sortable: true, render: r => ms(r.duration_ms) },
+                { key: 'duration_ms', label: '耗时', right: true, sortable: true, render: (r: ATrace) => ms(r.duration_ms) },
                 { key: 'span_count', label: 'Span', right: true, sortable: true },
-                { key: 'error_count', label: '错误', right: true, render: r => (r.error_count ? <span style={{ color: 'var(--bad)', fontWeight: 700 }}>{r.error_count}</span> : '0') },
-                { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => (r.cost_usd ? `$${r.cost_usd.toFixed(4)}` : '—') },
-                { key: 'start_ms', label: '开始', sortable: true, render: r => ts(r.start_ms) },
-              ]}
+                { key: 'error_count', label: '错误', right: true, render: (r: ATrace) => (r.error_count ? <span style={{ color: 'var(--bad)', fontWeight: 700 }}>{r.error_count}</span> : '0') },
+                { key: 'cost_usd', label: '成本', right: true, sortable: true, render: (r: ATrace) => (r.cost_usd ? `$${r.cost_usd.toFixed(4)}` : '—') },
+                { key: 'start_ms', label: '开始', sortable: true, render: (r: ATrace) => ts(r.start_ms) },
+              ] as Parameters<typeof Table<ATrace>>[0]['cols']).filter(c => !hidden.has(c.key))}
               rows={rows}
               rowActions={r => <button onClick={() => nav('/trace/' + r.trace_id)}>打开</button>}
             />
