@@ -95,7 +95,7 @@ export default function AgentPage() {
                     { key: 'duration_ms', label: '耗时', right: true, sortable: true, render: r => ms(r.duration_ms) },
                     { key: 'span_count', label: 'span', right: true, sortable: true },
                     { key: 'error_count', label: '错误', right: true, render: r => (r.error_count ? <span style={{ color: 'var(--bad)', fontWeight: 700 }}>{r.error_count}</span> : '0') },
-                    { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => `$${(r.cost_usd ?? 0).toFixed(4)}` },
+                    { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => (r.cost_usd ? `$${r.cost_usd.toFixed(4)}` : '—') },
                     { key: 'models', label: '模型', render: r => <span className="row" style={{ gap: 4 }}>{(r.models ?? []).slice(0, 2).map(m => <TagChip key={m} k="model" v={m} />)}</span> },
                   ]}
                   rows={tr.data?.traces ?? []}
@@ -139,7 +139,7 @@ export default function AgentPage() {
                     { key: 'turns', label: '轮次', right: true, sortable: true },
                     { key: 'traces', label: '链路', right: true, sortable: true },
                     { key: 'error_count', label: '错误', right: true, render: r => (r.error_count ? <span style={{ color: 'var(--bad)', fontWeight: 700 }}>{r.error_count}</span> : '0') },
-                    { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => `$${(r.cost_usd ?? 0).toFixed(4)}` },
+                    { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => (r.cost_usd ? `$${r.cost_usd.toFixed(4)}` : '—') },
                     { key: 'start_ms', label: '开始', render: r => ts(r.start_ms) },
                   ]}
                   rows={se.data?.sessions ?? []}

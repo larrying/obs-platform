@@ -492,7 +492,7 @@ export function LevelText({ level }: { level: 'INFO' | 'WARN' | 'ERROR' }) {
 export const STATUS_TEXT: Record<string, { label: string; state: 'bad' | 'warn' | 'ok' | 'plain' }> = {
   open: { label: '活跃', state: 'bad' },
   ack: { label: '已确认', state: 'warn' },
-  closed: { label: '已恢复', state: 'ok' },
+  closed: { label: '已关闭', state: 'ok' },
 };
 export function StatusPill({ status }: { status: string }) {
   const m = STATUS_TEXT[status] ?? { label: status, state: 'plain' as const };

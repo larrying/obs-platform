@@ -21,7 +21,7 @@ export default function ServicePage() {
     setLoading(true);
     Promise.all([
       agentApi.breakdown(win, 'service'),
-      agentApi.series(win, name),
+      agentApi.series(win, { service: name }),
       agentApi.traceOf(win, name, 50),
     ]).then(([b, s, t]) => {
       if (!alive) return;

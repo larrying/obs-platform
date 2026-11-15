@@ -144,10 +144,11 @@ export default function TracePage() {
                       { key: 'kind', label: '类型', render: r => <Pill state="plain">{(r as Span).kind}</Pill> },
                       { key: 'service', label: '服务' },
                       { key: 'duration', label: '耗时', right: true, sortable: true, render: r => ms((r as Span).duration) },
+                      { key: 'self', label: '自身耗时', right: true, render: r => ms(selfTime(r as Span)) },
                       { key: 'status', label: '状态', render: r => <Pill state={(r as Span).status === 'ok' ? 'ok' : 'bad'}>{(r as Span).status}</Pill> },
                       { key: 'start', label: '开始', sortable: true, render: r => ts((r as Span).start) },
                     ]}
-                    rows={spans}
+                    rows={shown}
                     onRow={r => { setSel(r); setView('waterfall'); }}
                   />
                 )}

@@ -13,7 +13,23 @@ export default function SessionPage() {
 
   useEffect(() => {
     let alive = true; setLoading(true);
-    agentApi.session(id).then(d => { if (!alive) return; setS(d.session); setTraces(d.traces ?? []); })
+    agentApi.session(id).then(d => {
+      if (!alive) return;
+      const ts = d.traces ?? [];
+      // 后端只回 {session_id, traces}，摘要由链路推导（首/末时间、轮次、成本、错误）
+      const first = ts.length ? Math.min(...ts.map(t => t.start_ms)) : 0;
+      const last = ts.length ? Math.max(...ts.map(t => t.end_ms)) : 0;
+      setS({
+        session_id: d.session_id ?? id, user_id: ts[0]?.user_id ?? '', agent: ts[0]?.agent ?? '',
+        start_ms: first, end_ms: last, turns: ts.length, traces: ts.length,
+        error_count: ts.reduce((a, t) => a + t.error_count, 0),
+        input_tokens: ts.reduce((a, t) => a + t.input_tokens, 0),
+        output_tokens: ts.reduce((a, t) => a + t.output_tokens, 0),
+        cost_usd: ts.reduce((a, t) => a + (t.cost_usd ?? 0), 0),
+        satisfaction: -1,
+      });
+      setTraces(ts);
+    })
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
   }, [id]);

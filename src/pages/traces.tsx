@@ -39,7 +39,7 @@ export default function Traces() {
     setLoading(true);
     Promise.all([
       agentApi.tracesQuery(win, q, 60),
-      agentApi.series(win),
+      agentApi.series(win, q ? { query: q } : {}),
       agentApi.facets(win),
     ]).then(([t, s, f]) => {
       if (!alive) return;
@@ -75,7 +75,8 @@ export default function Traces() {
           const next = [...saved.filter(v => v.name !== name), { name, query: q, win }];
           setSaved(next); localStorage.setItem(SAVED_KEY, JSON.stringify(next));
         }}>保存视图</button>
-        <span className="dim" style={{ fontSize: 12, marginLeft: 8 }}>{nf(total)} 条</span>
+        <a className="btn" href={`/api/v1/export/traces.csv?from=${win}${q ? '&query=' + encodeURIComponent(q) : ''}`} download>导出 CSV</a>
+        <span className="dim" style={{ fontSize: 12, marginLeft: 8 }}>{nf(total)} 条链路</span>
       </>} />
 
       <div className="queryrow">
@@ -99,6 +100,9 @@ export default function Traces() {
       )}
 
       <div style={{ padding: '4px 12px 0', borderBottom: '1px solid var(--line)' }}>
+        <div className="dim" style={{ fontSize: 11, marginBottom: 2 }}>
+          曲线：{pts.length > 1 ? `${new Date(pts[0].ts_ms).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })}–${new Date(pts[pts.length - 1].ts_ms).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })}` : '—'} · 分面计数按 Span 统计
+        </div>
         <Chart height={92} series={[
           { name: 'span', points: hist.map(p => ({ ts: p.ts, value: p.value })), chart: 'bar', color: '#a78bd8' },
           { name: '错误', points: errs.map(p => ({ ts: p.ts, value: p.value })), chart: 'bar', color: '#ec354b' },
@@ -123,7 +127,7 @@ export default function Traces() {
                 { key: 'duration_ms', label: '耗时', right: true, sortable: true, render: r => ms(r.duration_ms) },
                 { key: 'span_count', label: 'Span', right: true, sortable: true },
                 { key: 'error_count', label: '错误', right: true, render: r => (r.error_count ? <span style={{ color: 'var(--bad)', fontWeight: 700 }}>{r.error_count}</span> : '0') },
-                { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => `$${(r.cost_usd ?? 0).toFixed(4)}` },
+                { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => (r.cost_usd ? `$${r.cost_usd.toFixed(4)}` : '—') },
                 { key: 'start_ms', label: '开始', sortable: true, render: r => ts(r.start_ms) },
               ]}
               rows={rows}

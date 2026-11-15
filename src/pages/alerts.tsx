@@ -63,8 +63,8 @@ export default function Alerts() {
               ]}
               rows={rows}
               rowActions={r => (<>
-                {r.status === 'open' && <button onClick={async () => { await agentApi.alertAction(r.id, 'ack'); toast('已确认'); window.location.reload(); }}>确认</button>}
-                {r.status !== 'closed' && <button onClick={async () => { await agentApi.alertAction(r.id, 'close'); toast('已关闭'); window.location.reload(); }}>关闭</button>}
+                {r.status !== 'ack' && r.status !== 'closed' && <button onClick={async () => { await agentApi.alertAction(r.id, 'ack'); toast('已确认'); setRows(await agentApi.alerts(win).then(x => x.alerts ?? [])); }}>确认</button>}
+                {r.status !== 'closed' && <button onClick={async () => { await agentApi.alertAction(r.id, 'close'); toast('已关闭'); setRows(await agentApi.alerts(win).then(x => x.alerts ?? [])); }}>关闭</button>}
               </>)}
             />
           )}

@@ -37,7 +37,7 @@ export default function Platform() {
                 { key: 'count', label: '调用', right: true, sortable: true, render: r => nf(r.count) },
                 { key: 'tokens', label: 'Token', right: true, sortable: true, render: r => nf(r.tokens) },
                 { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => `$${r.cost_usd.toFixed(2)}` },
-                { key: 'share', label: '占比', right: true, render: r => pct(r.share) },
+                { key: 'share', label: '调用占比', right: true, render: r => pct(r.share) },
               ]} rows={cost} />
             )}
           </Card>

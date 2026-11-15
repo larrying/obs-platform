@@ -11,12 +11,13 @@ export default function Quality() {
   const [scores, setScores] = useState<AScore[]>([]);
   const [prompts, setPrompts] = useState<APrompt[]>([]);
   const [exps, setExps] = useState<AExperiment[]>([]);
+  const [datasets, setDatasets] = useState<{ id: string; name?: string; items?: number; created_ms?: number }[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let alive = true; setLoading(true);
-    Promise.all([agentApi.evaluators(win), agentApi.scores(win), agentApi.prompts(), agentApi.experiments()])
-      .then(([e, s, p, x]) => { if (!alive) return; setEvs(e.evaluators ?? []); setScores(s.scores ?? []); setPrompts(p.prompts ?? []); setExps(x.experiments ?? []); })
+    Promise.all([agentApi.evaluators(win), agentApi.scores(win), agentApi.prompts(), agentApi.experiments(), agentApi.datasets()])
+      .then(([e, s, p, x, ds]) => { if (!alive) return; setEvs(e.evaluators ?? []); setScores(s.scores ?? []); setPrompts(p.prompts ?? []); setExps(x.experiments ?? []); setDatasets(ds.datasets ?? []); })
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
   }, [win]);
@@ -76,7 +77,17 @@ export default function Quality() {
             )}
           </Card>
         )}
-        {tab === 'experiments' && (
+        {tab === 'experiments' && (<>
+          <Card title="数据集" sub={`${datasets.length} 个 · 新建时按当前窗口快照`}>
+            {datasets.length === 0 ? <Empty main="还没有数据集" why="点右上「+ 新建数据集」按当前窗口采样一份" /> : (
+              <Table dense cols={[
+                { key: 'id', label: 'ID', render: r => <span className="mono">{String(r.id).slice(0, 16)}</span> },
+                { key: 'name', label: '名称', render: r => String(r.name ?? '—') },
+                { key: 'items', label: '样本', right: true, render: r => (r.items != null ? String(r.items) : '—') },
+              ]} rows={datasets as unknown as Record<string, unknown>[]} />
+            )}
+          </Card>
+          <div style={{ height: 10 }} />
           <Card title="离线实验" sub="数据集 × 变体 × 指标对比" right={
             <button className="btn btn-ghost" onClick={async () => {
               const name = prompt('数据集名称', 'support-golden')?.trim();
@@ -93,7 +104,7 @@ export default function Quality() {
               ]} rows={exps} />
             )}
           </Card>
-        )}
+        </>)}
         {tab === 'prompts' && (
           <Card title="Prompt 版本" sub="版本与 diff 由控制面管理" right={
             <button className="btn btn-ghost" onClick={async () => {
