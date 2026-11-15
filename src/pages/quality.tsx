@@ -11,7 +11,7 @@ export default function Quality() {
   const [scores, setScores] = useState<AScore[]>([]);
   const [prompts, setPrompts] = useState<APrompt[]>([]);
   const [exps, setExps] = useState<AExperiment[]>([]);
-  const [datasets, setDatasets] = useState<{ id: string; name?: string; items?: number; created_ms?: number }[]>([]);
+  const [datasets, setDatasets] = useState<{ id: string; name?: string; size?: number; query?: string; from_ms?: number; to_ms?: number; created_ms?: number }[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -28,7 +28,7 @@ export default function Quality() {
         <button className="btn" onClick={async () => {
           const name = prompt('评估器名称', 'quality')?.trim();
           if (!name) return;
-          try { await agentApi.evalRun(name, win); toast('已提交评估任务'); } catch (e) { toast('提交失败：' + String(e)); }
+          try { await agentApi.evalRun(name, win); toast('已提交评估任务'); setScores((await agentApi.scores(win)).scores ?? []); } catch (e) { toast('提交失败：' + String(e)); }
         }}>运行评估</button>
         <span className="dim" style={{ fontSize: 12, marginLeft: 8 }}>{nf(scores.length)} 条评分</span>
       </>} />
@@ -40,7 +40,7 @@ export default function Quality() {
             <button className="btn btn-ghost" onClick={async () => {
               const name = prompt('评估器名称', 'correctness')?.trim();
               if (!name) return;
-              try { await agentApi.evalRun(name, win); toast('已提交'); } catch (e) { toast('失败：' + String(e)); }
+              try { await agentApi.evalRun(name, win); toast('已提交'); setScores((await agentApi.scores(win)).scores ?? []); } catch (e) { toast('失败：' + String(e)); }
             }}>对当前窗口跑一次</button>
           }>
             {loading ? <SkeletonRows n={6} /> : evs.length === 0 ? <Empty main="没有评估器" why="在配置中启用评估器后这里会显示" /> : (
@@ -83,7 +83,9 @@ export default function Quality() {
               <Table dense cols={[
                 { key: 'id', label: 'ID', render: r => <span className="mono">{String(r.id).slice(0, 16)}</span> },
                 { key: 'name', label: '名称', render: r => String(r.name ?? '—') },
-                { key: 'items', label: '样本', right: true, render: r => (r.items != null ? String(r.items) : '—') },
+                { key: 'size', label: '样本', right: true, render: r => (r.size != null ? String(r.size) : '—') },
+                { key: 'query', label: '查询', render: r => String(r.query ?? '全部') },
+                { key: 'window', label: '窗口', render: r => (Number(r.from_ms) ? `${new Date(Number(r.from_ms)).toLocaleTimeString('zh-CN', { hour12: false })}` : '—') },
               ]} rows={datasets as unknown as Record<string, unknown>[]} />
             )}
           </Card>
@@ -92,7 +94,11 @@ export default function Quality() {
             <button className="btn btn-ghost" onClick={async () => {
               const name = prompt('数据集名称', 'support-golden')?.trim();
               if (!name) return;
-              try { await agentApi.createDataset(name); toast('已创建数据集'); window.location.reload(); } catch (e) { toast('失败：' + String(e)); }
+              const winMs = ({ '6h': 6, '24h': 24, '168h': 168 } as Record<string, number>)[win] * 3600000;
+              try {
+                await agentApi.createDataset(name, { fromMs: Date.now() - winMs, toMs: Date.now(), limit: 50 });
+                toast('已按当前窗口采样'); setDatasets((await agentApi.datasets()).datasets ?? []);
+              } catch (e) { toast('失败：' + String(e)); }
             }}>+ 新建数据集</button>
           }>
             {loading ? <SkeletonRows n={4} /> : exps.length === 0 ? <Empty main="还没有实验" why="选一个数据集与两个 Prompt 版本即可跑一次对比" /> : (

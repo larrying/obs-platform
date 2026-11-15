@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"encoding/json"
+	"io"
 	"net/http"
 	"strconv"
 	"time"
@@ -66,7 +68,17 @@ func (s *Server) handleEvalRun(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 503, "evaluation worker not running")
 		return
 	}
+	// 接受 {"evaluator":"quality","from":"6h","limit":20}；不指定就用默认
+	var body struct {
+		Evaluator string `json:"evaluator"`
+		From      string `json:"from"`
+		Limit     int    `json:"limit"`
+	}
+	_ = json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body)
 	n := 10
+	if body.Limit > 0 && body.Limit <= 50 {
+		n = body.Limit
+	}
 	if v := r.URL.Query().Get("limit"); v != "" {
 		if x, err := strconv.Atoi(v); err == nil && x > 0 && x <= 50 {
 			n = x
@@ -75,7 +87,7 @@ func (s *Server) handleEvalRun(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
 	sum := s.eval.RunOnceLimit(ctx, n)
-	writeJSON(w, 200, sum)
+	writeJSON(w, 200, map[string]any{"sum": sum, "evaluator": body.Evaluator, "from": body.From, "limit": n})
 }
 
 func (s *Server) handleTraceEvals(w http.ResponseWriter, r *http.Request) {

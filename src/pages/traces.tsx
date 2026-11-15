@@ -16,6 +16,7 @@ export default function Traces() {
   const [win, setWin] = useState(sp.get('win') ?? '6h');
   const [q, setQ] = useState(sp.get('query') ?? '');
   const [rows, setRows] = useState<ATrace[]>([]);
+  const [offset, setOffset] = useState(0);
   const [total, setTotal] = useState(0);
   const [pts, setPts] = useState<SeriesPoint[]>([]);
   const [facets, setFacets] = useState<FacetGroup[]>([]);
@@ -38,12 +39,12 @@ export default function Traces() {
     let alive = true;
     setLoading(true);
     Promise.all([
-      agentApi.tracesQuery(win, q, 60),
+      agentApi.tracesQuery(win, q, 60, 0),
       agentApi.series(win, q ? { query: q } : {}),
       agentApi.facets(win),
     ]).then(([t, s, f]) => {
       if (!alive) return;
-      setRows(t.traces ?? []); setTotal(t.total ?? 0); setPts(s.series ?? []);
+      setRows(t.traces ?? []); setTotal(t.total ?? 0); setOffset((t.traces ?? []).length); setPts(s.series ?? []);
       setFacets((f.facets ?? []).map(g => ({
         title: g.field,
         items: g.items.slice(0, 8).map(i => ({ label: i.value, count: i.count, on: active.includes(`${g.field}:${i.value}`) })),
@@ -132,6 +133,14 @@ export default function Traces() {
               ]}
               rows={rows}
             />
+          )}
+          {!loading && rows.length > 0 && rows.length < total && (
+            <div className="pad">
+              <button className="btn" onClick={async () => {
+                const more = await agentApi.tracesQuery(win, q, 60, offset);
+                setRows(r => [...r, ...(more.traces ?? [])]); setOffset(o => o + (more.traces ?? []).length);
+              }}>加载更多（已显示 {rows.length} / {nf(total)}）</button>
+            </div>
           )}
           {expanded && (() => {
             const t = rows.find(r => r.trace_id === expanded);

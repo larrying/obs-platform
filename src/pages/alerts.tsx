@@ -23,6 +23,33 @@ export default function Alerts() {
     <PageWrap>
       <TitleRow title="告警" actions={<span className="dim" style={{ fontSize: 12 }}>{rows.filter(a => a.status === 'open').length} 个活跃</span>} />
       <div className="queryrow"><div className="seg">{W.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div></div>
+      <div className="viewsbar">
+        <button className="btn" onClick={async () => {
+          const name = prompt('规则名称', '错误率过高')?.trim();
+          if (!name) return;
+          const metric = prompt('指标（error_rate / p95_latency / cost / requests / tool_error_rate）', 'error_rate')?.trim() || 'error_rate';
+          const th = Number(prompt('阈值（%）', '10') || '10');
+          try {
+            await fetch('/api/v1/alert-rules', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ name, metric, comparator: '>', threshold: th, window_s: 300, severity: 'warning', enabled: true }) });
+            toast('规则已创建'); setRules((await agentApi.alertRules()).rules ?? []);
+          } catch (e) { toast('失败：' + String(e)); }
+        }}>+ 新建规则</button>
+        <button className="btn" onClick={async () => {
+          const m = prompt('静默匹配（如 service:cs-agent）', 'service:cs-agent')?.trim();
+          if (!m) return;
+          try {
+            await fetch('/api/v1/silences', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ matcher: m, reason: '手工静默', until_ms: Date.now() + 3600_000 }) });
+            toast('已静默 1 小时'); setSilences((await agentApi.silences()).silences ?? []);
+          } catch (e) { toast('失败：' + String(e)); }
+        }}>+ 新建静默</button>
+        <button className="btn" onClick={async () => {
+          try { await fetch('/api/v1/alerts/eval', { method: 'POST' }); toast('已按规则评估一次'); setRows((await agentApi.alerts(win)).alerts ?? []); } catch (e) { toast('失败：' + String(e)); }
+        }}>立即评估</button>
+        <span className="spacer" />
+        <span className="dim" style={{ fontSize: 11 }}>规则与静默保存在平台内，动作会写审计</span>
+      </div>
       <TabRow tabs={[['alerts', '告警记录', rows.length], ['rules', '规则', rules.length], ['silences', '静默', silences.length]]} value={tab} onChange={setTab} />
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
         {tab === 'rules' && (
@@ -39,7 +66,7 @@ export default function Alerts() {
         )}
         {tab === 'silences' && (
           <Card title="静默" sub="抑制窗口内的重复通知">
-            {silences.length === 0 ? <Empty main="没有静默规则" why="在告警详情里可创建静默" /> : (
+            {silences.length === 0 ? <Empty main="没有静默规则" why="点上方「+ 新建静默」按匹配条件静默一小时" /> : (
               <Table<ASilence> dense cols={[
                 { key: 'id', label: 'ID', render: r => <span className="mono">{String(r.id).slice(0, 16)}</span> },
                 { key: 'matcher', label: '匹配' },
