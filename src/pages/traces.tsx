@@ -111,13 +111,20 @@ export default function Traces() {
         <div className="dim" style={{ fontSize: 11, marginBottom: 2 }}>
           曲线：{pts.length > 1 ? `${new Date(pts[0].ts_ms).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })}–${new Date(pts[pts.length - 1].ts_ms).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })}` : '—'} · 分面计数按 Span 统计
         </div>
-        <Chart height={92} onPick={(ts) => {
-          const bucket = pts.length > 1 ? pts[1].ts_ms - pts[0].ts_ms : 5 * 60000;
-          setRange({ from: ts - bucket / 2, to: ts + bucket / 2 });
-        }} series={[
-          { name: 'span', points: hist.map(p => ({ ts: p.ts, value: p.value })), chart: 'bar', color: '#a78bd8' },
-          { name: '错误', points: errs.map(p => ({ ts: p.ts, value: p.value })), chart: 'bar', color: '#ec354b' },
-        ]} />
+        <div style={{ position: 'relative', cursor: 'crosshair' }} title="点击任意位置钻取该时段"
+          onClick={(e) => {
+            const box = (e.currentTarget as HTMLDivElement).getBoundingClientRect();
+            const frac = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width));
+            if (pts.length < 2) return;
+            const t0 = pts[0].ts_ms, t1 = pts[pts.length - 1].ts_ms;
+            const ts = t0 + (t1 - t0) * frac;
+            setRange({ from: Math.round(ts - 150000), to: Math.round(ts + 150000) });
+          }}>
+          <Chart height={92} series={[
+            { name: 'span', points: hist.map(p => ({ ts: p.ts, value: p.value })), chart: 'bar', color: '#a78bd8' },
+            { name: '错误', points: errs.map(p => ({ ts: p.ts, value: p.value })), chart: 'bar', color: '#ec354b' },
+          ]} />
+        </div>
       </div>
 
       <div className="split" style={{ flex: 1, minHeight: 0 }}>

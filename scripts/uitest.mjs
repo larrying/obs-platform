@@ -108,7 +108,37 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
     check('链路详情 健康基线 tab', e2.ok, `active=${e2.active}`);
   } else check('链路详情 tab', false, 'no trace');
 
-  // 11) ⌘K 命令面板 → SLO
+  // 11) 告警详情页（从列表点进来）
+  await nav(p, '#/alerts', 1500);
+  const clicked = await p.ev(`(()=>{const tr=document.querySelector('.tbl tbody tr');if(!tr)return 'no-row';tr.click();return 'ok'})()`);
+  const detail = clicked === 'ok' && await waitFor(p, `document.body.innerText.includes('触发说明')`, 6000);
+  check('告警列表 → 详情页（首屏不阻塞）', detail === true, `click=${clicked}`);
+  const loc = await p.ev('location.hash');
+  // 12) 问题详情页
+  const pid = await p.ev(`fetch('/api/v1/problems?from=168h').then(r=>r.json()).then(j=>j.problems?.[0]?.id||'')`);
+  if (pid) {
+    await nav(p, `#/problems/${pid}`, 1500);
+    check('问题详情页渲染', await waitFor(p, `document.body.innerText.includes('根因')`));
+  }
+
+  // 13) 窗口对比页
+  await nav(p, '#/problems/compare', 1800);
+  check('窗口对比页渲染', await waitFor(p, `document.body.innerText.includes('窗口 A')`));
+
+  // 14) 链路页：点直方图钻取时段
+  await nav(p, '#/traces', 1800);
+  await waitFor(p, `!!document.querySelector('canvas')`);
+  const rect = await p.ev(`(()=>{const c=document.querySelector('canvas');if(!c)return null;const r=c.getBoundingClientRect();return {x:Math.round(r.left+r.width*0.6), y:Math.round(r.top+r.height*0.5)}})()`);
+  let drilled = 'no-canvas';
+  if (rect) {
+    await p.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: rect.x, y: rect.y, button: 'left', clickCount: 1 });
+    await p.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: rect.x, y: rect.y, button: 'left', clickCount: 1 });
+    drilled = 'ok';
+  }
+  const chip = await waitFor(p, `document.body.innerText.includes('已选时段')`, 4000);
+  check('链路页 直方图点击钻取时段', chip === true, `click=${drilled}`);
+
+  // 15) ⌘K 命令面板 → SLO
   await nav(p, '#/traces', 1200);
   await p.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', modifiers: 2, key: 'k', code: 'KeyK', windowsVirtualKeyCode: 75 });
   await p.send('Input.dispatchKeyEvent', { type: 'keyUp', modifiers: 2, key: 'k', code: 'KeyK', windowsVirtualKeyCode: 75 });
