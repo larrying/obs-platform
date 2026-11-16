@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { agentApi, type ATrace, type Row, type SeriesPoint } from '../data/agentApi';
+import { agentApi, type AMap, type ATrace, type Row, type SeriesPoint } from '../data/agentApi';
 import { Card, Chart, Empty, Kpi, PageWrap, Pill, SkeletonRows, Table, TabRow, TitleRow, ms, nf, pct, ts } from '../ui';
 
 const WINDOWS: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
@@ -15,25 +15,51 @@ export default function ServicePage() {
   const [traces, setTraces] = useState<ATrace[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [map, setMap] = useState<AMap | null>(null);
 
   useEffect(() => {
     let alive = true;
     setLoading(true);
     Promise.all([
-      agentApi.breakdown(win, 'service'),
+      agentApi.breakdown(win, 'service', { scope: 'trace' }),
       agentApi.series(win, { service: name }),
       agentApi.traceOf(win, name, 50),
-    ]).then(([b, s, t]) => {
+      agentApi.serviceMap(win),
+    ]).then(([b, s, t, m]) => {
       if (!alive) return;
       setRow((b.rows ?? []).find(r => r.key === name) ?? null);
       setSeries(s.series ?? []);
       setTraces(t.traces ?? []);
       setTotal(t.total ?? 0);
+      setMap(m);
     }).finally(() => alive && setLoading(false));
     return () => { alive = false; };
   }, [name, win]);
 
   const errRate = row ? (row.errors / Math.max(1, row.count)) * 100 : 0;
+  // 分位与吞吐从 /series 聚合（按 count 加权，避免空桶把均值拉低）
+  const winMs = win.endsWith('h') ? Number(win.slice(0, -1)) * 3600_000 : Number(win.slice(0, -1)) * 86400_000;
+  const reqTotal = series.reduce((a, p) => a + p.count, 0);
+  const reqPerSec = winMs > 0 ? reqTotal / (winMs / 1000) : 0;
+  const wAvg = (k: 'p50' | 'p95' | 'p99') => {
+    const tot = series.reduce((a, p) => a + p.count, 0);
+    if (!tot) return 0;
+    return series.reduce((a, p) => a + Number(p[k] ?? 0) * p.count, 0) / tot;
+  };
+  const p50 = wAvg('p50'), p99 = wAvg('p99');
+  // 依赖：服务地图里 from/to 命中本服务的边
+  // 服务地图的节点 id 形如 service:cs-agent / tool:query_order，比对时用 id 而不是裸名字
+  const selfId = `service:${name}`;
+  const nodeName = new Map((map?.nodes ?? []).map(n => [n.id, n.name]));
+  const peerName = (id: string) => nodeName.get(id) ?? id.replace(/^[a-z]+:/, '');
+  const deps = (map?.edges ?? [])
+    .filter(e => e.from === selfId || e.to === selfId)
+    .map(e => {
+      const dir = e.to === selfId ? '上游' : '下游';
+      const peer = peerName(e.from === selfId ? e.to : e.from);
+      return { dir, peer, count: e.count, errors: e.errors, rate: e.count ? (e.errors / e.count) * 100 : 0 };
+    })
+    .sort((a, b) => b.count - a.count);
 
   return (
     <PageWrap>
@@ -52,24 +78,25 @@ export default function ServicePage() {
 
       <div className="pad fill" style={{ overflow: 'auto' }}>
         <div className="kpis" style={{ marginBottom: 10 }}>
-          <Kpi label="Span 数" value={row ? nf(row.count) : '—'} foot={win} actions={false} />
-          <Kpi label="Span 错误率" value={row ? pct(errRate, 2) : '—'} tone={errRate > 12 ? 'bad' : 'warn'} foot={row ? `${nf(row.errors)} 条失败` : ''} actions={false} />
-          <Kpi label="p95 延迟" value={row ? ms(row.p95) : '—'} foot="端到端" actions={false} />
-          <Kpi label="平均延迟" value={row ? ms(row.avg_ms) : '—'} foot="全量 span" actions={false} />
+          <Kpi label="请求" value={row ? nf(row.count) : '—'} foot={`${win} · 请求级`} actions={false} />
+          <Kpi label="错误率" value={row ? pct(errRate, 2) : '—'} tone={errRate > 12 ? 'bad' : errRate > 1 ? 'warn' : 'neutral'} foot={row ? `${nf(row.errors)} 条失败` : ''} actions={false} />
+          <Kpi label="P50 / P95 / P99" value={row ? ms(p50) : '—'} foot={row ? `P95 ${ms(row.p95)} · P99 ${ms(p99)}` : ''} actions={false} />
+          <Kpi label="吞吐" value={row ? `${reqPerSec.toFixed(2)}/s` : '—'} foot={`${nf(row?.count ?? 0)} 请求 / 窗口`} actions={false} />
           <Kpi label="成本" value={row ? `$${row.cost_usd.toFixed(2)}` : '—'} foot="按模型价目表" actions={false} />
           <Kpi label="Token" value={row ? nf(row.tokens) : '—'} foot="输入 + 输出" actions={false} />
         </div>
 
         <div style={{ marginBottom: 10 }}>
-          <Card title="Span 流量与错误" sub={`${name} · ${win}`}>
-            {loading ? <SkeletonRows n={4} /> : <Chart height={190} series={[
-              { name: 'Span 数', points: series.map(p => ({ ts: p.ts_ms, value: p.count })) },
-              { name: '错误 span', points: series.map(p => ({ ts: p.ts_ms, value: p.errors })) },
+          <Card title="请求流量 · 错误 · 延迟分位" sub={`${name} · ${win}`}>
+            {loading ? <SkeletonRows n={4} /> : <Chart height={200} series={[
+              { name: '请求数', points: series.map(p => ({ ts: p.ts_ms, value: p.count })) },
+              { name: '错误数', points: series.map(p => ({ ts: p.ts_ms, value: p.errors })) },
+              { name: 'P95 (ms)', points: series.map(p => ({ ts: p.ts_ms, value: p.p95 })) },
             ]} />}
           </Card>
         </div>
 
-        <TabRow tabs={[['traces', '链路', nf(total)], ['errors', '失败链路', String(traces.filter(t => t.error_count > 0).length)]]} value={tab} onChange={setTab} />
+        <TabRow tabs={[['traces', '链路', nf(total)], ['errors', '失败链路', String(traces.filter(t => t.error_count > 0).length)], ['deps', '依赖', String(deps.length)]]} value={tab} onChange={setTab} />
         <div style={{ paddingTop: 10 }}>
           {tab === 'traces' && (
             <Card title="最近链路" sub={`${nf(total)} 条 · 点击查看瀑布`}>
@@ -89,6 +116,23 @@ export default function ServicePage() {
                   rows={traces}
                   onRow={r => nav('/trace/' + r.trace_id)}
                 />
+              )}
+            </Card>
+          )}
+          {tab === 'deps' && (
+            <Card title="上下游依赖" sub="来自服务地图的调用边（同一时间窗）">
+              {deps.length === 0 ? <Empty main="没有依赖数据" why="窗口内没有跨服务调用" /> : (
+                <Table<{ dir: string; peer: string; count: number; errors: number; rate: number }> dense
+                  rowTone={r => (r.rate > 5 ? 'bad' : 'ok')}
+                  cols={[
+                    { key: 'dir', label: '方向', render: r => <Pill state={r.dir === '上游' ? 'plain' : 'ok'}>{r.dir}</Pill> },
+                    { key: 'peer', label: '对端服务', render: r => <span className="mono">{r.peer}</span> },
+                    { key: 'count', label: '调用', right: true, sortable: true, render: r => nf(r.count) },
+                    { key: 'errors', label: '错误', right: true, sortable: true, render: r => (r.errors ? <span style={{ color: 'var(--bad)' }}>{nf(r.errors)}</span> : '0') },
+                    { key: 'rate', label: '错误率', right: true, sortable: true, render: r => `${r.rate.toFixed(1)}%` },
+                  ]}
+                  rows={deps}
+                  onRow={r => nav('/apps/' + r.peer)} />
               )}
             </Card>
           )}

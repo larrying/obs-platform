@@ -267,7 +267,13 @@ func (s *Server) handleBreakdown(w http.ResponseWriter, r *http.Request) {
 		field = "model"
 	}
 	body := s.cachedResponse("breakdown|"+r.URL.RequestURI(), 5*time.Second, func() any {
-		rows, err := s.st.Breakdown(r.Context(), f, field)
+		var rows []model.BreakdownRow
+		var err error
+		if r.URL.Query().Get("scope") == "trace" {
+			rows, err = s.st.TracesBreakdown(r.Context(), f, field, 200)
+		} else {
+			rows, err = s.st.Breakdown(r.Context(), f, field)
+		}
 		if err != nil {
 			return nil
 		}

@@ -313,6 +313,9 @@ type Store interface {
 	Overview(ctx context.Context, f Filter) (*model.Overview, error)
 	Series(ctx context.Context, f Filter, stepMs int64) ([]model.TimePoint, error)
 	Breakdown(ctx context.Context, f Filter, field string) ([]model.BreakdownRow, error)
+	// TracesBreakdown aggregates requests (traces), not spans: service RED
+	// metrics must not be diluted by child spans.
+	TracesBreakdown(ctx context.Context, f Filter, field string, limit int) ([]model.BreakdownRow, error)
 	Facets(ctx context.Context, f Filter) ([]Facet, error)
 	// TraceDistribution buckets trace durations (log scale) for the latency
 	// histogram in the trace explorer.

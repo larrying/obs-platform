@@ -468,6 +468,21 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   const noDataHonest = await p.ev(`fetch('/api/v1/slo?from=1h&target=99.9').then(r=>r.json()).then(j=>j.requests>0 || j.budget_left_pct===0)`);
   check('无请求时预算不为 100%（不假装达标）', noDataHonest === true);
 
+  // 33c) APM：请求级 RED / 依赖 tab / 服务地图可交互
+  await nav(p, '#/apps', 2400);
+  const reqLevel = await waitFor(p, `document.body.innerText.includes('按请求统计')`, 5000);
+  check('应用页按请求（trace 级）统计', reqLevel === true);
+  const svcName = await p.ev(`fetch('/api/v1/breakdown?from=6h&field=service&scope=trace').then(r=>r.json()).then(j=>j.rows[0].key)`);
+  await nav(p, '#/apps/' + svcName, 2600);
+  const pct3 = await waitFor(p, `document.body.innerText.includes('P50 / P95 / P99') && document.body.innerText.includes('/s')`, 5000);
+  check('服务页有延迟分位与吞吐', pct3 === true);
+  await p.ev(`(()=>{const t=[...document.querySelectorAll('.tab')].find(x=>x.textContent.includes('依赖'));t&&t.click();return 1})()`);
+  const depsRows = await waitFor(p, `document.querySelectorAll('.tbl tbody tr').length > 0`, 5000);
+  check('服务页依赖 tab 有上下游数据', depsRows === true);
+  await nav(p, '#/topology', 2600);
+  const edgeHover = await p.ev(`(()=>{const p=[...document.querySelectorAll('svg path')].find(x=>x.getAttribute('stroke')==='transparent');return !!p})()`);
+  check('服务地图边有可交互热区', edgeHover === true);
+
   // 34) AI 助手面板（未配置时应给出引导）
   await nav(p, '#/traces', 1200);
   // 面板可能在上一步已经开着，避免点击变成“关闭”

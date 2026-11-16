@@ -97,11 +97,8 @@ func (s *Server) buildServiceMap(ctx context.Context, f store.Filter) any {
 			}
 		}
 	}
-	for _, n := range nodes {
-		if n.Requests > 0 {
-			n.ErrorRate = round1(float64(n.Errors) / float64(n.Requests) * 100)
-		}
-	}
+	// NOTE: 节点计数还会被后面的边兜底，所以 ErrorRate 必须放在兜底之后统一算，
+	// 否则只有边数据的节点会以 error_rate=0 画成绿色（假健康）。
 
 	// Service → tool/model edges from the pre-aggregated table.
 	if edges, err := s.st.Edges(ctx, f); err == nil {
@@ -118,6 +115,13 @@ func (s *Server) buildServiceMap(ctx context.Context, f store.Filter) any {
 			})
 			from.Downstrm++
 			to.Upstream++
+		}
+	}
+
+	// 兜底完成后再统一计算错误率，节点颜色才与边上的 error 一致
+	for _, n := range nodes {
+		if n.Requests > 0 {
+			n.ErrorRate = round1(float64(n.Errors) / float64(n.Requests) * 100)
 		}
 	}
 

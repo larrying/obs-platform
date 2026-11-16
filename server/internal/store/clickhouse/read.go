@@ -877,3 +877,9 @@ func (d *DB) TableStats(ctx context.Context) ([]store.TableStat, error) {
 }
 
 var _ store.Store = (*DB)(nil)
+
+// TracesBreakdown falls back to the span breakdown on ClickHouse (the traces
+// table there is derived; span rows carry the same service dimension).
+func (d *DB) TracesBreakdown(ctx context.Context, f store.Filter, field string, limit int) ([]model.BreakdownRow, error) {
+	return d.Breakdown(ctx, f, field)
+}

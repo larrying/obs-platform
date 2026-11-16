@@ -14,7 +14,7 @@ export default function Apps() {
   useEffect(() => {
     let alive = true;
     setLoading(true);
-    agentApi.breakdown(win, 'service')
+    agentApi.breakdown(win, 'service', { scope: 'trace' })
       .then(r => alive && setRows(r.rows ?? []))
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
@@ -22,19 +22,19 @@ export default function Apps() {
 
   return (
     <div className="page">
-      <TitleRow title="应用" actions={<span className="dim" style={{ fontSize: 12 }}>{rows.length} 个服务</span>} />
+      <TitleRow title="应用" actions={<span className="dim" style={{ fontSize: 12 }}>{rows.length} 个服务{rows.length >= 200 ? '（已截断）' : ''}</span>} />
       <div className="queryrow">
         <div className="seg">{WINDOWS.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div>
       </div>
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
-        <Card title="服务" sub={`${win} · 按 Span 统计`}>
+        <Card title="服务" sub={`${win} · 按请求统计（trace 级，不被子 span 稀释）· 最多显示前 200 个`}>
           {loading ? <SkeletonRows n={6} /> : (
             <Table<Row>
               rowTone={r => (r.errors / Math.max(1, r.count) > 0.12 ? 'bad' : r.errors > 0 ? 'warn' : 'ok')}
               cols={[
                 { key: 'key', label: '服务', render: r => <a onClick={e => { e.stopPropagation(); nav('/apps/' + r.key); }}>{r.key}</a> },
-                { key: 'count', label: 'Span', right: true, sortable: true, render: r => nf(r.count) },
-                { key: 'errors', label: 'Span 错误率', right: true, sortable: true, render: r => pct((r.errors / Math.max(1, r.count)) * 100, 2) },
+                { key: 'count', label: '请求', right: true, sortable: true, render: r => nf(r.count) },
+                { key: 'errors', label: '错误率', right: true, sortable: true, render: r => pct((r.errors / Math.max(1, r.count)) * 100, 2) },
                 { key: 'p95', label: 'p95', right: true, sortable: true, render: r => ms(r.p95) },
                 { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => `$${r.cost_usd.toFixed(2)}` },
                 { key: 'share', label: '占比', right: true, render: r => (

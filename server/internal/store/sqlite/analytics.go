@@ -116,6 +116,28 @@ func sortRowsByMetric(rows []model.BreakdownRow, metric string) {
 }
 
 // SLO computes availability and error budget from the trace rollups.
+// TracesBreakdown aggregates the traces table (request-level RED), which is
+// what a service page should show: one row per request, not per span. Span-level
+// numbers dilute error rates on services with many child spans.
+func (d *DB) TracesBreakdown(ctx context.Context, f store.Filter, field string, limit int) ([]model.BreakdownRow, error) {
+	d.ensureRollup(ctx, f.ToMs)
+	col, ok := map[string]string{"service": "service", "env": "env", "status": "status", "tenant": "tenant"}[field]
+	if !ok {
+		return nil, fmt.Errorf("unsupported trace breakdown field %q", field)
+	}
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	w, args := traceRollupWhere(f)
+	// trace_1m 没有 duration_ms，直方图桶已经算好（b0..b15），直接求和
+	// scanBreakdown 期望 (key,count,errors,sum_dur,tokens,cost,16 桶)；trace_1m 没有
+	// sum_dur，用 0 占位（平均耗时由 UI 从 p95 侧回避，不编造）。
+	q := fmt.Sprintf(`SELECT COALESCE(NULLIF(%s,''),'(unknown)') k, SUM(cnt), SUM(errors),
+		0, SUM(sum_in+sum_out), SUM(cost), %s
+		FROM trace_1m WHERE %s GROUP BY k ORDER BY 2 DESC LIMIT %d`, col, histCols, w, limit)
+	return d.scanBreakdown(ctx, q, args), nil
+}
+
 func (d *DB) SLO(ctx context.Context, f store.Filter, target float64) (*model.SLOStatus, error) {
 	d.ensureRollup(ctx, f.ToMs)
 	if target <= 0 || target >= 100 {

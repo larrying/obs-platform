@@ -18,6 +18,9 @@ export default function Topology() {
     return () => { alive = false; };
   }, [win]);
 
+  const [hoverEdge, setHoverEdge] = useState<number | null>(null);
+  const [selEdge, setSelEdge] = useState<number | null>(null);
+  const [selNode, setSelNode] = useState<string | null>(null);
   const nodes = map?.nodes ?? [];
   const byId = new Map(nodes.map(n => [n.id, n]));
   const cols: Record<string, AMapNode[]> = { service: [], tool: [], model: [] };
@@ -45,6 +48,7 @@ export default function Topology() {
         {!loading && nodes.length > 0 && (
           <>
             <Card title="调用关系" sub={map?.note ?? ''}>
+              <div style={{ position: 'relative' }}>
               <div className="row" style={{ justifyContent: 'space-between', fontSize: 11, color: 'var(--t3)', padding: '0 8px' }}>
                 <span>{KIND_LABEL.service}</span><span>{KIND_LABEL.tool}</span><span>{KIND_LABEL.model}</span>
               </div>
@@ -66,16 +70,29 @@ export default function Topology() {
                   const d = kind === 'service'
                     ? `M${a.x - 74},${a.y - 4} C${a.x - 150},${(a.y + b.y) / 2} ${b.x - 150},${(a.y + b.y) / 2} ${b.x - 74},${b.y - 4}`
                     : `M${a.x + 74},${a.y} C${(a.x + b.x) / 2},${a.y} ${(a.x + b.x) / 2},${b.y} ${b.x - 74},${b.y}`;
-                  return <path key={i} d={d} fill="none" stroke={color} strokeWidth={w} strokeOpacity={0.6}
-                    markerEnd={'url(#arw-' + kind + ')'} />;
+                  const active = hoverEdge === i || selEdge === i;
+                  return (
+                    <g key={i}>
+                      <path d={d} fill="none" stroke={color} strokeWidth={active ? w + 1.5 : w}
+                        strokeOpacity={active ? 0.95 : 0.6} markerEnd={'url(#arw-' + kind + ')'}
+                        style={{ cursor: 'pointer' }}
+                        onMouseEnter={() => setHoverEdge(i)}
+                        onMouseLeave={() => setHoverEdge(null)}
+                        onClick={() => setSelEdge(selEdge === i ? null : i)} />
+                      {/* 透明粗线：细边也能悬停到 */}
+                      <path d={d} fill="none" stroke="transparent" strokeWidth={Math.max(10, w + 8)}
+                        onMouseEnter={() => setHoverEdge(i)} onMouseLeave={() => setHoverEdge(null)}
+                        onClick={() => setSelEdge(selEdge === i ? null : i)} style={{ cursor: 'pointer' }} />
+                    </g>
+                  );
                 })}
                 {[...pos.entries()].map(([id, p]) => {
                   const n = byId.get(id);
                   if (!n) return null;
                   const tone = n.error_rate > 10 ? 'var(--bad)' : n.error_rate > 3 ? 'var(--warn)' : 'var(--ok)';
                   return (
-                    <g key={id} style={{ cursor: n.kind === 'service' ? 'pointer' : 'default' }}
-                      onClick={() => n.kind === 'service' && nav('/apps/' + n.name)}>
+                    <g key={id} style={{ cursor: 'pointer' }}
+                      onClick={() => setSelNode(selNode === id ? null : id)}>
                       <rect x={p.x - 74} y={p.y - 15} width={148} height={30} rx={4}
                         fill="#fff" stroke={tone} strokeWidth={1.4} />
                       <text x={p.x - 66} y={p.y - 3} fontSize={11} fill="#1a2932">{n.name.length > 15 ? n.name.slice(0, 14) + '…' : n.name}</text>
@@ -87,6 +104,29 @@ export default function Topology() {
                   );
                 })}
               </svg>
+              {hoverEdge != null && (map?.edges ?? [])[hoverEdge] && (() => {
+                const e = map!.edges[hoverEdge];
+                return (
+                  <div className="edge-tip">
+                    <b className="mono">{byId.get(e.from)?.name ?? e.from} → {byId.get(e.to)?.name ?? e.to}</b>
+                    <span>调用 {nf(e.count)}</span>
+                    <span>错误率 {e.error_rate.toFixed(2)}%</span>
+                    <span>{e.errors ? `${nf(e.errors)} 次失败` : '无错误'}</span>
+                  </div>
+                );
+              })()}
+              {selEdge != null && (map?.edges ?? [])[selEdge] && (() => {
+                const e = map!.edges[selEdge];
+                return (
+                  <div className="edge-tip pinned">
+                    <b className="mono">{byId.get(e.from)?.name ?? e.from} → {byId.get(e.to)?.name ?? e.to}</b>
+                    <span>调用 {nf(e.count)} · 错误率 {e.error_rate.toFixed(2)}%</span>
+                    <button className="btn btn-ghost" style={{ height: 22, fontSize: 11 }}
+                      onClick={() => nav('/traces?win=6h&query=' + encodeURIComponent(`service:${byId.get(e.from)?.name ?? e.from} service:${byId.get(e.to)?.name ?? e.to}`))}>看这条依赖的链路</button>
+                    <button className="btn btn-ghost" style={{ height: 22, fontSize: 11 }} onClick={() => setSelEdge(null)}>取消选中</button>
+                  </div>
+                );
+              })()}
               <div className="row" style={{ gap: 16, fontSize: 11, color: 'var(--t3)', padding: '4px 8px 0' }}>
                 <span>箭头 = 调用方向</span>
                 <span>线宽 = 调用量（同类归—）</span>
@@ -94,7 +134,43 @@ export default function Topology() {
                 <span className="row" style={{ gap: 4 }}><i style={{ width: 8, height: 8, borderRadius: 2, background: 'var(--warn)' }} />3–10%</span>
                 <span className="row" style={{ gap: 4 }}><i style={{ width: 8, height: 8, borderRadius: 2, background: 'var(--bad)' }} />&gt;10%</span>
               </div>
-            </Card>
+              </div>
+              {selNode && (() => {
+          const n = byId.get(selNode);
+          if (!n) return null;
+          const ups = (map?.edges ?? []).filter(e => e.to === selNode);
+          const downs = (map?.edges ?? []).filter(e => e.from === selNode);
+          return (
+            <div style={{ marginTop: 10 }}>
+              <Card title={`${n.name} · 依赖`} sub={`${KIND_LABEL[n.kind] ?? n.kind} · ${nf(n.requests)} 次 · 错误率 ${pct(n.error_rate)} · P95 ${ms(n.p95_ms)}`}
+                right={<button className="btn" onClick={() => nav('/apps/' + n.name)}>打开服务页</button>}>
+                <div className="grid2">
+                  <div>
+                    <div className="legend-head" style={{ padding: '0 0 6px' }}>上游（谁调它）</div>
+                    {ups.length === 0 ? <div className="dim" style={{ fontSize: 12 }}>没有上游</div> : ups.map((e, i) => (
+                      <div key={i} className="dep-row">
+                        <span className="mono">{byId.get(e.from)?.name ?? e.from}</span>
+                        <span className="dim">{nf(e.count)} 次</span>
+                        <span style={{ color: e.error_rate > 5 ? 'var(--bad)' : undefined }}>{e.error_rate.toFixed(1)}%</span>
+                      </div>
+                    ))}
+                  </div>
+                  <div>
+                    <div className="legend-head" style={{ padding: '0 0 6px' }}>下游（它调谁）</div>
+                    {downs.length === 0 ? <div className="dim" style={{ fontSize: 12 }}>没有下游</div> : downs.map((e, i) => (
+                      <div key={i} className="dep-row">
+                        <span className="mono">{byId.get(e.to)?.name ?? e.to}</span>
+                        <span className="dim">{nf(e.count)} 次</span>
+                        <span style={{ color: e.error_rate > 5 ? 'var(--bad)' : undefined }}>{e.error_rate.toFixed(1)}%</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </Card>
+            </div>
+          );
+        })()}
+      </Card>
             <div style={{ height: 10 }} />
             <Card title="节点明细" sub="按请求量排序">
               <Table dense
@@ -108,7 +184,42 @@ export default function Topology() {
                   { key: 'downstream', label: '下游', right: true },
                 ]}
                 rows={nodes as unknown as Record<string, unknown>[]} />
-            </Card>
+              {selNode && (() => {
+          const n = byId.get(selNode);
+          if (!n) return null;
+          const ups = (map?.edges ?? []).filter(e => e.to === selNode);
+          const downs = (map?.edges ?? []).filter(e => e.from === selNode);
+          return (
+            <div style={{ marginTop: 10 }}>
+              <Card title={`${n.name} · 依赖`} sub={`${KIND_LABEL[n.kind] ?? n.kind} · ${nf(n.requests)} 次 · 错误率 ${pct(n.error_rate)} · P95 ${ms(n.p95_ms)}`}
+                right={<button className="btn" onClick={() => nav('/apps/' + n.name)}>打开服务页</button>}>
+                <div className="grid2">
+                  <div>
+                    <div className="legend-head" style={{ padding: '0 0 6px' }}>上游（谁调它）</div>
+                    {ups.length === 0 ? <div className="dim" style={{ fontSize: 12 }}>没有上游</div> : ups.map((e, i) => (
+                      <div key={i} className="dep-row">
+                        <span className="mono">{byId.get(e.from)?.name ?? e.from}</span>
+                        <span className="dim">{nf(e.count)} 次</span>
+                        <span style={{ color: e.error_rate > 5 ? 'var(--bad)' : undefined }}>{e.error_rate.toFixed(1)}%</span>
+                      </div>
+                    ))}
+                  </div>
+                  <div>
+                    <div className="legend-head" style={{ padding: '0 0 6px' }}>下游（它调谁）</div>
+                    {downs.length === 0 ? <div className="dim" style={{ fontSize: 12 }}>没有下游</div> : downs.map((e, i) => (
+                      <div key={i} className="dep-row">
+                        <span className="mono">{byId.get(e.to)?.name ?? e.to}</span>
+                        <span className="dim">{nf(e.count)} 次</span>
+                        <span style={{ color: e.error_rate > 5 ? 'var(--bad)' : undefined }}>{e.error_rate.toFixed(1)}%</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </Card>
+            </div>
+          );
+        })()}
+      </Card>
           </>
         )}
       </div>
