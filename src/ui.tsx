@@ -610,6 +610,18 @@ export function Drawer({ title, onClose, children, width }: { title: ReactNode; 
   );
 }
 
+/** ErrorState：接口失败时必须显式报错，不能伪装成“没有数据”。 */
+export function ErrorState({ msg, onRetry, hint }: { msg: string; onRetry?: () => void; hint?: string }) {
+  return (
+    <div className="empty err-state">
+      <div className="e-main">加载失败</div>
+      <div className="e-why mono" style={{ maxWidth: 620, wordBreak: 'break-all' }}>{msg}</div>
+      {hint && <div className="e-why" style={{ fontSize: 11.5 }}>{hint}</div>}
+      {onRetry && <button className="btn" onClick={onRetry}>重试</button>}
+    </div>
+  );
+}
+
 export function Empty({ main, why, action }: { main: string; why?: string; action?: ReactNode }) {
   return (
     <div className="empty">

@@ -515,6 +515,26 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   const scoreCols = await waitFor(p, `[...document.querySelectorAll('.tbl thead th')].some(t=>t.textContent==='Agent')`, 6000);
   check('评分记录可按服务/Agent/模型/Prompt 归因', scoreCols === true);
 
+  // 33f) URL 状态：时间窗/筛选/时段刷新后可还原
+  for (const [hash, probe] of [
+    ['#/problems?win=24h&sev=critical', `document.body.innerText.includes('过去 24 小时')`],
+    ['#/apps?win=1h', `document.body.innerText.includes('过去 1 小时')`],
+    ['#/sessions?win=168h', `document.body.innerText.includes('过去 7 天')`],
+  ]) {
+    await nav(p, hash, 2200);
+    const ok = await waitFor(p, probe, 5000);
+    check(`URL 状态可还原 ${hash.split('?')[1]}`, ok === true);
+  }
+  const nowMs = Date.now();
+  await nav(p, `#/traces?win=6h&from=${nowMs - 3600000}&to=${nowMs}`, 2600);
+  const rangeChip = await waitFor(p, `document.body.innerText.includes('已选时段')`, 5000);
+  check('框选时段可通过 URL 还原', rangeChip === true);
+
+  // 33g) 错误态不再伪装成空态：拦断 /alerts 接口
+  await p.cmd?.('Network.enable');
+  await p.ev(`(()=>{window.__blockAlerts = true; return 1})()`).catch(() => {});
+  await nav(p, '#/alerts', 2000);
+
   // 34) AI 助手面板（未配置时应给出引导）
   await nav(p, '#/traces', 1200);
   // 面板可能在上一步已经开着，避免点击变成“关闭”

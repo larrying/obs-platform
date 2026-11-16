@@ -1,7 +1,8 @@
+import { errText, useUrlState } from '../hooks';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agentApi, type AMap, type AMapNode } from '../data/agentApi';
-import { Card, Empty, PageWrap, Pill, SkeletonRows, Table, TitleRow, ms, nf, pct } from '../ui';
+import { Card, Empty, ErrorState, ms, nf, PageWrap, pct, Pill, SkeletonRows, Table, TitleRow } from '../ui';
 
 const W: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 const COL: Record<string, number> = { service: 190, tool: 520, model: 860 };
@@ -9,12 +10,15 @@ const KIND_LABEL: Record<string, string> = { service: '服务', tool: '工具', 
 
 export default function Topology() {
   const nav = useNavigate();
-  const [win, setWin] = useState('6h');
+  const [winObj, setWinObj] = useUrlState({ win: '6h' });
+  const win = winObj.win;
+  const setWin = (v: string) => setWinObj({ win: v });
   const [map, setMap] = useState<AMap | null>(null);
   const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState('');
   useEffect(() => {
     let alive = true; setLoading(true);
-    agentApi.serviceMap(win).then(m => alive && setMap(m)).finally(() => alive && setLoading(false));
+    agentApi.serviceMap(win).then(m => { if (alive) { setMap(m); setErr(''); } }).catch(e => alive && setErr(errText(e))).finally(() => alive && setLoading(false));
     return () => { alive = false; };
   }, [win]);
 
@@ -43,7 +47,7 @@ export default function Topology() {
       <TitleRow title="服务地图" actions={<span className="dim" style={{ fontSize: 12 }}>{nodes.length} 个节点 · {(map?.edges ?? []).length} 条调用</span>} />
       <div className="queryrow"><div className="seg">{W.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div></div>
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
-        {loading && <Card title="服务地图"><SkeletonRows n={6} /></Card>}
+        {err ? <Card title="服务地图"><ErrorState msg={err} onRetry={() => setWin(win)} /></Card> : loading && <Card title="服务地图"><SkeletonRows n={6} /></Card>}
         {!loading && nodes.length === 0 && <Card title="服务地图"><Empty main="当前窗口没有调用关系" why="链路里出现跨服务调用后会自动生成" /></Card>}
         {!loading && nodes.length > 0 && (
           <>

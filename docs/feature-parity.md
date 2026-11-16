@@ -237,3 +237,10 @@ fresh review（不信旧清单，逐文件对旧版）指出 9 缺 + 7 浅 + 2 �
 - **评分可归因**：`eval_scores` 新增 service/agent/model/prompt_version，质量页评分记录按这四列展示并可筛 Agent；低分行点开抽屉直达链路
 - **Prompt 前后端契约修好**：`/prompts` 是按名称聚合的 `{name, versions[], count, errors, cost_usd, unused}`，UI 现在能列出 v1/v2 正文对比与真实使用量（之前版本列恒空）
 - 修「重跑实验」把 JOIN 名称当 `dataset_id` 提交导致必 failed 的 bug
+
+### dd-r9 URL 状态 / 时间窗 / 错误态
+- 新增 `useUrlState`：problems/alerts/quality/apps/slo/topology/sessions/patterns 的时间窗写进 URL（刷新、复制链接、后退都能还原）；problems 另把 `q/sev/cat/含已恢复` 放进 URL，alerts 把状态筛选放进 URL
+- traces：不再用空 `URLSearchParams` 重建 URL（会抹掉 from/to）；框选时段写 `from/to`，加载时还能还原「已选时段」；增加 URL→状态 同步（后退/粘贴链接生效）
+- dashboards：`service`/`range` 随 hashchange 同步（前进后退、粘贴链接）
+- 新增 `ErrorState`：problems/alerts/apps/sessions/quality/topology/slo/patterns 的取数都补了 `.catch`，接口失败显示「加载失败 + 重试」，不再伪装成「没有数据」
+- 修正 hooks 注释里一句不存在的文档引文（不编造出处）

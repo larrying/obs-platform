@@ -132,9 +132,16 @@ function DashboardView({ id, onBack }: { id: string; onBack: () => void }) {
     setSp(next, { replace: true });
   }, [win, vars.service]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    const q = new URLSearchParams(location.hash.split('?')[1] ?? '');
-    const sv = q.get('service') ?? '';
-    if (sv) setVars(v => ({ ...v, service: sv }));
+    const sync = () => {
+      const q = new URLSearchParams(location.hash.split('?')[1] ?? '');
+      const sv = q.get('service') ?? '';
+      const rg = q.get('range') ?? '6h';
+      setVars(v => (v.service === sv ? v : { ...v, service: sv }));
+      setWin(w => (w === rg ? w : rg));
+    };
+    sync();
+    window.addEventListener('hashchange', sync);
+    return () => window.removeEventListener('hashchange', sync);
   }, []);
   // 值班模式：隐藏侧栏与页头，只留小部件
   useEffect(() => {

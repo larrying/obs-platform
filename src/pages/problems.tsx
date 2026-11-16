@@ -1,23 +1,31 @@
+import { errText, useUrlState } from '../hooks';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agentApi, type AProblem } from '../data/agentApi';
-import { Card, Drawer, Empty, PageWrap, Pill, SkeletonRows, StatusPill, Table, TitleRow, nf, toast } from '../ui';
+import { Card, Drawer, Empty, ErrorState, PageWrap, Pill, SkeletonRows, StatusPill, Table, TitleRow, nf, toast } from '../ui';
 
 
 const W: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 
 export default function Problems() {
   const nav = useNavigate();
-  const [win, setWin] = useState('6h');
+  const [winObj, setWinObj] = useUrlState({ win: '6h', q: '', sev: '全部', cat: '全部', all: '' });
+  const win = winObj.win;
+  const setWin = (v: string) => setWinObj({ win: v });
   const [rows, setRows] = useState<AProblem[]>([]);
-  const [showClosed, setShowClosed] = useState(false);
+  const showClosed = winObj.all === '1';
+  const setShowClosed = (fn: (v: boolean) => boolean) => setWinObj({ all: fn(showClosed) ? '1' : '' });
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
   const [sel, setSel] = useState<AProblem | null>(null);
   const [loading, setLoading] = useState(true);
-  const [q, setQ] = useState('');
-  const [sev, setSev] = useState('全部');
-  const [cat, setCat] = useState('全部');
+  const [err, setErr] = useState('');
+  const q = winObj.q;
+  const sev = winObj.sev;
+  const cat = winObj.cat;
+  const setQ = (v: string) => setWinObj({ q: v });
+  const setSev = (v: string) => setWinObj({ sev: v });
+  const setCat = (v: string) => setWinObj({ cat: v });
   const [multi, setMulti] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
 
@@ -32,7 +40,7 @@ export default function Problems() {
   const cats = ['全部', ...Array.from(new Set(rows.map(catOf)))];
   useEffect(() => {
     let alive = true; setLoading(true);
-    agentApi.problems(win).then(r => alive && setRows(r.problems ?? [])).finally(() => alive && setLoading(false));
+    agentApi.problems(win).then(r => { if (alive) { setRows(r.problems ?? []); setErr(''); } }).catch(e => alive && setErr(errText(e))).finally(() => alive && setLoading(false));
     return () => { alive = false; };
   }, [win]);
   return (
@@ -61,7 +69,7 @@ export default function Problems() {
       </div>
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
         <Card title="自动诊断" sub="规则引擎 + 根因分析">
-          {loading ? <SkeletonRows n={6} /> : view.length === 0 ? (
+          {err ? <ErrorState msg={err} onRetry={() => { setErr(''); setWin(win); }} /> : loading ? <SkeletonRows n={6} /> : view.length === 0 ? (
             <Empty main={showClosed ? '没有匹配的问题' : '没有活跃问题'}
               why={!showClosed && rows.length > 0 ? `${rows.length} 条已恢复 · 点右上「含已恢复」查看` : '当前窗口内未触发规则'} />
           ) : (

@@ -551,3 +551,7 @@ body.tv-mode .dash-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .hm-col { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; height: 100%; }
 .hm-bar { background: var(--primary); border-radius: 2px 2px 0 0; min-height: 1px; opacity: .8; }
 .hm-label { font-size: 9.5px; color: var(--t3); text-align: center; margin-top: 3px; white-space: nowrap; }
+
+/* 错误态：和空态区分开，避免“失败伪装成没有数据” */
+.err-state .e-main { color: var(--bad); }
+.err-state { border: 1px solid #f3d3e4; background: #fdf5f9; border-radius: 4px; }

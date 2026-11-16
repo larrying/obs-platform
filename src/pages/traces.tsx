@@ -87,6 +87,17 @@ export default function Traces() {
     try { return JSON.parse(localStorage.getItem(SAVED_KEY) ?? '[]'); } catch { return []; }
   });
 
+  // URL → 状态：后退/前进/粘贴链接时把查询与窗口还原（不触发再次写 URL）
+  useEffect(() => {
+    const spq = sp.get('query') ?? '';
+    const spw = sp.get('win') ?? '6h';
+    const f = Number(sp.get('from')), t = Number(sp.get('to'));
+    if (spq !== q) setQ(spq);
+    if (spw !== win) setWin(spw);
+    const nextRange = f > 0 && t > f ? { from: f, to: t } : null;
+    if (JSON.stringify(nextRange) !== JSON.stringify(range)) setRange(nextRange);
+  }, [sp]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // 默认视图：进页面先套用（URL 里已有 query 时以 URL 为准）
   useEffect(() => {
     const star = saved.find(v => v.star);
@@ -98,11 +109,14 @@ export default function Traces() {
 
   // URL 是唯一真源：刷新/分享都能还原
   useEffect(() => {
-    const next = new URLSearchParams();
-    if (win !== '6h') next.set('win', win);
-    if (q) next.set('query', q);
+    // 只改自己管的三个参数，其它（from/to/列/分页）不能抹掉
+    const next = new URLSearchParams(sp);
+    if (win === '6h') next.delete('win'); else next.set('win', win);
+    if (q) next.set('query', q); else next.delete('query');
+    if (range) { next.set('from', String(range.from)); next.set('to', String(range.to)); }
+    else { next.delete('from'); next.delete('to'); }
     setSp(next, { replace: true });
-  }, [win, q, setSp]);
+  }, [win, q, range, setSp]);
 
   // 三段数据各自成败：查询出错只影响表格，曲线/分面坏了不连坐（Datadog 也是各自降级）
   useEffect(() => {

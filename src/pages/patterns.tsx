@@ -1,8 +1,9 @@
+import { errText, useUrlState } from '../hooks';
 // 话题：按「话题 → 子话题」两层的意图树看用户在问什么、哪支最贵最差
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agentApi, type APattern } from '../data/agentApi';
-import { Card, Drawer, Empty, Kpi, PageWrap, SkeletonRows, Table, TitleRow, ms, nf, pct } from '../ui';
+import { Card, Drawer, Empty, ErrorState, Kpi, ms, nf, PageWrap, pct, SkeletonRows, Table, TitleRow } from '../ui';
 
 const W: [string, string][] = [['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 
@@ -14,16 +15,19 @@ interface Node {
 
 export default function Patterns() {
   const nav = useNavigate();
-  const [win, setWin] = useState('24h');
+  const [winObj, setWinObj] = useUrlState({ win: '24h' });
+  const win = winObj.win;
+  const setWin = (v: string) => setWinObj({ win: v });
   const [rows, setRows] = useState<APattern[]>([]);
   const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState('');
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [detail, setDetail] = useState<APattern | null>(null);
   const [sortBy, setSortBy] = useState<'count' | 'cost' | 'errors'>('count');
 
   useEffect(() => {
     let alive = true; setLoading(true);
-    agentApi.patterns(win).then(r => {
+    agentApi.patterns(win).catch(e => { if (alive) setErr(errText(e)); return { patterns: [] }; }).then(r => {
       if (!alive) return;
       setRows(r.patterns ?? []);
       // 默认展开占比最大的三个话题
@@ -80,7 +84,7 @@ export default function Patterns() {
       </div>
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
         <Card title="意图树" sub="话题 → 子话题 · 点行看样例链路，点父行展开">
-          {loading ? <SkeletonRows n={8} /> : tree.length === 0 ? <Empty main="没有话题" why="当前窗口链路不足" /> : (
+          {err ? <ErrorState msg={err} onRetry={() => setWin(win)} /> : loading ? <SkeletonRows n={8} /> : tree.length === 0 ? <Empty main="没有话题" why="当前窗口链路不足" /> : (
             <div className="tree">
               <div className="tree-head">
                 <span className="tree-name">话题 / 子话题</span>

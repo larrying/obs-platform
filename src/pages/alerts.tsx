@@ -1,14 +1,17 @@
+import { errText, useUrlState } from '../hooks';
 import { useEffect, useState } from 'react';
 import { agentApi, type AAlert, type AAlertRule, type AChannel, type ASilence } from '../data/agentApi';
 import { useNavigate } from 'react-router-dom';
-import { Card, Empty, Field, Input, Modal, PageWrap, Pill, Select, SkeletonRows, StatusPill, Table, TabRow, TitleRow, nf, toast, ts, Chart } from '../ui';
+import { Card, Chart, Empty, ErrorState, Field, Input, Modal, nf, PageWrap, Pill, Select, SkeletonRows, StatusPill, Table, TabRow, TitleRow, toast, ts } from '../ui';
 
 
 const W: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 
 export default function Alerts() {
   const nav = useNavigate();
-  const [win, setWin] = useState('24h');
+  const [winObj, setWinObj] = useUrlState({ win: '24h' });
+  const win = winObj.win;
+  const setWin = (v: string) => setWinObj({ win: v });
   const [rows, setRows] = useState<AAlert[]>([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState('alerts');
@@ -24,13 +27,27 @@ export default function Alerts() {
   const [editEnabled, setEditEnabled] = useState(true);
   const [editScope, setEditScope] = useState<Record<string, string>>({});
   const [err, setErr] = useState<string>('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'open' | 'ack' | 'closed'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'open' | 'ack' | 'closed'>(
+    (new URLSearchParams(location.hash.split('?')[1] ?? '').get('status') as 'all' | 'open' | 'ack' | 'closed') || 'all');
+  useEffect(() => {
+    const next = new URLSearchParams(location.hash.split('?')[1] ?? '');
+    if (statusFilter === 'all') next.delete('status'); else next.set('status', statusFilter);
+    const qs = next.toString();
+    if (location.hash.split('?')[1] !== qs) {
+      history.replaceState(null, '', location.pathname + location.search + location.hash.split('?')[0] + (qs ? '?' + qs : ''));
+    }
+  }, [statusFilter]);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let alive = true; setLoading(true);
     Promise.all([agentApi.alerts(win), agentApi.alertRules(), agentApi.silences(), agentApi.channels()])
-      .then(([a, r, si, ch]) => { if (!alive) return; setRows(a.alerts ?? []); setRules(r.rules ?? []); setSilences(si.silences ?? []); setChannels(ch.channels ?? []); })
+      .then(([a, r, si, ch]) => {
+        if (!alive) return;
+        setRows(a.alerts ?? []); setRules(r.rules ?? []); setSilences(si.silences ?? []); setChannels(ch.channels ?? []);
+        setErr('');
+      })
+      .catch(e => { if (alive) setErr(errText(e)); })
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
   }, [win]);
@@ -167,7 +184,7 @@ export default function Alerts() {
         )}
         {tab === 'alerts' && (
         <Card title="告警记录" sub="规则引擎计算 · 按开始时间倒序">
-          {loading ? <SkeletonRows n={6} /> : rows.length === 0 ? <Empty main="没有告警" why="当前窗口内未触发规则" /> : (
+          {err ? <ErrorState msg={err} onRetry={() => { setErr(''); setWin(win); }} /> : loading ? <SkeletonRows n={6} /> : rows.length === 0 ? <Empty main="没有告警" why="当前窗口内未触发规则" /> : (
             <Table<AAlert>
               rowTone={r => (r.status === 'open' ? 'bad' : undefined)}
               cols={[

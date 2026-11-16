@@ -1,14 +1,17 @@
+import { useUrlState } from '../hooks';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agentApi, type AEvaluator, type AExperiment, type APrompt, type APromptVersion, type AScore } from '../data/agentApi';
-import { Chart } from '../ui';
+import { Chart, ErrorState } from '../ui';
 import { Card, Drawer, Empty, Field, Input, Kpi, Modal, PageWrap, Pill, Select, SkeletonRows, Table, TabRow, TitleRow, nf, pct, toast } from '../ui';
 
 const W: [string, string][] = [['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 
 export default function Quality() {
   const nav = useNavigate();
-  const [win, setWin] = useState('24h');
+  const [winObj, setWinObj] = useUrlState({ win: '24h' });
+  const win = winObj.win;
+  const setWin = (v: string) => setWinObj({ win: v });
   const [tab, setTab] = useState('evals');
   const [evs, setEvs] = useState<AEvaluator[]>([]);
   const [scores, setScores] = useState<AScore[]>([]);
@@ -28,6 +31,7 @@ export default function Quality() {
   const [judgeMode, setJudgeMode] = useState('');
   const [datasets, setDatasets] = useState<{ id: string; name?: string; size?: number; query?: string; from_ms?: number; to_ms?: number; created_ms?: number }[]>([]);
   const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState('');
 
   useEffect(() => {
     let alive = true; setLoading(true);
@@ -38,6 +42,7 @@ export default function Quality() {
         setEvs(e.evaluators ?? []); setScores(s.scores ?? []); setPrompts(p.prompts ?? []); setExps(x.experiments ?? []); setDatasets(ds.datasets ?? []);
         setStats(ev.stats ?? []); setTrend(ev.series ?? []); setJudgeMode(ev.judge?.mode ?? '');
       })
+      .catch(e => { if (alive) setErr(String((e as Error).message ?? e).replace(/^\d{3}\s*/, '')); })
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
   }, [win]);
@@ -83,7 +88,7 @@ export default function Quality() {
                 catch (e) { toast('失败：' + String(e)); }
               }}>对当前窗口跑一次</button>
             }>
-            {loading ? <SkeletonRows n={6} /> : evs.length === 0 ? <Empty main="没有评估器" why="检查 worker 是否启用" /> : (
+            {err ? <ErrorState msg={err} onRetry={() => setWin(win)} /> : loading ? <SkeletonRows n={6} /> : evs.length === 0 ? <Empty main="没有评估器" why="检查 worker 是否启用" /> : (
               <Table<AEvaluator>
                 dense
                 cols={[

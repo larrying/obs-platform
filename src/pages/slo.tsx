@@ -1,7 +1,8 @@
+import { useUrlState } from '../hooks';
 // SLO：命名目标 + 错误预算 + 多窗口燃烧率（对标 Datadog SLO 概览）
 import { useEffect, useState } from 'react';
 import { agentApi, type ASlo } from '../data/agentApi';
-import { Card, Chart, Drawer, Empty, Field, Input, Kpi, Modal, PageWrap, Pill, Select, SkeletonRows, Table, TitleRow, nf, pct, toast } from '../ui';
+import { Card, Chart, Drawer, Empty, ErrorState, Field, Input, Kpi, Modal, nf, PageWrap, pct, Pill, Select, SkeletonRows, Table, TitleRow, toast } from '../ui';
 
 const W: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 
@@ -13,11 +14,14 @@ const STATUS: Record<string, { label: string; state: 'ok' | 'warn' | 'bad' | 'pl
 };
 
 export default function Slo() {
-  const [win, setWin] = useState('24h');
+  const [winObj, setWinObj] = useUrlState({ win: '24h' });
+  const win = winObj.win;
+  const setWin = (v: string) => setWinObj({ win: v });
   const [target, setTarget] = useState(99.9);
   const [s, setS] = useState<ASlo | null>(null);
   const [list, setList] = useState<ASlo[]>([]);
   const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState('');
   const [dlg, setDlg] = useState(false);
   const [sel, setSel] = useState<ASlo | null>(null);
   const [form, setForm] = useState({ name: '', service: '', query: '', target: '99.9', windowDays: '7', owner: '' });
@@ -27,7 +31,8 @@ export default function Slo() {
     let alive = true;
     setLoading(true);
     Promise.all([agentApi.slo(win, target), loadList()])
-      .then(([x]) => { if (alive) setS(x); })
+      .then(([x]) => { if (alive) { setS(x); setErr(''); } })
+      .catch(e => { if (alive) setErr(String((e as Error).message ?? e).replace(/^\d{3}\s*/, '')); })
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
   }, [win, target]);
@@ -47,7 +52,7 @@ export default function Slo() {
       </div>
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
         <Card title="目标列表" sub={list.length ? `${list.length} 个 SLO · 状态按错误预算与 1h 燃烧率判定` : '还没有命名 SLO'}>
-          {loading ? <SkeletonRows n={4} /> : list.length === 0 ? (
+          {err ? <ErrorState msg={err} onRetry={() => setWin(win)} /> : loading ? <SkeletonRows n={4} /> : list.length === 0 ? (
             <Empty main="还没有 SLO" why="把「某服务可用性 99.9% / 7 天」这类承诺存下来，才能看预算和燃尽"
               action={<button className="btn" onClick={() => setDlg(true)}>新建第一个 SLO</button>} />
           ) : (

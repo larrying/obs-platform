@@ -1,19 +1,23 @@
+import { errText, useUrlState } from '../hooks';
 import { useEffect, useState } from 'react';
 import { agentApi, type ASession } from '../data/agentApi';
 import { useNavigate } from 'react-router-dom';
-import { Card, Empty, PageWrap, SkeletonRows, Table, TitleRow, nf, ts } from '../ui';
+import { Card, Empty, ErrorState, nf, PageWrap, SkeletonRows, Table, TitleRow, ts } from '../ui';
 
 const W: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 
 export default function Sessions() {
   const nav = useNavigate();
-  const [win, setWin] = useState('6h');
+  const [winObj, setWinObj] = useUrlState({ win: '6h' });
+  const win = winObj.win;
+  const setWin = (v: string) => setWinObj({ win: v });
   const [rows, setRows] = useState<ASession[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState('');
   useEffect(() => {
     let alive = true; setLoading(true);
-    agentApi.sessions(win, 100).then(r => { if (!alive) return; setRows(r.sessions ?? []); setTotal(r.total ?? 0); }).finally(() => alive && setLoading(false));
+    agentApi.sessions(win, 100).then(r => { if (!alive) return; setRows(r.sessions ?? []); setTotal(r.total ?? 0); setErr(''); }).catch(e => alive && setErr(errText(e))).finally(() => alive && setLoading(false));
     return () => { alive = false; };
   }, [win]);
   return (
@@ -22,7 +26,7 @@ export default function Sessions() {
       <div className="queryrow"><div className="seg">{W.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div></div>
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
         <Card title="多轮会话" sub={`${win} · 成本与错误按会话聚合`}>
-          {loading ? <SkeletonRows n={8} /> : rows.length === 0 ? <Empty main="没有会话" why="换一个时间范围" /> : (
+          {err ? <ErrorState msg={err} onRetry={() => setWin(win)} /> : loading ? <SkeletonRows n={8} /> : rows.length === 0 ? <Empty main="没有会话" why="换一个时间范围" /> : (
             <Table<ASession>
               dense
               rowTone={r => (r.error_count ? 'warn' : 'ok')}
