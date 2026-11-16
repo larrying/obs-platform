@@ -71,7 +71,7 @@ export default function Patterns() {
         <span className="spacer" />
         <span className="dim" style={{ fontSize: 12 }}>排序</span>
         <div className="seg">
-          {([['count', '链路'], ['cost', '成本'], ['errors', '错误']] as const).map(([k, l]) => (
+          {([['count', 'span'], ['cost', '成本'], ['errors', '错误']] as const).map(([k, l]) => (
             <button key={k} className={sortBy === k ? 'on' : ''} onClick={() => setSortBy(k)}>{l}</button>
           ))}
         </div>
@@ -95,7 +95,11 @@ export default function Patterns() {
                 return (
                   <div key={n.topic}>
                     <div className={'tree-row parent' + (isOpen ? ' open' : '')}
-                      onClick={() => setOpen(s => { const x = new Set(s); x.has(n.topic) ? x.delete(n.topic) : x.add(n.topic); return x; })}>
+                      onClick={() => {
+                        // 只有一个子话题时展开没有意义，直接看详情
+                        if (n.children.length <= 1) { setDetail(n.children[0] ?? null); return; }
+                        setOpen(s => { const x = new Set(s); x.has(n.topic) ? x.delete(n.topic) : x.add(n.topic); return x; });
+                      }}>
                       <span className="tree-name">
                         <span className="tree-caret">{isOpen ? '▾' : '▸'}</span>
                         {n.topic}
@@ -107,7 +111,7 @@ export default function Patterns() {
                       <span className="tree-num">{pct(total ? (n.count / total) * 100 : 0)}</span>
                       <span className="tree-cost"><i style={{ width: `${(n.cost / maxCost) * 100}%` }} /></span>
                     </div>
-                    {isOpen && n.children.map(c => (
+                    {isOpen && n.children.length > 1 && n.children.map(c => (
                       <div key={n.topic + (c.subtopic ?? '')} className="tree-row child"
                         onClick={() => setDetail(c)}>
                         <span className="tree-name indent">└ {c.subtopic || '（未细分）'}</span>
@@ -130,7 +134,7 @@ export default function Patterns() {
         <Drawer title={`${detail.topic} · ${detail.subtopic || '未细分'}`} onClose={() => setDetail(null)}>
           <div className="pad" style={{ paddingTop: 12 }}>
             <div className="kpis" style={{ marginBottom: 10 }}>
-              <div className="kpi"><div className="kpi-label">链路</div><div className="kpi-value">{nf(detail.count)}</div></div>
+              <div className="kpi"><div className="kpi-label">span</div><div className="kpi-value">{nf(detail.count)}</div></div>
               <div className="kpi"><div className="kpi-label">错误</div><div className="kpi-value" style={{ color: detail.errors ? 'var(--bad)' : undefined }}>{nf(detail.errors)}</div></div>
               <div className="kpi"><div className="kpi-label">成本</div><div className="kpi-value">${(detail.cost_usd ?? 0).toFixed(2)}</div></div>
               <div className="kpi"><div className="kpi-label">平均耗时</div><div className="kpi-value">{ms(detail.avg_ms ?? 0)}</div></div>

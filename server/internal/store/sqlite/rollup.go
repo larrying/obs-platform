@@ -599,6 +599,10 @@ func canRollup(f store.Filter) bool {
 	if f.ForceRaw {
 		return false
 	}
+	// rollup 表没有 team 列：带 team 的过滤必须回退 raw，否则会静默算成全租户
+	if f.Team != "" {
+		return false
+	}
 	if f.Expr != nil && !rollupExprSafe(f) {
 		return false
 	}

@@ -162,3 +162,15 @@ fresh review（不信旧清单，逐文件对旧版）指出 9 缺 + 7 浅 + 2 �
 | 存储页缺「未聚合分钟/聚合延迟」 | `/platform/storage` 增 `rollup_lag_ms`、`ungrouped_minutes`；页面 4 个 KPI | curl + 截图 |
 | Copilot：问题/告警详情传复数 kind，后端只认单数 → 实体上下文丢失 | `singular()` 映射 | 上下文条显示 `problems/error_rate:all` |
 | Copilot：未接模型时第二问必 503，只能看第一条 | **离线分析路由**：关键词 → problems/alert/slow/cost/errors，直接读后端出结论 + 标注「离线分析」；from/to 真传 | uitest「第二问走离线分析而不是 503」 |
+
+### R14 收尾（gap-r4 复审后的修正）
+
+| 复审指出的问题 | 修法 | 验证 |
+|---|---|---|
+| `by_team` 恒为 null：`BreakdownFields` 没有 team 键 | 加 `"team": "team"` | curl：`by_team=[{key:(unknown),count:692333}]` |
+| `Filter.Team` 在 rollup 快路径被静默丢弃（团队规则变全场评估） | `canRollup` 遇 `f.Team != ""` 直接回退 raw | 单元测试 + 规则评估路径 |
+| 编辑规则总发 `enabled:true`（会把停用规则悄悄启用） | 回填 `editEnabled` 并按原值提交 | 代码 + 手工编辑验证 |
+| 编辑只回填第一个 scope 键，多键会丢 | 保留 `editScope` 合并提交，并在表单提示原有条件 | 代码 |
+| 意图树标签口径混乱（span/链路）、单子话题父子数字重复 | 统一为 span；单子话题不展开直接开详情 | uitest + 截图 |
+| `classify` 覆盖率低（其他 43.8%） | 规则从 12 条扩到 19 条并调整优先级（竞品对比/报价/安全/线上故障/性能） | `/patterns`：其他 **0.0%**，话题从 6 个→5 类意图 |
+| Copilot 离线答案不读实体上下文 | `entityAnswer()`：在 `/problems/:id` 答根因候选、`/alerts/:id` 答上下文、`/trace/:id` 答瓶颈 | 浏览器实测：答出「首要候选 74%…」+ 首个异常链路引用 |

@@ -406,6 +406,7 @@ var BreakdownFields = map[string]string{
 	"status":        "status",
 	"env":           "env",
 	"tenant":        "tenant",
+	"team":          "team",
 	"prompt":        "prompt_name",
 	"provider":      "gen_ai_system",
 	"finish_reason": "finish_reason",

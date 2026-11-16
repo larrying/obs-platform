@@ -20,6 +20,8 @@ export default function Alerts() {
   // 规则表单的“范围 / 持续时长 / 通知渠道”：生产规则缺了这三个就没法用
   const [ruleForm, setRuleForm] = useState({ scopeKey: '', scopeValue: '', forS: '60', channels: [] as string[] });
   const [editId, setEditId] = useState('');
+  const [editEnabled, setEditEnabled] = useState(true);
+  const [editScope, setEditScope] = useState<Record<string, string>>({});
   const [err, setErr] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'open' | 'ack' | 'closed'>('all');
   const [sel, setSel] = useState<Set<string>>(new Set());
@@ -108,6 +110,8 @@ export default function Alerts() {
                   });
                   const kv = Object.entries(r.scope ?? {})[0];
                   setRuleForm({ scopeKey: kv?.[0] ?? '', scopeValue: kv?.[1] ?? '', forS: String(r.for_s ?? 0), channels: r.channels ?? [] });
+                  setEditScope(r.scope ?? {});
+                  setEditEnabled(r.enabled);
                   setEditId(r.id);
                   setDlg('rule');
                 }}>编辑</button>
@@ -192,8 +196,12 @@ export default function Alerts() {
                   ...(editId ? { id: editId } : {}),
                   name: form.name.trim(), metric: form.metric, comparator: form.op, threshold: th,
                   window_s: Number(form.windowMin) * 60, for_s: Number(ruleForm.forS) || 0,
-                  severity: form.severity, enabled: true,
-                  scope: ruleForm.scopeKey && ruleForm.scopeValue.trim() ? { [ruleForm.scopeKey]: ruleForm.scopeValue.trim() } : {},
+                  severity: form.severity, enabled: editId ? editEnabled : true,
+                  // 编辑时合并原有 scope（表单只暴露一个键，其余键不能丢）
+                  scope: {
+                    ...(editId ? editScope : {}),
+                    ...(ruleForm.scopeKey ? (ruleForm.scopeValue.trim() ? { [ruleForm.scopeKey]: ruleForm.scopeValue.trim() } : {}) : {}),
+                  },
                   channels: ruleForm.channels,
                 }) });
               if (!res.ok) throw new Error(await res.text());
@@ -234,6 +242,11 @@ export default function Alerts() {
               ))}
             </div>
           </Field>
+          {editId && Object.keys(editScope).length > 1 && (
+            <div className="dim" style={{ fontSize: 11.5, marginTop: 4 }}>
+              该规则原有 {Object.keys(editScope).length} 个范围条件（{Object.entries(editScope).map(([k, v]) => `${k}=${v}`).join('、')}），保存时会保留未改动的键。
+            </div>
+          )}
           <div className="rule-preview">
             <div className="rule-preview-label">触发文案预览</div>
             <div className="rule-preview-body">

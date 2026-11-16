@@ -169,6 +169,57 @@ export default function Copilot() {
 
   const suggests = (SUGGEST[ctx.kind] ?? SUGGEST.traces).slice(0, 3);
 
+  // 在实体详情页提问时，先答“这个对象”的问题（问题根因/告警上下文/这条链路）
+  const entityAnswer = async (q: string): Promise<boolean> => {
+    const k = singular(ctx.kind);
+    if (!ctx.id) return false;
+    const wantRoot = /根因|为什么|原因|证据|影响/.test(q);
+    try {
+      if (k === 'problem' && wantRoot) {
+        setSteps([{ index: 1, tool: 'GET /problems/{id}', summary: '读根因与证据' }]);
+        const c = await agentApi.problemContext(ctx.id);
+        const rc = c.root_cause ?? {};
+        const h = rc.hypotheses?.[0];
+        patchLast(m => ({
+          ...m,
+          text: `${c.problem.title}\n\n${rc.summary ?? c.problem.root_cause ?? '暂无根因'}` +
+            (h ? `\n\n首要候选（置信度 ${(h.confidence * 100).toFixed(0)}%）：${h.title}\n${h.detail}` : '') +
+            (rc.root_entity ? `\n\n根因实体：${rc.root_entity.type}:${rc.root_entity.name}` : ''),
+          refs: [`problem:${c.problem.id}`, ...(rc.first_bad?.trace_id ? [`trace:${rc.first_bad.trace_id}`] : [])],
+          followups: ['影响面有多大？', '先做什么能止血？'],
+        }));
+        return true;
+      }
+      if (k === 'alert' && wantRoot) {
+        setSteps([{ index: 1, tool: 'GET /alerts/{id}/context', summary: '读告警上下文' }]);
+        const c = await agentApi.alertContext(ctx.id);
+        patchLast(m => ({
+          ...m,
+          text: `${c.alert.rule_name}：${c.alert.message}\n\n${c.root_cause?.summary ?? '暂无根因归纳'}` +
+            ((c.errors ?? []).length ? `\n\n主要错误：${(c.errors ?? []).slice(0, 3).map(e => `${e.type}（${e.count} 次）`).join('、')}` : ''),
+          refs: [`alert:${c.alert.id}`, ...(c.traces?.[0] ? [`trace:${c.traces[0].trace_id}`] : [])],
+          followups: ['这些问题有共同根因吗？', '成本花在哪？'],
+        }));
+        return true;
+      }
+      if (k === 'trace' && (wantRoot || /卡|慢|哪一步|瓶颈/.test(q))) {
+        setSteps([{ index: 1, tool: 'GET /traces/{id}', summary: '读瀑布与瓶颈' }]);
+        const d = await agentApi.trace(ctx.id);
+        const bn = (d as unknown as { bottleneck?: { span_id?: string; name?: string; service?: string; self_ms?: number } }).bottleneck;
+        patchLast(m => ({
+          ...m,
+          text: bn
+            ? `这条链路最耗时的是 ${bn.name}（${bn.service}），自身耗时 ${Math.round(bn.self_ms ?? 0)}ms。\n建议先看它的输入输出，再决定是模型还是工具在等。`
+            : '这条链路没有明显的单点瓶颈，耗时分散在多个 span。',
+          refs: [`trace:${ctx.id}`],
+          followups: ['和健康基线差多少？', '错误集中在哪个服务？'],
+        }));
+        return true;
+      }
+    } catch { /* 回落到通用离线分析 */ }
+    return false;
+  };
+
   // 没接模型时把问题映射到一种离线分析，避免演示到第二问就 503
   const routeOffline = (q: string): Parameters<typeof offline>[0] => {
     if (/告警|静默|通知/.test(q)) return 'alert';
@@ -185,8 +236,9 @@ export default function Copilot() {
     push({ role: 'user', text: q });
     push({ role: 'assistant', text: '' });
     if (!status?.enabled) {
-      // 离线模式：直接读后端给结论，并说明这是规则分析而非模型回答
-      await offline(routeOffline(q));
+      // 离线模式：优先回答“当前这个对象”，否则按问题关键词路由；都读后端
+      const handled = await entityAnswer(q);
+      if (!handled) await offline(routeOffline(q));
       patchLast(m => ({ ...m, text: m.text + '\n\n（离线分析：未接入模型，以上由规则读后端数据得出）' }));
       return;
     }

@@ -59,7 +59,7 @@ export default function Platform() {
                   tabs={[
                     ['Agent', 'Agent'],
                     ['模型', '模型'],
-                    ...((costFull?.by_team ?? []).length ? [['团队', '团队'] as [string, string]] : []),
+                    ...((costFull?.by_team ?? []).some(t => t.key && t.key !== '(unknown)') ? [['团队', '团队'] as [string, string]] : []),
                     ['租户', '租户'],
                   ]}
                   value={costTab} onChange={v => setCostTab(v as 'Agent')} />
@@ -79,6 +79,11 @@ export default function Platform() {
                 })()}
               </Card>
             </div>
+            {(costFull?.by_team ?? []).length > 0 && (costFull?.by_team ?? []).every(t => !t.key || t.key === '(unknown)') && (
+              <div className="dim" style={{ fontSize: 11.5, marginBottom: 8 }}>
+                成本维度里还没有 team 标签（上报的 span 未带 team 属性），因此暂不展示「团队」分摊；补上 team 属性后会自动出现。
+              </div>
+            )}
             <Card title="价目表" sub="每百万 Token 单价（输入 / 输出），计费与分摊都用它">
               <Table<{ model: string; in: number; out: number }> dense
                 cols={[
