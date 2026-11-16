@@ -528,3 +528,26 @@ textarea.input { height: auto; padding: 8px 10px; min-height: 84px; resize: vert
 .edge-tip.pinned { border-color: var(--primary); }
 .dep-row { display: flex; gap: 10px; font-size: 12px; padding: 3px 0; border-bottom: 1px solid var(--line-soft, #f2f4f7); }
 .dep-row span:first-child { flex: 1; }
+
+/* 看板：小部件网格 */
+.dash-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.dash-w.small { grid-column: span 1; }
+@media (max-width: 1100px) { .dash-grid { grid-template-columns: 1fr; } }
+.toplist { display: flex; flex-direction: column; gap: 5px; }
+.tl-item { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.tl-key { width: 130px; flex: 0 0 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-bar { flex: 1; height: 8px; background: var(--surface-2); border-radius: 2px; }
+.tl-bar i { display: block; height: 8px; background: var(--primary); border-radius: 2px; min-width: 2px; }
+.tl-val { width: 70px; text-align: right; font-variant-numeric: tabular-nums; color: var(--t2); }
+
+/* 值班（TV）模式：只看图，不要导航 */
+body.tv-mode .rail { display: none; }
+body.tv-mode .title-row { display: none; }
+body.tv-mode .page { padding-left: 0; }
+body.tv-mode .dash-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+/* 迷你直方图小部件 */
+.histo-mini { display: flex; align-items: flex-end; gap: 3px; height: 130px; }
+.hm-col { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; height: 100%; }
+.hm-bar { background: var(--primary); border-radius: 2px 2px 0 0; min-height: 1px; opacity: .8; }
+.hm-label { font-size: 9.5px; color: var(--t3); text-align: center; margin-top: 3px; white-space: nowrap; }

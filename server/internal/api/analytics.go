@@ -40,6 +40,47 @@ func (s *Server) handleAnalytics(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"group_by": dims, "metric": metric, "rows": rows})
 }
 
+// handleDashboards lists/saves/deletes saved dashboards. Widget data is fetched
+// by the client from /series and /analytics so numbers stay identical to the
+// explorers (a dashboard that disagrees with the trace list is worse than none).
+func (s *Server) handleDashboards(w http.ResponseWriter, r *http.Request) {
+	if s.ctl == nil {
+		writeJSON(w, 200, map[string]any{"dashboards": []any{}})
+		return
+	}
+	switch r.Method {
+	case http.MethodPost:
+		var body control.Dashboard
+		if err := decodeJSON(r, &body); err != nil {
+			writeErr(w, 400, err.Error())
+			return
+		}
+		if strings.TrimSpace(body.Name) == "" {
+			writeErr(w, 400, "name is required")
+			return
+		}
+		saved, err := s.ctl.SaveDashboard(r.Context(), body)
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		writeJSON(w, 200, map[string]any{"dashboard": saved})
+	case http.MethodDelete:
+		if err := s.ctl.DeleteDashboard(r.Context(), r.URL.Query().Get("id")); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		writeJSON(w, 200, map[string]any{"ok": true})
+	default:
+		list, err := s.ctl.ListDashboards(r.Context())
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		writeJSON(w, 200, map[string]any{"dashboards": list})
+	}
+}
+
 // handleSLOs lists/creates/deletes named SLOs and returns live status, error
 // budget and multi-window burn rate (Datadog's SLO overview page).
 func (s *Server) handleSLOs(w http.ResponseWriter, r *http.Request) {

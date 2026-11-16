@@ -60,6 +60,7 @@ const router = createHashRouter([
       { path: 'experiments/:id', element: <ExperimentPage /> },
       { path: 'platform', element: <Platform /> },
       { path: 'dashboards', element: <Dashboards /> },
+      { path: 'dashboards/:id', element: <Dashboards /> },
       { path: 'topology', element: <Topology /> },
       { path: 'slo', element: <Slo /> },
       { path: '*', element: <Todo name="页面不存在" /> },

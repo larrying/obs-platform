@@ -96,6 +96,11 @@ CREATE TABLE IF NOT EXISTS datasets (
   size INTEGER NOT NULL DEFAULT 0, trace_ids TEXT NOT NULL DEFAULT '[]',
   created_ms INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS dashboards (
+  id TEXT PRIMARY KEY, tenant TEXT NOT NULL DEFAULT 'default',
+  name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+  widgets TEXT NOT NULL DEFAULT '[]', created_ms INTEGER NOT NULL, updated_ms INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS slos (
   id TEXT PRIMARY KEY, tenant TEXT NOT NULL DEFAULT 'default',
   name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'metric',
@@ -346,5 +351,66 @@ func (s *Store) SaveSLO(ctx context.Context, x SLO) (SLO, error) {
 
 func (s *Store) DeleteSLO(ctx context.Context, id string) error {
 	_, err := s.db.ExecContext(ctx, "DELETE FROM slos WHERE id = ?", id)
+	return err
+}
+
+// ---------- dashboards ----------
+
+// Dashboard is a saved grid of widgets. Widget data is resolved on the client
+// from the same /series and /analytics endpoints the explorers use, so a
+// dashboard can never show numbers that differ from the rest of the product.
+type Dashboard struct {
+	ID          string          `json:"id"`
+	Tenant      string          `json:"tenant"`
+	Name        string          `json:"name"`
+	Description string          `json:"description"`
+	Widgets     json.RawMessage `json:"widgets"`
+	CreatedMs   int64           `json:"created_ms"`
+	UpdatedMs   int64           `json:"updated_ms"`
+}
+
+func (s *Store) ListDashboards(ctx context.Context) ([]Dashboard, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, tenant, name, description, widgets, created_ms, updated_ms
+		FROM dashboards ORDER BY updated_ms DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Dashboard{}
+	for rows.Next() {
+		var d Dashboard
+		var w string
+		if err := rows.Scan(&d.ID, &d.Tenant, &d.Name, &d.Description, &w, &d.CreatedMs, &d.UpdatedMs); err != nil {
+			return nil, err
+		}
+		d.Widgets = json.RawMessage(w)
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) SaveDashboard(ctx context.Context, d Dashboard) (Dashboard, error) {
+	now := time.Now().UnixMilli()
+	if d.ID == "" {
+		d.ID = newID("db_")
+		d.CreatedMs = now
+	}
+	if d.Tenant == "" {
+		d.Tenant = "default"
+	}
+	if len(d.Widgets) == 0 {
+		d.Widgets = json.RawMessage("[]")
+	}
+	d.UpdatedMs = now
+	_, err := s.db.ExecContext(ctx, `INSERT INTO dashboards
+		(id, tenant, name, description, widgets, created_ms, updated_ms) VALUES (?,?,?,?,?,?,?)
+		ON CONFLICT(id) DO UPDATE SET name=excluded.name, description=excluded.description,
+		 widgets=excluded.widgets, updated_ms=excluded.updated_ms`,
+		d.ID, d.Tenant, d.Name, d.Description, string(d.Widgets), d.CreatedMs, d.UpdatedMs)
+	return d, err
+}
+
+func (s *Store) DeleteDashboard(ctx context.Context, id string) error {
+	_, err := s.db.ExecContext(ctx, "DELETE FROM dashboards WHERE id = ?", id)
 	return err
 }
