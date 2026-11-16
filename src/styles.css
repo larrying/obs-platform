@@ -494,3 +494,11 @@ textarea.input { height: auto; padding: 8px 10px; min-height: 84px; resize: vert
 .grouptbl tr { cursor: pointer; }
 .grouptbl tr.bad td:first-child { border-left: 2px solid var(--bad); }
 .grouptbl tr.noclick { cursor: default; color: var(--t3); }
+
+/* 瀑布：服务名、聚焦按钮、图例配色 */
+.wf-svc { font-size: 10.5px; color: var(--t3); margin-left: 6px; flex: 0 0 auto; }
+.wf-focus { opacity: 0; border: 0; background: none; cursor: pointer; color: var(--t3); font-size: 12px; padding: 0 2px; }
+.wf-row:hover .wf-focus { opacity: 1; }
+.wf-focus:hover { color: var(--primary); }
+.jt-click { cursor: pointer; border-radius: 2px; }
+.jt-click:hover { background: #fff6d6; }

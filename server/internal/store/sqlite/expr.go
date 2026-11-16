@@ -94,6 +94,34 @@ func renderLeafSpan(l *store.Leaf) (string, []any) {
 		return "(lower(name) LIKE ? OR lower(input_preview) LIKE ? OR lower(output_preview) LIKE ? OR lower(error_msg) LIKE ?)",
 			[]any{pattern(l), pattern(l), pattern(l), pattern(l)}
 	}
+	// span 属性（@field）：简单键走 json_extract；带点的键（gen_ai.request.model）
+	// modernc 的 JSON 路径引号解析不支持，退化为 attrs 文本匹配，精度足够区分键值对。
+	if strings.HasPrefix(l.Field, "attr.") {
+		key := strings.ReplaceAll(strings.TrimPrefix(l.Field, "attr."), "\"", "")
+		simple := key != "" && !strings.ContainsAny(key, ".[]*")
+		if simple {
+			path := "$." + key
+			if l.HasNum {
+				op := map[string]string{"eq": "=", "gt": ">", "gte": ">=", "lt": "<", "lte": "<="}[l.Cmp]
+				if op == "" {
+					op = "="
+				}
+				return "CAST(json_extract(attrs, ?) AS REAL) " + op + " ?", []any{path, l.Num}
+			}
+			return "lower(COALESCE(json_extract(attrs, ?),'')) LIKE ?", []any{path, pattern(l)}
+		}
+		if l.HasNum {
+			op := map[string]string{"eq": "=", "gt": ">", "gte": ">=", "lt": "<", "lte": "<="}[l.Cmp]
+			if op == "" {
+				op = "="
+			}
+			// 数值属性：取出该键后面的数字再比较（文本里形如 "key":123）
+			return "CAST(substr(attrs, instr(attrs, ?) + length(?) + 1) AS REAL) " + op + " ?",
+				[]any{"\"" + key + "\":", "\"" + key + "\":", l.Num}
+		}
+		// JSON 里字符串值带引号："key":"value"
+		return "lower(attrs) LIKE ?", []any{"%" + `"` + strings.ToLower(key) + `":"` + strings.Trim(pattern(l), "%") + "%"}
+	}
 	col, ok := spanLeafCols[l.Field]
 	if !ok {
 		return "(lower(name) LIKE ? OR lower(input_preview) LIKE ?)", []any{pattern(l), pattern(l)}
@@ -171,6 +199,11 @@ func renderLeafTrace(l *store.Leaf) (string, []any) {
 	}
 	if l.Field == "text" {
 		return "lower(name) LIKE ?", []any{pattern(l)}
+	}
+	// span 属性（@field）：走 span 的 EXISTS 子查询（不静默退化成全文）
+	if strings.HasPrefix(l.Field, "attr.") {
+		s, a := renderLeafSpan(l)
+		return "EXISTS (SELECT 1 FROM spans s WHERE s.trace_id = traces.trace_id AND " + s + ")", a
 	}
 	if col, ok := traceSpanOnly[l.Field]; ok {
 		s, a := renderLeafSpan(l)

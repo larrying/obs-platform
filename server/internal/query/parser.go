@@ -76,7 +76,17 @@ func lex(s string) ([]token, error) {
 			i++
 		default:
 			j := i
+			// Datadog 区间 [lo TO hi] 内部有空格，必须整体吃进一个 token
 			for j < len(s) && s[j] != ' ' && s[j] != '(' && s[j] != ')' && s[j] != '"' {
+				if s[j] == '[' {
+					for j < len(s) && s[j] != ']' {
+						j++
+					}
+					if j < len(s) {
+						j++
+					}
+					break
+				}
 				j++
 			}
 			w := s[i:j]
@@ -218,6 +228,24 @@ func termExpr(field, val string) (*store.Expr, error) {
 	if val == "" {
 		return nil, fmt.Errorf("empty value for %q", field)
 	}
+	// Datadog 区间语法：duration:[100 TO 500] / @cost:[0.01 TO 1]
+	if strings.HasPrefix(val, "[") && strings.HasSuffix(val, "]") {
+		body := strings.TrimSuffix(strings.TrimPrefix(val, "["), "]")
+		parts := strings.SplitN(body, " TO ", 2)
+		if len(parts) != 2 {
+			return nil, fmt.Errorf("range must look like [lo TO hi]")
+		}
+		lo, hi := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+		loE, err := termExpr(field, ">="+lo)
+		if err != nil {
+			return nil, err
+		}
+		hiE, err := termExpr(field, "<="+hi)
+		if err != nil {
+			return nil, err
+		}
+		return &store.Expr{Op: store.OpAnd, Kids: []*store.Expr{loE, hiE}}, nil
+	}
 	f := canonical(field)
 	leaf := &store.Leaf{Field: f, Value: val}
 	switch {
@@ -236,6 +264,13 @@ func termExpr(field, val string) (*store.Expr, error) {
 	}
 	if f == "text" {
 		leaf.Cmp = "text"
+	}
+	if strings.HasPrefix(f, "attr.") {
+		// 属性值能解析成数字就按数值比较（@http.status_code:[400 TO 499]）
+		v := strings.TrimSuffix(leaf.Value, "ms")
+		if n, err := strconv.ParseFloat(v, 64); err == nil {
+			leaf.Value, leaf.Num, leaf.HasNum = v, n, true
+		}
 	}
 	if isNumericField(f) {
 		leaf.Value = strings.TrimSuffix(leaf.Value, "ms")
@@ -258,6 +293,20 @@ func isNumericField(f string) bool {
 
 // canonical maps query synonyms onto canonical field names.
 func canonical(f string) string {
+	// @ 开头是 span 属性（Datadog 语义）：@http.status_code → attr.http.status_code
+	if strings.HasPrefix(strings.TrimSpace(f), "@") {
+		name := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(f)), "@")
+		name = strings.ReplaceAll(name, ":", ".")
+		switch name {
+		case "duration", "duration_ms":
+			return "duration"
+		case "cost", "cost_usd":
+			return "cost"
+		case "tokens", "total_tokens":
+			return "tokens"
+		}
+		return "attr." + name
+	}
 	switch strings.ToLower(f) {
 	case "service", "svc":
 		return "service"

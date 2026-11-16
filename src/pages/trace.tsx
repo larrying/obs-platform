@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { agentApi, type ATraceDetail } from '../data/agentApi';
-import { Card, Empty, PageWrap, Pill, SkeletonRows, Table, TabRow, TagChip, TitleRow, Waterfall, ms, nf, toast, ts, tsFull, JsonTree } from '../ui';
+import { Card, Empty, PageWrap, Pill, SkeletonRows, Table, TabRow, TagChip, TitleRow, Waterfall, ms, nf, toast, ts, tsFull, JsonTree, serviceColor } from '../ui';
 import type { Span } from '../types';
 
 const KIND_OK = ['llm', 'tool', 'agent', 'chain', 'db', 'cache', 'mq', 'rpc', 'entry'];
@@ -40,6 +40,8 @@ export default function TracePage() {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [flat, setFlat] = useState(false);
   const [zoom, setZoom] = useState<[number, number] | null>(null);
+  const [colorBy, setColorBy] = useState<'service' | 'kind'>('service');
+  const [focusId, setFocusId] = useState<string | null>(() => sp.get('focus'));
   const [rootCause, setRootCause] = useState<Set<string>>(new Set());
 
   const [q, setQ] = useState('');
@@ -92,8 +94,10 @@ export default function TracePage() {
   // 问题 span：错误 / 根因 / 最慢自身耗时，供“上一处/下一处”跳转
   const problemSpans = useMemo(() => spans.filter(x => x.status === 'error' || rootCause.has(x.spanId)), [spans, rootCause]);
   const problemIdx = Math.max(0, problemSpans.findIndex(x => x.spanId === sel?.spanId));
+  // 刻度尺与条形必须用同一个基准（全量 span 的起止），否则“只看错误”后条形会错位
   const t0 = Math.min(...spans.map(x => x.start));
   const t1 = Math.max(...spans.map(x => x.start + x.duration));
+  const services = [...new Set(spans.map(x => x.service))];
   const jump = (i: number) => {
     if (!problemSpans.length) return;
     const n = ((i % problemSpans.length) + problemSpans.length) % problemSpans.length;
@@ -178,6 +182,15 @@ export default function TracePage() {
       })()}
       <div className="wf-tools">
         <span className="dim" style={{ fontSize: 11.5 }}>拖拽刷选缩放 · Ctrl+滚轮缩放 · 双击重置</span>
+        <span className="dim" style={{ fontSize: 11.5, marginLeft: 10 }}>上色</span>
+        <div className="seg">
+          {([['service', 'service'], ['kind', 'kind']] as const).map(([k, l]) => (
+            <button key={k} className={colorBy === k ? 'on' : ''} onClick={() => setColorBy(k)}>{l}</button>
+          ))}
+        </div>
+        {focusId && (
+          <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => { setFocusId(null); const n = new URLSearchParams(sp); n.delete('focus'); setSp(n, { replace: true }); }}>重置聚焦</button>
+        )}
         <span className="spacer" />
         <button className="btn btn-ghost" style={{ height: 24 }} disabled={!zoom} onClick={() => { if (!zoom) return; const [a, b] = zoom; const m = (a + b) / 2, h = (b - a) / 4; setZoom([m - h, m + h]); }}>放大</button>
         <button className="btn btn-ghost" style={{ height: 24 }} disabled={!zoom} onClick={() => { if (!zoom) return; const [a, b] = zoom; const m = (a + b) / 2, h = (b - a); setZoom([Math.max(t0, m - h), Math.min(t1, m + h)]); }}>缩小</button>
@@ -198,6 +211,8 @@ export default function TracePage() {
                   <span className="wf-head-dur">{ms(total)}</span>
                 </div>
                 <Waterfall spans={shown} bare
+                  colorBy={colorBy} focusId={focusId} t0={t0} t1={t1}
+                  onFocus={id => { setFocusId(id); const n = new URLSearchParams(sp); if (id) n.set('focus', id); else n.delete('focus'); setSp(n, { replace: true }); }}
                   collapsed={collapsed} onToggle={(id) => setCollapsed(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; })}
                   onSelect={x => { setSel(x); const next = new URLSearchParams(sp); next.set('span', x.spanId); setSp(next, { replace: true }); }}
                   zoom={zoom} onZoom={setZoom} flat={flat} rootCause={rootCause} selectedId={sel?.spanId} search={q} />
@@ -243,13 +258,29 @@ export default function TracePage() {
                       })()}
                       {spanTab === 'attr' && (
                         <div style={{ maxHeight: 240, overflow: 'auto' }}>
-                          <JsonTree data={(() => {
+                          <JsonTree onValueClick={(k, value, ev) => {
+                            if (!k) return;
+                            const text = typeof value === 'string' ? value : JSON.stringify(value);
+                            if (ev.altKey) {
+                              // Alt+点击：把这条属性变成查询（属性用 @ 前缀，与 Datadog 语义一致）
+                              const expr = `${k.includes('.') ? '@' + k : k}:${/^[\w.\-]+$/.test(text) ? text : `"${text}"`}`;
+                              nav('/traces?query=' + encodeURIComponent(expr) + '&win=6h');
+                              toast('已按该属性查询');
+                              return;
+                            }
+                            navigator.clipboard?.writeText(text);
+                            toast(`已复制 ${k}`);
+                          }} data={(() => {
                             const raw = (d?.spans ?? []).find(x => x.span_id === sel.spanId) as unknown as { attributes?: Record<string, unknown> } | undefined;
                             return raw?.attributes && Object.keys(raw.attributes).length
                               ? raw.attributes
                               : { ...sel.attrs, span_id: sel.spanId, parent: sel.parentSpanId, service: sel.service, kind: sel.kind, duration_ms: sel.duration, status: sel.status };
                           })()} />
-                          <button className="btn btn-ghost" style={{ height: 24, marginTop: 6 }} onClick={() => { navigator.clipboard?.writeText(JSON.stringify(sel.attrs, null, 2)); toast('已复制属性'); }}>复制 JSON</button>
+                          <button className="btn btn-ghost" style={{ height: 24, marginTop: 6 }} onClick={() => {
+                            const raw = (d?.spans ?? []).find(x => x.span_id === sel.spanId) as unknown as { attributes?: Record<string, unknown> } | undefined;
+                            navigator.clipboard?.writeText(JSON.stringify(raw?.attributes ?? sel.attrs, null, 2));
+                            toast('已复制属性 JSON');
+                          }}>复制 JSON</button>
                         </div>
                       )}
                     </Card>
@@ -257,13 +288,15 @@ export default function TracePage() {
                 )}
               </div>
               <aside className="legend-col">
-                <div className="legend-head">服务<span className="spacer" />% 执行时间</div>
+                <div className="legend-head">
+                  {colorBy === 'service' ? '服务' : '类型'}<span className="spacer" />% 执行时间
+                </div>
                 {byService.map(x => (
                   <div className="legend-row" key={x.service}>
-                    <span className="legend-dot" />
+                    <span className="legend-dot" style={{ background: serviceColor(x.service, services) }} />
                     <span className="legend-name">{x.service}</span>
                     <span className="legend-pct">{x.pct.toFixed(1)}%</span>
-                    <span className="legend-bar"><i style={{ width: x.pct + '%' }} /></span>
+                    <span className="legend-bar"><i style={{ width: x.pct + '%', background: serviceColor(x.service, services) }} /></span>
                   </div>
                 ))}
                 <div className="legend-foot">

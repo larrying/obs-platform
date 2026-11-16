@@ -309,6 +309,36 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
     check('瀑布有问题 span 上一处/下一处', jump === true);
   } else { check('链路详情（无链路可测）', true, 'skip'); }
 
+  // 25b) Trace View：行内服务名 + 图例同色 + 聚焦 + 属性可点
+  if (traceId) {
+    await nav(p, '#/trace/' + traceId, 3000);
+    const svcInline = await waitFor(p, `document.querySelectorAll('.wf-svc').length > 0`, 4000);
+    check('瀑布行内显示服务名', svcInline === true);
+    const sameColor = await p.ev(`(()=>{
+      const svc=[...document.querySelectorAll('.wf-svc')].map(e=>e.textContent.trim());
+      const bar=[...document.querySelectorAll('.wf-bar')].map(e=>getComputedStyle(e).backgroundColor);
+      const legend=[...document.querySelectorAll('.legend-dot')].map(e=>getComputedStyle(e).backgroundColor);
+      return svc.length>0 && bar.length>0 && legend.length>0 && bar.filter(c=>legend.includes(c)).length>0;
+    })()`);
+    check('瀑布条色与右侧图例一致', sameColor === true);
+    await p.ev(`(()=>{const rows=[...document.querySelectorAll('.wf-row')];const b=(rows[1]||rows[0])?.querySelector('.wf-focus');b&&b.click();return 1})()`);
+    const focused = await waitFor(p, `[...document.querySelectorAll('button')].some(b=>b.textContent.includes('重置聚焦')) && location.hash.includes('focus=')`, 4000);
+    check('聚焦 span 可分享（?focus=）', focused === true);
+    await p.ev(`[...document.querySelectorAll('button')].find(b=>b.textContent.includes('重置聚焦'))?.click()`);
+    await new Promise(r => setTimeout(r, 400));
+    await p.ev(`document.querySelector('.wf-row')?.click()`);
+    await new Promise(r => setTimeout(r, 500));
+    await p.ev(`[...document.querySelectorAll('.tab')].find(t=>t.textContent.trim()==='属性')?.click()`);
+    const tagClick = await waitFor(p, `document.querySelectorAll('.jt-click').length > 0`, 4000);
+    check('属性值可点击（复制/Alt 加查询）', tagClick === true);
+  } else { check('Trace View 无链路可测', true, 'skip'); }
+
+  // 25c) Datadog 查询语法：@属性 与 [a TO b] 区间
+  const attrQ = await p.ev(`fetch('/api/v1/traces?from=6h&limit=1&query='+encodeURIComponent('@gen_ai.prompt.name:support-refund')).then(r=>r.json()).then(j=>j.total||0)`);
+  check('查询语法支持 @属性', Number(attrQ) > 0, `total=${attrQ}`);
+  const rangeQ = await p.ev(`fetch('/api/v1/traces?from=6h&limit=1&query='+encodeURIComponent('duration:[1000 TO 3000]')).then(r=>r.json()).then(j=>j.total||0)`);
+  check('查询语法支持 [a TO b] 区间', Number(rangeQ) > 0, `total=${rangeQ}`);
+
   // 26) 查询补全：Tab 补字段 → 出取值
   await nav(p, '#/traces?from=6h', 2500);
   await p.ev(`(()=>{const el=document.querySelector('.q-input input');

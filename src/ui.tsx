@@ -389,14 +389,24 @@ const KIND_COLOR: Record<Span['kind'], string> = {
 };
 
 // JsonTree 折叠 JSON：Datadog 的 span 属性就是这样逐层展开的，纯 pre 读不动。
-export function JsonTree({ data, name, depth = 0 }: { data: unknown; name?: string; depth?: number }) {
+// 服务配色：同一服务在瀑布条、行内圆点、右侧图例里必须是同一个颜色，
+// 否则图例和画面对不上（Datadog 的 Color by: service）。
+const SERVICE_COLORS = ['#632ca6', '#006cc2', '#2f9e44', '#c2410c', '#b5179e', '#0b7285', '#7a5c00', '#4c6ef5'];
+export function serviceColor(service: string, all: string[]) {
+  const i = Math.max(0, all.indexOf(service));
+  return SERVICE_COLORS[i % SERVICE_COLORS.length];
+}
+
+export function JsonTree({ data, name, depth = 0, onValueClick }: { data: unknown; name?: string; depth?: number; onValueClick?: (key: string, value: unknown, ev: React.MouseEvent) => void }) {
   const [open, setOpen] = useState(depth < 1);
   if (data === null || typeof data !== 'object') {
     const v = JSON.stringify(data);
     return (
       <div className="jt-row" style={{ paddingLeft: depth * 12 }}>
         {name != null && <span className="jt-key">{name}:</span>}
-        <span className={typeof data === 'string' ? 'jt-str' : typeof data === 'number' ? 'jt-num' : 'jt-lit'}>{v}</span>
+        <span className={(typeof data === 'string' ? 'jt-str' : typeof data === 'number' ? 'jt-num' : 'jt-lit') + (onValueClick ? ' jt-click' : '')}
+          title={onValueClick ? '点击复制；Alt+点击加到查询' : undefined}
+          onClick={ev => onValueClick?.(name ?? '', data, ev)}>{v}</span>
       </div>
     );
   }
@@ -409,16 +419,22 @@ export function JsonTree({ data, name, depth = 0 }: { data: unknown; name?: stri
         {name != null && <span className="jt-key">{name}:</span>}
         <span className="jt-lit">{isArr ? `[${entries.length}]` : `{${entries.length}}`}</span>
       </div>
-      {open && entries.map(([k, v]) => <JsonTree key={k} name={isArr ? String(k) : k} data={v} depth={depth + 1} />)}
+      {open && entries.map(([k, v]) => <JsonTree key={k} name={isArr ? String(k) : k} data={v} depth={depth + 1} onValueClick={onValueClick} />)}
     </div>
   );
 }
 
-export function Waterfall({ spans, onSelect, bare, collapsed, onToggle, zoom, onZoom, flat = false, rootCause, selectedId, search = '' }: {
+export function Waterfall({ spans, onSelect, bare, collapsed, onToggle, zoom, onZoom, flat = false, rootCause, selectedId, search = '', colorBy = 'service', focusId, onFocus, t0: t0Prop, t1: t1Prop, onTagClick }: {
   spans: Span[]; onSelect?: (s: Span) => void; bare?: boolean;
   collapsed?: Set<string>; onToggle?: (id: string) => void;
   zoom?: [number, number] | null; onZoom?: (z: [number, number] | null) => void;
   flat?: boolean; rootCause?: Set<string>; selectedId?: string; search?: string;
+  /** 按 service 还是按 kind 上色（Datadog 的 Color by 下拉） */
+  colorBy?: 'service' | 'kind';
+  focusId?: string | null; onFocus?: (id: string | null) => void;
+  /** 时间轴基准：外部传进来时，刻度尺和条形才和各视图一致 */
+  t0?: number; t1?: number;
+  onTagClick?: (expr: string) => void;
 }) {
   const [drag, setDrag] = useState<{ x0: number; x1: number } | null>(null);
   const trackRef = useRef<HTMLDivElement>(null);
@@ -436,6 +452,7 @@ export function Waterfall({ spans, onSelect, bare, collapsed, onToggle, zoom, on
     if (flat || collapsed?.has(s.spanId)) return;
     for (const c of (children.get(s.spanId) || []).sort((a, b) => a.start - b.start)) walk(c, d + 1);
   };
+  const serviceList = [...new Set(spans.map(s => s.service))];
   const hit = new Set<string>();
   if (search) {
     const q = search.toLowerCase();
@@ -450,8 +467,18 @@ export function Waterfall({ spans, onSelect, bare, collapsed, onToggle, zoom, on
   const roots = spans.filter(s => !s.parentSpanId || !byId.has(s.parentSpanId));
   for (const r of (flat ? [...spans].sort((a, b) => a.start - b.start) : roots)) walk(r, 0);
 
-  const t0 = zoom ? zoom[0] : Math.min(...spans.map(s => s.start));
-  const t1 = zoom ? zoom[1] : Math.max(...spans.map(s => s.start + s.duration));
+  // 聚焦某个 span：以它为根重标定，只显示它的子树
+  const focused = focusId ? byId.get(focusId) : undefined;
+  if (focused) {
+    const keep = new Set<string>();
+    const collect = (id: string) => { keep.add(id); for (const c of children.get(id) || []) collect(c.spanId); };
+    collect(focused.spanId);
+    for (let i = visible.length - 1; i >= 0; i--) if (!keep.has(visible[i].spanId)) visible.splice(i, 1);
+  }
+
+  const base = focused ? [focused] : spans;
+  const t0 = zoom ? zoom[0] : (t0Prop ?? Math.min(...base.map(s => s.start)));
+  const t1 = zoom ? zoom[1] : (t1Prop ?? Math.max(...base.map(s => s.start + s.duration)));
   const win = Math.max(1, t1 - t0);
   const rows = flat ? visible : visible;
 
@@ -516,9 +543,10 @@ export function Waterfall({ spans, onSelect, bare, collapsed, onToggle, zoom, on
                 {hasKids && !flat ? (
                   <button className="wf-caret" onClick={e => { e.stopPropagation(); onToggle?.(s.spanId); }}>{isCollapsed ? '▸' : '▾'}</button>
                 ) : <span style={{ width: 12, flex: '0 0 12px' }} />}
-                <i className="dot" style={{ background: KIND_COLOR[s.kind] ?? '#8a949e' }} />
+                <i className="dot" style={{ background: colorBy === 'service' ? serviceColor(s.service, serviceList) : (KIND_COLOR[s.kind] ?? '#8a949e') }} />
                 <span className="wf-kind">{s.kind}</span>
                 <span className="wf-text">{s.name}</span>
+                <span className="wf-svc mono">{s.service}</span>
               {(s as unknown as { crossService?: boolean }).crossService && <span className="wf-cross" title="跨服务调用">⇢</span>}
                 {s.status === 'error' && <Pill state="bad">error</Pill>}
                 {typeof (s as unknown as { self_ms?: number }).self_ms === 'number' && (
@@ -527,6 +555,10 @@ export function Waterfall({ spans, onSelect, bare, collapsed, onToggle, zoom, on
                   </span>
                 )}
                 <span className="wf-dur">{ms(s.duration)}</span>
+                {onFocus && (
+                  <button className="wf-focus" title="聚焦这个 span（以它为根重标定时间轴）"
+                    onClick={e => { e.stopPropagation(); onFocus(focusId === s.spanId ? null : s.spanId); }}>⤢</button>
+                )}
               </div>
               <div className="wf-track" onWheel={onWheel}
                 onDoubleClick={() => onZoom?.(null)}
@@ -534,7 +566,7 @@ export function Waterfall({ spans, onSelect, bare, collapsed, onToggle, zoom, on
                 <div className={'wf-bar' + (s.status === 'error' ? ' err' : '')}
                   style={{
                     left: left + '%', width: width + '%',
-                    background: rootCause?.has(s.spanId) ? 'var(--bad)' : (KIND_COLOR[s.kind] ?? '#8a949e'),
+                    background: rootCause?.has(s.spanId) ? 'var(--bad)' : (colorBy === 'service' ? serviceColor(s.service, serviceList) : (KIND_COLOR[s.kind] ?? '#8a949e')),
                     outline: rootCause?.has(s.spanId) ? '2px solid rgba(236,53,75,.35)' : undefined,
                   }} />
               </div>
@@ -543,9 +575,11 @@ export function Waterfall({ spans, onSelect, bare, collapsed, onToggle, zoom, on
         })}
       </div>
       <div className="wf-foot">
-        {([...new Set(spans.map(x => x.kind))] as Span['kind'][]).map(k => (
-          <span key={k}><i className="dot" style={{ background: KIND_COLOR[k] ?? '#8a949e' }} />{k}</span>
-        ))}
+        {colorBy === 'service'
+          ? serviceList.map(sv => <span key={sv}><i className="dot" style={{ background: serviceColor(sv, serviceList) }} />{sv}</span>)
+          : ([...new Set(spans.map(x => x.kind))] as Span['kind'][]).map(k => (
+            <span key={k}><i className="dot" style={{ background: KIND_COLOR[k] ?? '#8a949e' }} />{k}</span>
+          ))}
         <span className="spacer" />
         <span>{spans.length} span · {rows.length} 可见</span>
       </div>
