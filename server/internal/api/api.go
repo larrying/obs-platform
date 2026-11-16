@@ -677,9 +677,11 @@ func (s *Server) filter(r *http.Request) (store.Filter, error) {
 	if v := r.URL.Query().Get("order"); v != "" {
 		f.OrderBy = v
 	}
-	if r.URL.Query().Get("desc") == "0" {
-		f.Desc = false
+	if v := r.URL.Query().Get("desc"); v != "" {
+		f.Desc = v != "0"
+		f.DescSet = true
 	}
+
 	if r.URL.Query().Get("raw") == "1" {
 		f.ForceRaw = true // bypass rollups (used by E2E consistency checks)
 	}

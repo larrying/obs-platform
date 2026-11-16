@@ -30,6 +30,7 @@ export default function Traces() {
   const [pts, setPts] = useState<SeriesPoint[]>([]);
   const [facets, setFacets] = useState<FacetGroup[]>([]);
   const [loading, setLoading] = useState(true);
+  const [qErr, setQErr] = useState('');
   const [active, setActive] = useState<string[]>([]);
   const [expanded, setExpanded] = useState<string>('');
   const [range, setRange] = useState<{ from: number; to: number } | null>(null);
@@ -81,13 +82,15 @@ export default function Traces() {
       agentApi.series(win, { ...(q ? { query: q } : {}) }),
       agentApi.facets(win),
     ]).then(([t, s, f]) => {
+      setQErr('');
       if (!alive) return;
       setRows(t.traces ?? []); setTotal(t.total ?? 0); setPts(s.series ?? []);
       setFacets((f.facets ?? []).map(g => ({
         title: g.field,
         items: g.items.slice(0, 8).map(i => ({ label: i.value, count: i.count, on: active.includes(`${g.field}:${i.value}`) })),
       })));
-    }).finally(() => alive && setLoading(false));
+    }).catch((e) => { if (alive) setQErr(String((e as Error).message ?? e).replace(/^400\s*/, '')); })
+      .finally(() => alive && setLoading(false));
     return () => { alive = false; };
   }, [win, q, range, tick, page, pageSize, sort]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -110,7 +113,19 @@ export default function Traces() {
     }
   }, [panel]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const chips = useMemo(() => q.split(/\s+/).filter(Boolean).map(t => ({ term: t })), [q]);
+  useEffect(() => { setPage(0); }, [win, q, range]);
+  const chips = useMemo(() => {
+    const out: string[] = [];
+    let depth = 0, cur = '';
+    for (const ch of q) {
+      if (ch === '(') depth++;
+      if (ch === ')') depth = Math.max(0, depth - 1);
+      if (/\s/.test(ch) && depth === 0) { if (cur) { out.push(cur); cur = ''; } }
+      else cur += ch;
+    }
+    if (cur) out.push(cur);
+    return out.map(t => ({ term: t }));
+  }, [q]);
   const hist = useMemo(() => pts.map(p => ({ ts: p.ts_ms, value: p.count })), [pts]);
   const errs = useMemo(() => pts.map(p => ({ ts: p.ts_ms, value: p.errors })), [pts]);
 
@@ -156,13 +171,23 @@ export default function Traces() {
         </div>
         <div className="seg">{W.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l.replace('过去 ', '')}</button>)}</div>
       </div>
+      {qErr && (
+        <div className="viewsbar" style={{ background: '#fdecee', borderBottom: '1px solid #f5c2c7' }}>
+          <span style={{ color: 'var(--bad)', fontSize: 12 }}>查询语法错误：{qErr}</span>
+          <span className="spacer" />
+          <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => { setQ(''); setQErr(''); }}>清空查询</button>
+        </div>
+      )}
       {chips.length > 0 && (
         <div className="viewsbar" style={{ gap: 6 }}>
           <span className="dim" style={{ fontSize: 11 }}>筛选</span>
           {chips.map(c => (
             <span key={c.term} className="chip">
               <span className="mono">{c.term}</span>
-              <button onClick={() => setQ(chips.filter(x => x.term !== c.term).map(x => x.term).join(' '))}>✕</button>
+              <button onClick={() => {
+                setQ(chips.filter(x => x.term !== c.term).map(x => x.term).join(' '));
+                setActive(a => a.filter(t => !c.term.includes(t)));
+              }}>✕</button>
             </span>
           ))}
           <span className="spacer" />

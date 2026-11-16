@@ -58,7 +58,20 @@ func (d *DB) ListTraces(ctx context.Context, f store.Filter) ([]model.TraceSumma
 	if hv != "" {
 		lb.write(" HAVING " + hv)
 	}
-	lb.write(" ORDER BY first_ms DESC LIMIT " + lb.i(int64(f.Limit)) + " OFFSET " + lb.i(int64(f.Offset)))
+	orderCol := "first_ms"
+	switch f.OrderBy {
+	case "duration_ms":
+		orderCol = "max(duration_ms)"
+	case "cost_usd":
+		orderCol = "sum(cost)"
+	case "span_count":
+		orderCol = "count()"
+	}
+	dir := "DESC"
+	if f.DescSet && !f.Desc {
+		dir = "ASC"
+	}
+	lb.write(" ORDER BY " + orderCol + " " + dir + " LIMIT " + lb.i(int64(f.Limit)) + " OFFSET " + lb.i(int64(f.Offset)))
 
 	out := make([]model.TraceSummary, 0, f.Limit)
 	if err := d.queryJSON(ctx, lb.String(), lb.argsList(), func(row map[string]jsonRaw) error {

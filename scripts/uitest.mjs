@@ -138,7 +138,43 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   const chip = await waitFor(p, `document.body.innerText.includes('已选时段')`, 4000);
   check('链路页 直方图点击钻取时段', chip === true, `click=${drilled}`);
 
-  // 15) AI 助手面板（未配置时应给出引导）
+  // 15) 服务端排序：点「耗时」两次 → 升序
+  await nav(p, '#/traces', 1600);
+  await waitFor(p, `!!document.querySelector('.tbl tbody tr')`);
+  const clickTh = (label) => p.ev(`(()=>{const th=[...document.querySelectorAll('.tbl thead th')].find(x=>x.textContent.includes(${JSON.stringify(label)}));if(!th)return 'none';th.click();return 'ok'})()`);
+  await clickTh('耗时'); await sleep(900); await clickTh('耗时'); await sleep(1200);
+  const durations = await p.ev(`[...document.querySelectorAll('.tbl tbody tr')].slice(0,3).map(tr=>tr.children[4]?.textContent||'')`);
+  const toNum = (t) => t.includes('ms') ? parseFloat(t) : parseFloat(t) * 1000;
+  const nums = (durations || []).map(toNum).filter(n => !isNaN(n));
+  check('链路页 点表头两次 → 耗时升序', nums.length >= 2 && nums[0] <= nums[1], `durations=${JSON.stringify(durations)}`);
+
+  // 16) 分页：下一页 → 第 2 页；改筛选 → 回到第 1 页
+  await p.ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('下一页'));b&&b.click();return 'ok'})()`);
+  const page2 = await waitFor(p, `document.body.innerText.includes('第 2 /')`, 4000);
+  await p.ev(`(()=>{const i=document.querySelector('.qbox input');const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;set.call(i,'status:error');i.dispatchEvent(new Event('input',{bubbles:true}));return 'ok'})()`);
+  const back1 = await waitFor(p, `document.body.innerText.includes('第 1 /')`, 5000);
+  check('链路页 分页/筛选重置', page2 === true && back1 === true, `page2=${page2} back1=${back1}`);
+
+  // 17) 链路详情：?span= 深链 + 只看关键路径
+  const errSpan = await p.ev(`fetch('/api/v1/traces?from=1h&limit=20').then(r=>r.json()).then(j=>{
+    const t=(j.traces||[]).find(x=>x.error_count>0); return t?t.trace_id:'';
+  })`);
+  if (errSpan) {
+    const sid = await p.ev(`fetch('/api/v1/traces/${errSpan}').then(r=>r.json()).then(j=>{
+      const s=(j.spans||[]).find(x=>x.status==='error'); return s?s.span_id:'';
+    })`);
+    if (sid) {
+      await nav(p, `#/trace/${errSpan}?span=${sid}`, 2000);
+      const shown = await waitFor(p, `document.body.innerText.includes(${JSON.stringify(sid.slice(0, 8))})`, 5000);
+      const rowsBefore = await p.ev(`document.querySelectorAll('.wf-row').length`);
+      await p.ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('只看关键路径'));b&&b.click();return 'ok'})()`);
+      await sleep(800);
+      const rowsAfter = await p.ev(`document.querySelectorAll('.wf-row').length`);
+      check('链路详情 ?span= 定位 + 只看关键路径', shown === true && rowsAfter <= rowsBefore, `span=${shown} ${rowsBefore}->${rowsAfter}`);
+    } else check('链路详情 ?span=', false, 'no error span');
+  } else check('链路详情 ?span=', false, 'no error trace');
+
+  // 18) AI 助手面板（未配置时应给出引导）
   await nav(p, '#/traces', 1200);
   await p.ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='AI 助手');b&&b.click();return 'ok'})()`);
   const copilot = await waitFor(p, `!!document.querySelector('.copilot')`, 3000);
