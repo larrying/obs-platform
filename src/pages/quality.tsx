@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { agentApi, type AEvaluator, type AExperiment, type APrompt, type AScore } from '../data/agentApi';
 import { Card, Empty, Field, Input, Modal, PageWrap, Pill, Select, SkeletonRows, Table, TabRow, TitleRow, nf, toast, ts } from '../ui';
 
 const W: [string, string][] = [['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 
 export default function Quality() {
+  const nav = useNavigate();
   const [win, setWin] = useState('24h');
   const [tab, setTab] = useState('evals');
   const [evs, setEvs] = useState<AEvaluator[]>([]);
@@ -109,7 +111,7 @@ export default function Quality() {
                 { key: 'name', label: '名称', render: r => r.name || '—' },
                 { key: 'dataset', label: '数据集', render: r => r.dataset || '—' },
                 { key: 'status', label: '状态', render: r => <Pill state="plain">{r.status || 'draft'}</Pill> },
-              ]} rows={exps} />
+              ]} rows={exps} onRow={r => nav('/experiments/' + r.id)} />
             )}
           </Card>
         </>)}

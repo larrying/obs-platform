@@ -219,7 +219,15 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   check('? 打开快捷键帮助', help === true);
   await p.ev(`(()=>{const b=[...document.querySelectorAll('.modal button')].find(x=>x.textContent.includes('✕'));b&&b.click();return 'ok'})()`);
 
-  // 21) AI 助手面板（未配置时应给出引导）
+  // 21) 实验详情页（结果/通过率）
+  const expId = await p.ev(`fetch('/api/v1/experiments').then(r=>r.json()).then(j=>(j.experiments||[])[0]?.id||'')`);
+  if (expId) {
+    await nav(p, `#/experiments/${expId}`, 1800);
+    const ok = await waitFor(p, `document.body.innerText.includes('评估器通过率')`, 5000);
+    check('实验详情页渲染通过率', ok === true);
+  } else check('实验详情页', false, 'no experiment');
+
+  // 22) AI 助手面板（未配置时应给出引导）
   await nav(p, '#/traces', 1200);
   await p.ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='AI 助手');b&&b.click();return 'ok'})()`);
   const copilot = await waitFor(p, `!!document.querySelector('.copilot')`, 3000);

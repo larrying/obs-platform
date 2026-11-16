@@ -63,6 +63,23 @@ export default function SessionPage() {
               <Kpi label="错误" value={turns.reduce((a, t) => a + t.error_count, 0)} tone={turns.some(t => t.error_count) ? 'warn' : 'neutral'} actions={false} />
               <Kpi label="时长" value={ms((s?.end_ms ?? 0) - (s?.start_ms ?? 0))} foot="会话跨度" actions={false} />
             </div>
+            {turns.some(t => t.error_count > 0) && (
+              <div style={{ marginBottom: 10 }}>
+                <Card title="失败轮次" sub={`${turns.filter(t => t.error_count > 0).length} 轮有错误`} right={
+                  <button className="btn btn-ghost" onClick={() => window.dispatchEvent(new CustomEvent('copilot:open', { detail: { prompt: `会话 ${id} 的失败轮次为什么失败？请给出根因与修复建议` } }))}>问 AI 助手</button>
+                }>
+                  {turns.filter(t => t.error_count > 0).map(t => (
+                    <div key={t.trace_id} className="row" style={{ gap: 10, padding: '6px 0', borderBottom: '1px solid var(--line)', cursor: 'pointer' }}
+                      onClick={() => nav('/trace/' + t.trace_id)}>
+                      <Pill state="bad">{t.error_count} 错</Pill>
+                      <span className="mono" style={{ fontSize: 11 }}>{t.trace_id.slice(0, 16)}</span>
+                      <span className="spacer" />
+                      <span className="dim" style={{ fontSize: 12 }}>{ms(t.duration_ms)}</span>
+                    </div>
+                  ))}
+                </Card>
+              </div>
+            )}
             <Card title="轮次时间轴" sub="按时间顺序，点击进入瀑布">
               <div>
                 {turns.map((t, i) => (

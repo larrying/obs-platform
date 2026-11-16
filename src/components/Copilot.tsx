@@ -12,6 +12,16 @@ export default function Copilot() {
   const boxRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    const onOpen = (e: Event) => {
+      const detail = (e as CustomEvent<{ prompt?: string }>).detail;
+      setOpen(true);
+      if (detail?.prompt) setInput(detail.prompt);
+    };
+    window.addEventListener('copilot:open', onOpen);
+    return () => window.removeEventListener('copilot:open', onOpen);
+  }, []);
+
+  useEffect(() => {
     fetch('/api/v1/ai/status').then(r => r.json()).then(setStatus).catch(() => setStatus({ enabled: false }));
   }, []);
   useEffect(() => { boxRef.current?.scrollTo({ top: 1e9 }); }, [msgs]);

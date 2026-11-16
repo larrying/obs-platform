@@ -21,6 +21,7 @@ import Platform from './pages/platform';
 import Dashboards from './pages/dashboards';
 import Topology from './pages/topology';
 import Slo from './pages/slo';
+import ExperimentPage from './pages/experiment';
 import ProblemPage from './pages/problem';
 import Compare from './pages/compare';
 import AlertPage from './pages/alert';
@@ -56,6 +57,7 @@ const router = createHashRouter([
       { path: 'alerts', element: <Alerts /> },
       { path: 'alerts/:id', element: <AlertPage /> },
       { path: 'quality', element: <Quality /> },
+      { path: 'experiments/:id', element: <ExperimentPage /> },
       { path: 'platform', element: <Platform /> },
       { path: 'dashboards', element: <Dashboards /> },
       { path: 'topology', element: <Topology /> },

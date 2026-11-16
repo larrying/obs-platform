@@ -100,6 +100,7 @@ export default function Traces() {
       setQErr('');
       if (!alive) return;
       setRows(t.traces ?? []); setTotal(t.total ?? 0); setPts(s.series ?? []);
+      (t.traces ?? []).forEach(x => picked.current.set(x.trace_id, x));
       setFacets((f.facets ?? []).map(g => ({
         title: g.field,
         items: g.items.slice(0, 8).map(i => ({ label: i.value, count: i.count, on: active.includes(`${g.field}:${i.value}`) })),
@@ -198,6 +199,15 @@ export default function Traces() {
               onClick={() => setQ('status:error')}>示例：只看错误</button>
           )}
           {q && <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => { setQ(''); setActive([]); }}>清空</button>}
+          <button className="btn" style={{ height: 24 }} onClick={() => {
+            setTick(v => v + 1);
+            const hist = JSON.parse(localStorage.getItem('obs:queryHistory') ?? '[]') as string[];
+            localStorage.setItem('obs:queryHistory', JSON.stringify([q, ...hist.filter(x => x !== q)].slice(0, 10)));
+          }}>运行</button>
+          <select className="btn" style={{ height: 24 }} defaultValue="" onChange={e => { if (e.target.value) setQ(e.target.value); }}>
+            <option value="">历史</option>
+            {(JSON.parse(localStorage.getItem('obs:queryHistory') ?? '[]') as string[]).map(h => <option key={h} value={h}>{h}</option>)}
+          </select>
         </div>
         <div className="seg">{W.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l.replace('过去 ', '')}</button>)}</div>
       </div>
@@ -378,7 +388,12 @@ export default function Traces() {
               selectable
               selected={new Set(rows.map((r, i) => (selected.has(r.trace_id) ? i : -1)).filter(i => i >= 0))}
               activeIndex={cursor}
-              onSelect={(i, on) => { const id = rows[i]?.trace_id; if (!id) return; setSelected(prev => { const n = new Set(prev); on ? n.add(id) : n.delete(id); return n; }); }}
+              onSelect={(i, on) => {
+                const row = rows[i];
+                if (!row) return;
+                if (on) picked.current.set(row.trace_id, row); else picked.current.delete(row.trace_id);
+                setSelected(prev => { const n = new Set(prev); on ? n.add(row.trace_id) : n.delete(row.trace_id); return n; });
+              }}
               onSort={s => { setSort(s); setPage(0); }}
               rowTone={r => (r.error_count ? 'bad' : 'ok')}
               onRow={r => setExpanded(expanded === r.trace_id ? '' : r.trace_id)}
