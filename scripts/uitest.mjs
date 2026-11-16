@@ -170,9 +170,7 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   check('链路页 分页/筛选重置', page2 === true && back1 === true, `page2=${page2} back1=${back1}`);
 
   // 17) 链路详情：?span= 深链 + 只看关键路径
-  const errSpan = await p.ev(`fetch('/api/v1/traces?from=1h&limit=20').then(r=>r.json()).then(j=>{
-    const t=(j.traces||[]).find(x=>x.error_count>0); return t?t.trace_id:'';
-  })`);
+  const errSpan = await p.ev(`fetch('/api/v1/traces?from=6h&limit=1&query=status:error').then(r=>r.json()).then(j=>(j.traces||[])[0]?.trace_id || '')`);
   if (errSpan) {
     const sid = await p.ev(`fetch('/api/v1/traces/${errSpan}').then(r=>r.json()).then(j=>{
       const s=(j.spans||[]).find(x=>x.status==='error'); return s?s.span_id:'';
