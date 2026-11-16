@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agentApi, type AOverview, type AProblem, type Row, type SeriesPoint } from '../data/agentApi';
-import { Card, Chart, Empty, Kpi, ms, nf, PageWrap, pct, Pill, SkeletonRows, Table, TitleRow, usd } from '../ui';
+import { Card, Chart, Empty, Kpi, ms, nf, PageWrap, pct, Pill, SkeletonRows, Table, TimeRange, TitleRow, usd } from '../ui';
 
-const WINDOWS: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 
 export default function Overview() {
   const nav = useNavigate();
@@ -50,7 +49,7 @@ export default function Overview() {
           return `数据截至 ${hhmm}${staleMin > 12 ? ` · 停更 ${staleMin < 60 ? Math.round(staleMin) + ' 分钟' : (staleMin / 60).toFixed(1) + ' 小时'}` : ''}`;
         })() : (at ? `更新于 ${new Date(at).toLocaleTimeString('zh-CN', { hour12: false })}` : '')}</span><button className="btn" onClick={() => setTick(t => t + 1)}>刷新</button></>} />
       <div className="queryrow">
-        <div className="seg">{WINDOWS.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div>
+        <TimeRange value={win} onChange={setWin} />
       </div>
       <div className="pad fill" style={{ overflow: 'auto' }}>
         {err && <Card title="加载失败"><span style={{ color: 'var(--bad)' }}>{err}</span></Card>}

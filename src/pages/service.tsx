@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { agentApi, type AMap, type ATrace, type Row, type SeriesPoint } from '../data/agentApi';
-import { Card, Chart, Empty, Kpi, ms, nf, PageWrap, pct, Pill, SkeletonRows, Table, TabRow, TitleRow, ts, usd } from '../ui';
+import { Card, Chart, Empty, Kpi, ms, nf, PageWrap, pct, Pill, SkeletonRows, Table, TabRow, TimeRange, TitleRow, ts, usd } from '../ui';
 
-const WINDOWS: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 
 export default function ServicePage() {
   const { name = '' } = useParams();
@@ -69,7 +68,7 @@ export default function ServicePage() {
         actions={<><button className="btn" onClick={() => nav('/apps')}>返回列表</button></>}
       />
       <div className="queryrow">
-        <div className="seg">{WINDOWS.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div>
+        <TimeRange value={win} onChange={setWin} />
       </div>
       <div className="statusbar">
         <span style={{ background: 'var(--bad)', flexGrow: Math.max(1, row?.errors ?? 0) }}>错误 {nf(row?.errors ?? 0)}</span>

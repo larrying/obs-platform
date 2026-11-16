@@ -1,10 +1,9 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { logs as mockLogs, logHistogram, type LogRow } from '../data/mock';
-import { Card, Drawer, Empty, Facets, Histogram, PageWrap, Pill, ResultsHeader, Table, TagChip, TitleRow, ts, tsFull } from '../ui';
+import { Card, Drawer, Empty, Facets, Histogram, PageWrap, Pill, ResultsHeader, Table, TagChip, TimeRange, TitleRow, ts, tsFull } from '../ui';
 import type { FacetGroup } from '../ui';
 
-const W: [string, string][] = [['15m', '过去 15 分钟'], ['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时']];
 const IDX: [string, string][] = [['all', '全部'], ['doris', 'Doris'], ['es', 'ES']];
 
 export default function Logs() {
@@ -39,7 +38,7 @@ export default function Logs() {
           <input value={q} onChange={e => setQ(e.target.value)} placeholder='搜索内容 / 服务 / 级别' />
         </div>
         <div className="seg">{IDX.map(([k, l]) => <button key={k} className={k === idx ? 'on' : ''} onClick={() => setIdx(k as 'all' | 'doris' | 'es')}>{l}</button>)}</div>
-        <div className="seg">{W.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l.replace('过去 ', '')}</button>)}</div>
+        <TimeRange value={win} onChange={setWin} />
       </div>
       <div className="ctrlrows">
         <div className="ctrlrow">

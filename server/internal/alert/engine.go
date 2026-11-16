@@ -76,29 +76,33 @@ func (e *Engine) Run(ctx context.Context) {
 }
 
 // hydrate adopts alerts that are already open (e.g. after a restart) instead of
-// creating a duplicate every time the process starts. Older duplicates for the
-// same rule are closed.
+// creating a duplicate every time the process starts. The adopt key is
+// (ruleID|group) — NOT RuleID alone, which would close sibling groups of the
+// same multi-alert rule and make them look recovered.
 func (e *Engine) hydrate(ctx context.Context) {
-	alerts, err := e.st.Alerts(ctx, "open", 500)
+	// 之前只捞 open：重启后 ack 的告警会被当成不存在，下一轮评估重新开单并再通知。
+	// 现在把 ack 的一并纳入（SaveAlert 的 UPSERT 已保证 open 不覆盖 ack）。
+	alerts, err := e.st.Alerts(ctx, "all", 500)
 	if err != nil {
 		return
 	}
 	newest := map[string]*store.Alert{}
 	for i := range alerts {
 		a := &alerts[i]
-		if cur, ok := newest[a.RuleID]; !ok || a.StartedMs > cur.StartedMs {
-			newest[a.RuleID] = a
+		if a.Status != "open" && a.Status != "ack" && a.Status != "nodata" {
+			continue
+		}
+		key := a.RuleID
+		if a.Group != "" {
+			key = a.RuleID + "|" + a.Group
+		}
+		if cur, ok := newest[key]; !ok || a.StartedMs > cur.StartedMs {
+			newest[key] = a
 		}
 	}
-	for i := range alerts {
-		a := &alerts[i]
-		if newest[a.RuleID] != nil && newest[a.RuleID].ID != a.ID {
-			_ = e.st.UpdateAlertStatus(ctx, a.ID, "closed")
-		}
-	}
-	for ruleID, a := range newest {
-		e.open[ruleID] = a.ID
-		e.started[ruleID] = a.StartedMs
+	for key, a := range newest {
+		e.open[key] = a.ID
+		e.started[key] = a.StartedMs
 	}
 }
 
@@ -153,6 +157,7 @@ func (e *Engine) evaluateOne(ctx context.Context, r *store.AlertRule, now int64,
 				val, hasData = 0, true
 			default:
 				if id, ok := e.open[key]; ok {
+					// SaveAlert 的 UPSERT 已经保护 ack/closed；这里只要不把 status 硬写回 open
 					_ = e.st.SaveAlert(ctx, &store.Alert{ID: id, RuleID: r.ID, RuleName: r.Name,
 						Tenant: r.Tenant, Title: title, Severity: r.Severity, Status: "nodata",
 						Message:   fmt.Sprintf("窗口 %ds 内没有数据", r.WindowS),

@@ -791,14 +791,22 @@ func (d *DB) SLO(ctx context.Context, f store.Filter, target float64) (*model.SL
 	if st.Requests > 0 {
 		st.Availability = float64(st.Requests-st.Errors) / float64(st.Requests) * 100
 	}
-	st.AllowedBad = int64(float64(st.Requests) * (1 - target/100))
-	st.BadEvents = st.Errors
-	if st.AllowedBad > 0 {
-		st.BudgetLeftPct = (1 - float64(st.BadEvents)/float64(st.AllowedBad)) * 100
-	} else if st.Errors > 0 {
-		st.BudgetLeftPct = -100
+	// 无请求 = 无数据：不能说「预算 100%」（那会与「无数据」矛盾）。与 sqlite 实现对齐。
+	if st.Requests == 0 {
+		st.Availability = 0
+		st.AllowedBad = 0
+		st.BadEvents = 0
+		st.BudgetLeftPct = 0
 	} else {
-		st.BudgetLeftPct = 100
+		st.AllowedBad = int64(float64(st.Requests) * (1 - target/100))
+		st.BadEvents = st.Errors
+		if st.AllowedBad > 0 {
+			st.BudgetLeftPct = (1 - float64(st.BadEvents)/float64(st.AllowedBad)) * 100
+		} else if st.Errors > 0 {
+			st.BudgetLeftPct = -100
+		} else {
+			st.BudgetLeftPct = 100
+		}
 	}
 	short := f
 	short.FromMs = f.ToMs - 3600_000

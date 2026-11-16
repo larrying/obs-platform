@@ -3,9 +3,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { agentApi, type ADashboard, type ADashboardWidget, type ASlo, type Row, type SeriesPoint } from '../data/agentApi';
-import { Card, Chart, Empty, Field, Input, Kpi, Modal, ms, nf, PageWrap, Pill, Select, SkeletonRows, Table, TitleRow, toast, ts, usd } from '../ui';
+import { Card, Chart, Empty, Field, Input, Kpi, Modal, ms, nf, PageWrap, Pill, Select, SkeletonRows, Table, TimeRange, TitleRow, toast, ts, usd } from '../ui';
 
-const W: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 
 const METRICS: Record<string, { label: string; unit: string; get: (p: SeriesPoint) => number }> = {
   // /series 是 span 级计数：标签就叫 Span，避免和链路页的“请求数”对不上
@@ -96,7 +95,7 @@ export default function Dashboards() {
   );
 }
 
-const REFRESH_MS: Record<string, number> = { '1h': 20_000, '6h': 60_000, '24h': 300_000, '168h': 300_000 };
+const REFRESH_MS: Record<string, number> = { '15m': 15_000, '1h': 20_000, '6h': 60_000, '24h': 300_000, '7d': 300_000 };
 
 function DashboardView({ id, onBack }: { id: string; onBack: () => void }) {
   const [sp, setSp] = useSearchParams();
@@ -220,7 +219,7 @@ function DashboardView({ id, onBack }: { id: string; onBack: () => void }) {
           <button className="btn" disabled={widgets.length === 0} onClick={() => persist(DEFAULT_WIDGETS)}>重置为示例</button>
         </>} />}
       <div className="queryrow">
-        <div className="seg">{W.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div>
+        <TimeRange value={win} onChange={setWin} />
         <span className="dim" style={{ fontSize: 11.5 }}>service</span>
         <select className="btn" style={{ height: 26, minWidth: 150 }} value={vars.service} onChange={e => setVars(v => ({ ...v, service: e.target.value }))}>
           <option value="">$service（全部）</option>

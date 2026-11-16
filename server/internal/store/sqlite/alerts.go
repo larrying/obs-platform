@@ -146,7 +146,7 @@ func (d *DB) SaveAlert(ctx context.Context, a *store.Alert) error {
 		 value=excluded.value, threshold=excluded.threshold,
 		 message=CASE WHEN excluded.message = '' THEN alerts.message ELSE excluded.message END,
 		 ended_ms=excluded.ended_ms, silenced=excluded.silenced, notified=excluded.notified,
-		 status=CASE WHEN alerts.status IN ('ack','closed') AND excluded.status='open'
+		 status=CASE WHEN alerts.status IN ('ack','closed') AND excluded.status IN ('open','nodata')
 		             THEN alerts.status ELSE excluded.status END`,
 		a.ID, a.RuleID, a.RuleName, a.Tenant, a.Title, a.Severity, a.Status, a.Value, a.Threshold,
 		a.Message, a.StartedMs, a.EndedMs, silenced, notified, a.Group)

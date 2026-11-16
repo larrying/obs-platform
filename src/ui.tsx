@@ -68,7 +68,39 @@ export function TabRow({ tabs, value, onChange }: { tabs: [string, string, (numb
 }
 
 export interface Range { value: string; compare: 'off' | 'prev' | 'yesterday' | 'week' }
-export const RANGE_OPTS: [string, string][] = [['15m', '过去 15 分钟'], ['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时']];
+// 全站唯一的窗口集合：15m / 1h / 6h / 24h / 7d（后端 parseWindow 已支持这些写法）
+export const RANGE_OPTS: [string, string][] = [
+  ['15m', '过去 15 分钟'], ['1h', '过去 1 小时'], ['6h', '过去 6 小时'],
+  ['24h', '过去 24 小时'], ['7d', '过去 7 天'],
+];
+
+/** 把历史写法归一：168h/7d、720h/30d 都落到统一档位。 */
+export function normWin(w: string) {
+  if (w === '168h') return '7d';
+  if (w === '720h' || w === '30d') return '30d';
+  return w;
+}
+
+/** 窗口 → 毫秒（前端本地计算吞吐/刷新间隔用）。 */
+export function winMs(w: string) {
+  const m = /^(\d+)(m|h|d)$/.exec(normWin(w));
+  if (!m) return 3600_000;
+  const n = Number(m[1]);
+  return m[2] === 'm' ? n * 60_000 : m[2] === 'h' ? n * 3600_000 : n * 86400_000;
+}
+
+/** TimeRange：列表页统一的时间窗切换（同一套档位、同一套样式）。 */
+export function TimeRange({ value, onChange, extra }: { value: string; onChange: (v: string) => void; extra?: ReactNode }) {
+  const v = normWin(value);
+  return (
+    <div className="seg" role="group" aria-label="时间范围">
+      {RANGE_OPTS.map(([k, label]) => (
+        <button key={k} className={k === v ? 'on' : ''} onClick={() => onChange(k)} aria-pressed={k === v}>{label}</button>
+      ))}
+      {extra}
+    </div>
+  );
+}
 
 export function TimePicker({ value, compare = 'off', onChange, onCompare }: {
   value: string; compare?: Range['compare']; onChange: (v: string) => void; onCompare?: (c: Range['compare']) => void;
@@ -385,7 +417,7 @@ export function Histogram({ points, errors, height = 128, onSelect }: { points: 
 }
 
 // ---------- 瀑布：上瀑布下详情，行高 26 ----------
-const KIND_COLOR: Record<Span['kind'], string> = {
+export const KIND_COLOR: Record<Span['kind'], string> = {
   entry: '#632ca6', db: '#006cc2', cache: '#40c565', mq: '#f99d00', rpc: '#8b5cf6', internal: '#8a949e',
   llm: '#632ca6', tool: '#006cc2', agent: '#7c3aed', chain: '#0ea5a4',
 };

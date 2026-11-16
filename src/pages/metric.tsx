@@ -1,8 +1,7 @@
 import { useMemo, useState } from 'react';
 import { DOMAINS, avg, peak, series } from '../data/mock';
-import { Card, Chart, Kpi, PageWrap, Pill, Table, TitleRow, Toolbar } from '../ui';
+import { Card, Chart, Kpi, PageWrap, Pill, Table, TimeRange, TitleRow, Toolbar } from '../ui';
 
-const W: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时']];
 
 export default function MetricPage({ kind }: { kind: 'middleware' | 'db' | 'host' }) {
   const [win, setWin] = useState('6h');
@@ -19,7 +18,7 @@ export default function MetricPage({ kind }: { kind: 'middleware' | 'db' | 'host
   return (
     <PageWrap>
       <TitleRow title={<span className="row" style={{ gap: 8 }}>{spec.label}<Pill state="plain">示例数据</Pill></span>} actions={<button className="btn" disabled title="接入真实数据源后开放">新建告警</button>} />
-      <div className="queryrow"><div className="seg">{W.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div></div>
+      <div className="queryrow"><TimeRange value={win} onChange={setWin} /></div>
       <Toolbar><span className="row" style={{ gap: 8 }}><Pill state="plain">示例数据</Pill><span className="dim">待接入 Prometheus</span></span></Toolbar>
       <div className="pad fill" style={{ overflow: 'auto' }}>
         <div className="kpis" style={{ marginBottom: 10 }}>

@@ -2,10 +2,9 @@ import { errText, useUrlState } from '../hooks';
 import { useEffect, useState } from 'react';
 import { agentApi, type AAlert, type AAlertRule, type AChannel, type ASilence } from '../data/agentApi';
 import { useNavigate } from 'react-router-dom';
-import { Card, Chart, Empty, ErrorState, Field, Input, Modal, nf, PageWrap, Pill, Select, SeverityPill, SkeletonRows, StatusPill, Table, TabRow, TitleRow, toast, ts } from '../ui';
+import { Card, Chart, Empty, ErrorState, Field, Input, Modal, nf, PageWrap, Pill, Select, SeverityPill, SkeletonRows, StatusPill, Table, TabRow, TimeRange, TitleRow, toast, ts } from '../ui';
 
 
-const W: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 
 export default function Alerts() {
   const nav = useNavigate();
@@ -54,7 +53,7 @@ export default function Alerts() {
   return (
     <PageWrap>
       <TitleRow title="告警" actions={<span className="dim" style={{ fontSize: 12 }}>{rows.filter(a => a.status === 'open').length} 个活跃</span>} />
-      <div className="queryrow"><div className="seg">{W.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div></div>
+      <div className="queryrow"><TimeRange value={win} onChange={setWin} /></div>
       <div className="viewsbar">
         <button className="btn" onClick={() => { setErr(''); setEditId(''); setDlg('rule'); }}>+ 新建规则</button>
         <button className="btn" onClick={() => { setErr(''); setDlg('silence'); }}>+ 新建静默</button>

@@ -2,10 +2,9 @@ import { errText, useUrlState } from '../hooks';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agentApi, type AProblem } from '../data/agentApi';
-import { Card, Drawer, Empty, ErrorState, nf, PageWrap, SeverityPill, SkeletonRows, StatusPill, Table, TitleRow, toast, ts } from '../ui';
+import { Card, Drawer, Empty, ErrorState, nf, PageWrap, SeverityPill, SkeletonRows, StatusPill, Table, TimeRange, TitleRow, toast, ts } from '../ui';
 
 
-const W: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 
 export default function Problems() {
   const nav = useNavigate();
@@ -47,7 +46,7 @@ export default function Problems() {
     <PageWrap>
       <TitleRow title="问题" actions={<><button className="btn btn-ghost" onClick={() => setShowClosed(v => !v)}>{showClosed ? '只看活跃' : '含已恢复/已忽略'}</button><span className="dim" style={{ fontSize: 12 }}>{rows.filter(r => r.status !== 'closed').length} 个活跃</span></>} />
       <div className="queryrow">
-        <div className="seg">{W.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div>
+        <TimeRange value={win} onChange={setWin} />
         <input className="input" style={{ maxWidth: 260 }} value={q} onChange={e => setQ(e.target.value)} placeholder="搜索问题 / 服务 / 根因…" />
         <select className="btn" style={{ height: 26 }} value={sev} onChange={e => setSev(e.target.value)}>
           {['全部', 'critical', 'warning', 'info'].map(x => <option key={x} value={x}>{x === '全部' ? '全部级别' : x}</option>)}

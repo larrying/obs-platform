@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { agentApi, type ATraceDetail } from '../data/agentApi';
-import { Card, Empty, PageWrap, Pill, SkeletonRows, Table, TabRow, TagChip, TitleRow, Waterfall, ms, nf, toast, ts, tsFull, JsonTree, serviceColor } from '../ui';
+import { Card, Empty, JsonTree, KIND_COLOR, ms, nf, PageWrap, Pill, serviceColor, SkeletonRows, Table, TabRow, TagChip, TitleRow, toast, ts, tsFull, Waterfall } from '../ui';
 import type { Span } from '../types';
 
 const KIND_OK = ['llm', 'tool', 'agent', 'chain', 'db', 'cache', 'mq', 'rpc', 'entry'];
@@ -94,9 +94,11 @@ export default function TracePage() {
   // 问题 span：错误 / 根因 / 最慢自身耗时，供“上一处/下一处”跳转
   const problemSpans = useMemo(() => spans.filter(x => x.status === 'error' || rootCause.has(x.spanId)), [spans, rootCause]);
   const problemIdx = Math.max(0, problemSpans.findIndex(x => x.spanId === sel?.spanId));
-  // 刻度尺与条形必须用同一个基准（全量 span 的起止），否则“只看错误”后条形会错位
-  const t0 = Math.min(...spans.map(x => x.start));
-  const t1 = Math.max(...spans.map(x => x.start + x.duration));
+  // 刻度尺与条形必须用同一个基准（全量 span 的起止），否则“只看错误”后条形会错位；
+  // 聚焦时改用被聚焦 span 自身的起止（重标定时间轴），否则聚焦后条形会缩成一团。
+  const focused0 = focusId ? spans.find(x => x.spanId === focusId) : undefined;
+  const t0 = focused0 ? focused0.start : Math.min(...spans.map(x => x.start));
+  const t1 = focused0 ? focused0.start + focused0.duration : Math.max(...spans.map(x => x.start + x.duration));
   const services = [...new Set(spans.map(x => x.service))];
   const jump = (i: number) => {
     if (!problemSpans.length) return;
@@ -291,14 +293,30 @@ export default function TracePage() {
                 <div className="legend-head">
                   {colorBy === 'service' ? '服务' : '类型'}<span className="spacer" />% 执行时间
                 </div>
-                {byService.map(x => (
-                  <div className="legend-row" key={x.service}>
-                    <span className="legend-dot" style={{ background: serviceColor(x.service, services) }} />
-                    <span className="legend-name">{x.service}</span>
-                    <span className="legend-pct">{x.pct.toFixed(1)}%</span>
-                    <span className="legend-bar"><i style={{ width: x.pct + '%', background: serviceColor(x.service, services) }} /></span>
-                  </div>
-                ))}
+                {(() => {
+                  // 图例维度与 Color by 一致：kind 时列 kind（用 KIND_COLOR），否则列服务
+                  if (colorBy === 'kind') {
+                    const kinds = [...new Set(spans.map(x => x.kind))];
+                    const counts = kinds.map(k => ({ k, n: spans.filter(x => x.kind === k).length }));
+                    const tot = Math.max(1, counts.reduce((a, b) => a + b.n, 0));
+                    return counts.map(({ k, n }) => (
+                      <div className="legend-row" key={k}>
+                        <span className="legend-dot" style={{ background: KIND_COLOR[k] ?? '#8a949e' }} />
+                        <span className="legend-name">{k}</span>
+                        <span className="legend-pct">{(n / tot * 100).toFixed(1)}%</span>
+                        <span className="legend-bar"><i style={{ width: (n / tot * 100) + '%', background: KIND_COLOR[k] ?? '#8a949e' }} /></span>
+                      </div>
+                    ));
+                  }
+                  return byService.map(x => (
+                    <div className="legend-row" key={x.service}>
+                      <span className="legend-dot" style={{ background: serviceColor(x.service, services) }} />
+                      <span className="legend-name">{x.service}</span>
+                      <span className="legend-pct">{x.pct.toFixed(1)}%</span>
+                      <span className="legend-bar"><i style={{ width: x.pct + '%', background: serviceColor(x.service, services) }} /></span>
+                    </div>
+                  ));
+                })()}
                 <div className="legend-foot">
                   自身耗时合计 {ms([...byService].reduce((a, b) => a + b.dur, 0))}<br />
                   点击左侧 span 查看详情

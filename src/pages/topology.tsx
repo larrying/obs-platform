@@ -2,9 +2,8 @@ import { errText, useUrlState } from '../hooks';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agentApi, type AMap, type AMapNode } from '../data/agentApi';
-import { Card, Empty, ErrorState, ms, nf, PageWrap, pct, Pill, SkeletonRows, Table, TitleRow } from '../ui';
+import { Card, Empty, ErrorState, ms, nf, PageWrap, pct, Pill, SkeletonRows, Table, TimeRange, TitleRow } from '../ui';
 
-const W: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 const COL: Record<string, number> = { service: 190, tool: 520, model: 860 };
 const KIND_LABEL: Record<string, string> = { service: '服务', tool: '工具', model: '模型' };
 
@@ -56,7 +55,7 @@ export default function Topology() {
   return (
     <PageWrap>
       <TitleRow title="服务地图" actions={<span className="dim" style={{ fontSize: 12 }}>{nodes.length} 个节点 · {(map?.edges ?? []).length} 条调用</span>} />
-      <div className="queryrow"><div className="seg">{W.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div></div>
+      <div className="queryrow"><TimeRange value={win} onChange={setWin} /></div>
       <div className="queryrow">
         <input className="input" style={{ maxWidth: 220 }} value={q} onChange={e => setQ(e.target.value)} placeholder="搜索节点…" />
         <span className="dim" style={{ fontSize: 11.5 }}>最小流量</span>

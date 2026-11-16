@@ -2,9 +2,8 @@ import { errText, useUrlState } from '../hooks';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agentApi, type Row } from '../data/agentApi';
-import { Card, ErrorState, ms, nf, pct, SkeletonRows, Table, TitleRow, usd } from '../ui';
+import { Card, ErrorState, ms, nf, pct, SkeletonRows, Table, TimeRange, TitleRow, usd } from '../ui';
 
-const WINDOWS: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 
 export default function Apps() {
   const nav = useNavigate();
@@ -29,7 +28,7 @@ export default function Apps() {
     <div className="page">
       <TitleRow title="应用" actions={<span className="dim" style={{ fontSize: 12 }}>{rows.length} 个服务{rows.length >= 200 ? '（已截断）' : ''}</span>} />
       <div className="queryrow">
-        <div className="seg">{WINDOWS.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div>
+        <TimeRange value={win} onChange={setWin} />
       </div>
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
         <Card title="服务" sub={`${win} · 按请求统计（trace 级，不被子 span 稀释）· 最多显示前 200 个`}>

@@ -2,9 +2,8 @@ import { errText, useUrlState } from '../hooks';
 import { useEffect, useState } from 'react';
 import { agentApi, type ASession } from '../data/agentApi';
 import { useNavigate } from 'react-router-dom';
-import { Card, Empty, ErrorState, nf, PageWrap, SkeletonRows, Table, TitleRow, ts, usd } from '../ui';
+import { Card, Empty, ErrorState, nf, PageWrap, SkeletonRows, Table, TimeRange, TitleRow, ts, usd } from '../ui';
 
-const W: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 
 export default function Sessions() {
   const nav = useNavigate();
@@ -23,7 +22,7 @@ export default function Sessions() {
   return (
     <PageWrap>
       <TitleRow title="会话" actions={<span className="dim" style={{ fontSize: 12 }}>{nf(total)} 个会话</span>} />
-      <div className="queryrow"><div className="seg">{W.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div></div>
+      <div className="queryrow"><TimeRange value={win} onChange={setWin} /></div>
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
         <Card title="多轮会话" sub={`${win} · 成本与错误按会话聚合`}>
           {err ? <ErrorState msg={err} onRetry={() => setWin(win)} /> : loading ? <SkeletonRows n={8} /> : rows.length === 0 ? <Empty main="没有会话" why="换一个时间范围" /> : (

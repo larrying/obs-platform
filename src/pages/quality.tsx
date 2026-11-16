@@ -2,10 +2,9 @@ import { useUrlState } from '../hooks';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agentApi, type AEvaluator, type AExperiment, type APrompt, type APromptVersion, type AScore } from '../data/agentApi';
-import { Chart, ErrorState, usd } from '../ui';
+import { Chart, ErrorState, TimeRange, usd, winMs } from '../ui';
 import { Card, Drawer, Empty, Field, Input, Kpi, Modal, PageWrap, Pill, Select, SkeletonRows, Table, TabRow, TitleRow, nf, pct, toast } from '../ui';
 
-const W: [string, string][] = [['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 
 export default function Quality() {
   const nav = useNavigate();
@@ -57,7 +56,7 @@ export default function Quality() {
         }}>运行评估</button>
         <span className="dim" style={{ fontSize: 12, marginLeft: 8 }}>{nf(scores.length)} 条评分</span>
       </>} />
-      <div className="queryrow"><div className="seg">{W.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div></div>
+      <div className="queryrow"><TimeRange value={win} onChange={setWin} /></div>
       <TabRow tabs={[['evals', '评估器', evs.length], ['scores', '评分记录', scores.length], ['prompts', 'Prompt 版本', prompts.length], ['experiments', '实验', exps.length]]} value={tab} onChange={setTab} />
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
         {stats.length > 0 && (
@@ -315,9 +314,8 @@ export default function Quality() {
           <button className="btn" onClick={() => setDlg('')}>取消</button>
           <button className="btn btn-primary" onClick={async () => {
             if (!df.name.trim()) { setFormErr('名称必填'); return; }
-            const winMs = ({ '6h': 6, '24h': 24, '168h': 168 } as Record<string, number>)[win] * 3600000;
             try {
-              await agentApi.createDataset(df.name.trim(), { fromMs: Date.now() - winMs, toMs: Date.now(), limit: 50, query: df.query });
+              await agentApi.createDataset(df.name.trim(), { fromMs: Date.now() - winMs(win), toMs: Date.now(), limit: 50, query: df.query });
               toast('已按 ' + win + ' 窗口采样');
               setDatasets((await agentApi.datasets()).datasets ?? []);
               setDlg('');

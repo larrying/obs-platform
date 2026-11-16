@@ -2,10 +2,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { agentApi, type ATrace, type SeriesPoint } from '../data/agentApi';
-import { Card, Chart, ColumnChooser, Drawer, Empty, Facets, ms, nf, PageWrap, Pill, SkeletonRows, Table, TagChip, TitleRow, toast, ts, usd } from '../ui';
+import { Card, Chart, ColumnChooser, Drawer, Empty, Facets, ms, nf, PageWrap, Pill, SkeletonRows, Table, TagChip, TimeRange, TitleRow, toast, ts, usd } from '../ui';
 import type { FacetGroup } from '../ui';
 
-const W: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 const SAVED_KEY = 'obs:savedViews';
 const FACET_FIELDS = new Set(['service', 'kind', 'model', 'agent', 'status', 'tool', 'prompt', 'provider', 'env', 'tenant']);
 interface HotItem { key: string; self_ms: number; count: number }
@@ -36,11 +35,16 @@ export default function Traces() {
   // 分组视图（Datadog Trace Groups）：按一个维度聚合，看 requests/errors/p95
   const [groupBy, setGroupBy] = useState<string>('');
   const [groups, setGroups] = useState<{ key: string; count: number; errors: number; p95: number; cost_usd: number; share: number }[]>([]);
+  const [groupErr, setGroupErr] = useState('');
   // 分面的分母是 span 数，表格是链路数；两者都要显示，避免“共 N”被误读
   const spanTotal = useMemo(() => facets.reduce((a, g) => a + g.items.reduce((x, i) => x + i.count, 0), 0) / Math.max(1, facets.length), [facets]);
   const [loading, setLoading] = useState(true);
   const [qErr, setQErr] = useState('');
-  const [active, setActive] = useState<string[]>([]);
+  // active 只是 UI 写入历史的镜像；真值是 q（selFromQ）。刷新/分享后两者一致。
+  const [active, setActive] = useState<string[]>(() => {
+    const m = [...(q.matchAll(/(-?)([a-z_]+):([^\s()]+)/g) ?? [])];
+    return m.map(x => `${x[2]}:${x[3]}`);
+  });
   const [expanded, setExpanded] = useState<string>('');
   const [range, setRange] = useState<{ from: number; to: number } | null>(() => {
     const f = sp.get('from'), t = sp.get('to');
@@ -131,10 +135,10 @@ export default function Traces() {
       })
       .catch(e => { if (alive) setQErr(String((e as Error).message ?? e).replace(/^400\s*/, '')); })
       .finally(() => alive && setLoading(false));
-    agentApi.series(win, { ...(q ? { query: q } : {}) })
+    agentApi.series(win, { ...(q ? { query: q } : {}), ...(range ? { to: range.to } : {}) })
       .then(sv => { if (alive) setPts(sv.series ?? []); })
       .catch(() => { if (alive) setPts([]); });
-    agentApi.facets(win, q)
+    agentApi.facets(range ? `${Math.max(1, Math.round((range.to - range.from) / 3600_000))}h` : win, q)
       .then(f => {
         if (!alive) return;
         setFacets((f.facets ?? []).map(g => ({
@@ -166,8 +170,8 @@ export default function Traces() {
     if (!groupBy) { setGroups([]); return; }
     let alive = true;
     agentApi.analytics(win, groupBy, q)
-      .then(r => { if (alive) setGroups((r.rows ?? []) as never); })
-      .catch(() => { if (alive) setGroups([]); });
+      .then(r => { if (alive) { setGroups((r.rows ?? []) as never); setGroupErr(''); } })
+      .catch(e => { if (alive) { setGroups([]); setGroupErr(String((e as Error).message ?? e).replace(/^\d{3}\s*/, '')); } });
     return () => { alive = false; };
   }, [groupBy, win, q, tick]);
 
@@ -210,11 +214,17 @@ export default function Traces() {
 
   const toggle = (field: string, value: string) => {
     const term = `${field}:${value}`;
-    const next = active.includes(term) ? active.filter(x => x !== term) : [...active, term];
+    // 以查询串为准（selFromQ 已按 q 反解）：刷新后点已勾选行就是「取消」
+    const cur = selFromQ.on.has(term);
+    const next = cur ? active.filter(x => x !== term) : [...active, term];
     setActive(next);
     // 同字段多值用 OR 表达，跨字段用空格（后端 DSL 支持 OR/括号）
     const byField = new Map<string, string[]>();
-    next.forEach(t => { const [f, v] = t.split(':'); byField.set(f, [...(byField.get(f) ?? []), v]); });
+    // 从 cur=false 的角度重算：要写入的是“取消后仍保留”的项
+    const keep = [...selFromQ.on].filter(t => t !== term);
+    const nextAll = cur ? keep : [...keep, term];
+    setActive(nextAll);
+    nextAll.forEach(t => { const [f, v] = t.split(':'); byField.set(f, [...(byField.get(f) ?? []), v]); });
     const parts = [...byField.entries()].map(([f, vs]) => (vs.length > 1 ? `(${vs.map(v => `${f}:${v}`).join(' OR ')})` : `${f}:${vs[0]}`));
     // 只替换“由 facet 生成”的部分，保留用户手输的其它条件
     const manual = chips.filter(c => !/^[(]?\w+[:=]/.test(c.term) || !active.includes(c.term)).map(c => c.term)
@@ -258,7 +268,7 @@ export default function Traces() {
             {(JSON.parse(localStorage.getItem('obs:queryHistory') ?? '[]') as string[]).map(h => <option key={h} value={h}>{h}</option>)}
           </select>
         </div>
-        <div className="seg">{W.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l.replace('过去 ', '')}</button>)}</div>
+        <TimeRange value={win} onChange={setWin} />
       </div>
       {q && (
         <div className="qhl">
@@ -444,15 +454,18 @@ export default function Traces() {
                 <button key={k} className={groupBy === k ? 'on' : ''} onClick={() => setGroupBy(k)}>{l}</button>
               ))}
             </div>
-            {groupBy && <span className="dim" style={{ fontSize: 11 }}>点一行把该值加进查询</span>}
+            {groupBy && <span className="dim" style={{ fontSize: 11 }}>点一行把该值加进查询 · * span 口径</span>}
             <span className="spacer" />
             {groupBy && <span className="dim" style={{ fontSize: 11 }}>{groups.length} 组</span>}
           </div>
           {groupBy && (
             <div className="grouptbl">
-              {groups.length === 0 ? <div className="pad dim" style={{ fontSize: 12 }}>没有分组数据（可能该维度为空或查询太窄）</div> : (
+              {/* REQUESTS 是 span 口径（/analytics 走 metrics_1m），与上面表格的“N 条链路”口径不同，必须写明 */}
+              {groups.length === 0 ? <div className="pad dim" style={{ fontSize: 12 }}>
+                {groupErr ? `分组视图不支持当前过滤条件：${groupErr}（@属性/范围条件请去掉后使用）` : '没有分组数据（可能该维度为空或查询太窄）'}
+              </div> : (
                 <table className="tbl dense">
-                  <thead><tr><th>{groupBy}</th><th className="num">REQUESTS</th><th className="num">ERRORS</th><th className="num">ERR %</th><th className="num">P95</th><th className="num">COST</th><th className="num">占比</th></tr></thead>
+                  <thead><tr><th>{groupBy}</th><th className="num" title="REQUESTS 按 span 计数（/analytics 走 metrics_1m），与上面表格的链路口径不同">REQUESTS<span className="dim">*</span></th><th className="num">ERRORS</th><th className="num">ERR %</th><th className="num">P95</th><th className="num">COST</th><th className="num">占比</th></tr></thead>
                   <tbody>
                     {groups.slice(0, 30).map(g => {
                       const errPct = g.count ? (g.errors / g.count) * 100 : 0;
@@ -660,6 +673,9 @@ function SavedViews({ views, current, onApply, onChange }: {
   }, []);
 
   const upsert = (v: SavedView) => {
+    // 同名重存保留原默认标记（保存当前视图不该把默认弄丢）
+    const old = views.find(x => x.name === v.name);
+    if (old?.star) v = { ...v, star: true };
     const next = [...views.filter(x => x.name !== v.name), v];
     onChange(next);
   };

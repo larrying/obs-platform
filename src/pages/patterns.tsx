@@ -3,9 +3,8 @@ import { errText, useUrlState } from '../hooks';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agentApi, type APattern } from '../data/agentApi';
-import { Card, Drawer, Empty, ErrorState, Kpi, ms, nf, PageWrap, pct, SkeletonRows, Table, TitleRow, usd } from '../ui';
+import { Card, Drawer, Empty, ErrorState, Kpi, ms, nf, PageWrap, pct, SkeletonRows, Table, TimeRange, TitleRow, usd } from '../ui';
 
-const W: [string, string][] = [['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 
 interface Node {
   topic: string;
@@ -71,7 +70,7 @@ export default function Patterns() {
         <Kpi label="话题成本" value={`${usd(totalCost)}`} foot={`${nf(totalErr)} 个失败 span`} actions={false} />
       </div>
       <div className="queryrow">
-        <div className="seg">{W.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div>
+        <TimeRange value={win} onChange={setWin} />
         <span className="spacer" />
         <span className="dim" style={{ fontSize: 12 }}>排序</span>
         <div className="seg">

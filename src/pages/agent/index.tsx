@@ -1,10 +1,9 @@
 // Agent 域：数据来自本平台自己的后端 /api/v1（OTLP 接入 + 本地存储）
 import { useEffect, useMemo, useState } from 'react';
 import { agentApi, type ATrace, type ATraceDetail, type AOverview, type AProblem, type ASession } from '../../data/agentApi';
-import { Card, Drawer, Empty, Kpi, ms, nf, PageWrap, pct, Pill, SkeletonRows, Table, TabRow, TagChip, TitleRow, ts, tsFull, usd, Waterfall } from '../../ui';
+import { Card, Drawer, Empty, Kpi, ms, nf, PageWrap, pct, Pill, SkeletonRows, Table, TabRow, TagChip, TimeRange, TitleRow, ts, tsFull, usd, Waterfall } from '../../ui';
 import type { Span } from '../../types';
 
-const WINDOWS: [string, string][] = [['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天'], ['720h', '过去 30 天']];
 
 type State<T> = { loading: boolean; error: string | null; data: T | null };
 function useApi<T>(fn: () => Promise<T>, deps: unknown[]): State<T> & { reload: () => void } {
@@ -54,7 +53,8 @@ export default function AgentPage() {
         actions={<><button className="btn" onClick={() => { ov.reload(); tr.reload(); pr.reload(); se.reload(); }}>刷新</button></>}
       />
       <div className="queryrow">
-        <div className="seg">{WINDOWS.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div>
+        <TimeRange value={win} onChange={setWin}
+          extra={<button className={'btn btn-ghost' + (win === '30d' ? ' btn-primary' : '')} onClick={() => setWin('30d')}>过去 30 天</button>} />
         <span className="spacer" />
         
       </div>

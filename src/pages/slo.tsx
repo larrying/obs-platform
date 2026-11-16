@@ -2,9 +2,8 @@ import { useUrlState } from '../hooks';
 // SLO：命名目标 + 错误预算 + 多窗口燃烧率（对标 Datadog SLO 概览）
 import { useEffect, useState } from 'react';
 import { agentApi, type ASlo } from '../data/agentApi';
-import { Card, Chart, Drawer, Empty, ErrorState, Field, Input, Kpi, Modal, nf, PageWrap, pct, Pill, Select, SkeletonRows, Table, TitleRow, toast } from '../ui';
+import { Card, Chart, Drawer, Empty, ErrorState, Field, Input, Kpi, Modal, nf, PageWrap, pct, Pill, Select, SkeletonRows, Table, TimeRange, TitleRow, toast } from '../ui';
 
-const W: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 
 const STATUS: Record<string, { label: string; state: 'ok' | 'warn' | 'bad' | 'plain' }> = {
   ok: { label: '达标', state: 'ok' },
@@ -45,7 +44,7 @@ export default function Slo() {
         <button className="btn btn-primary" onClick={() => setDlg(true)}>+ 新建 SLO</button>
       </>} />
       <div className="queryrow">
-        <div className="seg">{W.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div>
+        <TimeRange value={win} onChange={setWin} />
         <select className="btn" style={{ height: 26 }} value={target} onChange={e => setTarget(Number(e.target.value))}>
           {[99, 99.5, 99.9, 99.95].map(t => <option key={t} value={t}>目标 {t}%</option>)}
         </select>
