@@ -10,18 +10,20 @@ import (
 	"time"
 
 	"github.com/obsplatform/obs/server/internal/store"
+
+	"github.com/obsplatform/obs/server/internal/model"
 )
 
 // Config controls sampling and budget.
 type Config struct {
-	Enabled        bool          `yaml:"enabled"`
-	Interval       time.Duration `yaml:"interval"`
-	Lookback       time.Duration `yaml:"lookback"`
-	BatchSize      int           `yaml:"batch_size"`
-	MaxPerDay      int           `yaml:"max_per_day"`
-	Concurrency    int           `yaml:"concurrency"`
-	SlowThresholdMs int64        `yaml:"slow_threshold_ms"`
-	SamplePercent  int           `yaml:"sample_percent"`
+	Enabled         bool          `yaml:"enabled"`
+	Interval        time.Duration `yaml:"interval"`
+	Lookback        time.Duration `yaml:"lookback"`
+	BatchSize       int           `yaml:"batch_size"`
+	MaxPerDay       int           `yaml:"max_per_day"`
+	Concurrency     int           `yaml:"concurrency"`
+	SlowThresholdMs int64         `yaml:"slow_threshold_ms"`
+	SamplePercent   int           `yaml:"sample_percent"`
 }
 
 func (c *Config) defaults() {
@@ -86,9 +88,9 @@ func (w *Worker) Run(ctx context.Context) {
 
 // Summary is returned by the API after a manual run.
 type Summary struct {
-	Runs    []store.EvalRun   `json:"runs"`
-	Scored  int               `json:"scored"`
-	Errors  []string          `json:"errors,omitempty"`
+	Runs      []store.EvalRun `json:"runs"`
+	Scored    int             `json:"scored"`
+	Errors    []string        `json:"errors,omitempty"`
 	JudgeMode string          `json:"judge_mode"` // mock|llm|rules-only
 }
 
@@ -189,8 +191,22 @@ func (w *Worker) run(ctx context.Context, batch int) Summary {
 			if ev.Kind() == "llm" {
 				w.consumeBudget()
 			}
+			// 评估器多数只针对 trace 级；为让 UI 能做 span 级归属，
+			// 缺省时落到“最可能的关注 span”（最后一个 llm span，否则根 span）。
+			spanID := res.SpanID
+			if spanID == "" {
+				for i := len(detail.Spans) - 1; i >= 0; i-- {
+					if detail.Spans[i].Kind == model.KindLLM {
+						spanID = detail.Spans[i].SpanID
+						break
+					}
+				}
+			}
+			if spanID == "" && len(detail.Spans) > 0 {
+				spanID = detail.Spans[0].SpanID
+			}
 			scores = append(scores, store.EvalScore{
-				RunID: run.ID, TraceID: tr.TraceID, SpanID: res.SpanID,
+				RunID: run.ID, TraceID: tr.TraceID, SpanID: spanID,
 				Evaluator: res.Evaluator, Score: res.Score, Label: res.Label,
 				Reasoning: res.Reasoning, Source: res.Source,
 				TsMs: time.Now().UnixMilli(),

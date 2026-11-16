@@ -370,3 +370,10 @@ textarea.input { height: auto; padding: 8px 10px; min-height: 84px; resize: vert
 /* 瀑布行内自身耗时条 */
 .wf-self { width: 34px; height: 6px; background: var(--surface-2); border-radius: 3px; overflow: hidden; flex: 0 0 34px; margin-left: 6px; }
 .wf-self i { display: block; height: 6px; background: var(--t3); opacity: .55; }
+
+/* 查询语法高亮（token 预览） */
+.qhl { display: flex; align-items: center; gap: 6px; padding: 3px 14px 5px; border-bottom: 1px solid var(--line); background: var(--surface); flex-wrap: wrap; }
+.qhl-tok { font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; color: var(--t2); background: var(--surface-2); border-radius: 3px; padding: 1px 5px; }
+.qhl-tok.field i { color: var(--primary); font-style: normal; }
+.qhl-tok.neg { background: #fdecee; color: #b3252f; }
+.qhl-tok.neg b { margin-right: 2px; }

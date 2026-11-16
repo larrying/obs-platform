@@ -211,6 +211,24 @@ export default function Traces() {
         </div>
         <div className="seg">{W.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l.replace('过去 ', '')}</button>)}</div>
       </div>
+      {q && (
+        <div className="qhl">
+          {chips.map(c => {
+            const neg = c.term.startsWith('-');
+            const body = neg ? c.term.slice(1) : c.term;
+            const isField = /^\w+[:=]/.test(body);
+            const field = isField ? body.split(/[:=]/)[0] : '';
+            return (
+              <span key={c.term} className={'qhl-tok' + (neg ? ' neg' : '') + (isField ? ' field' : '')}>
+                {neg && <b>−</b>}
+                {isField ? <><i>{field}</i>{body.slice(field.length)}</> : body}
+              </span>
+            );
+          })}
+          <span className="spacer" />
+          <span className="dim" style={{ fontSize: 10 }}>语法：field:value · 短语用引号 · 减号排除 · 比较大于/小于 · 星号通配 · 括号 OR</span>
+        </div>
+      )}
       {qErr && (
         <div className="viewsbar" style={{ background: '#fdecee', borderBottom: '1px solid #f5c2c7' }}>
           <span style={{ color: 'var(--bad)', fontSize: 12 }}>查询语法错误：{qErr}</span>

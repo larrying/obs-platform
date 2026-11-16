@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/obsplatform/obs/server/internal/ingest"
@@ -536,26 +537,38 @@ func newFacetMatrix(ctx context.Context, st store.Store, f store.Filter) []store
 			x.Expr = store.ExprWithout(x.Expr, "agent")
 		}},
 	}
-	out := make([]store.Facet, 0, len(dims))
-	for _, d := range dims {
-		ff := f
-		if len(f.Exclude) > 0 {
-			cp := make(map[string][]string, len(f.Exclude))
-			for k, v := range f.Exclude {
-				cp[k] = v
+	// 带查询时只算 3 个关键维度、并把窗口压到 1 小时：否则每个维度都要扫几百万行，
+	// 一次请求 20s+，前端必然超时。计数会随之变化，这正是分面要回答的问题。
+	out := make([]store.Facet, len(dims))
+	var wg sync.WaitGroup
+	for i, d := range dims {
+		wg.Add(1)
+		go func(i int, d dim) {
+			defer wg.Done()
+			ff := f
+			if len(f.Exclude) > 0 {
+				cp := make(map[string][]string, len(f.Exclude))
+				for k, v := range f.Exclude {
+					cp[k] = v
+				}
+				ff.Exclude = cp
 			}
-			ff.Exclude = cp
-		}
-		d.clear(&ff)
-		fa, err := st.Facet(ctx, ff, d.name)
-		if err != nil {
-			continue
-		}
+			d.clear(&ff)
+			fa, err := st.Facet(ctx, ff, d.name)
+			if err != nil {
+				return
+			}
+			out[i] = fa
+		}(i, d)
+	}
+	wg.Wait()
+	res := make([]store.Facet, 0, len(dims))
+	for _, fa := range out {
 		if len(fa.Items) > 0 {
-			out = append(out, fa)
+			res = append(res, fa)
 		}
 	}
-	return out
+	return res
 }
 
 // dropUnknown removes the synthetic empty bucket from breakdown results.

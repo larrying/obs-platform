@@ -4,11 +4,13 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { agentApi } from '../data/agentApi';
 import { Card, Empty, Kpi, PageWrap, Pill, SkeletonRows, Table, TitleRow, pct } from '../ui';
 
+interface TopFail { label: string; count: number }
+interface ExpRow { trace_id?: string; service?: string; status?: string; scores?: Record<string, number> }
 interface ExpResult {
   experiment: {
     id: string; name?: string; dataset?: string; prompt_name?: string; prompt_version?: string;
     model?: string; status?: string;
-    results?: { evaluators?: { name: string; count: number; passed: number; pass_rate: number; top_fail?: string }[]; items?: unknown[] };
+    results?: { evaluators?: { name: string; count: number; passed: number; pass_rate: number; top_fail?: TopFail[] }[]; items?: number; rows?: ExpRow[] };
   };
 }
 
@@ -25,7 +27,8 @@ export default function ExperimentPage() {
   }, [id]);
 
   const evals = d?.results?.evaluators ?? [];
-  const items = (d?.results?.items ?? []) as Record<string, unknown>[];
+  const rows = d?.results?.rows ?? [];
+  const items = rows as unknown as Record<string, unknown>[];
 
   return (
     <PageWrap>
@@ -42,7 +45,7 @@ export default function ExperimentPage() {
               <Kpi label="数据集" value={d.dataset || '—'} actions={false} />
               <Kpi label="Prompt" value={d.prompt_name ? `${d.prompt_name} ${d.prompt_version ?? ''}` : '—'} actions={false} />
               <Kpi label="模型" value={d.model || '沿用线上'} actions={false} />
-              <Kpi label="样本" value={String(items.length || '—')} actions={false} />
+              <Kpi label="样本" value={String(d?.results?.items ?? rows.length ?? '—')} actions={false} />
             </div>
             <Card title="评估器通过率" sub={`${evals.length} 个评估器`} right={
               <button className="btn btn-ghost" onClick={() => window.location.reload()}>重跑/刷新</button>
@@ -53,18 +56,25 @@ export default function ExperimentPage() {
                   { key: 'count', label: '样本', right: true },
                   { key: 'passed', label: '通过', right: true },
                   { key: 'pass_rate', label: '通过率', right: true, render: r => { const v = Number(r.pass_rate); const pctv = v <= 1 ? v * 100 : v; return <Pill state={pctv >= 80 ? 'ok' : pctv >= 50 ? 'warn' : 'bad'}>{pct(pctv, 1)}</Pill>; } },
-                  { key: 'top_fail', label: '主要失败原因' },
+                  { key: 'top_fail', label: '主要失败原因', render: r => {
+                    const tf = (r.top_fail as TopFail[] | undefined) ?? [];
+                    return tf.length ? tf.map(x => `${x.label}×${x.count}`).join('、') : '—';
+                  } },
                 ]} rows={evals as unknown as Record<string, unknown>[]} />
               )}
             </Card>
             {items.length > 0 && (
               <>
                 <div style={{ height: 10 }} />
-                <Card title="逐条结果" sub={`${items.length} 条`}>
+                <Card title="逐条结果" sub={`${rows.length} 条 · 得分为各评估器均值`}>
                   <Table dense cols={[
-                    { key: 'trace_id', label: '链路', render: r => <span className="mono">{String(r.trace_id ?? '').slice(0, 16)}</span> },
-                    { key: 'score', label: '得分', right: true, render: r => (r.score != null ? Number(r.score).toFixed(2) : '—') },
-                    { key: 'label', label: '结论' },
+                    { key: 'trace_id', label: '链路', render: r => <a className="mono" onClick={() => nav('/trace/' + String((r as unknown as ExpRow).trace_id))}>{String((r as unknown as ExpRow).trace_id ?? '').slice(0, 16)}</a> },
+                    { key: 'service', label: '服务', render: r => String((r as unknown as ExpRow).service ?? '—') },
+                    { key: 'status', label: '状态', render: r => <Pill state={(r as unknown as ExpRow).status === 'ok' ? 'ok' : 'bad'}>{String((r as unknown as ExpRow).status ?? '—')}</Pill> },
+                    { key: 'avg', label: '平均得分', right: true, render: r => {
+                      const sc = Object.values((r as unknown as ExpRow).scores ?? {});
+                      return sc.length ? (sc.reduce((a, b) => a + Number(b), 0) / sc.length).toFixed(2) : '—';
+                    } },
                   ]} rows={items} />
                 </Card>
               </>
