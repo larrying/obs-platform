@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { agentApi, type AOverview, type AProblemContext } from '../data/agentApi';
-import { Card, Kpi, PageWrap, SkeletonRows, TitleRow, ms, nf, pct } from '../ui';
+import { Card, Kpi, PageWrap, SkeletonRows, TitleRow, ms, nf, pct, Table } from '../ui';
 
 const PAIRS: [string, string, string, string][] = [
   ['1h', '过去 1 小时', '6h', '过去 6 小时'],
@@ -59,14 +59,25 @@ function ProblemCompare({ ids }: { ids: string[] }) {
 export default function Compare() {
   const nav = useNavigate();
   const [sp] = useSearchParams();
-  const ids = (sp.get('ids') ?? '').split(',').filter(Boolean);
-  if (ids.length >= 2) return <ProblemCompare ids={ids} />;
+  // 先跑完所有 hooks，再做分支渲染，避免 hooks 顺序随 URL 变化
   const [pair, setPair] = useState(0);
   const [a, setA] = useState<AOverview | null>(null);
   const [b, setB] = useState<AOverview | null>(null);
   const [loading, setLoading] = useState(true);
+  const ids = (sp.get('ids') ?? '').split(',').filter(Boolean);
 
   const [winA, labelA, winB, labelB] = PAIRS[pair];
+  const single = ids.length === 1 ? ids[0] : '';
+  const picked = single;
+  const [others, setOthers] = useState<{ id: string; title: string }[]>([]);
+  useEffect(() => {
+    if (!picked) return;
+    let alive = true;
+    agentApi.problems('168h').then(r => {
+      if (alive) setOthers((r.problems ?? []).filter(x => x.id !== picked).slice(0, 8).map(x => ({ id: x.id, title: x.title })));
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [picked]);
   useEffect(() => {
     let alive = true; setLoading(true);
     Promise.all([agentApi.overview(winA), agentApi.overview(winB)])
@@ -74,6 +85,25 @@ export default function Compare() {
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
   }, [winA, winB]);
+
+  if (ids.length >= 2) return <ProblemCompare ids={ids} />;
+  if (single) {
+    return (
+      <PageWrap>
+        <TitleRow crumb={<button className="btn btn-ghost" onClick={() => nav('/problems')}>问题 ›</button>} title="并排对比：选第二个问题" />
+        <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
+          <Card title="选择一个要对比的问题" sub="两列对齐同一组指标，便于找共性">
+            {others.length === 0 ? <SkeletonRows n={4} /> : (
+              <Table<{ id: string; title: string }> dense
+                cols={[{ key: 'title', label: '问题' }, { key: 'id', label: 'ID', render: r => <span className="mono">{r.id}</span> }]}
+                rows={others}
+                onRow={r => nav(`/problems/compare?ids=${picked},${r.id}`)} />
+            )}
+          </Card>
+        </div>
+      </PageWrap>
+    );
+  }
 
   const row = (label: string, va: number, vb: number, fmt: (v: number) => string) => {
     const diff = vb ? ((va - vb) / vb) * 100 : 0;

@@ -243,7 +243,12 @@ export default function TracePage() {
                       })()}
                       {spanTab === 'attr' && (
                         <div style={{ maxHeight: 240, overflow: 'auto' }}>
-                          <JsonTree data={{ ...sel.attrs, span_id: sel.spanId, parent: sel.parentSpanId, service: sel.service, kind: sel.kind, duration_ms: sel.duration, status: sel.status }} />
+                          <JsonTree data={(() => {
+                            const raw = (d?.spans ?? []).find(x => x.span_id === sel.spanId) as unknown as { attributes?: Record<string, unknown> } | undefined;
+                            return raw?.attributes && Object.keys(raw.attributes).length
+                              ? raw.attributes
+                              : { ...sel.attrs, span_id: sel.spanId, parent: sel.parentSpanId, service: sel.service, kind: sel.kind, duration_ms: sel.duration, status: sel.status };
+                          })()} />
                           <button className="btn btn-ghost" style={{ height: 24, marginTop: 6 }} onClick={() => { navigator.clipboard?.writeText(JSON.stringify(sel.attrs, null, 2)); toast('已复制属性'); }}>复制 JSON</button>
                         </div>
                       )}

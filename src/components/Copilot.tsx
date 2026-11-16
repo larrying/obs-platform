@@ -9,7 +9,7 @@ export default function Copilot() {
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
-  const [steps, setSteps] = useState<{ index: number; tool?: string; ms?: number; summary?: string; error?: string }[]>([]);
+  const [steps, setSteps] = useState<{ index: number; tool?: string; duration_ms?: number; summary?: string; error?: string }[]>([]);
   const [refs, setRefs] = useState<string[]>([]);
   const [followups, setFollowups] = useState<string[]>([]);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -38,6 +38,7 @@ export default function Copilot() {
       q,
       route: location.hash.replace(/^#\/?/, '') || 'overview',
       from_ms: 0, to_ms: Date.now(),
+      history: msgs.filter(m => m.text).slice(-6).map(m => ({ role: m.role, content: m.text })),
     };
     const es = new EventSource('/api/v1/ai/chat?payload=' + encodeURIComponent(JSON.stringify(payload)));
     const append = (piece: string) => setMsgs(m => {
@@ -116,7 +117,7 @@ export default function Copilot() {
                             <span className="cp-step-n">{st.index}</span>
                             <span className="cp-step-tool mono">{st.tool}</span>
                             {st.summary && <span className="cp-step-sum">{st.summary}</span>}
-                            {st.ms != null && <span className="cp-step-ms">{Math.round(st.ms)}ms</span>}
+                            {st.duration_ms != null && <span className="cp-step-ms">{Math.round(Number(st.duration_ms))}ms</span>}
                           </div>
                         ))}
                       </div>

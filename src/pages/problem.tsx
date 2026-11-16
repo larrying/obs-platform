@@ -31,15 +31,14 @@ export default function ProblemPage() {
     return () => { alive = false; };
   }, [id]);
 
-  // 影响面切换维度：服务/模型/工具都走同一 breakdown 接口，字段名不同。
+  // 影响面切换维度：沿用问题自己的窗口，不要把用户带回“全局 6h”。
   useEffect(() => {
     if (!ctx) return;
     const field = tab === '服务' ? 'service' : tab === '模型' ? 'model' : 'tool';
-    const rc = ctx.root_cause;
-    const q = new URLSearchParams({ from: '6h', field });
-    if (rc.summary) q.set('from', '6h');
+    const span = ctx.window ? Math.max(1, Math.round((ctx.window.to_ms - ctx.window.from_ms) / 3_600_000)) : 6;
+    const from = `${Math.min(168, Math.max(1, span))}h`;
     let alive = true;
-    agentApi.breakdown('6h', field)
+    agentApi.breakdown(from, field)
       .then(r => {
         if (!alive) return;
         setImpact((r.rows ?? []).map(x => ({
@@ -227,7 +226,7 @@ export default function ProblemPage() {
               </div>
             )}
             <Card title="关联链路" sub={`窗口内 ${(ctx.traces ?? []).length} 条采样，可下钻验证`} right={
-              <button className="btn btn-ghost" onClick={() => nav('/problems/compare?left=' + p.id)}>与另一窗口对比</button>
+              <button className="btn btn-ghost" onClick={() => nav('/problems/compare?ids=' + p.id)}>对比其它问题</button>
             }>
               <Table<ATrace> dense
                 rowTone={r => (r.error_count ? 'bad' : 'ok') as 'bad' | 'ok'}

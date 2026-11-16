@@ -131,3 +131,19 @@ fresh review（不信旧清单，逐文件对旧版）指出 9 缺 + 7 浅 + 2 �
 | 12 | — | A18 分面不随查询 | 后端 `rollupExprCond`/`rollupWhereFor` 把 eq/in/同字段 OR 翻译到 rollup 维度 → `/facets?query=` 6h **0.9s**（原 >20s），前端已带 query 且文案改为「计数已随查询收敛」 | curl 实测 + uitest |
 
 判定不变的部分（仍降级）：响应式丢列、全局进度条、Copilot 流式输出（无模型）、按宽度自动置灰列。
+
+### R12 复审（gap-r2）修复
+
+复审判定 11 项里 10 项到位、1 项新 P0：
+
+| 问题 | 证据 | 修法 |
+|---|---|---|
+| **静音契约错**：前端发 `{matcher,reason,until_ms}`，后端只认 `{matchers,comment,end_ms}`；matchers 为空时引擎 `match := true` → 一次静音=静音全部规则 | store/alerts.go:52-59、alert/engine.go:239 | agentApi.createSilence 改发 matchers/comment/end_ms；alert.tsx 传 `{rule_id}`；alerts.tsx 静默表改渲染 matchers/comment/end_ms。实测：只写 `rule_id=rule_cost`，其它规则不受影响 |
+| 告警详情曲线是全局 6h、未按 scope | problem_detail.go:224-330 早有 `/alerts/{id}/context` | alert.tsx 改用它：规则、scope 内 series、根因+drills、错误聚类、同期问题、样例链路 |
+| 阈值与曲线不可比（阈值是 15 分钟总量，曲线是每分钟桶） | — | metricSeries 做 `${window_s}` 滚动累加，截图可见「15 分钟滚动」曲线穿过 60 阈值线，与告警值 90 一致 |
+| 问题详情影响面 tab 拉全局 6h | problem.tsx | 改为按问题自身窗口取 breakdown |
+| 「对比其它问题」传 `?left=` 但对比页只认 `?ids=` | compare.tsx | 传 `?ids=`；只有 1 个 id 时给出「选第二个问题」列表 |
+| Copilot 未带 history、步骤时长字段名错 | ai_chat.go:80-101 | payload 带 history（最近 6 条）；步骤用 `duration_ms` |
+| span 属性 tab 只显示 5 个字段 stub | trace API 已回 `attributes` | 优先渲染后端原始 attributes，缺失才回落合成对象 |
+| `compare.tsx` 条件 return 在 hooks 之前 | — | 先跑 hooks 再分支渲染 |
+| problems 抽屉备注无 catch | — | 补 catch + toast |

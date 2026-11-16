@@ -103,7 +103,9 @@ export default function Problems() {
                 <input className="btn" style={{ flex: 1, textAlign: 'left' }} value={comment} onChange={e => setComment(e.target.value)} placeholder="记录处理结论…" />
                 <button className="btn btn-primary" disabled={!comment.trim() || busy} onClick={async () => {
                   setBusy(true);
-                  try { await agentApi.commentProblem(sel.id, comment.trim()); toast('已提交'); setComment(''); } finally { setBusy(false); }
+                  try { await agentApi.commentProblem(sel.id, comment.trim()); toast('已提交'); setComment(''); }
+                  catch (e) { toast('提交失败：' + String((e as Error).message)); }
+                  finally { setBusy(false); }
                 }}>提交</button>
               </div>
             </div>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { agentApi, type AAlert, type AAlertRule, type AChannel, type ASilence } from '../data/agentApi';
 import { useNavigate } from 'react-router-dom';
-import { Card, Empty, Field, Input, Modal, PageWrap, Pill, Select, SkeletonRows, StatusPill, Table, TabRow, TitleRow, nf, toast } from '../ui';
+import { Card, Empty, Field, Input, Modal, PageWrap, Pill, Select, SkeletonRows, StatusPill, Table, TabRow, TitleRow, nf, toast, ts } from '../ui';
 
 
 const W: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
@@ -98,9 +98,9 @@ export default function Alerts() {
             {silences.length === 0 ? <Empty main="没有静默规则" why="点上方「+ 新建静默」按匹配条件静默一小时" /> : (
               <Table<ASilence> dense cols={[
                 { key: 'id', label: 'ID', render: r => <span className="mono">{String(r.id).slice(0, 16)}</span> },
-                { key: 'matcher', label: '匹配' },
-                { key: 'reason', label: '原因' },
-                { key: 'until_ms', label: '截止' },
+                { key: 'matchers', label: '匹配范围', render: r => <span className="mono">{Object.entries(r.matchers ?? {}).map(([k, v]) => `${k}=${v}`).join(', ') || '（全部）'}</span> },
+                { key: 'comment', label: '原因' },
+                { key: 'end_ms', label: '截止', render: r => (r.end_ms ? ts(r.end_ms) : '—') },
               ]} rows={silences}
                 rowActions={r => <button onClick={async () => {
                   const res = await fetch('/api/v1/silences/' + r.id, { method: 'DELETE' });

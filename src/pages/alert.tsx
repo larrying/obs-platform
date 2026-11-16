@@ -1,13 +1,13 @@
 // 告警详情：上下文链路 / 触发历史 / 动作（对齐 Datadog Monitor 详情）
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { agentApi, type AAlert, type AAlertRule, type ATrace } from '../data/agentApi';
+import { agentApi, type AAlert, type AAlertContext, type AAlertRule, type ATrace } from '../data/agentApi';
 import { Card, Chart, Empty, Field, Kpi, Modal, PageWrap, Pill, SkeletonRows, StatusPill, Table, TitleRow, ms, nf, toast, ts } from '../ui';
 
 type MetricRow = { ts_ms: number; count: number; errors: number; p95: number; p99: number; tokens: number; cost_usd: number };
 
 // 规则 metric 决定画哪条线：单位对不上阈值时就不画参考线（避免“线在画布外”的错觉）。
-function metricSeries(rows: MetricRow[], metric?: string, threshold?: number) {
+function metricSeries(rows: MetricRow[], metric?: string, threshold?: number, windowSec = 300) {
   const field = (m?: string): { key: keyof MetricRow; label: string } => {
     switch (m) {
       case 'p95_latency': return { key: 'p95', label: 'P95 (ms)' };
@@ -19,10 +19,17 @@ function metricSeries(rows: MetricRow[], metric?: string, threshold?: number) {
     }
   };
   const f = field(metric);
+  // 阈值是按窗口（如 15 分钟）算的总量，曲线却是每分钟桶 → 做滚动累加，两条线才可比
+  const buckets = Math.max(1, Math.round(windowSec / 60));
+  const raw = rows.map(r => ({ ts: r.ts_ms, v: Number(r[f.key] ?? 0) }));
+  const pts = raw.map((p, i) => ({
+    ts: p.ts,
+    value: raw.slice(Math.max(0, i - buckets + 1), i + 1).reduce((a, b) => a + b.v, 0),
+  }));
   const out: { name: string; points: { ts: number; value: number }[] }[] = [
-    { name: f.label, points: rows.map(r => ({ ts: r.ts_ms, value: Number(r[f.key] ?? 0) })) },
+    { name: `${f.label}（${buckets} 分钟滚动）`, points: pts },
   ];
-  if (threshold != null && f.key !== 'errors') {
+  if (threshold != null) {
     out.push({ name: '阈值', points: rows.map(r => ({ ts: r.ts_ms, value: threshold })) } as never);
   }
   return out as never;
@@ -36,6 +43,7 @@ export default function AlertPage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [rule, setRule] = useState<AAlertRule | null>(null);
+  const [full, setFull] = useState<AAlertContext | null>(null);
   const [series, setSeries] = useState<{ ts_ms: number; count: number; errors: number; p95_ms?: number }[]>([]);
   const [silence, setSilence] = useState<{ open: boolean; minutes: number; reason: string }>({ open: false, minutes: 60, reason: '' });
   const [related, setRelated] = useState<{ id: string; title: string; status: string }[]>([]);
@@ -51,17 +59,19 @@ export default function AlertPage() {
     agentApi.tracesQuery('1h', '', 20)
       .then(t => { if (!alive) return; setCtx({ traces: t.traces ?? [] }); })
       .catch(() => {});
-    // 3) 规则（拿阈值画参考线）、指标曲线、同服务的问题
-    agentApi.alertRules().then(r => {
+    // 3) /alerts/{id}/context 一次拿齐：规则（阈值线）、scope 内的曲线、根因、同期问题、错误聚类
+    agentApi.alertContext(id).then(c => {
       if (!alive) return;
-      const list = r.rules ?? [];
-      setRule(list.find(x => x.name === (a?.rule_name ?? '')) ?? null);
-    }).catch(() => {});
-    agentApi.series('6h').then(sv => { if (alive) setSeries((sv.series ?? []) as never); }).catch(() => {});
-    agentApi.problems('168h').then(pl => {
-      if (!alive) return;
-      setRelated((pl.problems ?? []).filter(x => x.status !== 'closed').slice(0, 5));
-    }).catch(() => {});
+      setFull(c);
+      setRule(c.rule ?? null);
+      setSeries((c.series ?? []) as never);
+      setRelated((c.related_problems ?? []).filter(x => x.status !== 'closed').slice(0, 5));
+      setCtx({ traces: (c.traces ?? []) as unknown as ATrace[] });
+    }).catch(() => {
+      // 兜底：至少把规则和全局曲线画出来
+      agentApi.alertRules().then(r => { if (alive) setRule((r.rules ?? []).find(x => x.name === (a?.rule_name ?? '')) ?? null); }).catch(() => {});
+      agentApi.series('6h').then(sv => { if (alive) setSeries((sv.series ?? []) as never); }).catch(() => {});
+    });
     return () => { alive = false; };
   }, [id, a?.rule_name]);
 
@@ -100,7 +110,38 @@ export default function AlertPage() {
             {series.length > 1 && (
               <div style={{ marginBottom: 10 }}>
                 <Card title="指标趋势" sub={rule ? `${rule.name} · 阈值 ${rule.comparator}${nf(rule.threshold)}（${Math.round((rule.window_s ?? 300) / 60)} 分钟窗口，持续 ${rule.for_s ?? 0}s）` : '近 6 小时'}>
-                  <Chart height={180} series={metricSeries(series as unknown as MetricRow[], rule?.metric, a.threshold)} />
+                  <Chart height={180} series={metricSeries(series as unknown as MetricRow[], rule?.metric, a.threshold, rule?.window_s ?? 300)} />
+                </Card>
+              </div>
+            )}
+            {full?.root_cause?.summary && (
+              <div style={{ marginBottom: 10 }}>
+                <Card title="根因判断" sub={full.root_cause.category ? `类别 ${full.root_cause.category}` : ''}>
+                  <div style={{ fontSize: 13, lineHeight: 1.6 }}>{full.root_cause.summary}</div>
+                  {(full.root_cause.drills ?? []).length > 0 && (
+                    <div className="row" style={{ gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+                      {full.root_cause.drills!.map(d => (
+                        <button key={d.label} className="btn btn-ghost" style={{ height: 24, fontSize: 11.5 }}
+                          onClick={() => nav('/traces?query=' + encodeURIComponent(d.query))}>{d.label} · <span className="mono">{d.query}</span></button>
+                      ))}
+                    </div>
+                  )}
+                </Card>
+              </div>
+            )}
+            {(full?.errors ?? []).length > 0 && (
+              <div style={{ marginBottom: 10 }}>
+                <Card title="错误聚类" sub={`${full!.errors!.length} 类`}>
+                  <Table<{ type: string; message: string; count: number; service?: string; trace_id?: string }> dense
+                    rowTone={() => 'bad' as const}
+                    cols={[
+                      { key: 'type', label: '类型', render: r => <span className="mono">{r.type}</span> },
+                      { key: 'message', label: '信息', render: r => <span className="clamp1" style={{ maxWidth: 460 }}>{r.message}</span> },
+                      { key: 'service', label: '服务' },
+                      { key: 'count', label: '次数', right: true, sortable: true, render: r => nf(r.count) },
+                    ]}
+                    rows={full!.errors as never}
+                    onRow={r => r.trace_id && nav('/trace/' + r.trace_id)} />
                 </Card>
               </div>
             )}
@@ -149,7 +190,10 @@ export default function AlertPage() {
             <button className="btn" onClick={() => setSilence(x => ({ ...x, open: false }))}>取消</button>
             <button className="btn btn-primary" onClick={async () => {
               try {
-                await agentApi.createSilence(`rule_id=${a?.rule_id ?? ''}`, silence.minutes, silence.reason || '手动静音');
+                const matchers: Record<string, string> = {};
+                if (a?.rule_id) matchers.rule_id = a.rule_id;
+                else if (a?.severity) matchers.severity = a.severity;
+                await agentApi.createSilence(matchers, silence.reason || '手动静音', silence.minutes);
                 toast(`已静音 ${silence.minutes} 分钟`);
                 setSilence({ open: false, minutes: 60, reason: '' });
                 setA(x => (x ? { ...x, silenced: true } : x));
