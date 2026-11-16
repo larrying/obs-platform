@@ -16,4 +16,7 @@
 
 - 复现：`curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:18700/api/v1/facets?from=6h&query=status:error'` → `000`（服务端连接中断，无响应体）。
 - 影响：链路页无法做“计数随查询变化”的 facet（前端已回退为不带 query 请求）。
-- 待查：`handleFacets`/`Facets()` 在带 query 时的 SQL 生成或 panic。
+- 实测（并行化后）：`from=1h&query=status:error` 10.2s、`query=service:cs-agent` >20s 超时。
+- 已做：`newFacetMatrix` 改为 7 个维度并行（串行 14–20s → 单维度最优 10s），但仍不达前端 25s 预算内可交互。
+- 待做：facets 应按 `query` 的字段做预聚合（或对 7 维只算前 3 维 + 1h 窗口），属后端性能改造，非前端能兜。
+- 前端现状：分面不带 query（诚实标注「按窗口全量」），避免“计数看起来变了但其实没变”。
