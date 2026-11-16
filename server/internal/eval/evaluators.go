@@ -10,6 +10,35 @@ import (
 	"github.com/obsplatform/obs/server/internal/model"
 )
 
+// CatalogEntry describes an evaluator that the worker actually runs. The
+// platform UI lists this catalog (not a wish list), so every row it shows can
+// produce scores.
+type CatalogEntry struct {
+	Name        string  `json:"name"`
+	Kind        string  `json:"kind"`   // rule|llm
+	Target      string  `json:"target"` // span|trace
+	Description string  `json:"description"`
+	Threshold   float64 `json:"threshold"`
+	Enabled     bool    `json:"enabled"`
+}
+
+// DefaultThresholds mirrors what each evaluator treats as "pass".
+var DefaultThresholds = map[string]float64{
+	"truncated": 0.5, "empty_answer": 0.5, "tool_failure": 0.8, "tool_args_invalid": 0.6,
+	"pii_leak": 0.9, "latency": 0.5, "quality": 0.7, "hallucination": 0.8,
+}
+
+var Catalog = []CatalogEntry{
+	{Name: "truncated", Kind: "rule", Target: "trace", Description: "输出是否被 max_tokens 截断", Threshold: 0.5, Enabled: true},
+	{Name: "empty_answer", Kind: "rule", Target: "trace", Description: "最终回答是否为空", Threshold: 0.5, Enabled: true},
+	{Name: "tool_failure", Kind: "rule", Target: "trace", Description: "工具调用失败比例", Threshold: 0.8, Enabled: true},
+	{Name: "tool_args_invalid", Kind: "rule", Target: "trace", Description: "工具入参是否为合法 JSON", Threshold: 0.6, Enabled: true},
+	{Name: "pii_leak", Kind: "rule", Target: "trace", Description: "回答是否泄漏 PII/密钥", Threshold: 0.9, Enabled: true},
+	{Name: "latency", Kind: "rule", Target: "trace", Description: "端到端耗时是否超阈值", Threshold: 0.5, Enabled: true},
+	{Name: "quality", Kind: "llm", Target: "span", Description: "整体回答质量（需接入模型）", Threshold: 0.7, Enabled: false},
+	{Name: "hallucination", Kind: "llm", Target: "span", Description: "与上下文矛盾的内容（需接入模型）", Threshold: 0.8, Enabled: false},
+}
+
 // Result is one evaluation outcome.
 type Result struct {
 	Evaluator string  `json:"evaluator"`

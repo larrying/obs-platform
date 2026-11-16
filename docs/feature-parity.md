@@ -229,3 +229,11 @@ fresh review（不信旧清单，逐文件对旧版）指出 9 缺 + 7 浅 + 2 �
 - **时间窗进 URL**（`?range=`）+ **自动刷新**（1h→20s、6h→1min、24h/7d→5min）+ **数据新鲜度**（停更会亮「数据停更：最新桶 N 分钟前」）
 - **值班模式**：隐藏侧栏与页头，三列网格，适合挂墙
 - 修正口径：`/series` 是 span 级计数，标签从「请求数」改为「Span 数」，不再和链路页的请求数混淆
+
+### dd-r8 LLM Observability（评估 / Prompt / 实验）
+- **评估器目录 = 运行时**：`/evaluations` 与 `/evaluator-configs` 返回 worker 真正会跑的评估器（judge 未接模型时不列），不再出现「列了但永不产出」的名字
+- **阈值参与判定**：每个评估器可改通过线（落 control DB，重启保留），`eval_scores.threshold` 随分落库，KPI 与行颜色同一口径（之前硬编码 0.7 但 UI 用 0.8/0.5）
+- **可启停**：停用 latency 后跑一次，评分记录里就没有它
+- **评分可归因**：`eval_scores` 新增 service/agent/model/prompt_version，质量页评分记录按这四列展示并可筛 Agent；低分行点开抽屉直达链路
+- **Prompt 前后端契约修好**：`/prompts` 是按名称聚合的 `{name, versions[], count, errors, cost_usd, unused}`，UI 现在能列出 v1/v2 正文对比与真实使用量（之前版本列恒空）
+- 修「重跑实验」把 JOIN 名称当 `dataset_id` 提交导致必 failed 的 bug

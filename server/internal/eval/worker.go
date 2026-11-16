@@ -141,6 +141,9 @@ func (w *Worker) run(ctx context.Context, batch int) Summary {
 	}
 
 	for _, ev := range evals {
+		if !Enabled(ev.Name()) {
+			continue
+		}
 		// Pull a wider set and keep traces that actually have an LLM call —
 		// evaluating health-check traces yields no signal.
 		traces, err := w.st.TracesForEval(ctx, ev.Name(), from, batch*4)
@@ -205,15 +208,26 @@ func (w *Worker) run(ctx context.Context, batch int) Summary {
 			if spanID == "" && len(detail.Spans) > 0 {
 				spanID = detail.Spans[0].SpanID
 			}
+			// 归因字段：评分要能按服务/模型/prompt 版本切开，否则只是总分
+			var modelName, promptVer string
+			for _, sp := range detail.Spans {
+				if sp.SpanID == spanID {
+					modelName, promptVer = sp.Model, sp.PromptVersion
+					break
+				}
+			}
+			th := Threshold(res.Evaluator)
 			scores = append(scores, store.EvalScore{
 				RunID: run.ID, TraceID: tr.TraceID, SpanID: spanID,
 				Evaluator: res.Evaluator, Score: res.Score, Label: res.Label,
 				Reasoning: res.Reasoning, Source: res.Source,
-				TsMs: time.Now().UnixMilli(),
+				TsMs:    time.Now().UnixMilli(),
+				Service: tr.Service, Agent: tr.Agent, Model: modelName,
+				PromptVersion: promptVer, Threshold: th,
 			})
 			total++
 			sumScore += res.Score
-			if res.Score >= 0.7 {
+			if res.Score >= th {
 				passed++
 			}
 		}

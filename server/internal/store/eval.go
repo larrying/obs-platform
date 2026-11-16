@@ -27,6 +27,13 @@ type EvalScore struct {
 	Reasoning string  `json:"reasoning"`
 	Source    string  `json:"source"` // rule|llm|human|external
 	TsMs      int64   `json:"ts_ms"`
+	// 归因：一次评分要知道是哪个服务/模型/prompt 版本产出的，否则只能看总分
+	Service       string `json:"service"`
+	Agent         string `json:"agent"`
+	Model         string `json:"model"`
+	PromptVersion string `json:"prompt_version"`
+	// Threshold 是当时的通过线：UI 与 KPI 必须用同一口径
+	Threshold float64 `json:"threshold"`
 }
 
 // EvalEvaluatorStat is the per-evaluator rollup used by the evaluation page.
@@ -40,15 +47,15 @@ type EvalEvaluatorStat struct {
 
 // ErrorGroup is a clustered failure (type + message prefix).
 type ErrorGroup struct {
-	Type      string  `json:"type"`
-	Message   string  `json:"message"`
-	Count     int64   `json:"count"`
-	FirstMs   int64   `json:"first_ms"`
-	LastMs    int64   `json:"last_ms"`
-	TraceID   string  `json:"trace_id"`
-	Service   string  `json:"service"`
-	Tool      string  `json:"tool"`
-	CostUSD   float64 `json:"cost_usd"`
+	Type    string  `json:"type"`
+	Message string  `json:"message"`
+	Count   int64   `json:"count"`
+	FirstMs int64   `json:"first_ms"`
+	LastMs  int64   `json:"last_ms"`
+	TraceID string  `json:"trace_id"`
+	Service string  `json:"service"`
+	Tool    string  `json:"tool"`
+	CostUSD float64 `json:"cost_usd"`
 }
 
 // Edge is one call relationship used by the topology view.

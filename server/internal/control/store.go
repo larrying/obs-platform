@@ -96,6 +96,9 @@ CREATE TABLE IF NOT EXISTS datasets (
   size INTEGER NOT NULL DEFAULT 0, trace_ids TEXT NOT NULL DEFAULT '[]',
   created_ms INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS evaluator_configs (
+  name TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 1, threshold REAL NOT NULL DEFAULT 0.7
+);
 CREATE TABLE IF NOT EXISTS dashboards (
   id TEXT PRIMARY KEY, tenant TEXT NOT NULL DEFAULT 'default',
   name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
@@ -413,4 +416,37 @@ func (s *Store) SaveDashboard(ctx context.Context, d Dashboard) (Dashboard, erro
 func (s *Store) DeleteDashboard(ctx context.Context, id string) error {
 	_, err := s.db.ExecContext(ctx, "DELETE FROM dashboards WHERE id = ?", id)
 	return err
+}
+
+// ---------- evaluator config ----------
+
+// SaveEvaluatorConfig persists enable/threshold so a restart keeps the setup.
+func (s *Store) SaveEvaluatorConfig(ctx context.Context, name string, enabled bool, threshold float64) error {
+	en := 0
+	if enabled {
+		en = 1
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO evaluator_configs (name, enabled, threshold) VALUES (?,?,?)
+		ON CONFLICT(name) DO UPDATE SET enabled=excluded.enabled, threshold=excluded.threshold`, name, en, threshold)
+	return err
+}
+
+// EvaluatorConfigs loads persisted config as name → (enabled, threshold).
+func (s *Store) EvaluatorConfigs(ctx context.Context) (map[string][2]float64, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT name, enabled, threshold FROM evaluator_configs`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string][2]float64{}
+	for rows.Next() {
+		var name string
+		var en int
+		var th float64
+		if err := rows.Scan(&name, &en, &th); err != nil {
+			return nil, err
+		}
+		out[name] = [2]float64{float64(en), th}
+	}
+	return out, rows.Err()
 }

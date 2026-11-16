@@ -8,8 +8,8 @@ interface TopFail { label: string; count: number }
 interface ExpRow { trace_id?: string; service?: string; status?: string; scores?: Record<string, number> }
 interface ExpResult {
   experiment: {
-    id: string; name?: string; dataset?: string; prompt_name?: string; prompt_version?: string;
-    model?: string; status?: string;
+    id: string; name?: string; dataset?: string; dataset_id?: string; prompt_name?: string; prompt_version?: string;
+    model?: string; status?: string; error?: string; rerun_of?: string; mode?: string;
     results?: { evaluators?: { name: string; count: number; passed: number; pass_rate: number; top_fail?: TopFail[] }[]; items?: number; rows?: ExpRow[] };
   };
 }
@@ -72,7 +72,8 @@ export default function ExperimentPage() {
                   if (!d) return;
                   try {
                     const res = await fetch('/api/v1/experiments', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({ name: (d.name || 'exp') + ' · rerun', dataset_id: d.dataset, prompt_name: d.prompt_name, prompt_version: d.prompt_version, model: d.model }) });
+                      // dataset 是 JOIN 出来的“名称”，提交必须用 dataset_id（之前用名字导致必 failed）
+                      body: JSON.stringify({ name: (d.name || 'exp') + ' · 重跑', dataset_id: d.dataset_id, prompt_name: d.prompt_name, prompt_version: d.prompt_version, model: d.model }) });
                     if (!res.ok) throw new Error(await res.text());
                     const j = await res.json();
                     nav('/experiments/' + (j.experiment?.id ?? j.id));

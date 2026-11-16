@@ -42,12 +42,55 @@ func (s *Server) handleEvaluationsPage(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, map[string]any{
 		"series":     series,
-		"evaluators": builtinEvaluators,
+		"evaluators": s.evaluatorCatalog(),
 		"runs":       runs,
 		"stats":      stats,
 		"recent":     recent,
 		"judge":      s.evalInfo(),
 	})
+}
+
+// evaluatorCatalog is what the worker actually runs (judge entries only when a
+// model is configured), so the UI never lists an evaluator that can't produce.
+func (s *Server) evaluatorCatalog() []eval.CatalogEntry {
+	// 只有真的接上模型（judge 模式为 llm）时才列 judge 评估器
+	judgeOn := false
+	if s.eval != nil && s.eval.Enabled() {
+		switch s.eval.Mode() {
+		case "llm", "hybrid":
+			judgeOn = true
+		}
+	}
+	return eval.Snapshot(judgeOn)
+}
+
+func (s *Server) handleEvaluatorConfigs(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPost {
+		var body struct {
+			Name      string  `json:"name"`
+			Enabled   bool    `json:"enabled"`
+			Threshold float64 `json:"threshold"`
+		}
+		if err := decodeJSON(r, &body); err != nil {
+			writeErr(w, 400, err.Error())
+			return
+		}
+		if body.Name == "" {
+			writeErr(w, 400, "name is required")
+			return
+		}
+		if body.Threshold <= 0 || body.Threshold > 1 {
+			writeErr(w, 400, "threshold 必须在 (0,1] 之间")
+			return
+		}
+		eval.SetConfig(body.Name, body.Enabled, body.Threshold)
+		if s.ctl != nil {
+			_ = s.ctl.SaveEvaluatorConfig(r.Context(), body.Name, body.Enabled, body.Threshold)
+		}
+		writeJSON(w, 200, map[string]any{"evaluators": s.evaluatorCatalog()})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"evaluators": s.evaluatorCatalog()})
 }
 
 func (s *Server) evalInfo() map[string]any {
@@ -56,9 +99,9 @@ func (s *Server) evalInfo() map[string]any {
 		return info
 	}
 	return map[string]any{
-		"enabled": s.eval.Enabled(),
-		"mode":    s.eval.Mode(),
-		"model":   s.eval.Model(),
+		"enabled":  s.eval.Enabled(),
+		"mode":     s.eval.Mode(),
+		"model":    s.eval.Model(),
 		"base_url": s.eval.BaseURL(),
 	}
 }

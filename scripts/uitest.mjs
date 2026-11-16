@@ -505,6 +505,16 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
     check('看板含 SLO 与延迟分布小部件', kinds === true);
   } else { check('看板（无看板可测）', true, 'skip'); }
 
+  // 33e) LLM 可观测：评估器目录=运行时、阈值可改、评分可归因
+  await nav(p, '#/quality', 2800);
+  const evalCols = await waitFor(p, `[...document.querySelectorAll('.tbl thead th')].some(t=>t.textContent.includes('通过线'))`, 6000);
+  check('评估器表含「通过线」可编辑', evalCols === true);
+  const evalNames = await p.ev(`[...document.querySelectorAll('.tbl tbody tr td:first-child')].map(t=>t.textContent.trim()).join(',')`);
+  check('评估器目录不再含永不产出的名字', !/correctness|toxicity|prompt_injection/.test(evalNames) && /truncated|latency/.test(evalNames), evalNames);
+  await p.ev(`[...document.querySelectorAll('.tab')].find(t=>t.textContent.includes('评分记录'))?.click()`);
+  const scoreCols = await waitFor(p, `[...document.querySelectorAll('.tbl thead th')].some(t=>t.textContent==='Agent')`, 6000);
+  check('评分记录可按服务/Agent/模型/Prompt 归因', scoreCols === true);
+
   // 34) AI 助手面板（未配置时应给出引导）
   await nav(p, '#/traces', 1200);
   // 面板可能在上一步已经开着，避免点击变成“关闭”

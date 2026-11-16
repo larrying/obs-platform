@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { agentApi, type AEvaluator, type AExperiment, type APrompt, type AScore } from '../data/agentApi';
+import { agentApi, type AEvaluator, type AExperiment, type APrompt, type APromptVersion, type AScore } from '../data/agentApi';
 import { Chart } from '../ui';
-import { Card, Drawer, Empty, Field, Input, Kpi, Modal, PageWrap, Pill, Select, SkeletonRows, Table, TabRow, TitleRow, nf, pct, toast, ts } from '../ui';
+import { Card, Drawer, Empty, Field, Input, Kpi, Modal, PageWrap, Pill, Select, SkeletonRows, Table, TabRow, TitleRow, nf, pct, toast } from '../ui';
 
 const W: [string, string][] = [['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 
@@ -13,6 +13,7 @@ export default function Quality() {
   const [evs, setEvs] = useState<AEvaluator[]>([]);
   const [scores, setScores] = useState<AScore[]>([]);
   const [prompts, setPrompts] = useState<APrompt[]>([]);
+  const [agentFilter, setAgentFilter] = useState('');
   const [exps, setExps] = useState<AExperiment[]>([]);
   const [dlg, setDlg] = useState<'' | 'prompt' | 'dataset' | 'exp'>('');
   const [ef, setEf] = useState({ name: '', dataset: '', prompt: '', version: '', model: '' });
@@ -75,23 +76,44 @@ export default function Quality() {
           </div>
         )}
         {tab === 'evals' && (
-          <Card title="评估器" sub="内置 + 自定义 LLM-as-judge" right={
-            <button className="btn btn-ghost" onClick={async () => {
-              const name = prompt('评估器名称', 'correctness')?.trim();
-              if (!name) return;
-              try { await agentApi.evalRun(name, win); toast('已提交'); setScores((await agentApi.scores(win)).scores ?? []); } catch (e) { toast('失败：' + String(e)); }
-            }}>对当前窗口跑一次</button>
-          }>
-            {loading ? <SkeletonRows n={6} /> : evs.length === 0 ? <Empty main="没有评估器" why="在配置中启用评估器后这里会显示" /> : (
+          <Card title="评估器" sub="这里列的就是 worker 真正会跑的（含阈值）；阈值同时用于 KPI 与行颜色"
+            right={
+              <button className="btn btn-ghost" onClick={async () => {
+                try { await agentApi.evalRun('', win); toast('已提交评估'); setScores((await agentApi.scores(win)).scores ?? []); }
+                catch (e) { toast('失败：' + String(e)); }
+              }}>对当前窗口跑一次</button>
+            }>
+            {loading ? <SkeletonRows n={6} /> : evs.length === 0 ? <Empty main="没有评估器" why="检查 worker 是否启用" /> : (
               <Table<AEvaluator>
                 dense
                 cols={[
-                  { key: 'name', label: '评估器' },
-                  { key: 'kind', label: '类型', render: r => <Pill state="plain">{r.kind}</Pill> },
-                  { key: 'target', label: '对象' },
+                  { key: 'name', label: '评估器', render: r => <span className="mono">{r.name}</span> },
+                  { key: 'kind', label: '类型', render: r => <Pill state="plain">{r.kind === 'llm' ? '模型 judge' : '规则'}</Pill> },
                   { key: 'description', label: '说明' },
-                  { key: 'threshold', label: '阈值', right: true },
-                  { key: 'enabled', label: '状态', render: r => <Pill state={r.enabled ? 'ok' : 'nodata'}>{r.enabled ? '启用' : '停用'}</Pill> },
+                  { key: 'stats', label: '窗口内', render: r => {
+                    const st = stats.find(x => x.evaluator === r.name);
+                    if (!st) return <span className="dim">0 条</span>;
+                    const rate = st.count ? (st.passed / st.count) * 100 : 0;
+                    return <span>{nf(st.count)} 条 · 通过 {rate.toFixed(1)}%</span>;
+                  } },
+                  { key: 'threshold', label: '通过线', right: true, render: r => (
+                    <input className="input" style={{ width: 64, height: 24, textAlign: 'right' }} defaultValue={r.threshold}
+                      onBlur={async e => {
+                        const v = Number(e.target.value);
+                        if (!isFinite(v) || v <= 0 || v > 1) { toast('阈值需在 (0,1]'); return; }
+                        try { const res = await agentApi.setEvaluatorConfig(r.name, r.enabled, v); setEvs(res.evaluators ?? evs); toast('已保存阈值'); }
+                        catch (err) { toast('保存失败：' + String((err as Error).message)); }
+                      }} />
+                  ) },
+                  { key: 'enabled', label: '状态', render: r => (
+                    <button className={'btn btn-ghost'} style={{ height: 24 }}
+                      onClick={async () => {
+                        try { const res = await agentApi.setEvaluatorConfig(r.name, !r.enabled, r.threshold); setEvs(res.evaluators ?? evs); toast(r.enabled ? '已停用' : '已启用'); }
+                        catch (err) { toast('保存失败：' + String((err as Error).message)); }
+                      }}>
+                      <Pill state={r.enabled ? 'ok' : 'nodata'}>{r.enabled ? '启用' : '停用'}</Pill>
+                    </button>
+                  ) },
                 ]}
                 rows={evs}
               />
@@ -99,19 +121,29 @@ export default function Quality() {
           </Card>
         )}
         {tab === 'scores' && (
-          <Card title="评分记录" sub="逐条链路的自动打分">
+          <Card title="评分记录" sub="通过/不通过用该评估器当时的阈值判定（与 KPI 同口径）"
+            right={<div className="row" style={{ gap: 8 }}>
+              <span className="dim" style={{ fontSize: 11.5 }}>Agent</span>
+              <select className="btn" style={{ height: 26 }} value={agentFilter} onChange={e => setAgentFilter(e.target.value)}>
+                <option value="">全部</option>
+                {[...new Set(scores.map(x => x.agent).filter(Boolean))].map(a => <option key={a} value={a}>{a}</option>)}
+              </select>
+            </div>}>
             {loading ? <SkeletonRows n={6} /> : scores.length === 0 ? <Empty main="还没有评分" why="评估 worker 每 60s 跑一次，稍后再看" /> : (
               <Table<AScore>
                 dense
-                rowTone={r => (r.score < 0.5 ? 'bad' : r.score < 0.8 ? 'warn' : 'ok')}
+                rowTone={r => (r.score < (r.threshold ?? 0.7) ? 'bad' : 'ok')}
                 cols={[
                   { key: 'evaluator', label: '评估器' },
-                  { key: 'label', label: '结论', render: r => <Pill state={r.score >= 0.8 ? 'ok' : r.score >= 0.5 ? 'warn' : 'bad'}>{r.label}</Pill> },
-                  { key: 'score', label: '得分', right: true, sortable: true, render: r => r.score.toFixed(2) },
-                  { key: 'trace_id', label: '链路', render: r => <span className="mono">{r.trace_id.slice(0, 16)}</span> },
-                  { key: 'reasoning', label: '理由' },
+                  { key: 'label', label: '结论', render: r => <Pill state={r.score >= (r.threshold ?? 0.7) ? 'ok' : 'bad'}>{r.label}</Pill> },
+                  { key: 'score', label: '得分', right: true, sortable: true, render: r => `${r.score.toFixed(2)} / ${(r.threshold ?? 0.7).toFixed(2)}` },
+                  { key: 'service', label: '服务', render: r => <span className="mono">{r.service || '—'}</span> },
+                  { key: 'agent', label: 'Agent', render: r => r.agent || '—' },
+                  { key: 'model', label: '模型', render: r => r.model || '—' },
+                  { key: 'prompt_version', label: 'Prompt', render: r => r.prompt_version || '—' },
+                  { key: 'trace_id', label: '链路', render: r => <span className="mono">{r.trace_id.slice(0, 14)}</span> },
                 ]}
-                rows={scores}
+                rows={agentFilter ? scores.filter(x => x.agent === agentFilter) : scores}
                 onRow={r => setFail(r)}
               />
             )}
@@ -146,42 +178,60 @@ export default function Quality() {
             )}
           </Card>
         </>)}
-        {tab === 'prompts' && (
-          <Card title="Prompt 版本" sub="版本与 diff 由控制面管理" right={
-            <button className="btn btn-ghost" onClick={() => { setFormErr(''); setDlg('prompt'); }}>+ 新建版本</button>
-          }>
-            {loading ? <SkeletonRows n={4} /> : prompts.length === 0 ? <Empty main="还没有保存的 Prompt" why="可从一个链路详情里把输入模板另存为版本" /> : (
-              <>
-                <div className="row" style={{ gap: 8, marginBottom: 8 }}>
-                  <span className="dim" style={{ fontSize: 12 }}>版本对比</span>
-                  <select className="btn" value={diffA} onChange={e => setDiffA(e.target.value)}>
-                    <option value="">选 A</option>
-                    {prompts.map(p => <option key={(p.name ?? '') + (p.version ?? '')} value={(p.name ?? '') + '@' + (p.version ?? '')}>{p.name} {p.version}</option>)}
-                  </select>
-                  <select className="btn" value={diffB} onChange={e => setDiffB(e.target.value)}>
-                    <option value="">选 B</option>
-                    {prompts.map(p => <option key={'b' + (p.name ?? '') + (p.version ?? '')} value={(p.name ?? '') + '@' + (p.version ?? '')}>{p.name} {p.version}</option>)}
-                  </select>
-                </div>
-                {diffA && diffB && (
-                  <div className="grid2" style={{ marginBottom: 10 }}>
-                    {[diffA, diffB].map((k, i) => {
-                      const [n, v] = k.split('@');
-                      const p = prompts.find(x => x.name === n && x.version === v);
-                      return (
-                        <div key={k} style={{ border: '1px solid var(--line)', borderRadius: 4, padding: 8 }}>
-                          <div className="dim" style={{ fontSize: 11, marginBottom: 4 }}>{i === 0 ? 'A' : 'B'} · {n} {v}</div>
-                          <pre className="mono" style={{ margin: 0, fontSize: 11, whiteSpace: 'pre-wrap' }}>{p?.body || '(这个版本没有保存正文)'}</pre>
-                        </div>
-                      );
-                    })}
+        {tab === 'prompts' && (() => {
+          const allVersions = prompts.flatMap(p => p.versions ?? []);
+          const keyOf = (v: APromptVersion) => `${v.name}@${v.version}`;
+          const pick = (k: string) => allVersions.find(v => keyOf(v) === k);
+          return (
+            <Card title="Prompt 版本" sub="按名称聚合 · 版本正文可对比 · 附带真实使用量（调用/错误/成本）"
+              right={<button className="btn btn-ghost" onClick={() => { setFormErr(''); setDlg('prompt'); }}>+ 新建版本</button>}>
+              {loading ? <SkeletonRows n={4} /> : allVersions.length === 0 ? <Empty main="还没有保存的 Prompt" why="可从一个链路详情里把输入模板另存为版本" /> : (
+                <>
+                  <div className="row" style={{ gap: 8, marginBottom: 8 }}>
+                    <span className="dim" style={{ fontSize: 12 }}>版本对比</span>
+                    <select className="btn" value={diffA} onChange={e => setDiffA(e.target.value)}>
+                      <option value="">选 A</option>
+                      {allVersions.map(v => <option key={'a' + keyOf(v)} value={keyOf(v)}>{v.name} {v.version}</option>)}
+                    </select>
+                    <select className="btn" value={diffB} onChange={e => setDiffB(e.target.value)}>
+                      <option value="">选 B</option>
+                      {allVersions.map(v => <option key={'b' + keyOf(v)} value={keyOf(v)}>{v.name} {v.version}</option>)}
+                    </select>
+                    <span className="spacer" />
+                    <span className="dim" style={{ fontSize: 11 }}>未注册的 prompt 会标注「未注册」</span>
                   </div>
-                )}
-                <Table<APrompt> dense cols={[{ key: 'name', label: '名称' }, { key: 'version', label: '版本' }, { key: 'updated_ms', label: '更新时间', render: r => (r.updated_ms ? ts(r.updated_ms) : '—') }]} rows={prompts} />
-              </>
-            )}
-          </Card>
-        )}
+                  {diffA && diffB && (
+                    <div className="grid2" style={{ marginBottom: 10 }}>
+                      {[diffA, diffB].map((k, i) => {
+                        const v = pick(k);
+                        return (
+                          <div key={k} style={{ border: '1px solid var(--line)', borderRadius: 4, padding: 8 }}>
+                            <div className="dim" style={{ fontSize: 11, marginBottom: 4 }}>
+                              {i === 0 ? 'A' : 'B'} · {k} {v?.model ? `· ${v.model}` : ''}
+                            </div>
+                            <pre className="mono" style={{ margin: 0, fontSize: 11, whiteSpace: 'pre-wrap', maxHeight: 220, overflow: 'auto' }}>
+                              {v?.body || '(这个版本没有保存正文)'}
+                            </pre>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <Table<APrompt> dense
+                    cols={[
+                      { key: 'name', label: '名称', render: r => <span className="mono">{r.name}</span> },
+                      { key: 'versions', label: '版本', render: r => <span className="row" style={{ gap: 4 }}>{(r.versions ?? []).map(v => <Pill key={v.version} state="plain">{v.version}</Pill>)}</span> },
+                      { key: 'count', label: '调用', right: true, sortable: true, render: r => nf(Number(r.count ?? 0)) },
+                      { key: 'errors', label: '错误', right: true, sortable: true, render: r => (r.errors ? <span style={{ color: 'var(--bad)' }}>{nf(r.errors)}</span> : '0') },
+                      { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => `$${Number(r.cost_usd ?? 0).toFixed(2)}` },
+                      { key: 'unused', label: '状态', render: r => (r.unused ? <Pill state="warn">未注册</Pill> : <Pill state="ok">使用中</Pill>) },
+                    ]}
+                    rows={prompts} />
+                </>
+              )}
+            </Card>
+          );
+        })()}
       </div>
 
       {fail && (

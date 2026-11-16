@@ -53,8 +53,9 @@ func (d *DB) SaveEvalScores(ctx context.Context, list []store.EvalScore) error {
 	}
 	defer tx.Rollback()
 	st, err := tx.PrepareContext(ctx, `INSERT INTO eval_scores
-		(run_id, trace_id, span_id, evaluator, score, label, reasoning, source, ts_ms)
-		VALUES (?,?,?,?,?,?,?,?,?)`)
+		(run_id, trace_id, span_id, evaluator, score, label, reasoning, source, ts_ms,
+		 threshold, service, agent, model, prompt_version)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
 	if err != nil {
 		return err
 	}
@@ -63,8 +64,13 @@ func (d *DB) SaveEvalScores(ctx context.Context, list []store.EvalScore) error {
 		if s.TsMs == 0 {
 			s.TsMs = time.Now().UnixMilli()
 		}
+		th := s.Threshold
+		if th <= 0 {
+			th = 0.7
+		}
 		if _, err := st.ExecContext(ctx, s.RunID, s.TraceID, s.SpanID, s.Evaluator,
-			s.Score, s.Label, s.Reasoning, s.Source, s.TsMs); err != nil {
+			s.Score, s.Label, s.Reasoning, s.Source, s.TsMs,
+			th, s.Service, s.Agent, s.Model, s.PromptVersion); err != nil {
 			return err
 		}
 	}
@@ -92,7 +98,7 @@ func (d *DB) ScoresForTrace(ctx context.Context, traceID string) ([]store.EvalSc
 
 func (d *DB) EvalStats(ctx context.Context, fromMs int64) ([]store.EvalEvaluatorStat, error) {
 	rows, err := d.r.QueryContext(ctx, `SELECT evaluator, COUNT(*),
-		SUM(CASE WHEN score >= 0.7 THEN 1 ELSE 0 END), AVG(score), MAX(ts_ms)
+		SUM(CASE WHEN score >= threshold THEN 1 ELSE 0 END), AVG(score), MAX(ts_ms)
 		FROM eval_scores WHERE ts_ms >= ? GROUP BY evaluator ORDER BY COUNT(*) DESC`, fromMs)
 	if err != nil {
 		return nil, err

@@ -109,6 +109,14 @@ func New(cfg *config.Config, st store.Store, pipe *ingest.Pipeline, costs *cost.
 	}
 	if ctl, err := control.Open(ctlPath + ".control"); err == nil {
 		s.ctl = ctl
+		// 载入持久化的评估器开关与阈值：重启后 UI 与 worker 的判定保持一致
+		if confs, err := ctl.EvaluatorConfigs(context.Background()); err == nil && len(confs) > 0 {
+			entries := make([]eval.CatalogEntry, 0, len(confs))
+			for name, v := range confs {
+				entries = append(entries, eval.CatalogEntry{Name: name, Enabled: v[0] == 1, Threshold: v[1]})
+			}
+			eval.Apply(entries)
+		}
 	} else {
 		log.Printf("control plane unavailable: %v", err)
 	}
@@ -479,6 +487,8 @@ func (s *Server) routes() {
 	// evaluation / prompt / experiment (read-only in this milestone)
 	s.mux.HandleFunc("GET /api/v1/evaluators", s.handleEvaluators)
 	s.mux.HandleFunc("GET /api/v1/evaluations", s.handleEvaluationsPage)
+	s.mux.HandleFunc("GET /api/v1/evaluator-configs", s.handleEvaluatorConfigs)
+	s.mux.HandleFunc("POST /api/v1/evaluator-configs", s.handleEvaluatorConfigs)
 	s.mux.HandleFunc("POST /api/v1/evaluations/run", s.handleEvalRun)
 	s.mux.HandleFunc("GET /api/v1/traces/{id}/evaluations", s.handleTraceEvals)
 	// Route lost during the source recovery: the handler existed but was never
