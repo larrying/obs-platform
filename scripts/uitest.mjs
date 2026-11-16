@@ -110,6 +110,9 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
 
   // 11) 告警详情页（从列表点进来）
   await nav(p, '#/alerts', 1500);
+  await p.ev(`fetch('/api/v1/alerts/eval',{method:'POST'}).then(()=>'ok')`);
+  await sleep(1200);
+  await waitFor(p, `document.querySelectorAll('.tbl tbody tr').length > 0`, 6000);
   const clicked = await p.ev(`(()=>{const tr=document.querySelector('.tbl tbody tr');if(!tr)return 'no-row';tr.click();return 'ok'})()`);
   const detail = clicked === 'ok' && await waitFor(p, `document.body.innerText.includes('触发说明')`, 6000);
   check('告警列表 → 详情页（首屏不阻塞）', detail === true, `click=${clicked}`);
@@ -143,12 +146,18 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   await waitFor(p, `!!document.querySelector('.tbl tbody tr')`);
   const clickTh = (label) => p.ev(`(()=>{const th=[...document.querySelectorAll('.tbl thead th')].find(x=>x.textContent.includes(${JSON.stringify(label)}));if(!th)return 'none';th.click();return 'ok'})()`);
   await clickTh('耗时'); await sleep(900); await clickTh('耗时'); await sleep(1200);
-  const durations = await p.ev(`[...document.querySelectorAll('.tbl tbody tr')].slice(0,3).map(tr=>tr.children[4]?.textContent||'')`);
+  await waitFor(p, `document.querySelectorAll('.tbl tbody tr').length > 2`, 8000);
+  const durations = await p.ev(`(()=>{
+    const ths=[...document.querySelectorAll('.tbl thead th')];
+    const idx=ths.findIndex(th=>th.textContent.includes('耗时'));
+    return [...document.querySelectorAll('.tbl tbody tr')].slice(0,3).map(tr=>tr.children[idx+1]?.textContent||'');
+  })()`);
   const toNum = (t) => t.includes('ms') ? parseFloat(t) : parseFloat(t) * 1000;
   const nums = (durations || []).map(toNum).filter(n => !isNaN(n));
   check('链路页 点表头两次 → 耗时升序', nums.length >= 2 && nums[0] <= nums[1], `durations=${JSON.stringify(durations)}`);
 
   // 16) 分页：下一页 → 第 2 页；改筛选 → 回到第 1 页
+  await waitFor(p, `document.body.innerText.includes('第 1 /')`, 8000);
   await p.ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('下一页'));b&&b.click();return 'ok'})()`);
   const page2 = await waitFor(p, `document.body.innerText.includes('第 2 /')`, 4000);
   await p.ev(`(()=>{const i=document.querySelector('.qbox input');const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;set.call(i,'status:error');i.dispatchEvent(new Event('input',{bubbles:true}));return 'ok'})()`);
