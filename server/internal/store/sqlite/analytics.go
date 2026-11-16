@@ -28,7 +28,12 @@ func (d *DB) Analytics(ctx context.Context, f store.Filter, dims []string, metri
 		}
 		cols = append(cols, c)
 	}
-	w, args := rollupWhere(f)
+	w, args, ok := rollupWhereFull(f, rollupColumns)
+	if !ok {
+		// 表达式无法翻译成 rollup 维度（例如按 duration 过滤）：退化成基础维度过滤，
+		// 并在结果里让上层知道口径不完整，而不是悄悄算错。
+		return nil, fmt.Errorf("group_by 不支持该过滤条件（%s），请改用维度过滤", f.Expr)
+	}
 	sel := make([]string, len(cols))
 	for i, c := range cols {
 		sel[i] = fmt.Sprintf("COALESCE(NULLIF(%s,''),'(unknown)')", c)

@@ -7,6 +7,7 @@ import type { FacetGroup } from '../ui';
 
 const W: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 const SAVED_KEY = 'obs:savedViews';
+const FACET_FIELDS = new Set(['service', 'kind', 'model', 'agent', 'status', 'tool', 'prompt', 'provider', 'env', 'tenant']);
 interface HotItem { key: string; self_ms: number; count: number }
 const ALL_COLS = [
   { key: 'trace_id', label: '链路 ID' }, { key: 'service', label: '服务' }, { key: 'agent', label: 'Agent' },
@@ -14,7 +15,7 @@ const ALL_COLS = [
   { key: 'error_count', label: '错误' }, { key: 'cost_usd', label: '成本' }, { key: 'start_ms', label: '开始' },
 ];
 
-interface SavedView { name: string; query: string; win: string }
+interface SavedView { name: string; query: string; win: string; star?: boolean }
 
 export default function Traces() {
   const nav = useNavigate();
@@ -32,6 +33,11 @@ export default function Traces() {
   const [total, setTotal] = useState(0);
   const [pts, setPts] = useState<SeriesPoint[]>([]);
   const [facets, setFacets] = useState<FacetGroup[]>([]);
+  // 分组视图（Datadog Trace Groups）：按一个维度聚合，看 requests/errors/p95
+  const [groupBy, setGroupBy] = useState<string>('');
+  const [groups, setGroups] = useState<{ key: string; count: number; errors: number; p95: number; cost_usd: number; share: number }[]>([]);
+  // 分面的分母是 span 数，表格是链路数；两者都要显示，避免“共 N”被误读
+  const spanTotal = useMemo(() => facets.reduce((a, g) => a + g.items.reduce((x, i) => x + i.count, 0), 0) / Math.max(1, facets.length), [facets]);
   const [loading, setLoading] = useState(true);
   const [qErr, setQErr] = useState('');
   const [active, setActive] = useState<string[]>([]);
@@ -81,6 +87,15 @@ export default function Traces() {
     try { return JSON.parse(localStorage.getItem(SAVED_KEY) ?? '[]'); } catch { return []; }
   });
 
+  // 默认视图：进页面先套用（URL 里已有 query 时以 URL 为准）
+  useEffect(() => {
+    const star = saved.find(v => v.star);
+    if (!star) return;
+    const hasUrl = new URLSearchParams(location.hash.split('?')[1] ?? '').get('query');
+    if (hasUrl) return;
+    setQ(star.query); setWin(star.win);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   // URL 是唯一真源：刷新/分享都能还原
   useEffect(() => {
     const next = new URLSearchParams();
@@ -89,30 +104,58 @@ export default function Traces() {
     setSp(next, { replace: true });
   }, [win, q, setSp]);
 
+  // 三段数据各自成败：查询出错只影响表格，曲线/分面坏了不连坐（Datadog 也是各自降级）
   useEffect(() => {
     let alive = true;
     setLoading(true);
-    Promise.all([
-      agentApi.tracesQuery(win, q, pageSize, page * pageSize, range, sort),
-      agentApi.series(win, { ...(q ? { query: q } : {}) }),
-      agentApi.facets(win, q),
-    ]).then(([t, s, f]) => {
-      setQErr('');
-      if (!alive) return;
-      setRows(t.traces ?? []); setTotal(t.total ?? 0); setPts(s.series ?? []);
-      (t.traces ?? []).forEach(x => picked.current.set(x.trace_id, x));
-      setFacets((f.facets ?? []).map(g => ({
-        title: g.field,
-        items: g.items.slice(0, 10).map(i => ({
-          label: i.value, count: i.count, rate: i.rate, outlier: i.outlier,
-          on: active.includes(`${g.field}:${i.value}`),
-          excluded: active.includes(`-${g.field}:${i.value}`),
-        })),
-      })));
-    }).catch((e) => { if (alive) setQErr(String((e as Error).message ?? e).replace(/^400\s*/, '')); })
+    agentApi.tracesQuery(win, q, pageSize, page * pageSize, range, sort)
+      .then(t => {
+        if (!alive) return;
+        setQErr('');
+        setRows(t.traces ?? []); setTotal(t.total ?? 0);
+        (t.traces ?? []).forEach(x => picked.current.set(x.trace_id, x));
+      })
+      .catch(e => { if (alive) setQErr(String((e as Error).message ?? e).replace(/^400\s*/, '')); })
       .finally(() => alive && setLoading(false));
+    agentApi.series(win, { ...(q ? { query: q } : {}) })
+      .then(sv => { if (alive) setPts(sv.series ?? []); })
+      .catch(() => { if (alive) setPts([]); });
+    agentApi.facets(win, q)
+      .then(f => {
+        if (!alive) return;
+        setFacets((f.facets ?? []).map(g => ({
+          title: g.field,
+          items: g.items.slice(0, 60).map(i => ({
+            label: i.value, count: i.count, rate: i.rate, outlier: i.outlier,
+            on: selFromQ.on.has(`${g.field}:${i.value}`),
+            excluded: selFromQ.off.has(`${g.field}:${i.value}`),
+          })),
+        })));
+      })
+      .catch(() => { if (alive) setFacets([]); });
     return () => { alive = false; };
   }, [win, q, range, tick, page, pageSize, sort]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 勾选态从查询串反解（刷新/分享链接后侧栏仍然是对的）
+  const selFromQ = useMemo(() => {
+    const on = new Set<string>(), off = new Set<string>();
+    for (const m of q.matchAll(/(-?)([a-z_]+):([^\s()]+)/g)) {
+      const [, neg, field, value] = m;
+      if (!FACET_FIELDS.has(field)) continue;
+      (neg ? off : on).add(`${field}:${value}`);
+    }
+    return { on, off };
+  }, [q]);
+
+  // 分组视图数据：只在选中维度时拉，和表格共用同一个查询/窗口
+  useEffect(() => {
+    if (!groupBy) { setGroups([]); return; }
+    let alive = true;
+    agentApi.analytics(win, groupBy, q)
+      .then(r => { if (alive) setGroups((r.rows ?? []) as never); })
+      .catch(() => { if (alive) setGroups([]); });
+    return () => { alive = false; };
+  }, [groupBy, win, q, tick]);
 
   // LIVE：每 3s 重新拉取（保持查询/窗口不变）
   useEffect(() => {
@@ -170,12 +213,9 @@ export default function Traces() {
     <PageWrap>
       <TitleRow title="链路" actions={<>
         <ColumnChooser all={ALL_COLS} hidden={hidden} onToggle={toggleCol} storageKey="obs:traceCols" />
-        <button className="btn" onClick={() => {
-          const name = prompt('视图名称', `${q || '全部链路'} · ${win}`)?.trim();
-          if (!name) return;
-          const next = [...saved.filter(v => v.name !== name), { name, query: q, win }];
-          setSaved(next); localStorage.setItem(SAVED_KEY, JSON.stringify(next));
-        }}>保存视图</button>
+        <SavedViews views={saved} current={{ query: q, win }}
+          onApply={v => { setQ(v.query); setWin(v.win); }}
+          onChange={next => { setSaved(next); localStorage.setItem(SAVED_KEY, JSON.stringify(next)); }} />
         <button className={'btn' + (live ? ' btn-primary' : '')} onClick={() => setLive(v => !v)} title="每 3 秒自动刷新">{live ? '● LIVE' : '○ LIVE'}</button>
         <a className="btn" href={`/api/v1/export/traces.csv?from=${win}${q ? '&query=' + encodeURIComponent(q) : ''}`} download>导出 CSV</a>
         <span className="dim" style={{ fontSize: 12, marginLeft: 8 }}>{nf(total)} 条链路</span>
@@ -184,13 +224,11 @@ export default function Traces() {
       <div className="queryrow">
         <div className="qbox">
           <span className="dim" style={{ fontSize: 12 }}>查询</span>
-          <QueryInput value={q} onChange={setQ} facets={facets}
-            onSubmit={() => {
-              setTick(v => v + 1);
-              const hist = JSON.parse(localStorage.getItem('obs:queryHistory') ?? '[]') as string[];
-              localStorage.setItem('obs:queryHistory', JSON.stringify([q, ...hist.filter(x => x !== q)].slice(0, 10)));
-              toast('已执行查询');
-            }} />
+          <QueryInput value={q} facets={facets} onCommit={(next) => {
+            setQ(next); setPage(0);
+            const hist = JSON.parse(localStorage.getItem('obs:queryHistory') ?? '[]') as string[];
+            localStorage.setItem('obs:queryHistory', JSON.stringify([next, ...hist.filter(x => x !== next)].slice(0, 10)));
+          }} />
           {!q && (
             <button className="btn btn-ghost" style={{ height: 24, fontSize: 11, color: 'var(--primary)' }}
               onClick={() => setQ('status:error')}>示例：只看错误</button>
@@ -317,16 +355,6 @@ export default function Traces() {
         </div>
       )}
 
-      {saved.length > 0 && (
-        <div className="viewsbar">
-          <span className="dim" style={{ fontSize: 11 }}>视图</span>
-          {saved.map(v => (
-            <button key={v.name} className="btn btn-ghost" style={{ height: 26 }} onClick={() => { setQ(v.query); setWin(v.win); }}>{v.name}</button>
-          ))}
-          <span className="spacer" />
-          <button className="btn btn-ghost" style={{ height: 26 }} onClick={() => { setSaved([]); localStorage.removeItem(SAVED_KEY); }}>清空视图</button>
-        </div>
-      )}
 
       <div style={{ padding: '4px 12px 0', borderBottom: '1px solid var(--line)', width: '100%', boxSizing: 'border-box' }}>
         {range && (
@@ -392,9 +420,49 @@ export default function Traces() {
         </div>
       )}
       <div className="split" style={{ flex: 1, minHeight: 0 }}>
-        <Facets groups={facets} total={total} unit="按 Span 计数" note="计数已随查询收敛（本维度自身过滤不计）" onToggle={toggle}
+        <Facets groups={facets} total={spanTotal} unit="个 span" note={`表格 ${nf(total)} 条链路 · 分面按 span 计数`} onToggle={toggle}
           onExclude={(g, v) => { setActive(a => a.filter(t => t !== `${g}:${v}`)); setQ(qs => `${qs} -${g}:${v}`.trim()); }} />
         <div className="maincol">
+          <div className="groupbar">
+            <span className="dim" style={{ fontSize: 11.5 }}>分组</span>
+            <div className="seg">
+              {([['', '不分组'], ['service', 'service'], ['model', 'model'], ['agent', 'agent'], ['kind', 'kind'], ['status', 'status']] as const).map(([k, l]) => (
+                <button key={k} className={groupBy === k ? 'on' : ''} onClick={() => setGroupBy(k)}>{l}</button>
+              ))}
+            </div>
+            {groupBy && <span className="dim" style={{ fontSize: 11 }}>点一行把该值加进查询</span>}
+            <span className="spacer" />
+            {groupBy && <span className="dim" style={{ fontSize: 11 }}>{groups.length} 组</span>}
+          </div>
+          {groupBy && (
+            <div className="grouptbl">
+              {groups.length === 0 ? <div className="pad dim" style={{ fontSize: 12 }}>没有分组数据（可能该维度为空或查询太窄）</div> : (
+                <table className="tbl dense">
+                  <thead><tr><th>{groupBy}</th><th className="num">REQUESTS</th><th className="num">ERRORS</th><th className="num">ERR %</th><th className="num">P95</th><th className="num">COST</th><th className="num">占比</th></tr></thead>
+                  <tbody>
+                    {groups.slice(0, 30).map(g => {
+                      const errPct = g.count ? (g.errors / g.count) * 100 : 0;
+                      // 含空格/括号/引号的值直接拼进查询会变成非法语法，这种行不给点
+                      const clickable = /^[\w.\-]+$/.test(g.key);
+                      return (
+                        <tr key={g.key} className={(errPct > 5 ? 'bad' : '') + (clickable ? '' : ' noclick')}
+                          title={clickable ? `加入查询 ${groupBy}:${g.key}` : '该取值不是合法 token（空值/含特殊字符），不能直接加进查询'}
+                          onClick={() => clickable && setQ(`${q} ${groupBy}:${g.key}`.trim())}>
+                          <td className="mono">{g.key}</td>
+                          <td className="num">{nf(g.count)}</td>
+                          <td className="num" style={{ color: g.errors ? 'var(--bad)' : undefined }}>{nf(g.errors)}</td>
+                          <td className="num">{errPct.toFixed(1)}%</td>
+                          <td className="num">{ms(g.p95)}</td>
+                          <td className="num">{g.cost_usd ? `$${g.cost_usd.toFixed(2)}` : '—'}</td>
+                          <td className="num">{g.share.toFixed(1)}%</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          )}
           {loading && <div className="pad"><SkeletonRows n={8} /></div>}
           {!loading && rows.length === 0 && <Empty main="没有匹配的链路" why="清空查询条件或换一个时间范围" action={<button className="btn" onClick={() => { setQ(''); setActive([]); }}>清空筛选</button>} />}
           {!loading && rows.length > 0 && (
@@ -477,19 +545,21 @@ const FIELDS: [string, string][] = [
   ['prompt', 'Prompt 名'], ['name', 'span 名（文本匹配）'],
 ];
 
-function QueryInput({ value, onChange, onSubmit, facets }: {
-  value: string; onChange: (v: string) => void; onSubmit: () => void;
+function QueryInput({ value, onCommit, facets }: {
+  value: string; onCommit: (v: string) => void;
   facets: { title: string; items: { label: string; count: number }[] }[];
 }) {
   const [open, setOpen] = useState(false);
   const [idx, setIdx] = useState(0);
+  // draft：输入过程中不改查询（否则打 duration:> 这种半句会立刻报语法错）
+  const [draft, setDraft] = useState(value);
   const boxRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { setDraft(value); }, [value]);
 
-  // 只对“正在输入的最后一个 token”补全
-  // 末尾空格不算新 token：刚补完 `service:` 时要继续列出可选值，而不是退回字段列表
-  const toks = value.trim().split(/\s+/).filter(Boolean);
+  const toks = draft.trim().split(/\s+/).filter(Boolean);
   const token = toks.length ? toks[toks.length - 1] : '';
   const colon = token.indexOf(':');
+
   type Sugg = { label: string; kind: '最近' | '字段' | '取值'; hint: string };
   const sugg = useMemo<Sugg[]>(() => {
     const hist = (JSON.parse(localStorage.getItem('obs:queryHistory') ?? '[]') as string[]).slice(0, 5)
@@ -514,33 +584,30 @@ function QueryInput({ value, onChange, onSubmit, facets }: {
   useEffect(() => { setIdx(0); }, [token]);
 
   const apply = (label: string) => {
-    const parts = value.trim().split(/\s+/).filter(Boolean);
+    const parts = draft.trim().split(/\s+/).filter(Boolean);
     parts[parts.length - 1] = label;
-    onChange(parts.join(' '));
     // 补完字段后：补一个空格，并保持下拉打开，紧接着列出该字段的可选值
     if (label.endsWith(':')) {
-      onChange(parts.join(' ') + ' ');
+      setDraft(parts.join(' ') + ' ');
       setIdx(0);
       setOpen(true);
       return;
     }
+    setDraft(parts.join(' '));
     setOpen(false);
   };
 
   return (
     <div className="q-input" ref={boxRef}>
-      <input className="input" value={value} placeholder="输入查询，如 service:cs-agent status:error（Ctrl+Enter 运行，Tab 补全）"
+      <input className="input" value={draft} placeholder="输入查询，如 service:cs-agent status:error（Enter 运行，Tab 补全）"
         onFocus={() => setOpen(true)}
         onBlur={() => setTimeout(() => setOpen(false), 120)}
-        onChange={e => { onChange(e.target.value); setOpen(true); }}
+        onChange={e => { setDraft(e.target.value); setOpen(true); }}
         onKeyDown={e => {
-          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); onSubmit(); setOpen(false); return; }
+          if (e.key === 'Enter') { e.preventDefault(); onCommit(draft.trim()); setOpen(false); return; }
           if (e.key === 'Tab' && open && sugg[idx]) { e.preventDefault(); apply(sugg[idx].label); return; }
           if (e.key === 'ArrowDown' && open) { e.preventDefault(); setIdx(i => Math.min(sugg.length - 1, i + 1)); return; }
           if (e.key === 'ArrowUp' && open) { e.preventDefault(); setIdx(i => Math.max(0, i - 1)); return; }
-          if (e.key === 'Enter' && open && sugg[idx] && e.target instanceof HTMLInputElement) {
-            e.preventDefault(); apply(sugg[idx].label);
-          }
           if (e.key === 'Escape') setOpen(false);
         }} />
       {open && sugg.length > 0 && (
@@ -554,6 +621,83 @@ function QueryInput({ value, onChange, onSubmit, facets }: {
               <span className="q-sugg-hint">{x.hint}</span>
             </div>
           ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// SavedViews：Datadog 的保存视图下拉——搜索、应用、设为默认、更新、删除。
+// 原来只有「保存视图」+ prompt 输入，既不能改名也不能删。
+function SavedViews({ views, current, onApply, onChange }: {
+  views: SavedView[]; current: { query: string; win: string };
+  onApply: (v: SavedView) => void; onChange: (next: SavedView[]) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [filter, setFilter] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [name, setName] = useState('');
+  const boxRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onDoc = (e: MouseEvent) => { if (!boxRef.current?.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener('mousedown', onDoc);
+    return () => document.removeEventListener('mousedown', onDoc);
+  }, []);
+
+  const upsert = (v: SavedView) => {
+    const next = [...views.filter(x => x.name !== v.name), v];
+    onChange(next);
+  };
+  const shown = views.filter(v => !filter || v.name.toLowerCase().includes(filter.toLowerCase()));
+
+  return (
+    <div className="sv" ref={boxRef}>
+      <button className={'btn' + (views.length ? '' : ' btn-ghost')} onClick={() => { setOpen(o => !o); setName(''); setSaving(false); }}>
+        视图{views.length ? ` ${views.length}` : ''} ▾
+      </button>
+      {open && (
+        <div className="sv-panel">
+          <div className="sv-head">
+            <input className="input" placeholder="搜索视图…" value={filter} onChange={e => setFilter(e.target.value)} />
+          </div>
+          <div className="sv-list">
+            {shown.length === 0 && <div className="sv-empty">还没有保存的视图<div className="dim">把常用查询（服务 + 状态 + 窗口）存下来，下次一键还原</div></div>}
+            {shown.map(v => (
+              <div key={v.name} className="sv-row" onClick={() => { onApply(v); setOpen(false); }}>
+                <button className={'sv-star' + (v.star ? ' on' : '')} title={v.star ? '默认视图（进页面自动应用）' : '设为默认视图'}
+                  onClick={e => { e.stopPropagation(); onChange(views.map(x => ({ ...x, star: x.name === v.name ? !v.star : x.name !== v.name && false }))); }}>
+                  {v.star ? '★' : '☆'}
+                </button>
+                <div className="sv-main">
+                  <div className="sv-name">{v.name}</div>
+                  <div className="sv-q mono">{v.query || '（无条件）'} · {v.win}</div>
+                </div>
+                <button className="sv-del" title="删除视图"
+                  onClick={e => { e.stopPropagation(); onChange(views.filter(x => x.name !== v.name)); }}>✕</button>
+              </div>
+            ))}
+          </div>
+          <div className="sv-foot">
+            {!saving ? (
+              <>
+                <button className="btn btn-ghost" style={{ flex: 1 }} onClick={() => { setSaving(true); setName(current.query ? `${current.query} · ${current.win}` : `全部 · ${current.win}`); }}>保存当前</button>
+                {views.find(v => v.query === current.query && v.win === current.win) && (
+                  <button className="btn btn-ghost" onClick={() => setOpen(false)}>已是视图</button>
+                )}
+              </>
+            ) : (
+              <>
+                <input className="input" autoFocus value={name} onChange={e => setName(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' && name.trim()) { upsert({ name: name.trim(), query: current.query, win: current.win }); setSaving(false); setOpen(false); }
+                    if (e.key === 'Escape') setSaving(false);
+                  }} placeholder="视图名称" />
+                <button className="btn btn-primary" disabled={!name.trim()}
+                  onClick={() => { upsert({ name: name.trim(), query: current.query, win: current.win }); setSaving(false); setOpen(false); }}>保存</button>
+              </>
+            )}
+          </div>
         </div>
       )}
     </div>

@@ -116,7 +116,7 @@ export function Facets({ groups, onToggle, onExclude, total, unit = '条', note 
         <input placeholder="搜索分面值…" value={f} onChange={e => setF(e.target.value)} />
         <div className="facet-meta">
           <span className="dim">显示 {shown} / {all} · <span style={{ color: 'var(--t2)' }}>{unit}</span>{note ? ` · ${note}` : ''}</span>
-          <button className="btn btn-ghost" style={{ height: 22, padding: '0 6px' }} disabled title="按字段扩展分面">+ 添加</button>
+          <button className="btn btn-ghost" style={{ height: 22, padding: '0 6px' }} title="分面维度由后端 rollup 决定，当前固定 8 个（service/kind/model/agent/status/tool/prompt/provider）">?</button>
         </div>
       </div>
       {groups.map(g => {

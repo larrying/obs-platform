@@ -56,8 +56,8 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   const summary = row && await waitFor(p, text('链路摘要'));
   check('链路页 行展开出现摘要卡', !!summary, `row=${row}`);
 
-  // 3) 保存视图入口
-  check('链路页 存在「保存视图」', await p.ev(`[...document.querySelectorAll('button')].some(b=>b.textContent.includes('保存视图'))`) === true);
+  // 3) 保存视图入口（Datadog 式下拉：搜索/默认/更新/删除）
+  check('链路页 存在「保存视图」入口', await p.ev(`[...document.querySelectorAll('button')].some(b=>b.textContent.includes('视图'))`) === true);
 
   // 4) 告警：规则 tab
   await nav(p, '#/alerts');
@@ -161,12 +161,45 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   const nums = (durations || []).map(toNum).filter(n => !isNaN(n));
   check('链路页 点表头两次 → 耗时升序', nums.length >= 2 && nums[0] <= nums[1], `durations=${JSON.stringify(durations)}`);
 
+  // 15b) Datadog Trace Groups：分组视图 + 点组加查询
+  await nav(p, '#/traces?win=6h', 2500);
+  // 前面用例可能改过查询，先清空并提交，保证分组表基于全量数据
+  await p.ev(`(()=>{const i=document.querySelector('.q-input input');const st=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+    st.call(i,''); i.dispatchEvent(new Event('input',{bubbles:true}));
+    i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})); return 1})()`);
+  await new Promise(r => setTimeout(r, 1200));
+  await p.ev(`(()=>{const b=[...document.querySelectorAll('.seg button')].find(x=>x.textContent==='model');b&&b.click();return 1})()`);
+  const grouped = await waitFor(p, `document.querySelectorAll('.grouptbl tbody tr').length > 1`, 6000);
+  check('链路页 分组视图（Group by）可用', grouped === true);
+  const groupCols = await p.ev(`[...document.querySelectorAll('.grouptbl thead th')].map(t=>t.textContent).join(',')`);
+  check('分组表含 REQUESTS/ERRORS/P95', /REQUESTS/.test(groupCols) && /ERRORS/.test(groupCols) && /P95/.test(groupCols));
+  await p.ev(`(()=>{document.querySelectorAll('.grouptbl tbody tr:not(.noclick)')[0]?.click();return 1})()`);
+  const groupDrill = await waitFor(p, `/model:[A-Za-z0-9_.-]+/.test(document.querySelector('.q-input input').value)`, 6000);
+  check('点分组行把取值加进查询', groupDrill === true);
+  await p.ev(`(()=>{const b=[...document.querySelectorAll('.seg button')].find(x=>x.textContent==='不分组');b&&b.click();return 1})()`);
+
+  // 15c) 提交式查询：输入半句不发请求、不报错
+  await p.ev(`(()=>{const i=document.querySelector('.q-input input');const st=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+    st.call(i,'duration:'); i.dispatchEvent(new Event('input',{bubbles:true})); return 1})()`);
+  const noErr = await waitFor(p, `!document.body.innerText.includes('非法数值') && !document.body.innerText.includes('查询语法') && !document.body.innerText.includes('非法字符')`, 3000);
+  check('输入半句查询不会立即报错', noErr === true);
+  await p.ev(`(()=>{const i=document.querySelector('.q-input input');const st=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+    st.call(i,''); i.dispatchEvent(new Event('input',{bubbles:true}));
+    i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})); return 1})()`);
+  await new Promise(r => setTimeout(r, 800));
+
   // 16) 分页：下一页 → 第 2 页；改筛选 → 回到第 1 页
-  await waitFor(p, `document.body.innerText.includes('第 1 /')`, 8000);
+  // 分页断言前先保证有足够数据（清查询 + 24h 窗口），否则只有一页
+  await p.ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='清空');b&&b.click();
+    const w=[...document.querySelectorAll('.seg button')].find(x=>x.textContent.includes('24 小时'));w&&w.click();return 'ok'})()`);
+  await waitFor(p, `!!document.querySelector('.qbox input') && document.querySelector('.qbox input').value === ''`, 5000);
+  await waitFor(p, `/第 1 \/ [2-9]/.test(document.body.innerText)`, 9000);
   await p.ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('下一页'));b&&b.click();return 'ok'})()`);
   const page2 = await waitFor(p, `document.body.innerText.includes('第 2 /')`, 4000);
-  await p.ev(`(()=>{const i=document.querySelector('.qbox input');const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;set.call(i,'status:error');i.dispatchEvent(new Event('input',{bubbles:true}));return 'ok'})()`);
-  const back1 = await waitFor(p, `document.body.innerText.includes('第 1 /')`, 5000);
+  await p.ev(`(()=>{const i=document.querySelector('.qbox input');const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+    set.call(i,'status:error'); i.dispatchEvent(new Event('input',{bubbles:true}));
+    i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})); return 'ok'})()`);
+  const back1 = await waitFor(p, `document.body.innerText.includes('第 1 /')`, 6000);
   check('链路页 分页/筛选重置', page2 === true && back1 === true, `page2=${page2} back1=${back1}`);
 
   // 17) 链路详情：?span= 深链 + 只看关键路径
@@ -203,10 +236,12 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
 
   // 19) facet 合并：手输条件保留，清空后不复活
   await nav(p, '#/traces', 1500);
-  await p.ev(`(()=>{const i=document.querySelector('.qbox input');const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;set.call(i,'service:cs-agent');i.dispatchEvent(new Event('input',{bubbles:true}));return 'ok'})()`);
-  await sleep(900);
+  await p.ev(`(()=>{const i=document.querySelector('.qbox input');const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+    set.call(i,'service:cs-agent'); i.dispatchEvent(new Event('input',{bubbles:true}));
+    i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})); return 'ok'})()`);
+  await sleep(1200);
   await p.ev(`(()=>{const el=[...document.querySelectorAll('.facet-row')].find(n=>n.textContent.includes('error'));el&&el.click();return 'ok'})()`);
-  await sleep(900);
+  await sleep(1000);
   const mergedQ = await p.ev(`document.querySelector('.qbox input').value`);
   check('链路页 facet 合并保留手输条件', mergedQ.includes('service:cs-agent') && mergedQ.includes('status:error'), `q="${mergedQ}"`);
 

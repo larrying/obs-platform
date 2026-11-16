@@ -468,3 +468,29 @@ textarea.input { height: auto; padding: 8px 10px; min-height: 84px; resize: vert
 /* Copilot：上下文条 / 离线提示 */
 .cp-ctx { padding: 6px 12px; font-size: 11.5px; color: var(--t2); background: var(--bg2); border-bottom: 1px solid var(--line); }
 .cp-hint { padding: 6px 12px; font-size: 11px; color: var(--t3); border-top: 1px solid var(--line); line-height: 1.5; }
+
+/* 保存视图下拉（Datadog Saved Views） */
+.sv { position: relative; }
+.sv-panel { position: absolute; right: 0; top: 30px; z-index: 50; width: 330px; background: #fff; border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 10px 30px rgba(20,30,50,.16); overflow: hidden; }
+.sv-head { padding: 8px; border-bottom: 1px solid var(--line); }
+.sv-head .input { width: 100%; }
+.sv-list { max-height: 300px; overflow: auto; }
+.sv-empty { padding: 16px 12px; font-size: 12.5px; color: var(--t2); }
+.sv-empty .dim { font-size: 11.5px; margin-top: 4px; }
+.sv-row { display: flex; align-items: center; gap: 6px; padding: 7px 8px; cursor: pointer; border-bottom: 1px solid var(--line-soft, #f2f4f7); }
+.sv-row:hover { background: var(--bg2); }
+.sv-star { background: none; border: 0; cursor: pointer; font-size: 13px; color: var(--t3); padding: 0 2px; }
+.sv-star.on { color: #f5a623; }
+.sv-main { flex: 1; min-width: 0; }
+.sv-name { font-size: 13px; }
+.sv-q { font-size: 11px; color: var(--t3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv-del { background: none; border: 0; cursor: pointer; color: var(--t3); font-size: 12px; padding: 2px 4px; }
+.sv-del:hover { color: var(--bad); }
+.sv-foot { display: flex; gap: 6px; padding: 8px; border-top: 1px solid var(--line); background: var(--bg2); }
+
+/* Trace Groups（分组视图） */
+.groupbar { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
+.grouptbl { max-height: 260px; overflow: auto; border-bottom: 1px solid var(--line); }
+.grouptbl tr { cursor: pointer; }
+.grouptbl tr.bad td:first-child { border-left: 2px solid var(--bad); }
+.grouptbl tr.noclick { cursor: default; color: var(--t3); }
