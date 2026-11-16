@@ -19,4 +19,8 @@
 - 实测（并行化后）：`from=1h&query=status:error` 10.2s、`query=service:cs-agent` >20s 超时。
 - 已做：`newFacetMatrix` 改为 7 个维度并行（串行 14–20s → 单维度最优 10s），但仍不达前端 25s 预算内可交互。
 - 待做：facets 应按 `query` 的字段做预聚合（或对 7 维只算前 3 维 + 1h 窗口），属后端性能改造，非前端能兜。
-- 前端现状：分面不带 query（诚实标注「按窗口全量」），避免“计数看起来变了但其实没变”。
+- 前端现状：分面不带 query（诚实标注「本窗口全量，不随筛选变化」），避免“计数看起来变了但其实没变”。
+- 新增结论（R10 后实测）：真正瓶颈不是单个 SQL，而是 `newFacetMatrix` 为 7 个维度各发一次 raw 扫描，
+  SQLite 读连接数有限 → 串行化，总计 14–20s。要闭环 A18，需要把 7 维合并成一次扫描（或按维度预聚合到 rollup 并对齐表达式）。
+- 已做的改善：无查询时 /facets 走 rollup（6h：0.19s）；`Expr` 可翻译到 rollup 维度的查询（等值/IN/同字段 OR + AND）
+  已支持走 rollup（`rollupExprCond`/`rollupWhereFor`），但目前前端未传 query，所以收益尚未体现。

@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log"
 	"math"
@@ -460,8 +461,145 @@ func rollupSafeExpr(e *store.Expr) bool {
 	return l.Cmp == "eq" || l.Cmp == "in"
 }
 
+// rollupExprCond 把查询表达式翻译成 rollup 表上的 SQL 条件。
+// 只支持 rollup 维度上的等值/IN/否定与 AND/同字段 OR；其余（duration/cost/文本等）返回 false，
+// 调用方会退回 raw 路径。
+func rollupExprCond(e *store.Expr, cols map[string]string) (string, []any, bool) {
+	if e == nil {
+		return "", nil, true
+	}
+	switch e.Op {
+	case store.OpAnd:
+		var parts []string
+		var args []any
+		for _, k := range e.Kids {
+			c, a, ok := rollupExprCond(k, cols)
+			if !ok {
+				return "", nil, false
+			}
+			if c != "" {
+				parts = append(parts, c)
+				args = append(args, a...)
+			}
+		}
+		if len(parts) == 0 {
+			return "", nil, true
+		}
+		return "(" + strings.Join(parts, " AND ") + ")", args, true
+	case store.OpOr:
+		// 同一个字段的多个 eq 才能降级成 IN；跨字段 OR 在 rollup 上无法表达
+		var field string
+		var vals []string
+		for _, k := range e.Kids {
+			if k.Leaf == nil || k.Leaf.Cmp != "eq" {
+				return "", nil, false
+			}
+			if field == "" {
+				field = k.Leaf.Field
+			} else if field != k.Leaf.Field {
+				return "", nil, false
+			}
+			vals = append(vals, k.Leaf.Value)
+		}
+		col, ok := cols[field]
+		if !ok || len(vals) == 0 {
+			return "", nil, false
+		}
+		ph := make([]string, len(vals))
+		args := make([]any, len(vals))
+		for i, v := range vals {
+			ph[i] = "?"
+			args[i] = v
+		}
+		return col + " IN (" + strings.Join(ph, ",") + ")", args, true
+	}
+	l := e.Leaf
+	if l == nil {
+		return "", nil, false
+	}
+	col, ok := cols[l.Field]
+	if !ok {
+		return "", nil, false
+	}
+	switch l.Cmp {
+	case "eq":
+		return col + " = ?", []any{l.Value}, true
+	case "in":
+		return col + " = ?", []any{l.Value}, true
+	default:
+		return "", nil, false
+	}
+}
+
+// rollupWhereFor 按目标表的列构造 where；返回 ok=false 表示该表无法表达当前过滤条件
+// （例如 tool_1m 没有 status/service 列），调用方应跳过该维度而不是退化成全表扫。
+func rollupWhereFor(f store.Filter, table string, cols map[string]string) (string, []any, bool) {
+	ok := func(field string) bool {
+		if field == "tool" {
+			return table == "tool_1m"
+		}
+		if table == "tool_1m" {
+			return false
+		}
+		_, has := cols[field]
+		return has
+	}
+	base, args := rollupWhere(store.Filter{
+		Tenant: f.Tenant, Env: f.Env,
+		Service: pick(f.Service, ok("service")), Agent: pick(f.Agent, ok("agent")),
+		Kind: pick(f.Kind, ok("kind")), Model: pick(f.Model, ok("model")),
+		Status: pick(f.Status, ok("status")), Tool: pick(f.Tool, ok("tool")),
+		FromMs: f.FromMs, ToMs: f.ToMs,
+	})
+	// 无法表达的过滤 → 该维度计算会失真，直接跳过
+	if (f.Service != "" && !ok("service")) || (f.Agent != "" && !ok("agent")) ||
+		(f.Kind != "" && !ok("kind")) || (f.Model != "" && !ok("model")) ||
+		(f.Status != "" && !ok("status")) || (f.Tool != "" && !ok("tool")) {
+		return "", nil, false
+	}
+	if c, a, okc := rollupExprCond(f.Expr, cols); okc {
+		if c != "" {
+			return base + " AND " + c, append(args, a...), true
+		}
+		return base, args, true
+	}
+	return "", nil, false
+}
+
+func pick(v string, ok bool) string {
+	if !ok {
+		return ""
+	}
+	return v
+}
+
+// rollupWhereFull = 基础条件 + 表达式条件；不可翻译时 ok=false。
+func rollupWhereFull(f store.Filter, cols map[string]string) (string, []any, bool) {
+	base, args := rollupWhere(f)
+	c, a, ok := rollupExprCond(f.Expr, cols)
+	if !ok {
+		return "", nil, false
+	}
+	if c == "" {
+		return base, args, true
+	}
+	return base + " AND " + c, append(args, a...), true
+}
+
+// rollupExprSafe 判断 f 的表达式能否完全落到 rollup 维度上。
+func rollupExprSafe(f store.Filter) bool {
+	if f.Expr == nil {
+		return true
+	}
+	_, _, ok := rollupExprCond(f.Expr, rollupColumns)
+	return ok
+}
+
 func canRollup(f store.Filter) bool {
-	if f.ForceRaw || f.Expr != nil {
+	if f.ForceRaw {
+		return false
+	}
+	if f.Expr != nil && !rollupExprSafe(f) {
 		return false
 	}
 	for field := range f.In {
@@ -537,7 +675,9 @@ func clampRaw(f store.Filter, maxWindow int64) store.Filter {
 func (d *DB) Series(ctx context.Context, f store.Filter, stepMs int64) ([]model.TimePoint, error) {
 	d.ensureRollup(ctx, f.ToMs)
 	if canRollup(f) && d.hasRollup(ctx, f.FromMs, f.ToMs) {
-		return d.seriesRollup(ctx, f, stepMs)
+		if pts, err := d.seriesRollup(ctx, f, stepMs); err == nil {
+			return pts, nil
+		}
 	}
 	// 明细回退覆盖到 6 小时：再长就要扫几百万行，请求会超时。
 	// 覆盖不足时由前端在图表副标题里如实标出「曲线实际区间」，不假装是整窗。
@@ -547,7 +687,9 @@ func (d *DB) Series(ctx context.Context, f store.Filter, stepMs int64) ([]model.
 func (d *DB) Overview(ctx context.Context, f store.Filter) (*model.Overview, error) {
 	d.ensureRollup(ctx, f.ToMs)
 	if canRollup(f) && d.hasRollup(ctx, f.FromMs, f.ToMs) {
-		return d.overviewRollup(ctx, f)
+		if o, err := d.overviewRollup(ctx, f); err == nil {
+			return o, nil
+		}
 	}
 	return d.overviewRaw(ctx, clampRaw(f, 31*86400_000))
 }
@@ -596,6 +738,10 @@ func (d *DB) Facets(ctx context.Context, f store.Filter) ([]store.Facet, error) 
 				}
 			}
 		}
+	}
+	// 带查询时 raw 分面要扫百万行；压到最近 10 分钟样本，仍能回答“哪个取值占主导”。
+	if f.Expr != nil {
+		return d.facetsRaw(ctx, clampRaw(f, 10*60_000))
 	}
 	return d.facetsRaw(ctx, clampRaw(f, 30*60_000))
 }
@@ -661,7 +807,10 @@ func (d *DB) seriesRollup(ctx context.Context, f store.Filter, stepMs int64) ([]
 	if stepMs < 60000 {
 		stepMs = 60000
 	}
-	w, args := rollupWhere(f)
+	w, args, ok := rollupWhereFull(f, rollupColumns)
+	if !ok {
+		return nil, errRollupUnsupported
+	}
 	q := fmt.Sprintf(`SELECT (bucket_ms/?)*? b, SUM(cnt), SUM(errors), SUM(sum_in+sum_out), SUM(cost), %s
 		FROM metrics_1m WHERE %s GROUP BY b ORDER BY b`,
 		histSelect(""), w)
@@ -834,6 +983,8 @@ func toolWhere(f store.Filter) (string, []any) {
 	return strings.Join(c, " AND "), a
 }
 
+var errRollupUnsupported = errors.New("rollup: unsupported expression")
+
 var rollupColumns = map[string]string{
 	"model": "model", "service": "service", "kind": "kind", "status": "status",
 	"tenant": "tenant", "env": "env", "provider": "provider", "prompt": "prompt", "agent": "agent",
@@ -926,11 +1077,14 @@ func (d *DB) facetsRollup(ctx context.Context, f store.Filter, only ...string) (
 		{"env", "env", "metrics_1m"}, {"agent", "agent", "metrics_1m"}, {"provider", "provider", "metrics_1m"},
 		{"tool", "tool", "tool_1m"},
 	}
-	w, args := rollupWhere(f)
 	var out []store.Facet
 	for _, fld := range fields {
 		if len(only) > 0 && fld.name != only[0] {
 			continue
+		}
+		w, args, okw := rollupWhereFor(f, fld.table, rollupColumns)
+		if !okw {
+			continue // 该表无法表达当前过滤条件，跳过而不是失真计数
 		}
 		q := fmt.Sprintf(`SELECT COALESCE(NULLIF(%s,''),'(none)') v, SUM(cnt) c, SUM(errors) e
 			FROM %s WHERE %s GROUP BY v ORDER BY c DESC LIMIT 12`, fld.col, fld.table, w)
