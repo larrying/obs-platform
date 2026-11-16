@@ -218,13 +218,17 @@ export function TagChip({ k, v }: { k: string; v: string }) {
 }
 
 export interface Col<T> { key: string; label: string; right?: boolean; sortable?: boolean; cls?: string; render?: (r: T) => ReactNode }
-export function Table<T extends object>({ cols, rows, onRow, dense, logs, rowTone, rowActions, initialSort, sort: controlledSort, onSort }: {
+export function Table<T extends object>({ cols, rows, onRow, dense, logs, rowTone, rowActions, initialSort, sort: controlledSort, onSort, selectable, selected, onSelect, activeIndex }: {
   cols: Col<T>[]; rows: T[]; onRow?: (r: T) => void; dense?: boolean; logs?: boolean;
   rowTone?: (r: T) => 'ok' | 'warn' | 'bad' | undefined;
   rowActions?: (r: T) => ReactNode;
   initialSort?: { key: string; dir: 'asc' | 'desc' };
   sort?: { key: string; dir: 'asc' | 'desc' } | null;
   onSort?: (s: { key: string; dir: 'asc' | 'desc' }) => void;
+  selectable?: boolean;
+  selected?: Set<number>;
+  onSelect?: (idx: number, on: boolean) => void;
+  activeIndex?: number;
 }) {
   const [innerSort, setInnerSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(initialSort ?? null);
   const sort = controlledSort !== undefined ? controlledSort : innerSort;
@@ -251,6 +255,7 @@ export function Table<T extends object>({ cols, rows, onRow, dense, logs, rowTon
     <div className="tbl-wrap">
       <table className={'tbl' + (dense ? ' dense' : '') + (logs ? ' logs' : '')}>
         <thead><tr>
+          {selectable && <th style={{ width: 32 }}><input type="checkbox" readOnly checked={!!selected && selected.size === rows.length && rows.length > 0} onClick={() => rows.forEach((_, i) => onSelect?.(i, !(selected && selected.size === rows.length)))} /></th>}
           {cols.map(c => {
             const on = sort?.key === c.key;
             return (
@@ -267,12 +272,17 @@ export function Table<T extends object>({ cols, rows, onRow, dense, logs, rowTon
         </tr></thead>
         <tbody>
           {sorted.length === 0 && (
-            <tr><td colSpan={cols.length + (rowActions ? 1 : 0)}><Empty main="没有匹配的数据" why="调整查询条件或时间范围" /></td></tr>
+            <tr><td colSpan={cols.length + (rowActions ? 1 : 0) + (selectable ? 1 : 0)}><Empty main="没有匹配的数据" why="调整查询条件或时间范围" /></td></tr>
           )}
           {sorted.map((r, i) => {
             const tone = rowTone?.(r);
             return (
-              <tr key={i} className={'clickable' + (tone ? ' t-' + tone : '')} onClick={() => onRow?.(r)}>
+              <tr key={i} className={'clickable' + (tone ? ' t-' + tone : '') + (activeIndex === i ? ' active-row' : '')} onClick={() => onRow?.(r)}>
+                {selectable && (
+                  <td style={{ width: 32 }} onClick={e => e.stopPropagation()}>
+                    <input type="checkbox" readOnly checked={!!selected?.has(i)} onClick={() => onSelect?.(i, !selected?.has(i))} />
+                  </td>
+                )}
                 {cols.map(c => <td key={c.key} className={(c.right ? 'num ' : '') + (c.cls ?? '')}>{c.render ? c.render(r) : String((r as Record<string, unknown>)[c.key] ?? '—')}</td>)}
                 {rowActions && <td className="actions-col"><span className="row-actions" onClick={e => e.stopPropagation()}>{rowActions(r)}</span></td>}
               </tr>
@@ -371,11 +381,11 @@ const KIND_COLOR: Record<Span['kind'], string> = {
   llm: '#632ca6', tool: '#006cc2', agent: '#7c3aed', chain: '#0ea5a4',
 };
 
-export function Waterfall({ spans, onSelect, bare, collapsed, onToggle, zoom, onZoom, flat = false, rootCause, selectedId }: {
+export function Waterfall({ spans, onSelect, bare, collapsed, onToggle, zoom, onZoom, flat = false, rootCause, selectedId, search = '' }: {
   spans: Span[]; onSelect?: (s: Span) => void; bare?: boolean;
   collapsed?: Set<string>; onToggle?: (id: string) => void;
   zoom?: [number, number] | null; onZoom?: (z: [number, number] | null) => void;
-  flat?: boolean; rootCause?: Set<string>; selectedId?: string;
+  flat?: boolean; rootCause?: Set<string>; selectedId?: string; search?: string;
 }) {
   const [drag, setDrag] = useState<{ x0: number; x1: number } | null>(null);
   const trackRef = useRef<HTMLDivElement>(null);
@@ -393,6 +403,17 @@ export function Waterfall({ spans, onSelect, bare, collapsed, onToggle, zoom, on
     if (flat || collapsed?.has(s.spanId)) return;
     for (const c of (children.get(s.spanId) || []).sort((a, b) => a.start - b.start)) walk(c, d + 1);
   };
+  const hit = new Set<string>();
+  if (search) {
+    const q = search.toLowerCase();
+    for (const s of spans) {
+      if (s.name.toLowerCase().includes(q) || s.service.toLowerCase().includes(q)) {
+        hit.add(s.spanId);
+        let p = byId.get(s.parentSpanId);
+        while (p) { hit.add(p.spanId); p = byId.get(p.parentSpanId); }
+      }
+    }
+  }
   const roots = spans.filter(s => !s.parentSpanId || !byId.has(s.parentSpanId));
   for (const r of (flat ? [...spans].sort((a, b) => a.start - b.start) : roots)) walk(r, 0);
 
@@ -439,7 +460,10 @@ export function Waterfall({ spans, onSelect, bare, collapsed, onToggle, zoom, on
           const isCollapsed = collapsed?.has(s.spanId);
           return (
             <div className="wf-row" key={s.spanId} onClick={() => onSelect?.(s)}
-              style={selectedId === s.spanId ? { background: 'var(--surface-3)' } : undefined}>
+              style={{
+                ...(selectedId === s.spanId ? { background: 'var(--surface-3)' } : {}),
+                opacity: search && !hit.has(s.spanId) ? 0.35 : 1,
+              }}>
               <div className="wf-name" style={{ paddingLeft: 6 + d * 14 }}>
                 {hasKids && !flat ? (
                   <button className="wf-caret" onClick={e => { e.stopPropagation(); onToggle?.(s.spanId); }}>{isCollapsed ? '▸' : '▾'}</button>

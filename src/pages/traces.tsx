@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { agentApi, type ATrace, type SeriesPoint } from '../data/agentApi';
-import { Card, Chart, ColumnChooser, Empty, Facets, PageWrap, Pill, SkeletonRows, Table, TitleRow, TagChip, ms, nf, ts } from '../ui';
+import { Card, Chart, ColumnChooser, Empty, Facets, PageWrap, Pill, SkeletonRows, Table, TitleRow, TagChip, ms, nf, toast, ts } from '../ui';
 import type { FacetGroup } from '../ui';
 
 const W: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
@@ -26,6 +26,8 @@ export default function Traces() {
   const [pageSize, setPageSize] = useState(50);
   const [page, setPage] = useState(0);
   const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>({ key: 'start_ms', dir: 'desc' });
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [cursor, setCursor] = useState(-1);
   const [total, setTotal] = useState(0);
   const [pts, setPts] = useState<SeriesPoint[]>([]);
   const [facets, setFacets] = useState<FacetGroup[]>([]);
@@ -54,14 +56,23 @@ export default function Traces() {
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === '/' && !(e.target as HTMLElement)?.closest('input,textarea')) {
+      const typing = (e.target as HTMLElement)?.closest('input,textarea,select');
+      if (e.key === '/' && !typing) {
         e.preventDefault();
         document.querySelector<HTMLInputElement>('.qbox input')?.focus();
+        return;
       }
+      if (typing) return;
+      if (e.key === 'j' || e.key === 'ArrowDown') { e.preventDefault(); setCursor(c => Math.min(rows.length - 1, c + 1)); }
+      if (e.key === 'k' || e.key === 'ArrowUp') { e.preventDefault(); setCursor(c => Math.max(0, c - 1)); }
+      if (e.key === 'x' && cursor >= 0) { e.preventDefault(); setSelected(prev => { const n = new Set(prev); n.has(cursor) ? n.delete(cursor) : n.add(cursor); return n; }); }
+      if (e.key === 'a') { e.preventDefault(); setSelected(new Set(rows.map((_, i) => i))); }
+      if (e.key === 'Escape') { setSelected(new Set()); setCursor(-1); (document.activeElement as HTMLElement)?.blur(); }
+      if (e.key === 'Enter' && cursor >= 0 && rows[cursor]) { e.preventDefault(); nav('/trace/' + rows[cursor].trace_id); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [rows, cursor, nav]);
   const [saved, setSaved] = useState<SavedView[]>(() => {
     try { return JSON.parse(localStorage.getItem(SAVED_KEY) ?? '[]'); } catch { return []; }
   });
@@ -113,7 +124,7 @@ export default function Traces() {
     }
   }, [panel]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => { setPage(0); }, [win, q, range]);
+  useEffect(() => { setPage(0); setSelected(new Set()); setCursor(-1); }, [win, q, range]);
   const chips = useMemo(() => {
     const out: string[] = [];
     let depth = 0, cur = '';
@@ -314,6 +325,28 @@ export default function Traces() {
         </div>
       </div>
 
+      {selected.size > 0 && (
+        <div className="viewsbar" style={{ background: '#eef4ff' }}>
+          <span style={{ fontSize: 12 }}>已选 {selected.size} 条</span>
+          <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => {
+            const ids = [...selected].map(i => rows[i]?.trace_id).filter(Boolean);
+            navigator.clipboard?.writeText(ids.join('\n'));
+            toast(`已复制 ${ids.length} 个链路 ID`);
+          }}>复制 ID</button>
+          <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => {
+            const ids = new Set([...selected].map(i => rows[i]).filter(Boolean));
+            const head = 'trace_id,service,agent,duration_ms,span_count,error_count,cost_usd,start_ms';
+            const lines = [head, ...[...ids].map(t => [t.trace_id, t.service, t.agent, t.duration_ms, t.span_count, t.error_count, t.cost_usd ?? 0, t.start_ms].join(','))];
+            const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob); a.download = 'traces-selected.csv'; a.click();
+            toast(`已导出 ${ids.size} 条`);
+          }}>导出所选</button>
+          <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => setSelected(new Set())}>取消选择</button>
+          <span className="spacer" />
+          <span className="dim" style={{ fontSize: 11 }}>键盘：j/k 移动 · x 选中 · a 全选 · Enter 打开 · Esc 取消</span>
+        </div>
+      )}
       <div className="split" style={{ flex: 1, minHeight: 0 }}>
         <Facets groups={facets} total={total} unit="按 Span 计数" onToggle={toggle} />
         <div className="maincol">
@@ -323,6 +356,10 @@ export default function Traces() {
             <Table<ATrace>
               dense
               sort={sort}
+              selectable
+              selected={selected}
+              activeIndex={cursor}
+              onSelect={(i, on) => setSelected(prev => { const n = new Set(prev); on ? n.add(i) : n.delete(i); return n; })}
               onSort={s => { setSort(s); setPage(0); }}
               rowTone={r => (r.error_count ? 'bad' : 'ok')}
               onRow={r => setExpanded(expanded === r.trace_id ? '' : r.trace_id)}

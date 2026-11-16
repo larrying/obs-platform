@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { agentApi, type ATraceDetail } from '../data/agentApi';
-import { Card, Empty, PageWrap, Pill, SkeletonRows, Table, TabRow, TagChip, TitleRow, Waterfall, ms, nf, ts, tsFull } from '../ui';
+import { Card, Empty, PageWrap, Pill, SkeletonRows, Table, TabRow, TagChip, TitleRow, Waterfall, ms, nf, toast, ts, tsFull } from '../ui';
 import type { Span } from '../types';
 
 const KIND_OK = ['llm', 'tool', 'agent', 'chain', 'db', 'cache', 'mq', 'rpc', 'entry'];
@@ -75,8 +75,8 @@ export default function TracePage() {
 
   const selfTimeOf = (x: Span) => Math.max(0, x.duration - spans.filter(c => c.parentSpanId === x.spanId).reduce((a, c) => a + c.duration, 0));
   const total = spans.length ? Math.max(...spans.map(s => s.start + s.duration)) - spans[0].start : 0;
+  // 搜索只做高亮（保留祖先与层级），「只看错误/关键路径」才是过滤
   const shown = spans.filter(s => {
-    if (q && !(s.name.toLowerCase().includes(q.toLowerCase()) || s.service.includes(q))) return false;
     if (onlyErr && s.status !== 'error') return false;
     if (onlyCritical) return selfTimeOf(s) >= total * 0.35;
     return true;
@@ -134,7 +134,21 @@ export default function TracePage() {
         {zoom && <button className="btn" onClick={() => setZoom(null)}>取消缩放</button>}
         <span className="dim" style={{ fontSize: 12 }}>{shown.length} / {spans.length} span</span>
       </div>
-      <TabRow tabs={[['waterfall', '瀑布'], ['list', 'Span 列表', spans.length], ['evals', '评估', evals.length], ['baseline', '健康基线']]} value={view} onChange={setView} />
+      {rootCause.size > 0 && (() => {
+        const rc = spans.find(x => rootCause.has(x.spanId));
+        if (!rc) return null;
+        return (
+          <div className="viewsbar" style={{ background: '#fdecee', borderBottom: '1px solid #f5c2c7' }}>
+            <span style={{ fontSize: 12, color: 'var(--bad)', fontWeight: 600 }}>疑似根因</span>
+            <span className="mono" style={{ fontSize: 12 }}>{rc.name}</span>
+            <span className="dim" style={{ fontSize: 11 }}>{rc.service} · {ms(rc.duration)}</span>
+            <span className="spacer" />
+            <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => setSel(rc)}>定位 span</button>
+            <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => nav(`/traces?query=${encodeURIComponent('service:' + rc.service + ' status:error')}`)}>看该服务的错误</button>
+          </div>
+        );
+      })()}
+      <TabRow tabs={[['waterfall', '瀑布'], ['span', 'Span 列表', spans.length], ['evals', '评估', evals.length], ['baseline', '健康基线']]} value={view} onChange={setView} />
           {view === 'waterfall' && (
             <div className="trace-split">
               <div className="trace-main">
@@ -146,7 +160,7 @@ export default function TracePage() {
                 <Waterfall spans={shown} bare
                   collapsed={collapsed} onToggle={(id) => setCollapsed(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; })}
                   onSelect={x => { setSel(x); const next = new URLSearchParams(sp); next.set('span', x.spanId); setSp(next, { replace: true }); }}
-                  zoom={zoom} onZoom={setZoom} flat={flat} rootCause={rootCause} selectedId={sel?.spanId} />
+                  zoom={zoom} onZoom={setZoom} flat={flat} rootCause={rootCause} selectedId={sel?.spanId} search={q} />
                 {sel && (
                   <div className="pad" style={{ borderTop: '1px solid var(--line)' }}>
                     <Card title={`span · ${sel.name}`} sub={`${sel.kind} · ${ms(sel.duration)}`} right={<button className="btn btn-ghost" onClick={() => setSel(null)}>收起</button>}>
@@ -158,6 +172,13 @@ export default function TracePage() {
                         <dt>耗时</dt><dd>{ms(sel.duration)}</dd>
                         <dt>自身耗时</dt><dd>{ms(selfTimeOf(sel))}</dd>
                         {Object.entries(sel.attrs).filter(([, v]) => v !== '' && v !== undefined).map(([k, v]) => (<div key={k} style={{ display: 'contents' }}><dt>{k}</dt><dd className="mono">{String(v)}</dd></div>))}
+                        <dt>属性 JSON</dt>
+                        <dd>
+                          <pre className="mono" style={{ margin: 0, fontSize: 11, whiteSpace: 'pre-wrap', background: 'var(--surface-2)', padding: 8, borderRadius: 4 }}>
+{JSON.stringify({ ...sel.attrs, span_id: sel.spanId, parent: sel.parentSpanId, service: sel.service, kind: sel.kind, duration_ms: sel.duration, status: sel.status }, null, 2)}
+                          </pre>
+                          <button className="btn btn-ghost" style={{ height: 24, marginTop: 4 }} onClick={() => { navigator.clipboard?.writeText(JSON.stringify(sel.attrs, null, 2)); toast('已复制属性'); }}>复制 JSON</button>
+                        </dd>
                         {(d?.spans ?? []).filter(x => x.span_id === sel.spanId).map(x => (
                           <div key="io" style={{ display: 'contents' }}>
                             <dt>输入</dt><dd className="mono" style={{ whiteSpace: 'pre-wrap' }}>{(x as unknown as { input_preview?: string }).input_preview || '—'}</dd>
@@ -231,7 +252,7 @@ export default function TracePage() {
               </Card>
             </div>
           )}
-          {view === 'list' && (
+          {view === 'span' && (
             <div className="pad">
               <Card title="Span 列表" sub={`${spans.length} 个 · 按开始时间`}>
                 {spans.length === 0 ? <Empty main="没有 span" why="该链路可能已被清理" /> : (

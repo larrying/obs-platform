@@ -364,3 +364,5 @@ textarea.input { height: auto; padding: 8px 10px; min-height: 84px; resize: vert
 .hbar-track { height: 12px; background: var(--surface-2); border-radius: 2px; overflow: hidden; }
 .hbar-fill { display: block; height: 12px; background: #a78bd8; }
 .hbar-val { text-align: right; font-variant-numeric: tabular-nums; }
+.tbl tbody tr.active-row td { background: #eef4ff; }
+.tbl tbody tr.active-row td:first-child { box-shadow: inset 3px 0 var(--primary); }
