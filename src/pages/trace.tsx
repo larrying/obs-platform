@@ -180,7 +180,7 @@ export default function TracePage() {
                         {Object.entries(sel.attrs).filter(([, v]) => v !== '' && v !== undefined).map(([k, v]) => (<div key={k} style={{ display: 'contents' }}><dt>{k}</dt><dd className="mono">{String(v)}</dd></div>))}
                         <dt>该 span 的错误</dt>
                         <dd>{sel.status === 'error' ? <span style={{ color: 'var(--bad)' }}>{String(sel.attrs.error ?? 'error')}</span> : <span className="dim">无</span>}</dd>
-                        <dt>该 span 的评估</dt>
+                        <dt>该 trace 的评估</dt>
                         <dd>{evals.length === 0 ? <span className="dim">无（页面级评估见「评估」tab）</span> : evals.slice(0, 2).map(e => `${e.evaluator}:${e.label}`).join(' · ')}</dd>
                         <dt>属性 JSON</dt>
                         <dd>

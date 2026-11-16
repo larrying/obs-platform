@@ -1,8 +1,8 @@
 // 链路浏览：查询语言 + facet 面板 + 直方图 + 可展开表格 + 保存视图（对标 Datadog Trace Explorer）
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { agentApi, type ATrace, type SeriesPoint } from '../data/agentApi';
-import { Card, Chart, ColumnChooser, Empty, Facets, PageWrap, Pill, SkeletonRows, Table, TitleRow, TagChip, ms, nf, toast, ts } from '../ui';
+import { Card, Chart, ColumnChooser, Drawer, Empty, Facets, PageWrap, Pill, SkeletonRows, Table, TitleRow, TagChip, ms, nf, toast, ts } from '../ui';
 import type { FacetGroup } from '../ui';
 
 const W: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
@@ -27,6 +27,7 @@ export default function Traces() {
   const [page, setPage] = useState(0);
   const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>({ key: 'start_ms', dir: 'desc' });
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const picked = useRef<Map<string, ATrace>>(new Map());
   const [cursor, setCursor] = useState(-1);
   const [total, setTotal] = useState(0);
   const [pts, setPts] = useState<SeriesPoint[]>([]);
@@ -178,7 +179,16 @@ export default function Traces() {
       <div className="queryrow">
         <div className="qbox">
           <span className="dim" style={{ fontSize: 12 }}>查询</span>
-          <input value={q} onChange={e => setQ(e.target.value)} placeholder="输入查询，如 service:cs-agent status:error" list="query-suggest" />
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder="输入查询，如 service:cs-agent status:error（Ctrl+Enter 运行）" list="query-suggest"
+            onKeyDown={e => {
+              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                e.preventDefault();
+                setTick(v => v + 1);
+                const hist = JSON.parse(localStorage.getItem('obs:queryHistory') ?? '[]') as string[];
+                localStorage.setItem('obs:queryHistory', JSON.stringify([q, ...hist.filter(x => x !== q)].slice(0, 10)));
+                toast('已执行查询');
+              }
+            }} />
           <datalist id="query-suggest">
             {facets.flatMap(g => g.items.slice(0, 3).map(i => <option key={g.title + i.label} value={`${g.title}:${i.label}`} />))}
             <option value="status:error" /><option value="duration:>3000" /><option value="kind:tool" />
@@ -211,7 +221,7 @@ export default function Traces() {
             </span>
           ))}
           <span className="spacer" />
-          <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => setQ('')}>清空</button>
+          <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => { setQ(''); setActive([]); }}>清空</button>
         </div>
       )}
       <div className="viewsbar">
@@ -343,13 +353,13 @@ export default function Traces() {
             toast(`已复制 ${ids.length} 个链路 ID`);
           }}>复制 ID</button>
           <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => {
-            const ids = new Set(rows.filter(t => selected.has(t.trace_id)));
+            const ids = new Set([...selected].map(id => picked.current.get(id)).filter(Boolean) as ATrace[]);
             const head = 'trace_id,service,agent,duration_ms,span_count,error_count,cost_usd,start_ms';
             const lines = [head, ...[...ids].map(t => [t.trace_id, t.service, t.agent, t.duration_ms, t.span_count, t.error_count, t.cost_usd ?? 0, t.start_ms].join(','))];
             const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
             const a = document.createElement('a');
             a.href = URL.createObjectURL(blob); a.download = 'traces-selected.csv'; a.click();
-            toast(`已导出 ${ids.size} 条`);
+            toast(`已导出 ${ids.size} 条（跨页共 ${selected.size} 条）`);
           }}>导出所选</button>
           <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => setSelected(new Set())}>取消选择</button>
           <span className="spacer" />
@@ -402,7 +412,8 @@ export default function Traces() {
             const t = rows.find(r => r.trace_id === expanded);
             if (!t) return null;
             return (
-              <div className="pad" style={{ borderTop: '1px solid var(--line)' }}>
+              <Drawer title={<span className="mono" style={{ fontSize: 12 }}>{t.trace_id}</span>} onClose={() => setExpanded('')} width={560}>
+              <div className="pad">
                 <Card title="链路摘要" sub={`${t.span_count} span · ${t.error_count} 错误`}
                   right={<button className="btn btn-primary" onClick={() => nav('/trace/' + t.trace_id)}>打开瀑布 →</button>}>
                   <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
@@ -417,6 +428,7 @@ export default function Traces() {
                   </dl>
                 </Card>
               </div>
+              </Drawer>
             );
           })()}
         </div>

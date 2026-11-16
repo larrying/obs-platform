@@ -150,7 +150,7 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   const durations = await p.ev(`(()=>{
     const ths=[...document.querySelectorAll('.tbl thead th')];
     const idx=ths.findIndex(th=>th.textContent.includes('耗时'));
-    return [...document.querySelectorAll('.tbl tbody tr')].slice(0,3).map(tr=>tr.children[idx+1]?.textContent||'');
+    return [...document.querySelectorAll('.tbl tbody tr')].slice(0,3).map(tr=>tr.children[idx]?.textContent||'');
   })()`);
   const toNum = (t) => t.includes('ms') ? parseFloat(t) : parseFloat(t) * 1000;
   const nums = (durations || []).map(toNum).filter(n => !isNaN(n));
