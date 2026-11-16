@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { agentApi, type AProblemContext, type ATrace, type ARootCause } from '../data/agentApi';
-import { Card, Chart, Empty, Kpi, PageWrap, Pill, SkeletonRows, StatusPill, Table, TabRow, TitleRow, ms, nf, toast, ts } from '../ui';
+import { Card, Chart, Empty, Kpi, PageWrap, Pill, SkeletonRows, StatusPill, Table, TabRow, TitleRow, ms, nf, toast, ts, Field, Input, Modal, Select } from '../ui';
 
 function fmtHM(ms?: number) { if (!ms) return '—'; const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; }
 
@@ -20,6 +20,8 @@ export default function ProblemPage() {
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [ignore, setIgnore] = useState({ open: false, minutes: 60, reason: '' });
+  const [openErr, setOpenErr] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -74,6 +76,15 @@ export default function ProblemPage() {
           {p && rc.summary && <span className="dim" style={{ fontSize: 12, fontWeight: 400, marginLeft: 4 }}>{CAT[rc.category ?? ''] ?? rc.category} · {rc.summary}</span>}
         </span>}
           actions={p && <>
+          <button className="btn" disabled={busy} onClick={async () => {
+            const who = window.prompt('指派给（用户名）', p.assignee || '');
+            if (!who) return;
+            setBusy(true);
+            try { await agentApi.assignProblem(p.id, who); toast('已指派给 ' + who); setCtx(c => c ? { ...c, problem: { ...c.problem, assignee: who } } : c); }
+            catch (e) { toast('指派失败：' + String((e as Error).message)); }
+            finally { setBusy(false); }
+          }}>{ctx?.problem.assignee ? `负责人 ${ctx.problem.assignee}` : '指派'}</button>
+          <button className="btn" disabled={busy} onClick={() => setIgnore({ open: true, minutes: 60, reason: '' })}>忽略</button>
           <button className="btn" onClick={() => nav(`/traces?query=${encodeURIComponent(ctx?.queries.errors ?? 'status:error')}`)}>看错误链路</button>
           <button className="btn" disabled={busy} onClick={async () => {
             setBusy(true);
@@ -95,6 +106,12 @@ export default function ProblemPage() {
         {!loading && !err && !p && <Card title="问题"><Empty main="找不到这个问题" why="它可能已被关闭并清理" action={<button className="btn" onClick={() => nav('/problems')}>返回列表</button>} /></Card>}
         {!loading && p && ctx && (
           <>
+            {p.status === 'ignored' && (
+              <div className="banner-warn" style={{ marginBottom: 10 }}>
+                已忽略{p.ignore_until_ms ? `到 ${new Date(p.ignore_until_ms).toLocaleString('zh-CN', { hour12: false })}` : '（永久）'}
+                {p.ignore_reason ? ` · 原因：${p.ignore_reason}` : ''} · 到点后自动回到问题列表
+              </div>
+            )}
             <div className="kpis" style={{ marginBottom: 10 }}>
               <Kpi label="级别" value={p.severity === 'critical' ? '严重' : '警告'} tone={p.severity === 'critical' ? 'bad' : 'warn'} actions={false} />
               <Kpi label="症状" value={CAT[rc.category ?? ''] ?? rc.category ?? '—'} foot={rc.symptom ?? ''} actions={false} />
@@ -198,18 +215,57 @@ export default function ProblemPage() {
 
             {(ctx.exceptions ?? []).length > 0 && (
               <div style={{ marginBottom: 10 }}>
-                <Card title="异常聚类" sub={`${ctx.exceptions.length} 类 · 点行看对应链路`}>
-                  <Table<AProblemContext['exceptions'][number]> dense
-                    rowTone={() => 'bad' as const}
-                    cols={[
-                      { key: 'type', label: '类型', render: r => <span className="mono">{r.type}</span> },
-                      { key: 'message', label: '信息', render: r => <span className="clamp1" style={{ maxWidth: 520 }}>{r.message}</span> },
-                      { key: 'service', label: '服务' },
-                      { key: 'count', label: '次数', right: true, sortable: true, render: r => nf(r.count) },
-                      { key: 'last_ms', label: '最近', right: true, render: r => ts(r.last_ms).slice(11, 19) },
-                    ]}
-                    rows={ctx.exceptions}
-                    onRow={r => r.trace_id && nav('/trace/' + r.trace_id)} />
+                <Card title="异常聚类" sub={`${ctx.exceptions.length} 类 · 点一行展开栈帧与属性`}>
+                  {ctx.exceptions.map((e, i) => {
+                    const key = `${e.type}|${e.message}`;
+                    const open = openErr === key;
+                    return (
+                      <div key={key + i} className="err-item">
+                        <div className={'err-head' + (open ? ' open' : '')} onClick={() => setOpenErr(open ? null : key)}>
+                          <span className="err-caret">{open ? '▾' : '▸'}</span>
+                          <span className="mono err-type">{e.type}</span>
+                          <span className="err-msg">{e.message}</span>
+                          <span className="dim">{e.service}</span>
+                          <span className="err-count">{nf(e.count)} 次</span>
+                          <span className="dim mono">{ts(e.last_ms).slice(11, 19)}</span>
+                        </div>
+                        {open && (
+                          <div className="err-body">
+                            <div className="err-kv">
+                              <span className="dim">样本 span</span>
+                              <span className="mono">{e.span_name || '—'}{e.span_id ? ` · ${e.span_id.slice(0, 12)}` : ''}</span>
+                              {e.trace_id && (
+                                <button className="btn btn-ghost" style={{ height: 22, fontSize: 11.5 }}
+                                  onClick={() => nav('/trace/' + e.trace_id + (e.span_id ? '?span=' + e.span_id : ''))}>打开链路</button>
+                              )}
+                              <span className="spacer" />
+                              {e.stack_trace && (
+                                <button className="btn btn-ghost" style={{ height: 22, fontSize: 11.5 }}
+                                  onClick={() => { navigator.clipboard?.writeText(e.stack_trace!); toast('已复制栈'); }}>复制栈</button>
+                              )}
+                            </div>
+                            {e.stack_trace ? (
+                              <pre className="err-stack mono">{e.stack_trace.split('\n').slice(0, 8).join('\n')}</pre>
+                            ) : (
+                              <div className="dim" style={{ fontSize: 11.5, margin: '4px 0' }}>
+                                这条错误没有上报栈（OTLP exception.stacktrace 为空），下面是这次失败的属性
+                              </div>
+                            )}
+                            {e.attributes && Object.keys(e.attributes).length > 0 && (
+                              <div className="err-attrs">
+                                {Object.entries(e.attributes).slice(0, 10).map(([k, v]) => (
+                                  <div key={k} className="err-attr">
+                                    <span className="mono dim">{k}</span>
+                                    <span className="mono">{String(v).slice(0, 120)}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </Card>
               </div>
             )}
@@ -243,6 +299,27 @@ export default function ProblemPage() {
             </Card>
 
             <div style={{ height: 10 }} />
+            <Card title="处理时间线" sub="打开、确认、指派、忽略、备注都会记在这里">
+              {(() => {
+                let evs: { ts_ms: number; kind: string; actor?: string; message: string }[] = [];
+                try { evs = JSON.parse(p.events ?? '[]'); } catch { evs = []; }
+                if (!evs.length) return <Empty main="还没有处理记录" why="确认/指派/忽略/备注后会自动生成" />;
+                return (
+                  <div className="timeline">
+                    {evs.slice().sort((a, b) => b.ts_ms - a.ts_ms).map((e, i) => (
+                      <div key={i} className={'tl-row ' + (e.kind || '')}>
+                        <span className="tl-dot" />
+                        <span className="tl-time mono">{new Date(e.ts_ms).toLocaleString('zh-CN', { hour12: false })}</span>
+                        <span className="tl-msg">{e.message}</span>
+                        {e.actor && <span className="tl-actor">{e.actor}</span>}
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
+            </Card>
+
+            <div style={{ height: 10 }} />
             <Card title="备注" sub="处理过程会写审计">
               <div className="row" style={{ gap: 8 }}>
                 <input className="input" value={comment} onChange={e => setComment(e.target.value)} placeholder="记录处理结论…" />
@@ -255,6 +332,27 @@ export default function ProblemPage() {
               </div>
             </Card>
           </>
+        )}
+        {ignore.open && (
+          <Modal title="忽略问题" onClose={() => setIgnore({ open: false, minutes: 60, reason: '' })}
+            footer={<>
+              <button className="btn" onClick={() => setIgnore({ open: false, minutes: 60, reason: '' })}>取消</button>
+              <button className="btn btn-primary" onClick={async () => {
+                try {
+                  if (!p) return;
+                  await agentApi.ignoreProblem(p.id, ignore.minutes, ignore.reason || '手动忽略');
+                  toast('已忽略');
+                  setIgnore({ open: false, minutes: 60, reason: '' });
+                  setCtx(c => c ? { ...c, problem: { ...c.problem, status: 'ignored', ignore_until_ms: Date.now() + ignore.minutes * 60000, ignore_reason: ignore.reason } } : c);
+                } catch (e) { toast('忽略失败：' + String((e as Error).message)); }
+              }}>忽略</button>
+            </>}>
+            <Field label="忽略时长">
+              <Select value={String(ignore.minutes)} onChange={v => setIgnore(x => ({ ...x, minutes: Number(v) }))}
+                options={[['60', '1 小时'], ['1440', '1 天'], ['10080', '1 周'], ['525600', '永久']]} />
+            </Field>
+            <Field label="原因（写入时间线）"><Input value={ignore.reason} onChange={v => setIgnore(x => ({ ...x, reason: v }))} placeholder="例如：已知问题，等上游修复" /></Field>
+          </Modal>
         )}
       </div>
     </PageWrap>

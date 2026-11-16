@@ -153,6 +153,8 @@ func migrateAlertColumns(w *sql.DB) {
 		"ALTER TABLE alert_rules ADD COLUMN no_data TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE alerts ADD COLUMN rule_name TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE alerts ADD COLUMN grp TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE problems ADD COLUMN ignore_until_ms INTEGER NOT NULL DEFAULT 0",
+		"ALTER TABLE problems ADD COLUMN ignore_reason TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE alerts ADD COLUMN threshold REAL NOT NULL DEFAULT 0",
 		"ALTER TABLE alerts ADD COLUMN silenced INTEGER NOT NULL DEFAULT 0",
 		"ALTER TABLE alerts ADD COLUMN notified INTEGER NOT NULL DEFAULT 0",
@@ -232,21 +234,21 @@ ON CONFLICT(tenant, session_id) DO UPDATE SET
 
 type traceAgg struct {
 	tenant, env, team, service, agent, name, sessionID, userID string
-	startMs, endMs                                            int64
-	spans, errors                                             int64
-	inTok, outTok                                             int64
-	cost                                                      float64
-	status                                                    string
-	models, tools                                             map[string]struct{}
-	isRoot                                                    int
+	startMs, endMs                                             int64
+	spans, errors                                              int64
+	inTok, outTok                                              int64
+	cost                                                       float64
+	status                                                     string
+	models, tools                                              map[string]struct{}
+	isRoot                                                     int
 }
 
 type sessionAgg struct {
 	tenant, sessionID, userID, agent string
-	startMs, endMs                  int64
-	turns, traces, errors           int64
-	inTok, outTok                   int64
-	cost                            float64
+	startMs, endMs                   int64
+	turns, traces, errors            int64
+	inTok, outTok                    int64
+	cost                             float64
 }
 
 // InsertSpans writes a batch atomically and updates the trace/session rolls.
@@ -729,7 +731,6 @@ func (d *DB) GetTrace(ctx context.Context, tenant, traceID string) (*model.Trace
 	return det, nil
 }
 
-
 // coveredByChildren returns how much of the span's [start,end] window is
 // covered by its children (union of intervals, clipped).
 func coveredByChildren(parent *model.Span, iv [][2]int64) int64 {
@@ -1042,8 +1043,8 @@ func (d *DB) facetsRaw(ctx context.Context, f store.Filter) ([]store.Facet, erro
 	return out, nil
 }
 
-func mustWhere(f store.Filter) string  { w, _ := whereSpans(f); return w }
-func mustArgs(f store.Filter) []any    { _, a := whereSpans(f); return a }
+func mustWhere(f store.Filter) string { w, _ := whereSpans(f); return w }
+func mustArgs(f store.Filter) []any   { _, a := whereSpans(f); return a }
 
 func (d *DB) ListSessions(ctx context.Context, f store.Filter) ([]model.Session, int64, error) {
 	f.Normalize()
@@ -1243,6 +1244,9 @@ func (d *DB) loadTableStatsSnapshot(ctx context.Context) {
 }
 
 func (d *DB) Problems(ctx context.Context, f store.Filter) ([]Problem, error) {
+	// 到点自动解除忽略（Datadog 的 "Ignore for 24h" 语义）
+	_, _ = d.w.ExecContext(ctx, `UPDATE problems SET status='open', ignore_until_ms=0
+		WHERE status='ignored' AND ignore_until_ms > 0 AND ignore_until_ms < ?`, time.Now().UnixMilli())
 	var c []string
 	var a []any
 	if f.Tenant != "" {
@@ -1268,7 +1272,8 @@ func (d *DB) Problems(ctx context.Context, f store.Filter) ([]Problem, error) {
 	}
 	rows, err := d.r.QueryContext(ctx, `SELECT id, tenant, service, title, severity, status,
 		root_cause, impact, evidence, suggestion, first_ms, last_ms, count, cost_impact, assignee,
-		category, root_entity, impacted, events, duration_ms, closed_ms, frequent
+		category, root_entity, impacted, events, duration_ms, closed_ms, frequent,
+		COALESCE(ignore_until_ms,0), COALESCE(ignore_reason,'')
 		FROM problems WHERE `+w+` ORDER BY last_ms DESC LIMIT 200`, a...)
 	if err != nil {
 		return nil, err
@@ -1280,7 +1285,8 @@ func (d *DB) Problems(ctx context.Context, f store.Filter) ([]Problem, error) {
 		if err := rows.Scan(&p.ID, &p.Tenant, &p.Service, &p.Title, &p.Severity, &p.Status,
 			&p.RootCause, &p.Impact, &p.Evidence, &p.Suggestion, &p.FirstMs, &p.LastMs,
 			&p.Count, &p.CostImpact, &p.Assignee,
-			&p.Category, &p.RootEntity, &p.Impacted, &p.Events, &p.DurationMs, &p.ClosedMs, &p.Frequent); err != nil {
+			&p.Category, &p.RootEntity, &p.Impacted, &p.Events, &p.DurationMs, &p.ClosedMs, &p.Frequent,
+			&p.IgnoreUntilMs, &p.IgnoreReason); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
@@ -1292,12 +1298,28 @@ type Problem = store.Problem
 
 // SetProblemStatus transitions a problem and closes it out with a timestamp.
 func (d *DB) SetProblemStatus(ctx context.Context, id, status string, atMs int64) error {
+	if status == "ignored" {
+		_, err := d.w.ExecContext(ctx, `UPDATE problems SET status='ignored' WHERE id=?`, id)
+		return err
+	}
 	if status == "closed" {
 		_, err := d.w.ExecContext(ctx, `UPDATE problems SET status='closed', closed_ms=?,
 			duration_ms=MAX(0, ?-first_ms) WHERE id=?`, atMs, atMs, id)
 		return err
 	}
 	_, err := d.w.ExecContext(ctx, `UPDATE problems SET status=? WHERE id=?`, status, id)
+	return err
+}
+
+// SetProblemIgnore stores the snooze window and reason.
+func (d *DB) SetProblemIgnore(ctx context.Context, id string, untilMs int64, reason string) error {
+	_, err := d.w.ExecContext(ctx, "UPDATE problems SET ignore_until_ms=?, ignore_reason=? WHERE id=?", untilMs, reason, id)
+	return err
+}
+
+// SetProblemAssignee sets the triage owner.
+func (d *DB) SetProblemAssignee(ctx context.Context, id, assignee string) error {
+	_, err := d.w.ExecContext(ctx, "UPDATE problems SET assignee=? WHERE id=?", assignee, id)
 	return err
 }
 

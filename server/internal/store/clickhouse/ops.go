@@ -72,6 +72,14 @@ func (d *DB) Problems(ctx context.Context, f store.Filter) ([]store.Problem, err
 	return out, nil
 }
 
+// SetProblemIgnore is a no-op for the ClickHouse driver (problems live in SQLite).
+func (d *DB) SetProblemIgnore(ctx context.Context, id string, untilMs int64, reason string) error {
+	return nil
+}
+
+// SetProblemAssignee is a no-op for the ClickHouse driver.
+func (d *DB) SetProblemAssignee(ctx context.Context, id, assignee string) error { return nil }
+
 // SetProblemStatus rewrites the problem row with the new status (Replacing).
 func (d *DB) SetProblemStatus(ctx context.Context, id, status string, atMs int64) error {
 	list, err := d.Problems(ctx, store.Filter{})

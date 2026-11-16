@@ -488,6 +488,60 @@ func (s *Server) handleProblems(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"problems": items})
 }
 
+// handleIgnoreProblem snoozes an issue (Datadog "Ignore for…"): the issue stays
+// visible but is filtered out of the default view until the window expires.
+func (s *Server) handleIgnoreProblem(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var body struct {
+		Minutes int    `json:"minutes"`
+		Reason  string `json:"reason"`
+		Until   int64  `json:"until_ms"`
+	}
+	_ = decodeJSON(r, &body)
+	until := body.Until
+	if until == 0 {
+		m := body.Minutes
+		if m <= 0 {
+			m = 60
+		}
+		until = time.Now().UnixMilli() + int64(m)*60_000
+	}
+	if err := s.st.SetProblemStatus(r.Context(), id, "ignored", time.Now().UnixMilli()); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if err := s.st.SetProblemIgnore(r.Context(), id, until, body.Reason); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	_ = s.st.AppendProblemEvent(r.Context(), id, store.ProblemEvent{
+		TsMs: time.Now().UnixMilli(), Kind: "annotation", Actor: userOf(r).User,
+		Message: fmt.Sprintf("忽略到 %s：%s", time.UnixMilli(until).Format("01-02 15:04"), body.Reason),
+	})
+	writeJSON(w, 200, map[string]any{"ok": true, "until_ms": until})
+}
+
+// handleAssignProblem sets the issue owner (Datadog triage assignee).
+func (s *Server) handleAssignProblem(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var body struct {
+		Assignee string `json:"assignee"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	if err := s.st.SetProblemAssignee(r.Context(), id, body.Assignee); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	_ = s.st.AppendProblemEvent(r.Context(), id, store.ProblemEvent{
+		TsMs: time.Now().UnixMilli(), Kind: "annotation", Actor: userOf(r).User,
+		Message: "指派给 " + body.Assignee,
+	})
+	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
 func (s *Server) handleAckProblem(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	now := time.Now().UnixMilli()

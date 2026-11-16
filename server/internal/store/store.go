@@ -238,7 +238,9 @@ type Problem struct {
 	Service    string  `json:"service"`
 	Title      string  `json:"title"`
 	Severity   string  `json:"severity"` // info|warning|critical
-	Status     string  `json:"status"`   // open|ack|closed
+	Status     string  `json:"status"`   // open|ack|ignored|closed
+	IgnoreUntilMs int64 `json:"ignore_until_ms"`
+	IgnoreReason  string `json:"ignore_reason"`
 	RootCause  string  `json:"root_cause"`
 	Impact     string  `json:"impact"`
 	Evidence   string  `json:"evidence"` // JSON
@@ -383,6 +385,8 @@ type Store interface {
 
 	// SetProblemStatus transitions a problem (ack/close) and records the time.
 	SetProblemStatus(ctx context.Context, id, status string, atMs int64) error
+	SetProblemIgnore(ctx context.Context, id string, untilMs int64, reason string) error
+	SetProblemAssignee(ctx context.Context, id, assignee string) error
 	// AppendProblemEvent appends one timeline event (annotation, comment...).
 	AppendProblemEvent(ctx context.Context, id string, ev ProblemEvent) error
 	// CloseStaleProblems auto-closes problems not observed since olderThanMs.

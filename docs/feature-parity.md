@@ -200,3 +200,10 @@ fresh review（不信旧清单，逐文件对旧版）指出 9 缺 + 7 浅 + 2 �
 - **确认状态不再被覆盖**：SaveAlert 的 UPSERT 保留 ack/closed（之前每次评估都写回 open）
 - **评估预览**：`GET /alert-rules/{id}/simulate?hours=6` 回放历史，返回曲线/越界点/会告警次数/无数据分钟；规则编辑弹窗直接画「指标 vs 阈值」
 - 关闭告警不再把 message 清空；邮件渠道从下拉移除（后端本就未实现，不摆假渠道）
+
+### dd-r4 Issues / Error Tracking
+- **triage 状态机补 ignored**：`POST /problems/{id}/ignore`（1h/1d/1w/永久 + 原因），列表默认隐藏、`含已恢复/已忽略` 可见，到点自动回到 open
+- **指派**：`POST /problems/{id}/assign`，列表新增「负责人」列，动作写入时间线
+- **处理时间线**：问题详情渲染 events（打开/确认/指派/忽略/备注），倒序 + actor
+- **错误样本就地展开**：异常聚类行点开显示样本 span、栈帧（有则显示、无则说明原因）、关键属性、复制栈、打开链路
+- 列表补「首见 / 次数 / 最近」三列

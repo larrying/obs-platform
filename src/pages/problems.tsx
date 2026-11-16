@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agentApi, type AProblem } from '../data/agentApi';
-import { Card, Drawer, Empty, PageWrap, Pill, SkeletonRows, StatusPill, Table, TitleRow, toast } from '../ui';
+import { Card, Drawer, Empty, PageWrap, Pill, SkeletonRows, StatusPill, Table, TitleRow, nf, toast } from '../ui';
 
 
 const W: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
@@ -25,7 +25,7 @@ export default function Problems() {
     try { return String((JSON.parse(r.evidence ?? '{}') as { category?: string }).category ?? '其他'); } catch { return '其他'; }
   };
   const view = rows
-    .filter(r => (showClosed ? true : r.status !== 'closed'))
+    .filter(r => (showClosed ? true : r.status !== 'closed' && r.status !== 'ignored'))
     .filter(r => (sev === '全部' ? true : r.severity === sev))
     .filter(r => (cat === '全部' ? true : catOf(r) === cat))
     .filter(r => (!q ? true : (r.title + ' ' + (r.service ?? '') + ' ' + (r.root_cause ?? '')).toLowerCase().includes(q.toLowerCase())));
@@ -37,7 +37,7 @@ export default function Problems() {
   }, [win]);
   return (
     <PageWrap>
-      <TitleRow title="问题" actions={<><button className="btn btn-ghost" onClick={() => setShowClosed(v => !v)}>{showClosed ? '只看活跃' : '含已恢复'}</button><span className="dim" style={{ fontSize: 12 }}>{rows.filter(r => r.status !== 'closed').length} 个活跃</span></>} />
+      <TitleRow title="问题" actions={<><button className="btn btn-ghost" onClick={() => setShowClosed(v => !v)}>{showClosed ? '只看活跃' : '含已恢复/已忽略'}</button><span className="dim" style={{ fontSize: 12 }}>{rows.filter(r => r.status !== 'closed').length} 个活跃</span></>} />
       <div className="queryrow">
         <div className="seg">{W.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div>
         <input className="input" style={{ maxWidth: 260 }} value={q} onChange={e => setQ(e.target.value)} placeholder="搜索问题 / 服务 / 根因…" />
@@ -73,6 +73,10 @@ export default function Problems() {
                 { key: 'service', label: '对象' },
                 { key: 'impact', label: '影响', render: r => <span className="clamp1" style={{ maxWidth: 420 }}>{r.impact ?? '—'}</span> },
                 { key: 'status', label: '状态', render: r => <StatusPill status={r.status} /> },
+                { key: 'assignee', label: '负责人', render: r => (r.assignee ? <span>{r.assignee}</span> : <span className="dim">未指派</span>) },
+                { key: 'first_ms', label: '首见', right: true, render: r => (r.first_ms ? new Date(r.first_ms).toLocaleString('zh-CN', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—') },
+                { key: 'count', label: '次数', right: true, sortable: true, render: r => nf(Number(r.count ?? 0)) },
+                { key: 'last_ms', label: '最近', right: true, render: r => (r.last_ms ? new Date(r.last_ms).toLocaleTimeString('zh-CN', { hour12: false }) : '—') },
               ]}
               rows={view}
               onRow={r => (multi ? setPicked(p => { const n = new Set(p); n.has(r.id) ? n.delete(r.id) : n.add(r.id); return n; }) : nav('/problems/' + r.id))}

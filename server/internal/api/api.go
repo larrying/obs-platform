@@ -457,6 +457,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/problems/{id}/ack", s.handleAckProblem)
 	s.mux.HandleFunc("POST /api/v1/problems/{id}/comments", s.handleCommentProblem)
 	s.mux.HandleFunc("POST /api/v1/problems/{id}/close", s.handleCloseProblem)
+	s.mux.HandleFunc("POST /api/v1/problems/{id}/ignore", s.handleIgnoreProblem)
+	s.mux.HandleFunc("POST /api/v1/problems/{id}/assign", s.handleAssignProblem)
 
 	// platform
 	s.mux.HandleFunc("GET /api/v1/platform/pipeline", s.handlePipeline)
