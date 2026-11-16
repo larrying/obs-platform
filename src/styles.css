@@ -381,3 +381,63 @@ textarea.input { height: auto; padding: 8px 10px; min-height: 84px; resize: vert
 /* 瀑布行内 token / 成本 / 跨服务标记 */
 .wf-meta { font-size: 10.5px; color: var(--t3); font-variant-numeric: tabular-nums; margin-left: 6px; white-space: nowrap; }
 .wf-cross { color: var(--primary); font-size: 11px; margin-left: 2px; }
+
+/* Copilot 步骤 / 引用 / 追问 */
+.cp-steps { margin-top: 6px; border-left: 2px solid var(--line); padding-left: 8px; }
+.cp-step { display: flex; align-items: center; gap: 6px; font-size: 11.5px; padding: 2px 0; color: var(--t2); }
+.cp-step.err { color: var(--bad); }
+.cp-step-n { width: 14px; color: var(--t3); }
+.cp-step-ms { margin-left: auto; color: var(--t3); font-variant-numeric: tabular-nums; }
+.cp-refs { margin-top: 8px; }
+.cp-ref { font-size: 11px; color: var(--primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-sugs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+
+/* facet：OUTLIERS 与错误率 */
+.facet-outlier { width: 12px; height: 12px; border-radius: 50%; background: var(--warn); color: #fff; font-size: 9px; line-height: 12px; text-align: center; font-weight: 700; }
+.facet-rate { font-style: normal; color: var(--bad); margin-left: 4px; font-size: 10px; }
+.facet-row.excluded { opacity: .55; }
+
+/* 根因链 */
+.rc-chain { display: flex; flex-direction: column; gap: 4px; }
+.rc-node { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-left: 2px solid var(--line); background: var(--bg2); font-size: 12.5px; }
+.rc-node.root { border-left-color: var(--bad); background: #fdf0f6; }
+.rc-node.bad { border-left-color: var(--warn); }
+.rc-type { color: var(--t3); font-size: 11px; width: 54px; text-transform: uppercase; letter-spacing: .02em; }
+.rc-name { flex: 1; }
+.rc-meta { color: var(--t3); font-size: 11px; font-variant-numeric: tabular-nums; }
+.rc-evidence { margin: 0; padding-left: 16px; font-size: 12.5px; line-height: 1.7; color: var(--t2); }
+.clamp1 { display: inline-block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+
+/* 根因候选 */
+.hyp { padding: 8px 0; border-top: 1px solid var(--line); }
+.hyp:first-child { border-top: 0; }
+.hyp-head { display: flex; align-items: center; gap: 8px; }
+.hyp-rank { width: 18px; height: 18px; border-radius: 50%; background: var(--bg3); color: var(--t2); font-size: 11px; display: grid; place-items: center; }
+.hyp-title { font-size: 13px; font-weight: 600; flex: 1; }
+.hyp-conf { display: flex; align-items: center; gap: 6px; width: 120px; }
+.hyp-conf i { flex: 1; height: 4px; background: var(--primary); border-radius: 2px; display: block; }
+.hyp-conf b { font-size: 11px; color: var(--t2); font-variant-numeric: tabular-nums; }
+.hyp-detail { font-size: 12.5px; color: var(--t2); line-height: 1.6; margin: 4px 0 0 26px; }
+.first-bad { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: #fdf0f6; border: 1px solid #f3d3e4; border-radius: 4px; font-size: 12.5px; }
+
+/* 左栏角标 */
+.rail-badge { margin-left: auto; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--warn); color: #fff; font-size: 10.5px; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
+.rail-badge.bad { background: var(--bad); }
+
+/* JSON 树 */
+.jt-row { font-family: var(--mono); font-size: 11.5px; line-height: 1.65; display: flex; gap: 4px; align-items: flex-start; }
+.jt-toggle { cursor: pointer; user-select: none; }
+.jt-caret { width: 10px; color: var(--t3); }
+.jt-key { color: #7a5c00; }
+.jt-str { color: #0b7285; word-break: break-all; }
+.jt-num { color: #b5179e; }
+.jt-lit { color: var(--t3); }
+
+/* 查询补全 */
+.q-input { position: relative; flex: 1; min-width: 260px; }
+.q-input .input { width: 100%; }
+.q-sugg { position: absolute; z-index: 40; top: 28px; left: 0; right: 0; background: #fff; border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 6px 20px rgba(20,30,50,.14); overflow: hidden; }
+.q-sugg-item { display: flex; align-items: center; gap: 8px; padding: 5px 10px; font-size: 12.5px; cursor: pointer; }
+.q-sugg-item.on { background: var(--bg3); }
+.q-sugg-kind { width: 34px; font-size: 10.5px; color: var(--t3); }
+.q-sugg-hint { margin-left: auto; color: var(--t3); font-size: 11px; }

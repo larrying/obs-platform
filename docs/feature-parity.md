@@ -110,3 +110,24 @@
 - **接受降级**：A18（facets+query 性能，后端 10–20s，前端不传 query 并标注「本窗口全量」）、A11（chip 就地改值/否定，删除+清空已够用）、C8（目录 prompt 维度依赖后端补数据）。
 - 已降级（更早）：D7 D8 C12 C13 A16 C10。
 - 判定规则：只有「有旧版证据 + 有新实现证据 + 有浏览器交互断言或被截图验证」才算 ✅。
+
+## I. R11 复审补齐（gap-r1 → 代码 → 浏览器验证）
+
+fresh review（不信旧清单，逐文件对旧版）指出 9 缺 + 7 浅 + 2 直接坏，本轮按“日常影响 ÷ 成本”处理：
+
+| # | 旧版证据 | 问题 | 本轮处理 | 浏览器验证 |
+|---|---|---|---|---|
+| 1 | copilot.js:298-350 | **Copilot 丢答案**：旧版按 `event:` 分派 step_start/step_end/answer，新版把 SSE 行当正文追加 | Copilot.tsx 重写：EventSource + payload(route/from/to) + 命名事件 + 步骤/引用/追问渲染 | uitest「AI 助手面板可用」；无模型时引导态正常 |
+| 2 | views.js:3776 | **备注 400**：前端发 `{body}`，后端只认 `text`，静默失败 | agentApi 改 `{text}`；problem/problems 写操作全部 try/catch + toast | `POST /problems/{id}/comments` 实测 200 |
+| 3 | views.js:3568/3649/3522 | 问题详情缺根因候选/影响/因果链/证据vs基线 | problem.tsx 改用 `/problems/{id}` 的 ProblemContext：症状曲线(本期vs上期)、根因判断+因果链、**根因候选(置信度条)**、影响面(服务/模型/工具切 tab，含 is_root)、**首个异常 span 直达**、异常聚类、下钻 drills | 截图 /tmp/v3-problem.png；uitest 3 条 |
+| 4 | views.js:3159-3250 | 告警详情缺指标曲线/阈值线/静音 | alert.tsx：按 rule.metric 选序列 + 阈值虚线、静音 Modal(POST /silences)、同期问题、触发说明(通知状态) | 截图 /tmp/v5-alert.png；uitest 2 条 |
+| 5 | searchbox.js:1-170 | 查询补全只有 datalist 三条 | traces.tsx QueryInput：字段/取值(带计数)/历史 三类补全，↑↓/Tab/Enter，补完字段自动列值 | uitest「查询补全给出字段取值」 |
+| 6 | views.js:2250 | 评估器只有列表，无通过率/趋势 | quality.tsx：通过率 KPI(均分/judge 模式) + 通过率趋势图 | 截图 /tmp/v1-quality.png |
+| 7 | views.js:1049 | facet 只有 count | ui.tsx Facets：每项错误率、OUTLIERS 置顶(!)、Alt+点击排除 | uitest「facet 错误率」+ 截图 |
+| 8 | views.js:1798/1874 | span 详情单 dl，无 5 tab、无 JSON 树 | trace.tsx：概览/输入输出/事件/属性 4 tab + `JsonTree` 折叠树 | uitest 2 条 |
+| 9 | charts.js:772-880 | 瀑布缺缩放按钮/快捷键/问题跳转 | 拖拽刷选 + **Ctrl/⌘+滚轮缩放**(锚点跟随光标) + 放大/缩小/适应 + **问题 span 上一处/下一处** | uitest 2 条 |
+| 10 | app.js:85/233 | 无角标、无全局刷新 | shell.tsx 左栏「问题/告警」角标(30s 轮询 24h 未恢复数) | uitest「左栏角标」+ 截图 /tmp/v6-nav.png |
+| 11 | views.js:2101/2133/2196/2081 | 问题列表只有「含已恢复」 | problems.tsx：搜索 + 级别/类别筛选 + 多选并排对比(getProblemContext 列对齐) + CSV 导出 | 截图 /tmp/vc-compare.png |
+| 12 | — | A18 分面不随查询 | 后端 `rollupExprCond`/`rollupWhereFor` 把 eq/in/同字段 OR 翻译到 rollup 维度 → `/facets?query=` 6h **0.9s**（原 >20s），前端已带 query 且文案改为「计数已随查询收敛」 | curl 实测 + uitest |
+
+判定不变的部分（仍降级）：响应式丢列、全局进度条、Copilot 流式输出（无模型）、按宽度自动置灰列。

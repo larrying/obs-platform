@@ -95,7 +95,7 @@ export default function Traces() {
     Promise.all([
       agentApi.tracesQuery(win, q, pageSize, page * pageSize, range, sort),
       agentApi.series(win, { ...(q ? { query: q } : {}) }),
-      agentApi.facets(win),
+      agentApi.facets(win, q),
     ]).then(([t, s, f]) => {
       setQErr('');
       if (!alive) return;
@@ -103,7 +103,11 @@ export default function Traces() {
       (t.traces ?? []).forEach(x => picked.current.set(x.trace_id, x));
       setFacets((f.facets ?? []).map(g => ({
         title: g.field,
-        items: g.items.slice(0, 8).map(i => ({ label: i.value, count: i.count, on: active.includes(`${g.field}:${i.value}`) })),
+        items: g.items.slice(0, 10).map(i => ({
+          label: i.value, count: i.count, rate: i.rate, outlier: i.outlier,
+          on: active.includes(`${g.field}:${i.value}`),
+          excluded: active.includes(`-${g.field}:${i.value}`),
+        })),
       })));
     }).catch((e) => { if (alive) setQErr(String((e as Error).message ?? e).replace(/^400\s*/, '')); })
       .finally(() => alive && setLoading(false));
@@ -180,20 +184,13 @@ export default function Traces() {
       <div className="queryrow">
         <div className="qbox">
           <span className="dim" style={{ fontSize: 12 }}>查询</span>
-          <input value={q} onChange={e => setQ(e.target.value)} placeholder="输入查询，如 service:cs-agent status:error（Ctrl+Enter 运行）" list="query-suggest"
-            onKeyDown={e => {
-              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                e.preventDefault();
-                setTick(v => v + 1);
-                const hist = JSON.parse(localStorage.getItem('obs:queryHistory') ?? '[]') as string[];
-                localStorage.setItem('obs:queryHistory', JSON.stringify([q, ...hist.filter(x => x !== q)].slice(0, 10)));
-                toast('已执行查询');
-              }
+          <QueryInput value={q} onChange={setQ} facets={facets}
+            onSubmit={() => {
+              setTick(v => v + 1);
+              const hist = JSON.parse(localStorage.getItem('obs:queryHistory') ?? '[]') as string[];
+              localStorage.setItem('obs:queryHistory', JSON.stringify([q, ...hist.filter(x => x !== q)].slice(0, 10)));
+              toast('已执行查询');
             }} />
-          <datalist id="query-suggest">
-            {facets.flatMap(g => g.items.slice(0, 3).map(i => <option key={g.title + i.label} value={`${g.title}:${i.label}`} />))}
-            <option value="status:error" /><option value="duration:>3000" /><option value="kind:tool" />
-          </datalist>
           {!q && (
             <button className="btn btn-ghost" style={{ height: 24, fontSize: 11, color: 'var(--primary)' }}
               onClick={() => setQ('status:error')}>示例：只看错误</button>
@@ -395,7 +392,8 @@ export default function Traces() {
         </div>
       )}
       <div className="split" style={{ flex: 1, minHeight: 0 }}>
-        <Facets groups={facets} total={total} unit="按 Span 计数" note="本窗口全量，不随筛选变化" onToggle={toggle} />
+        <Facets groups={facets} total={total} unit="按 Span 计数" note="计数已随查询收敛（本维度自身过滤不计）" onToggle={toggle}
+          onExclude={(g, v) => { setActive(a => a.filter(t => t !== `${g}:${v}`)); setQ(qs => `${qs} -${g}:${v}`.trim()); }} />
         <div className="maincol">
           {loading && <div className="pad"><SkeletonRows n={8} /></div>}
           {!loading && rows.length === 0 && <Empty main="没有匹配的链路" why="清空查询条件或换一个时间范围" action={<button className="btn" onClick={() => { setQ(''); setActive([]); }}>清空筛选</button>} />}
@@ -467,5 +465,97 @@ export default function Traces() {
         </div>
       </div>
     </PageWrap>
+  );
+}
+
+// QueryInput：字段/取值补全 + 历史 + ↑↓/Tab/Enter 键盘操作。
+// 比 datalist 强的地方：补全项带“这是字段 / 这是取值”的说明，Tab 会补全到 `field:` 再停住等你选值。
+const FIELDS: [string, string][] = [
+  ['service', '服务名'], ['status', 'ok / error'], ['kind', 'llm / tool / agent / chain'],
+  ['model', '模型名'], ['tool', '工具名'], ['agent', 'Agent 名'], ['env', '环境'],
+  ['duration', '耗时 ms，支持 >N'], ['cost', '成本 USD'], ['tokens', 'Token 数'],
+  ['prompt', 'Prompt 名'], ['name', 'span 名（文本匹配）'],
+];
+
+function QueryInput({ value, onChange, onSubmit, facets }: {
+  value: string; onChange: (v: string) => void; onSubmit: () => void;
+  facets: { title: string; items: { label: string; count: number }[] }[];
+}) {
+  const [open, setOpen] = useState(false);
+  const [idx, setIdx] = useState(0);
+  const boxRef = useRef<HTMLDivElement>(null);
+
+  // 只对“正在输入的最后一个 token”补全
+  // 末尾空格不算新 token：刚补完 `service:` 时要继续列出可选值，而不是退回字段列表
+  const toks = value.trim().split(/\s+/).filter(Boolean);
+  const token = toks.length ? toks[toks.length - 1] : '';
+  const colon = token.indexOf(':');
+  type Sugg = { label: string; kind: '最近' | '字段' | '取值'; hint: string };
+  const sugg = useMemo<Sugg[]>(() => {
+    const hist = (JSON.parse(localStorage.getItem('obs:queryHistory') ?? '[]') as string[]).slice(0, 5)
+      .map(h => ({ label: h, kind: '最近' as const, hint: '' }));
+    if (!token) {
+      return [...hist, ...FIELDS.slice(0, 6).map(([f, hint]): Sugg => ({ label: f + ':', kind: '字段', hint }))];
+    }
+    if (colon < 0) {
+      return FIELDS.filter(([f]) => f.startsWith(token))
+        .map(([f, hint]): Sugg => ({ label: f + ':', kind: '字段', hint }))
+        .concat(hist.filter(h => h.label.includes(token)));
+    }
+    const field = token.slice(0, colon);
+    const prefix = token.slice(colon + 1).replace(/^-/, '');
+    const vals = (facets.find(g => g.title === field)?.items ?? [])
+      .filter(i => !prefix || String(i.label).toLowerCase().includes(prefix.toLowerCase()))
+      .slice(0, 8)
+      .map((i): Sugg => ({ label: `${field}:${i.label}`, kind: '取值', hint: `${i.count} 条` }));
+    return vals.length ? vals : hist;
+  }, [token, facets]);
+
+  useEffect(() => { setIdx(0); }, [token]);
+
+  const apply = (label: string) => {
+    const parts = value.trim().split(/\s+/).filter(Boolean);
+    parts[parts.length - 1] = label;
+    onChange(parts.join(' '));
+    // 补完字段后：补一个空格，并保持下拉打开，紧接着列出该字段的可选值
+    if (label.endsWith(':')) {
+      onChange(parts.join(' ') + ' ');
+      setIdx(0);
+      setOpen(true);
+      return;
+    }
+    setOpen(false);
+  };
+
+  return (
+    <div className="q-input" ref={boxRef}>
+      <input className="input" value={value} placeholder="输入查询，如 service:cs-agent status:error（Ctrl+Enter 运行，Tab 补全）"
+        onFocus={() => setOpen(true)}
+        onBlur={() => setTimeout(() => setOpen(false), 120)}
+        onChange={e => { onChange(e.target.value); setOpen(true); }}
+        onKeyDown={e => {
+          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); onSubmit(); setOpen(false); return; }
+          if (e.key === 'Tab' && open && sugg[idx]) { e.preventDefault(); apply(sugg[idx].label); return; }
+          if (e.key === 'ArrowDown' && open) { e.preventDefault(); setIdx(i => Math.min(sugg.length - 1, i + 1)); return; }
+          if (e.key === 'ArrowUp' && open) { e.preventDefault(); setIdx(i => Math.max(0, i - 1)); return; }
+          if (e.key === 'Enter' && open && sugg[idx] && e.target instanceof HTMLInputElement) {
+            e.preventDefault(); apply(sugg[idx].label);
+          }
+          if (e.key === 'Escape') setOpen(false);
+        }} />
+      {open && sugg.length > 0 && (
+        <div className="q-sugg">
+          {sugg.map((x, i) => (
+            <div key={x.kind + x.label} className={'q-sugg-item' + (i === idx ? ' on' : '')}
+              onMouseDown={e => { e.preventDefault(); apply(x.label); }}
+              onMouseEnter={() => setIdx(i)}>
+              <span className="q-sugg-kind">{x.kind}</span>
+              <span className="mono">{x.label}</span>
+              <span className="q-sugg-hint">{x.hint}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }

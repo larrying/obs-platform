@@ -9,6 +9,9 @@ export default function Copilot() {
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
+  const [steps, setSteps] = useState<{ index: number; tool?: string; ms?: number; summary?: string; error?: string }[]>([]);
+  const [refs, setRefs] = useState<string[]>([]);
+  const [followups, setFollowups] = useState<string[]>([]);
   const boxRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -29,41 +32,51 @@ export default function Copilot() {
   const send = async () => {
     const q = input.trim();
     if (!q || busy) return;
-    setInput(''); setBusy(true);
+    setInput(''); setBusy(true); setSteps([]);
     setMsgs(m => [...m, { role: 'user', text: q }, { role: 'assistant', text: '' }]);
-    try {
-      const res = await fetch(`/api/v1/ai/chat?q=${encodeURIComponent(q)}`, { headers: { Accept: 'text/event-stream' } });
-      if (!res.ok || !res.body) {
-        const body = await res.text().catch(() => '');
-        setMsgs(m => [...m.slice(0, -1), { role: 'assistant', text: `请求失败：${res.status} ${body.slice(0, 140)}` }]);
-        return;
-      }
-      const reader = res.body.getReader();
-      const dec = new TextDecoder();
-      let buf = '';
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buf += dec.decode(value, { stream: true });
-        const lines = buf.split('\n');
-        buf = lines.pop() ?? '';
-        for (const line of lines) {
-          const t = line.replace(/^data:\s?/, '').trim();
-          if (!t || t === '[DONE]') continue;
-          let piece = t;
-          try {
-            const j = JSON.parse(t);
-            piece = j.delta ?? j.content ?? j.text ?? j.message ?? '';
-            if (j.tool) piece = `\n· 调用工具 ${j.tool}\n`;
-          } catch { /* plain text chunk */ }
-          if (piece) setMsgs(m => {
-            const copy = m.slice();
-            copy[copy.length - 1] = { ...copy[copy.length - 1], text: copy[copy.length - 1].text + piece };
-            return copy;
-          });
-        }
-      }
-    } finally { setBusy(false); }
+    const payload = {
+      q,
+      route: location.hash.replace(/^#\/?/, '') || 'overview',
+      from_ms: 0, to_ms: Date.now(),
+    };
+    const es = new EventSource('/api/v1/ai/chat?payload=' + encodeURIComponent(JSON.stringify(payload)));
+    const append = (piece: string) => setMsgs(m => {
+      const copy = m.slice();
+      copy[copy.length - 1] = { ...copy[copy.length - 1], text: copy[copy.length - 1].text + piece };
+      return copy;
+    });
+    es.addEventListener('step_start', (ev) => {
+      const st = JSON.parse((ev as MessageEvent).data);
+      setSteps(x => [...x, st]);
+    });
+    es.addEventListener('step_end', (ev) => {
+      const st = JSON.parse((ev as MessageEvent).data);
+      setSteps(x => x.map(s => (s.index === st.index ? { ...s, ...st } : s)));
+    });
+    es.addEventListener('answer', (ev) => {
+      const d = JSON.parse((ev as MessageEvent).data);
+      const a = d.answer ?? {};
+      setMsgs(m => {
+        const copy = m.slice();
+        copy[copy.length - 1] = { role: 'assistant', text: a.answer ?? '(空回答)' };
+        return copy;
+      });
+      setRefs(a.refs ?? []);
+      setFollowups(a.followups ?? []);
+      setBusy(false);
+      es.close();
+    });
+    es.addEventListener('error', (ev) => {
+      let msg = '回答失败';
+      try { msg = JSON.parse((ev as MessageEvent).data).message || msg; } catch { /* transport error */ }
+      append(`\n[${msg}]`);
+      setBusy(false);
+      es.close();
+    });
+    es.onerror = () => {
+      setBusy(false);
+      es.close();
+    };
   };
 
   return (
@@ -96,8 +109,33 @@ export default function Copilot() {
                   <div key={i} className={'msg ' + m.role}>
                     <div className="msg-role">{m.role === 'user' ? '我' : 'AI'}</div>
                     <div className="msg-text">{m.text || (busy && i === msgs.length - 1 ? '…' : '')}</div>
+                    {m.role === 'assistant' && i === msgs.length - 1 && steps.length > 0 && (
+                      <div className="cp-steps">
+                        {steps.map(st => (
+                          <div key={st.index} className={'cp-step' + (st.error ? ' err' : '')}>
+                            <span className="cp-step-n">{st.index}</span>
+                            <span className="cp-step-tool mono">{st.tool}</span>
+                            {st.summary && <span className="cp-step-sum">{st.summary}</span>}
+                            {st.ms != null && <span className="cp-step-ms">{Math.round(st.ms)}ms</span>}
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 ))}
+                {refs.length > 0 && (
+                  <div className="cp-refs">
+                    <div className="dim" style={{ fontSize: 11, marginBottom: 4 }}>引用</div>
+                    {refs.map((r, i) => <div key={i} className="cp-ref mono">{r}</div>)}
+                  </div>
+                )}
+                {followups.length > 0 && (
+                  <div className="cp-sugs">
+                    {followups.map(f => (
+                      <button key={f} className="btn btn-ghost" style={{ fontSize: 11, height: 24 }} onClick={() => setInput(f)}>{f}</button>
+                    ))}
+                  </div>
+                )}
               </div>
               <div className="copilot-foot">
                 <input className="input" value={input} onChange={e => setInput(e.target.value)}

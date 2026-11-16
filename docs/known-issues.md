@@ -1,4 +1,13 @@
-# 已知问题（内部记录，不对外）
+# 已知问题
+
+## 数据规模硬上限（本轮踩到，务必遵守）
+SQLite 版实测：**spans ≤ 70 万、库 ≤ 500MB** 时全部接口亚秒；到 1,600 万行时 `/facets`、`/problems/{id}`、`/rootcause` 全部 15s 超时（写锁 + 无索引扫描 + rollup 追不上）。
+处理：`scripts/rebuild.sh` 重启后跑 `python3 -c "…delete spans older than N"` 或配 retention；演示环境建议保留 4–6 小时数据、sim 速率 ≤1/s。
+另注意：磁盘曾被「已删除但仍被进程打开」的 15GB DB 占满 —— 停进程才会真正释放，`VACUUM` 之前先确认 `lsof | grep deleted`。
+
+## A18 已闭环（保留结论）
+- `/facets` 带查询：6h 1.1s、无查询 0.22s（此前 >20s）。做法是把可翻译的表达式下推到 rollup（`rollupExprCond`），不可翻译的仍回退 raw。
+（内部记录，不对外）
 
 ## P1 · 长窗口下 `/overview` 与 `/traces` 的链路数不一致
 

@@ -15,7 +15,21 @@ export default function Problems() {
   const [busy, setBusy] = useState(false);
   const [sel, setSel] = useState<AProblem | null>(null);
   const [loading, setLoading] = useState(true);
-  const view = showClosed ? rows : rows.filter(r => r.status !== 'closed');
+  const [q, setQ] = useState('');
+  const [sev, setSev] = useState('全部');
+  const [cat, setCat] = useState('全部');
+  const [multi, setMulti] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+
+  const catOf = (r: AProblem) => {
+    try { return String((JSON.parse(r.evidence ?? '{}') as { category?: string }).category ?? '其他'); } catch { return '其他'; }
+  };
+  const view = rows
+    .filter(r => (showClosed ? true : r.status !== 'closed'))
+    .filter(r => (sev === '全部' ? true : r.severity === sev))
+    .filter(r => (cat === '全部' ? true : catOf(r) === cat))
+    .filter(r => (!q ? true : (r.title + ' ' + (r.service ?? '') + ' ' + (r.root_cause ?? '')).toLowerCase().includes(q.toLowerCase())));
+  const cats = ['全部', ...Array.from(new Set(rows.map(catOf)))];
   useEffect(() => {
     let alive = true; setLoading(true);
     agentApi.problems(win).then(r => alive && setRows(r.problems ?? [])).finally(() => alive && setLoading(false));
@@ -24,7 +38,27 @@ export default function Problems() {
   return (
     <PageWrap>
       <TitleRow title="问题" actions={<><button className="btn btn-ghost" onClick={() => setShowClosed(v => !v)}>{showClosed ? '只看活跃' : '含已恢复'}</button><span className="dim" style={{ fontSize: 12 }}>{rows.filter(r => r.status !== 'closed').length} 个活跃</span></>} />
-      <div className="queryrow"><div className="seg">{W.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div></div>
+      <div className="queryrow">
+        <div className="seg">{W.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div>
+        <input className="input" style={{ maxWidth: 260 }} value={q} onChange={e => setQ(e.target.value)} placeholder="搜索问题 / 服务 / 根因…" />
+        <select className="btn" style={{ height: 26 }} value={sev} onChange={e => setSev(e.target.value)}>
+          {['全部', 'critical', 'warning', 'info'].map(x => <option key={x} value={x}>{x === '全部' ? '全部级别' : x}</option>)}
+        </select>
+        <select className="btn" style={{ height: 26 }} value={cat} onChange={e => setCat(e.target.value)}>
+          {cats.map(x => <option key={x} value={x}>{x === '全部' ? '全部类别' : x}</option>)}
+        </select>
+        <button className="btn btn-ghost" onClick={() => { setMulti(v => !v); setPicked(new Set()); }}>{multi ? '退出对比' : '对比'}</button>
+        {multi && picked.size >= 2 && <button className="btn btn-primary" onClick={() => nav('/problems/compare?ids=' + Array.from(picked).join(','))}>对比 {picked.size} 个</button>}
+        {multi && picked.size > 0 && <button className="btn btn-ghost" onClick={() => setPicked(new Set())}>清空 ({picked.size})</button>}
+        <span className="spacer" />
+        <button className="btn btn-ghost" onClick={() => {
+          const head = 'severity,title,service,status,root_cause\n';
+          const body = view.map(r => [r.severity, r.title, r.service ?? '', r.status, (r.root_cause ?? '').replace(/[",\n]/g, ' ')].map(x => `"${x}"`).join(',')).join('\n');
+          const blob = new Blob([head + body], { type: 'text/csv' });
+          const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'problems.csv'; a.click();
+          toast(`已导出 ${view.length} 行`);
+        }}>导出 CSV</button>
+      </div>
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
         <Card title="自动诊断" sub="规则引擎 + 根因分析">
           {loading ? <SkeletonRows n={6} /> : view.length === 0 ? (
@@ -35,13 +69,13 @@ export default function Problems() {
               rowTone={r => (r.severity === 'critical' ? 'bad' : r.severity === 'warning' ? 'warn' : undefined)}
               cols={[
                 { key: 'severity', label: '级别', render: r => <Pill state={r.severity === 'critical' ? 'bad' : r.severity === 'warning' ? 'warn' : 'nodata'}>{r.severity === 'critical' ? 'CRITICAL' : r.severity === 'warning' ? 'WARN' : 'INFO'}</Pill> },
-                { key: 'title', label: '问题' },
+                { key: 'title', label: '问题', render: r => <span className="row" style={{ gap: 6 }}>{multi && <input type="checkbox" readOnly checked={picked.has(r.id)} />}{r.title}</span> },
                 { key: 'service', label: '对象' },
-                { key: 'impact', label: '影响' },
+                { key: 'impact', label: '影响', render: r => <span className="clamp1" style={{ maxWidth: 420 }}>{r.impact ?? '—'}</span> },
                 { key: 'status', label: '状态', render: r => <StatusPill status={r.status} /> },
               ]}
               rows={view}
-              onRow={r => nav('/problems/' + r.id)}
+              onRow={r => (multi ? setPicked(p => { const n = new Set(p); n.has(r.id) ? n.delete(r.id) : n.add(r.id); return n; }) : nav('/problems/' + r.id))}
             />
           )}
         </Card>

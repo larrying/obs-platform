@@ -18,6 +18,10 @@ export interface Span {
   source: TraceSource; attrs: Record<string, string | number | boolean>;
   /** 后端并行归并后的自身耗时（可选） */
   self_ms?: number;
+  /** 行内徽标：Token 与成本（瀑布里直接标在 span 名后面） */
+  in_tok?: number; out_tok?: number; cost_usd?: number;
+  /** OTLP span events（重试/缓存/异常） */
+  events?: { name: string; ts_ms: number; attrs?: Record<string, string | number | boolean> }[];
 }
 export interface Trace {
   traceId: string; source: TraceSource; service: string; start: number;

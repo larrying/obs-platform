@@ -103,9 +103,10 @@ export function TimePicker({ value, compare = 'off', onChange, onCompare }: {
 }
 
 // ---------- 三段式：facet 面板 ----------
-export interface FacetGroup { title: string; items: { label: string; count: number; on?: boolean }[] }
+export interface FacetItem { label: string; count: number; on?: boolean; rate?: number; outlier?: boolean; excluded?: boolean }
+export interface FacetGroup { title: string; items: FacetItem[] }
 
-export function Facets({ groups, onToggle, total, unit = '条', note }: { groups: FacetGroup[]; onToggle?: (g: string, v: string) => void; total?: number; unit?: string; note?: string }) {
+export function Facets({ groups, onToggle, onExclude, total, unit = '条', note }: { groups: FacetGroup[]; onToggle?: (g: string, v: string) => void; onExclude?: (g: string, v: string) => void; total?: number; unit?: string; note?: string }) {
   const [f, setF] = useState('');
   const all = groups.reduce((a, g) => a + g.items.length, 0);
   const shown = groups.reduce((a, g) => a + g.items.filter(i => !f || i.label.toLowerCase().includes(f.toLowerCase())).length, 0);
@@ -124,11 +125,17 @@ export function Facets({ groups, onToggle, total, unit = '条', note }: { groups
         return (
           <div className="facet-group" key={g.title}>
             <h5><IcChevron size={12} /> {g.title}</h5>
-            {items.map(it => (
-              <div className={'facet-row' + (it.on ? ' on' : '')} key={it.label} onClick={() => onToggle?.(g.title, it.label)}>
+            {[...items].sort((a, b) => Number(!!b.outlier) - Number(!!a.outlier) || b.count - a.count).map(it => (
+              <div className={'facet-row' + (it.on ? ' on' : '') + (it.excluded ? ' excluded' : '')} key={it.label}
+                title={it.rate != null ? `错误率 ${it.rate.toFixed(1)}%（Alt+点击排除）` : 'Alt+点击排除'}
+                onClick={e => {
+                  if (e.altKey && onExclude) { onExclude(g.title, it.label); return; }
+                  onToggle?.(g.title, it.label);
+                }}>
                 <input type="checkbox" readOnly checked={!!it.on} />
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 13 }}>{it.label}</span>
-                <span className="c">{nf(it.count)}</span>
+                {it.outlier && <span className="facet-outlier" title="异常值（错误率显著高于同组）">!</span>}
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 13, textDecoration: it.excluded ? 'line-through' : 'none' }}>{it.label}</span>
+                <span className="c">{nf(it.count)}{it.rate != null && it.rate > 0 ? <i className="facet-rate">{it.rate.toFixed(0)}%</i> : null}</span>
               </div>
             ))}
           </div>
@@ -318,7 +325,7 @@ export function Chart({ series, height = 220, onPick }: { series: MetricSeries[]
     const peakLeft = peakOf('left'), peakRight = peakOf('right');
     inst.current.setOption({
       animation: false,
-      grid: { left: 52, right: hasRight ? 56 : 16, top: 10, bottom: series.length > 1 ? 34 : 24 },
+      grid: { left: 52, right: hasRight ? 56 : 16, top: 10, bottom: series.length > 1 ? 46 : 24 },
       tooltip: { trigger: 'axis', valueFormatter: (v: number) => nf(v) },
       legend: series.length > 1 ? { bottom: 0, left: 52, icon: 'rect', itemHeight: 12, itemWidth: 12, itemGap: 16, textStyle: { color: '#4a5a66', fontSize: 12 } } : undefined,
       xAxis: { type: 'time', axisLine: { lineStyle: { color: '#e3e5ed' } }, axisLabel: { color: '#4a5a66', fontSize: 12 }, splitLine: { show: false } },
@@ -381,6 +388,32 @@ const KIND_COLOR: Record<Span['kind'], string> = {
   llm: '#632ca6', tool: '#006cc2', agent: '#7c3aed', chain: '#0ea5a4',
 };
 
+// JsonTree 折叠 JSON：Datadog 的 span 属性就是这样逐层展开的，纯 pre 读不动。
+export function JsonTree({ data, name, depth = 0 }: { data: unknown; name?: string; depth?: number }) {
+  const [open, setOpen] = useState(depth < 1);
+  if (data === null || typeof data !== 'object') {
+    const v = JSON.stringify(data);
+    return (
+      <div className="jt-row" style={{ paddingLeft: depth * 12 }}>
+        {name != null && <span className="jt-key">{name}:</span>}
+        <span className={typeof data === 'string' ? 'jt-str' : typeof data === 'number' ? 'jt-num' : 'jt-lit'}>{v}</span>
+      </div>
+    );
+  }
+  const isArr = Array.isArray(data);
+  const entries = Object.entries(data as Record<string, unknown>);
+  return (
+    <div>
+      <div className="jt-row jt-toggle" style={{ paddingLeft: depth * 12 }} onClick={() => setOpen(o => !o)}>
+        <span className="jt-caret">{open ? '▾' : '▸'}</span>
+        {name != null && <span className="jt-key">{name}:</span>}
+        <span className="jt-lit">{isArr ? `[${entries.length}]` : `{${entries.length}}`}</span>
+      </div>
+      {open && entries.map(([k, v]) => <JsonTree key={k} name={isArr ? String(k) : k} data={v} depth={depth + 1} />)}
+    </div>
+  );
+}
+
 export function Waterfall({ spans, onSelect, bare, collapsed, onToggle, zoom, onZoom, flat = false, rootCause, selectedId, search = '' }: {
   spans: Span[]; onSelect?: (s: Span) => void; bare?: boolean;
   collapsed?: Set<string>; onToggle?: (id: string) => void;
@@ -427,6 +460,21 @@ export function Waterfall({ spans, onSelect, bare, collapsed, onToggle, zoom, on
     const box = trackRef.current?.getBoundingClientRect();
     if (!box) return 0;
     return Math.min(1, Math.max(0, (clientX - box.left) / box.width));
+  };
+  // Ctrl/⌘ + 滚轮缩放：以光标位置为锚点，避免“缩放后跑丢”
+  const onWheel = (e: React.WheelEvent) => {
+    if (!onZoom || !(e.ctrlKey || e.metaKey)) return;
+    e.preventDefault();
+    const f = frac(e.clientX);
+    const factor = e.deltaY > 0 ? 1.25 : 0.8;
+    const anchor = t0 + win * f;
+    let a = anchor - (anchor - t0) * factor;
+    let b = anchor + (t1 - anchor) * factor;
+    const full0 = Math.min(...spans.map(x => x.start));
+    const full1 = Math.max(...spans.map(x => x.start + x.duration));
+    a = Math.max(full0, a); b = Math.min(full1, b);
+    if (b - a < 2000) return;
+    onZoom(Math.abs((b - a) - (full1 - full0)) < 1 ? null : [a, b]);
   };
   const commitZoom = () => {
     if (!drag || !onZoom) { setDrag(null); return; }
@@ -480,7 +528,9 @@ export function Waterfall({ spans, onSelect, bare, collapsed, onToggle, zoom, on
                 )}
                 <span className="wf-dur">{ms(s.duration)}</span>
               </div>
-              <div className="wf-track">
+              <div className="wf-track" onWheel={onWheel}
+                onDoubleClick={() => onZoom?.(null)}
+                data-span-id={s.spanId}>
                 <div className={'wf-bar' + (s.status === 'error' ? ' err' : '')}
                   style={{
                     left: left + '%', width: width + '%',

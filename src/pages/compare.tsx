@@ -1,7 +1,7 @@
 // 窗口对比：同口径两窗口并排（错误率 / p95 / 请求 / 成本）
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { agentApi, type AOverview } from '../data/agentApi';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { agentApi, type AOverview, type AProblemContext } from '../data/agentApi';
 import { Card, Kpi, PageWrap, SkeletonRows, TitleRow, ms, nf, pct } from '../ui';
 
 const PAIRS: [string, string, string, string][] = [
@@ -10,8 +10,57 @@ const PAIRS: [string, string, string, string][] = [
   ['24h', '过去 24 小时', '168h', '过去 7 天'],
 ];
 
+// 问题并排对比：/problems/compare?ids=a,b,c —— 每个问题一列，先看差异再看共性。
+function ProblemCompare({ ids }: { ids: string[] }) {
+  const nav = useNavigate();
+  const [cols, setCols] = useState<(AProblemContext | null)[]>([]);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    Promise.all(ids.map(id => agentApi.problemContext(id).catch(() => null)))
+      .then(list => { if (alive) setCols(list); })
+      .finally(() => alive && setLoading(false));
+    return () => { alive = false; };
+  }, [ids.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const metrics: [string, (c: AProblemContext) => string][] = [
+    ['级别', c => c.problem.severity],
+    ['状态', c => c.problem.status],
+    ['症状', c => c.root_cause.category ?? '—'],
+    ['根因实体', c => `${c.root_cause.root_entity?.type ?? ''}:${c.root_cause.root_entity?.name ?? '—'}`],
+    ['请求', c => nf(c.root_cause.requests ?? 0)],
+    ['失败', c => nf(c.root_cause.errors ?? 0)],
+    ['错误率', c => (c.root_cause.requests ? `${((c.root_cause.errors ?? 0) / c.root_cause.requests * 100).toFixed(1)}%` : '—')],
+    ['首要候选', c => c.root_cause.hypotheses?.[0]?.title ?? '—'],
+    ['置信度', c => c.root_cause.hypotheses?.[0] ? `${(c.root_cause.hypotheses[0].confidence * 100).toFixed(0)}%` : '—'],
+  ];
+  return (
+    <PageWrap>
+      <TitleRow crumb={<button className="btn btn-ghost" onClick={() => nav('/problems')}>问题 ›</button>} title={`并排对比 ${ids.length} 个问题`} />
+      <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
+        <Card title="关键指标" sub={loading ? '加载中…' : '逐行对齐，便于找共性与差异'}>
+          {loading ? <SkeletonRows n={6} /> : (
+            <table className="tbl">
+              <thead><tr><th style={{ width: 130 }}>指标</th>{cols.map((c, i) => (
+                <th key={i}><button className="btn btn-ghost" onClick={() => c && nav('/problems/' + c.problem.id)}>{c?.problem.title ?? ids[i]}</button></th>
+              ))}</tr></thead>
+              <tbody>{metrics.map(([label, fn]) => (
+                <tr key={label}><td>{label}</td>{cols.map((c, i) => <td key={i} className="mono">{c ? fn(c) : '—'}</td>)}</tr>
+              ))}</tbody>
+            </table>
+          )}
+        </Card>
+      </div>
+    </PageWrap>
+  );
+}
+
 export default function Compare() {
   const nav = useNavigate();
+  const [sp] = useSearchParams();
+  const ids = (sp.get('ids') ?? '').split(',').filter(Boolean);
+  if (ids.length >= 2) return <ProblemCompare ids={ids} />;
   const [pair, setPair] = useState(0);
   const [a, setA] = useState<AOverview | null>(null);
   const [b, setB] = useState<AOverview | null>(null);

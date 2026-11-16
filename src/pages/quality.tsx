@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agentApi, type AEvaluator, type AExperiment, type APrompt, type AScore } from '../data/agentApi';
-import { Card, Drawer, Empty, Field, Input, Modal, PageWrap, Pill, Select, SkeletonRows, Table, TabRow, TitleRow, nf, toast, ts } from '../ui';
+import { Chart } from '../ui';
+import { Card, Drawer, Empty, Field, Input, Kpi, Modal, PageWrap, Pill, Select, SkeletonRows, Table, TabRow, TitleRow, nf, pct, toast, ts } from '../ui';
 
 const W: [string, string][] = [['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 
@@ -21,13 +22,21 @@ export default function Quality() {
   const [pf, setPf] = useState({ name: '', version: 'v1', body: '' });
   const [df, setDf] = useState({ name: '', query: '' });
   const [formErr, setFormErr] = useState('');
+  const [stats, setStats] = useState<{ evaluator: string; count: number; passed: number; avg_score: number }[]>([]);
+  const [trend, setTrend] = useState<{ ts_ms: number; count: number; passed: number }[]>([]);
+  const [judgeMode, setJudgeMode] = useState('');
   const [datasets, setDatasets] = useState<{ id: string; name?: string; size?: number; query?: string; from_ms?: number; to_ms?: number; created_ms?: number }[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let alive = true; setLoading(true);
     Promise.all([agentApi.evaluators(win), agentApi.scores(win), agentApi.prompts(), agentApi.experiments(), agentApi.datasets()])
-      .then(([e, s, p, x, ds]) => { if (!alive) return; setEvs(e.evaluators ?? []); setScores(s.scores ?? []); setPrompts(p.prompts ?? []); setExps(x.experiments ?? []); setDatasets(ds.datasets ?? []); })
+      .then(([e, s, p, x, ds]) => {
+        if (!alive) return;
+        const ev: { stats?: typeof stats; series?: typeof trend; judge?: { mode?: string } } = e as never;
+        setEvs(e.evaluators ?? []); setScores(s.scores ?? []); setPrompts(p.prompts ?? []); setExps(x.experiments ?? []); setDatasets(ds.datasets ?? []);
+        setStats(ev.stats ?? []); setTrend(ev.series ?? []); setJudgeMode(ev.judge?.mode ?? '');
+      })
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
   }, [win]);
@@ -45,6 +54,26 @@ export default function Quality() {
       <div className="queryrow"><div className="seg">{W.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div></div>
       <TabRow tabs={[['evals', '评估器', evs.length], ['scores', '评分记录', scores.length], ['prompts', 'Prompt 版本', prompts.length], ['experiments', '实验', exps.length]]} value={tab} onChange={setTab} />
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
+        {stats.length > 0 && (
+          <div className="kpis" style={{ marginBottom: 10 }}>
+            {stats.slice(0, 4).map(st => (
+              <Kpi key={st.evaluator} label={st.evaluator}
+                value={pct((st.count ? st.passed / st.count : 0) * 100, 1)}
+                tone={(st.count ? st.passed / st.count : 0) >= 0.8 ? 'neutral' : 'warn'}
+                foot={`${st.count} 条 · 均分 ${st.avg_score.toFixed(2)}${judgeMode ? ' · ' + judgeMode : ''}`} actions={false} />
+            ))}
+          </div>
+        )}
+        {trend.length > 1 && (
+          <div style={{ marginBottom: 10 }}>
+            <Card title="通过率趋势" sub={`${win} · 每桶通过/总数`}>
+              <Chart height={150} series={[{
+                name: '通过率 %',
+                points: trend.map(t => ({ ts: t.ts_ms, value: t.count ? (t.passed / t.count) * 100 : 0 })),
+              }]} />
+            </Card>
+          </div>
+        )}
         {tab === 'evals' && (
           <Card title="评估器" sub="内置 + 自定义 LLM-as-judge" right={
             <button className="btn btn-ghost" onClick={async () => {

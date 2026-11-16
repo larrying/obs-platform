@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { agentApi, type ATraceDetail } from '../data/agentApi';
-import { Card, Empty, PageWrap, Pill, SkeletonRows, Table, TabRow, TagChip, TitleRow, Waterfall, ms, nf, toast, ts, tsFull } from '../ui';
+import { Card, Empty, PageWrap, Pill, SkeletonRows, Table, TabRow, TagChip, TitleRow, Waterfall, ms, nf, toast, ts, tsFull, JsonTree } from '../ui';
 import type { Span } from '../types';
 
 const KIND_OK = ['llm', 'tool', 'agent', 'chain', 'db', 'cache', 'mq', 'rpc', 'entry'];
@@ -32,6 +32,7 @@ export default function TracePage() {
   const [d, setD] = useState<ATraceDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
+  const [spanTab, setSpanTab] = useState<'ov' | 'io' | 'ev' | 'attr'>('ov');
   const [view, setView] = useState('waterfall');
   const [evals, setEvals] = useState<{ evaluator: string; score: number; label: string; reasoning?: string }[]>([]);
   const [base, setBase] = useState<Record<string, unknown> | null>(null);
@@ -88,6 +89,20 @@ export default function TracePage() {
   };
   const total = spans.length ? Math.max(...spans.map(s => s.start + s.duration)) - spans[0].start : 0;
   // 搜索只做高亮（保留祖先与层级），「只看错误/关键路径」才是过滤
+  // 问题 span：错误 / 根因 / 最慢自身耗时，供“上一处/下一处”跳转
+  const problemSpans = useMemo(() => spans.filter(x => x.status === 'error' || rootCause.has(x.spanId)), [spans, rootCause]);
+  const problemIdx = Math.max(0, problemSpans.findIndex(x => x.spanId === sel?.spanId));
+  const t0 = Math.min(...spans.map(x => x.start));
+  const t1 = Math.max(...spans.map(x => x.start + x.duration));
+  const jump = (i: number) => {
+    if (!problemSpans.length) return;
+    const n = ((i % problemSpans.length) + problemSpans.length) % problemSpans.length;
+    const sp0 = problemSpans[n];
+    setSel(sp0);
+    const next = new URLSearchParams(sp); next.set('span', sp0.spanId); setSp(next, { replace: true });
+    document.querySelector(`[data-span-id="${sp0.spanId}"]`)?.scrollIntoView({ block: 'center' });
+  };
+
   const shown = spans.filter(s => {
     if (onlyErr && s.status !== 'error') return false;
     const critical = (d as unknown as { critical_path_ms?: number })?.critical_path_ms;
@@ -161,6 +176,18 @@ export default function TracePage() {
           </div>
         );
       })()}
+      <div className="wf-tools">
+        <span className="dim" style={{ fontSize: 11.5 }}>拖拽刷选缩放 · Ctrl+滚轮缩放 · 双击重置</span>
+        <span className="spacer" />
+        <button className="btn btn-ghost" style={{ height: 24 }} disabled={!zoom} onClick={() => { if (!zoom) return; const [a, b] = zoom; const m = (a + b) / 2, h = (b - a) / 4; setZoom([m - h, m + h]); }}>放大</button>
+        <button className="btn btn-ghost" style={{ height: 24 }} disabled={!zoom} onClick={() => { if (!zoom) return; const [a, b] = zoom; const m = (a + b) / 2, h = (b - a); setZoom([Math.max(t0, m - h), Math.min(t1, m + h)]); }}>缩小</button>
+        <button className="btn btn-ghost" style={{ height: 24 }} disabled={!zoom} onClick={() => setZoom(null)}>适应窗口</button>
+        {problemSpans.length > 0 && <>
+          <span className="dim" style={{ fontSize: 11.5, marginLeft: 8 }}>问题 span {problemIdx + 1}/{problemSpans.length}</span>
+          <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => jump(problemIdx - 1)}>↑ 上一处</button>
+          <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => jump(problemIdx + 1)}>↓ 下一处</button>
+        </>}
+      </div>
       <TabRow tabs={[['waterfall', '瀑布'], ['span', 'Span 列表', spans.length], ['evals', '评估', evals.length], ['baseline', '健康基线']]} value={view} onChange={setView} />
           {view === 'waterfall' && (
             <div className="trace-split">
@@ -177,37 +204,49 @@ export default function TracePage() {
                 {sel && (
                   <div className="pad" style={{ borderTop: '1px solid var(--line)' }}>
                     <Card title={`span · ${sel.name}`} sub={`${sel.kind} · ${ms(sel.duration)}`} right={<button className="btn btn-ghost" onClick={() => setSel(null)}>收起</button>}>
-                      <dl className="kv">
-                        <dt>span_id</dt><dd className="mono">{sel.spanId}</dd>
-                        <dt>父 span</dt><dd className="mono">{sel.parentSpanId || '—'}</dd>
-                        <dt>服务</dt><dd>{sel.service}</dd>
-                        <dt>类型</dt><dd>{sel.kind}</dd>
-                        <dt>耗时</dt><dd>{ms(sel.duration)}</dd>
-                        <dt>自身耗时</dt><dd>{ms(selfTimeOf(sel))}</dd>
-                        {Object.entries(sel.attrs).filter(([, v]) => v !== '' && v !== undefined).map(([k, v]) => (<div key={k} style={{ display: 'contents' }}><dt>{k}</dt><dd className="mono">{String(v)}</dd></div>))}
-                        <dt>该 span 的错误</dt>
-                        <dd>{sel.status === 'error' ? <span style={{ color: 'var(--bad)' }}>{String(sel.attrs.error ?? 'error')}</span> : <span className="dim">无</span>}</dd>
-                        <dt>该 span 的评估</dt>
-                        <dd>{(() => {
-                          const mine = evals.filter(e => (e as unknown as { span_id?: string }).span_id === sel.spanId);
-                          if (mine.length) return mine.map(e => `${e.evaluator}:${e.label}(${e.score.toFixed(2)})`).join(' · ');
-                          return evals.length ? <span className="dim">该 span 无专属评分；本链路有 {evals.length} 条（见「评估」tab）</span> : <span className="dim">无</span>;
-                        })()}</dd>
-                        <dt>属性 JSON</dt>
-                        <dd>
-                          <pre className="mono" style={{ margin: 0, fontSize: 11, whiteSpace: 'pre-wrap', background: 'var(--surface-2)', padding: 8, borderRadius: 4 }}>
-{JSON.stringify({ ...sel.attrs, span_id: sel.spanId, parent: sel.parentSpanId, service: sel.service, kind: sel.kind, duration_ms: sel.duration, status: sel.status }, null, 2)}
-                          </pre>
-                          <button className="btn btn-ghost" style={{ height: 24, marginTop: 4 }} onClick={() => { navigator.clipboard?.writeText(JSON.stringify(sel.attrs, null, 2)); toast('已复制属性'); }}>复制 JSON</button>
-                        </dd>
-                        {(d?.spans ?? []).filter(x => x.span_id === sel.spanId).map(x => (
-                          <div key="io" style={{ display: 'contents' }}>
-                            <dt>输入</dt><dd className="mono" style={{ whiteSpace: 'pre-wrap' }}>{(x as unknown as { input_preview?: string }).input_preview || '—'}</dd>
-                            <dt>输出</dt><dd className="mono" style={{ whiteSpace: 'pre-wrap' }}>{(x as unknown as { output_preview?: string }).output_preview || '—'}</dd>
-                            <dt>错误</dt><dd className="mono" style={{ color: 'var(--bad)' }}>{x.error_msg || '—'}</dd>
-                          </div>
-                        ))}
-                      </dl>
+                      <TabRow tabs={[['ov', '概览'], ['io', '输入/输出'], ['ev', '事件'], ['attr', '属性']]} value={spanTab} onChange={v => setSpanTab(v as 'ov')} />
+                      {spanTab === 'ov' && (
+                        <dl className="kv">
+                          <dt>span_id</dt><dd className="mono">{sel.spanId}</dd>
+                          <dt>父 span</dt><dd className="mono">{sel.parentSpanId || '—'}</dd>
+                          <dt>service / kind</dt><dd className="mono">{sel.service} · {sel.kind}</dd>
+                          <dt>开始</dt><dd className="mono">{ts(sel.start)}</dd>
+                          <dt>耗时</dt><dd className="mono">{ms(sel.duration)}（自身 {ms(sel.self_ms ?? sel.duration)}，{((sel.self_ms ?? sel.duration) / Math.max(1, sel.duration) * 100).toFixed(0)}%）</dd>
+                          <dt>状态</dt><dd>{sel.status === 'error' ? <Pill state="bad">error</Pill> : <Pill state="ok">{sel.status || 'ok'}</Pill>}</dd>
+                          {(sel as unknown as { model?: string }).model && <div style={{ display: 'contents' }}><dt>模型</dt><dd className="mono">{(sel as unknown as { model?: string }).model}</dd></div>}
+                          {(sel.in_tok != null || sel.out_tok != null) && <div style={{ display: 'contents' }}><dt>Token</dt><dd className="mono">{nf(sel.in_tok ?? 0)} 入 / {nf(sel.out_tok ?? 0)} 出</dd></div>}
+                          {sel.cost_usd != null && <div style={{ display: 'contents' }}><dt>成本</dt><dd className="mono">${Number(sel.cost_usd).toFixed(6)}</dd></div>}
+                          {rootCause.has(sel.spanId) && <div style={{ display: 'contents' }}><dt>根因</dt><dd><Pill state="bad">这段是根因</Pill></dd></div>}
+                        </dl>
+                      )}
+                      {spanTab === 'io' && (() => {
+                        const raw = (d?.spans ?? []).find(x => x.span_id === sel.spanId) as unknown as { input_preview?: string; output_preview?: string; error_msg?: string } | undefined;
+                        return (
+                          <dl className="kv">
+                            <dt>输入</dt><dd className="mono" style={{ whiteSpace: 'pre-wrap' }}>{raw?.input_preview || '—'}</dd>
+                            <dt>输出</dt><dd className="mono" style={{ whiteSpace: 'pre-wrap' }}>{raw?.output_preview || '—'}</dd>
+                            <dt>错误</dt><dd className="mono" style={{ color: raw?.error_msg ? 'var(--bad)' : 'var(--t3)' }}>{raw?.error_msg || '—'}</dd>
+                          </dl>
+                        );
+                      })()}
+                      {spanTab === 'ev' && (() => {
+                        const evs = ((d?.spans ?? []).find(x => x.span_id === sel.spanId) as unknown as { events?: { name: string; ts_ms: number; attrs?: Record<string, unknown> }[] } | undefined)?.events ?? [];
+                        if (!evs.length) return <Empty main="这段 span 没有事件" why="事件通常来自 OTLP 的 span events（重试、缓存命中、异常）" />;
+                        return (
+                          <table className="tbl dense">
+                            <thead><tr><th>时间</th><th>事件</th><th>属性</th></tr></thead>
+                            <tbody>{evs.map((e, i) => (
+                              <tr key={i}><td className="mono">{ts(e.ts_ms)}</td><td>{e.name}</td><td className="mono">{e.attrs ? JSON.stringify(e.attrs) : '—'}</td></tr>
+                            ))}</tbody>
+                          </table>
+                        );
+                      })()}
+                      {spanTab === 'attr' && (
+                        <div style={{ maxHeight: 240, overflow: 'auto' }}>
+                          <JsonTree data={{ ...sel.attrs, span_id: sel.spanId, parent: sel.parentSpanId, service: sel.service, kind: sel.kind, duration_ms: sel.duration, status: sel.status }} />
+                          <button className="btn btn-ghost" style={{ height: 24, marginTop: 6 }} onClick={() => { navigator.clipboard?.writeText(JSON.stringify(sel.attrs, null, 2)); toast('已复制属性'); }}>复制 JSON</button>
+                        </div>
+                      )}
                     </Card>
                   </div>
                 )}

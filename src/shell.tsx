@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { agentApi } from './data/agentApi';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { CommandPalette, Modal, type Cmd } from './ui';
 import Copilot from './components/Copilot';
@@ -16,6 +17,25 @@ export default function Shell() {
   const nav = useNavigate();
   const [cmdk, setCmdk] = useState(false);
   const [help, setHelp] = useState(false);
+  // 角标：每 30s 拉一次“未恢复的问题 / 活跃告警”，让人不用挨页点也知道有事。
+  const [badge, setBadge] = useState<{ problems: number; alerts: number }>({ problems: 0, alerts: 0 });
+  useEffect(() => {
+    let alive = true;
+    const tick = () => {
+      Promise.all([agentApi.problems('24h'), agentApi.alerts('24h')])
+        .then(([p, a]) => {
+          if (!alive) return;
+          setBadge({
+            problems: (p.problems ?? []).filter(x => x.status !== 'closed' && x.status !== 'resolved').length,
+            alerts: (a.alerts ?? []).filter(x => x.status === 'open').length,
+          });
+        })
+        .catch(() => {});
+    };
+    tick();
+    const t = setInterval(tick, 30_000);
+    return () => { alive = false; clearInterval(t); };
+  }, []);
 
   const cmds: Cmd[] = [
     { group: '页面', label: '概览', hint: '/', run: () => nav('/') },
@@ -63,7 +83,10 @@ export default function Shell() {
               <h4>{g.title}</h4>
               {g.items.map(([to, label, soon]) => (
                 <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => 'rail-item' + (isActive ? ' on' : '')}>
-                  <span>{label}</span>{soon && <span className="soon">{soon}</span>}
+                  <span>{label}</span>
+                  {to === '/problems' && badge.problems > 0 && <span className="rail-badge">{badge.problems}</span>}
+                  {to === '/alerts' && badge.alerts > 0 && <span className="rail-badge bad">{badge.alerts}</span>}
+                  {soon && <span className="soon">{soon}</span>}
                 </NavLink>
               ))}
             </div>

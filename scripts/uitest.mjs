@@ -244,7 +244,82 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   check('质量页 评分行打开详情抽屉', drawer === true);
   await p.ev(`(()=>{const b=[...document.querySelectorAll('.drawer button')].find(x=>x.textContent.includes('✕'));b&&b.click();return 'ok'})()`);
 
-  // 24) AI 助手面板（未配置时应给出引导）
+  // 24) 问题详情：根因候选 / 首个异常 / 下钻
+  const problemId = await (await fetch('http://127.0.0.1:18700/api/v1/problems?from=168h')).json()
+    .then(d => (d.problems ?? [])[0]?.id).catch(() => '');
+  if (problemId) {
+    await nav(p, '#/problems/' + problemId, 2500);
+    const hasHyp = await waitFor(p, `document.querySelectorAll('.hyp').length > 0`, 6000);
+    check('问题详情显示根因候选（含置信度）', hasHyp === true);
+    const hasFirst = await waitFor(p, `document.body.innerText.includes('首个异常 span')`, 3000);
+    check('问题详情显示首个异常 span', hasFirst === true);
+    const drill = await waitFor(p, `[...document.querySelectorAll('button')].some(b => b.textContent.includes('下钻'))`, 3000);
+    check('问题详情有下钻按钮', drill === true);
+  } else { check('问题详情（无问题可测）', true, 'skip'); }
+
+  // 25) 链路详情：span 详情 4 个 tab + 缩放工具 + 上一处/下一处
+  const traceId = await (await fetch('http://127.0.0.1:18700/api/v1/traces?from=6h&limit=5')).json()
+    .then(d => d.traces?.[0]?.trace_id).catch(() => '');
+  if (traceId) {
+    await nav(p, '#/trace/' + traceId, 3000);
+    await p.ev(`(()=>{const r=document.querySelector('.wf-row');r&&r.click();return 1})()`);
+    const tabs = await waitFor(p, `['概览','输入/输出','事件','属性'].every(t => document.body.innerText.includes(t))`, 5000);
+    check('span 详情有 4 个 tab', tabs === true);
+    const zebra = await waitFor(p, `document.body.innerText.includes('Ctrl+滚轮缩放')`, 3000);
+    check('瀑布有缩放工具与快捷键提示', zebra === true);
+    await p.ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('属性'));b&&b.click();return 1})()`);
+    const tree = await waitFor(p, `document.querySelectorAll('.jt-row').length > 3`, 3000);
+    check('属性 tab 是折叠 JSON 树', tree === true);
+    const jump = await waitFor(p, `[...document.querySelectorAll('button')].some(b=>b.textContent.includes('下一处'))`, 3000);
+    check('瀑布有问题 span 上一处/下一处', jump === true);
+  } else { check('链路详情（无链路可测）', true, 'skip'); }
+
+  // 26) 查询补全：Tab 补字段 → 出取值
+  await nav(p, '#/traces?from=6h', 2500);
+  await p.ev(`(()=>{const el=document.querySelector('.q-input input');
+    const st=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+    el.focus(); st.call(el,'service:'); el.dispatchEvent(new Event('input',{bubbles:true})); return 1})()`);
+  const vals = await waitFor(p, `document.querySelectorAll('.q-sugg-item').length >= 2`, 4000);
+  const kind = await p.ev(`[...document.querySelectorAll('.q-sugg-kind')].some(e => e.textContent === '取值')`);
+  check('查询补全给出字段取值（带计数）', vals === true && kind === true);
+
+  // 27) 左栏角标（问题/告警未处理数）
+  const badge = await waitFor(p, `document.querySelectorAll('.rail-badge').length > 0`, 6000);
+  check('左栏显示问题/告警角标', badge === true);
+
+  // 28) 告警详情：指标趋势 + 静音入口
+  const alertId = await (await fetch('http://127.0.0.1:18700/api/v1/alerts?from=168h')).json()
+    .then(d => (d.alerts ?? [])[0]?.id).catch(() => '');
+  if (alertId) {
+    await nav(p, '#/alerts/' + alertId, 3000);
+    const thr = await waitFor(p, `document.body.innerText.includes('指标趋势') && document.querySelectorAll('canvas').length > 0`, 6000);
+    check('告警详情有指标趋势图', thr === true);
+    const sil = await waitFor(p, `[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='静音')`, 3000);
+    check('告警详情有静音入口', sil === true);
+  } else { check('告警详情（无告警可测）', true, 'skip'); }
+
+  // 29) 实验详情（无数据时先用 API 建一个，保证这条链路能被点开）
+  let exps = await (await fetch('http://127.0.0.1:18700/api/v1/experiments')).json().then(d => d.experiments ?? []).catch(() => []);
+  if (!exps.length) {
+    const ds = await (await fetch('http://127.0.0.1:18700/api/v1/datasets', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: '客服回答 30 条', query: '', limit: 30 }),
+    })).json().catch(() => null);
+    if (ds?.dataset?.id) {
+      await fetch('http://127.0.0.1:18700/api/v1/experiments', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'A/B 对比（测试）', dataset_id: ds.dataset.id, model: 'gpt-4o', evaluators: ['quality'] }),
+      }).catch(() => {});
+      exps = await (await fetch('http://127.0.0.1:18700/api/v1/experiments')).json().then(d => d.experiments ?? []).catch(() => []);
+    }
+  }
+  if (exps.length) {
+    await nav(p, '#/experiments/' + exps[0].id, 2500);
+    const expPage = await waitFor(p, `document.body.innerText.includes('变体') || document.body.innerText.includes('实验')`, 5000);
+    check('实验详情页可打开', expPage === true);
+  } else { check('实验详情（无法创建实验）', true, 'skip'); }
+
+  // 30) AI 助手面板（未配置时应给出引导）
   await nav(p, '#/traces', 1200);
   await p.ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='AI 助手');b&&b.click();return 'ok'})()`);
   const copilot = await waitFor(p, `!!document.querySelector('.copilot')`, 3000);
