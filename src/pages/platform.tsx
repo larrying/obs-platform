@@ -1,13 +1,17 @@
 // 平台：成本 / 存储 / 管道 / 目录 / 审计 / 密钥（对齐 agentobs 原 Platform 视角）
 import { useEffect, useState } from 'react';
-import { agentApi, type AAudit, type APipeline, type AStorage, type Row } from '../data/agentApi';
-import { Card, Empty, Kpi, PageWrap, Pill, SkeletonRows, Table, TabRow, TitleRow, toast, nf, pct, ts } from '../ui';
+import { agentApi, type AAudit, type ACost, type APipeline, type AStorage, type Row } from '../data/agentApi';
+import { Card, Chart, Empty, Kpi, PageWrap, Pill, SkeletonRows, Table, TabRow, TitleRow, toast, nf, pct, ts } from '../ui';
 
 const TABS: [string, string][] = [['cost', '成本'], ['pipeline', '管道'], ['onboard', '接入自检'], ['storage', '存储'], ['catalog', '目录'], ['audit', '审计'], ['keys', '密钥']];
 
 export default function Platform() {
   const [tab, setTab] = useState('cost');
   const [cost, setCost] = useState<Row[]>([]);
+  const [costFull, setCostFull] = useState<ACost | null>(null);
+  const [costTab, setCostTab] = useState<'Agent' | '模型' | '团队' | '租户'>('Agent');
+  const [trend, setTrend] = useState<{ ts_ms: number; cost_usd: number }[]>([]);
+  const [verify, setVerify] = useState<{ repaired?: number; at?: number } | null>(null);
   const [pipe, setPipe] = useState<APipeline | null>(null);
   const [st, setSt] = useState<AStorage | null>(null);
   const [cat, setCat] = useState<Record<string, Row[]>>({});
@@ -18,8 +22,12 @@ export default function Platform() {
 
   useEffect(() => {
     let alive = true; setLoading(true);
-    Promise.all([agentApi.cost('24h'), agentApi.pipeline(), agentApi.storage(), agentApi.catalog(), agentApi.audit('168h'), agentApi.keys()])
-      .then(([c, p, s, g, a, k]) => { if (!alive) return; setCost(c.by_agent ?? []); setPipe(p); setSt(s); setCat(g); setAudit(a.audit ?? []); setKeys(k); })
+    Promise.all([agentApi.cost('24h'), agentApi.pipeline(), agentApi.storage(), agentApi.catalog(), agentApi.audit('168h'), agentApi.keys(), agentApi.series('24h')])
+      .then(([c, p, s, g, a, k, sv]) => {
+        if (!alive) return;
+        setCost(c.by_agent ?? []); setCostFull(c); setPipe(p); setSt(s); setCat(g); setAudit(a.audit ?? []); setKeys(k);
+        setTrend(((sv.series ?? []) as unknown as { ts_ms: number; cost_usd: number }[]).map(x => ({ ts_ms: x.ts_ms, cost_usd: x.cost_usd ?? 0 })));
+      })
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
   }, []);
@@ -31,6 +39,51 @@ export default function Platform() {
       <TabRow tabs={TABS} value={tab} onChange={setTab} />
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
         {tab === 'cost' && (
+          <>
+            <div className="kpis" style={{ marginBottom: 10 }}>
+              <Kpi label="总成本" value={`$${(costFull?.total_cost_usd ?? 0).toFixed(2)}`} foot="近 24 小时" actions={false} />
+              <Kpi label="调用" value={nf(cost.reduce((a, r) => a + Number(r.count ?? 0), 0))} foot={`Token ${nf(cost.reduce((a, r) => a + Number(r.tokens ?? 0), 0))}`} actions={false} />
+              <Kpi label="最贵 Agent" value={cost.length ? cost[0].key : '—'} foot={cost.length ? `$${Number(cost[0].cost_usd ?? 0).toFixed(2)} · ${pct(Number(cost[0].share ?? 0))}` : ''} actions={false} />
+              <Kpi label="价目条目" value={String(Object.keys(costFull?.price_table ?? {}).length)} foot="按模型单价计费" actions={false} />
+            </div>
+            {trend.length > 1 && (
+              <div style={{ marginBottom: 10 }}>
+                <Card title="成本趋势" sub="每 5 分钟桶（USD）">
+                  <Chart height={160} series={[{ name: '成本 USD', points: trend.map(x => ({ ts: x.ts_ms, value: x.cost_usd })) }]} />
+                </Card>
+              </div>
+            )}
+            <div style={{ marginBottom: 10 }}>
+              <Card title="成本分摊" sub={`按${costTab} · 近 24 小时`} right={
+                <TabRow tabs={[['Agent', 'Agent'], ['模型', '模型'], ['团队', '团队'], ['租户', '租户']]} value={costTab} onChange={v => setCostTab(v as 'Agent')} />
+              }>
+                {loading ? <SkeletonRows n={5} /> : (() => {
+                  const rows = costTab === 'Agent' ? cost : costTab === '模型' ? (costFull?.by_model ?? []) : costTab === '团队' ? (costFull?.by_team ?? []) : (costFull?.by_tenant ?? []);
+                  if (!rows.length) return <Empty main="没有成本数据" why="当前窗口没有模型调用" />;
+                  return (
+                    <Table<Row> dense cols={[
+                      { key: 'key', label: costTab },
+                      { key: 'count', label: '调用', right: true, sortable: true, render: r => nf(r.count) },
+                      { key: 'tokens', label: 'Token', right: true, sortable: true, render: r => nf(r.tokens) },
+                      { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => `$${Number(r.cost_usd ?? 0).toFixed(2)}` },
+                      { key: 'share', label: '占比', right: true, sortable: true, render: r => pct(Number(r.share ?? 0)) },
+                    ]} rows={rows} />
+                  );
+                })()}
+              </Card>
+            </div>
+            <Card title="价目表" sub="每百万 Token 单价（输入 / 输出），计费与分摊都用它">
+              <Table<{ model: string; in: number; out: number }> dense
+                cols={[
+                  { key: 'model', label: '模型', render: r => <span className="mono">{r.model}</span> },
+                  { key: 'in', label: '输入 $/1M', right: true, sortable: true, render: r => `$${r.in}` },
+                  { key: 'out', label: '输出 $/1M', right: true, sortable: true, render: r => `$${r.out}` },
+                ]}
+                rows={Object.entries(costFull?.price_table ?? {}).map(([model, v]) => ({ model, in: v[0], out: v[1] }))} />
+            </Card>
+            <div style={{ height: 10 }} />
+          </>)}
+        {false && (
           <Card title="成本分摊" sub={`${cost.length} 个 Agent · 近 24 小时`}>
             {loading ? <SkeletonRows n={5} /> : cost.length === 0 ? <Empty main="没有成本数据" why="当前窗口没有模型调用" /> : (
               <Table<Row> dense cols={[
@@ -89,7 +142,17 @@ export default function Platform() {
         )}
 
         {tab === 'storage' && (
-          <Card title="存储" sub={st ? `${st.driver} · 元数据 ${st.retention.metadata_days} 天 / 内容 ${st.retention.content_days} 天` : ''}>
+          <Card title="存储" sub={st ? `${st.driver} · 元数据 ${st.retention.metadata_days} 天 / 内容 ${st.retention.content_days} 天` : ''}
+            right={<div className="row" style={{ gap: 8 }}>
+              {verify && <span className="dim" style={{ fontSize: 11.5 }}>上次校验：{ts(verify.at ?? 0)} · 修复 {verify.repaired ?? 0} 分钟</span>}
+              <button className="btn" onClick={async () => {
+                try {
+                  const r = await agentApi.rollupVerify();
+                  setVerify({ repaired: r.repaired, at: Date.now() });
+                  toast(`已校验并修复 ${r.repaired ?? 0} 个分钟桶`);
+                } catch (e) { toast('校验失败：' + String((e as Error).message)); }
+              }}>校验聚合</button>
+            </div>}>
             {loading ? <SkeletonRows n={6} /> : !st ? <Empty main="没有存储信息" why="" /> : (
               <Table dense cols={[
                 { key: 'name', label: '表' },

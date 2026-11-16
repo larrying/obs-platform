@@ -1,40 +1,142 @@
-import { useEffect, useState } from 'react';
+// 话题：按「话题 → 子话题」两层的意图树看用户在问什么、哪支最贵最差
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { agentApi, type APattern } from '../data/agentApi';
-import { Card, Empty, PageWrap, SkeletonRows, Table, TitleRow, ms, nf, pct } from '../ui';
+import { Card, Drawer, Empty, PageWrap, Pill, SkeletonRows, Table, TitleRow, ms, nf, pct } from '../ui';
 
 const W: [string, string][] = [['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 
+interface Node {
+  topic: string;
+  count: number; errors: number; cost: number; avgMs: number;
+  children: APattern[];
+}
+
 export default function Patterns() {
+  const nav = useNavigate();
   const [win, setWin] = useState('24h');
   const [rows, setRows] = useState<APattern[]>([]);
   const [loading, setLoading] = useState(true);
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const [detail, setDetail] = useState<APattern | null>(null);
+
   useEffect(() => {
     let alive = true; setLoading(true);
-    agentApi.patterns(win).then(r => alive && setRows(r.patterns ?? [])).finally(() => alive && setLoading(false));
+    agentApi.patterns(win).then(r => {
+      if (!alive) return;
+      setRows(r.patterns ?? []);
+      // 默认展开占比最大的三个话题
+      const top = [...(r.patterns ?? [])].sort((a, b) => b.count - a.count).slice(0, 3).map(p => p.topic);
+      setOpen(new Set(top));
+    }).finally(() => alive && setLoading(false));
     return () => { alive = false; };
   }, [win]);
+
+  const tree = useMemo<Node[]>(() => {
+    const by = new Map<string, Node>();
+    for (const p of rows) {
+      const t = p.topic || '未分类';
+      const n = by.get(t) ?? { topic: t, count: 0, errors: 0, cost: 0, avgMs: 0, children: [] };
+      n.count += p.count; n.errors += p.errors; n.cost += p.cost_usd ?? 0;
+      n.avgMs = (n.avgMs * (n.children.length) + (p.avg_ms ?? 0)) / (n.children.length + 1);
+      n.children.push(p);
+      by.set(t, n);
+    }
+    return [...by.values()].map(n => ({ ...n, children: n.children.sort((a, b) => b.count - a.count) }))
+      .sort((a, b) => b.count - a.count);
+  }, [rows]);
+
+  const total = tree.reduce((a, n) => a + n.count, 0);
+  const maxCost = Math.max(1, ...tree.map(n => n.cost));
+
   return (
     <PageWrap>
-      <TitleRow title="话题" actions={<span className="dim" style={{ fontSize: 12 }}>{rows.length} 个话题</span>} />
-      <div className="queryrow"><div className="seg">{W.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div></div>
+      <TitleRow title="话题" actions={<span className="dim" style={{ fontSize: 12 }}>{tree.length} 个话题 · {nf(total)} 条链路</span>} />
+      <div className="queryrow">
+        <div className="seg">{W.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div>
+        <span className="spacer" />
+        <button className="btn btn-ghost" onClick={() => setOpen(new Set(tree.map(n => n.topic)))}>全部展开</button>
+        <button className="btn btn-ghost" onClick={() => setOpen(new Set())}>全部折叠</button>
+      </div>
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
-        <Card title="话题聚类" sub="按链路内容归类，看用户在问什么">
-          {loading ? <SkeletonRows n={8} /> : rows.length === 0 ? <Empty main="没有话题" why="当前窗口链路不足" /> : (
-            <Table<APattern>
-              dense
-              cols={[
-                { key: 'topic', label: '话题' },
-                { key: 'subtopic', label: '子话题', render: r => r.subtopic || '—' },
-                { key: 'count', label: '链路', right: true, sortable: true, render: r => nf(r.count) },
-                { key: 'errors', label: '错误', right: true, render: r => (r.errors ? <span style={{ color: 'var(--bad)' }}>{r.errors}</span> : '0') },
-                { key: 'avg_ms', label: '平均耗时', right: true, render: r => ms(r.avg_ms) },
-                { key: 'share', label: '占比', right: true, render: r => pct(r.share) },
-              ]}
-              rows={rows}
-            />
+        <Card title="意图树" sub="话题 → 子话题 · 点行看样例链路，点父行展开">
+          {loading ? <SkeletonRows n={8} /> : tree.length === 0 ? <Empty main="没有话题" why="当前窗口链路不足" /> : (
+            <div className="tree">
+              <div className="tree-head">
+                <span className="tree-name">话题 / 子话题</span>
+                <span className="tree-num">链路</span>
+                <span className="tree-num">错误</span>
+                <span className="tree-num">成本</span>
+                <span className="tree-num">占比</span>
+                <span className="tree-cost">成本分布</span>
+              </div>
+              {tree.map(n => {
+                const isOpen = open.has(n.topic);
+                return (
+                  <div key={n.topic}>
+                    <div className={'tree-row parent' + (isOpen ? ' open' : '')}
+                      onClick={() => setOpen(s => { const x = new Set(s); x.has(n.topic) ? x.delete(n.topic) : x.add(n.topic); return x; })}>
+                      <span className="tree-name">
+                        <span className="tree-caret">{isOpen ? '▾' : '▸'}</span>
+                        {n.topic}
+                        <span className="dim tree-kids">{n.children.length}</span>
+                      </span>
+                      <span className="tree-num">{nf(n.count)}</span>
+                      <span className="tree-num">{n.errors ? <span style={{ color: 'var(--bad)' }}>{nf(n.errors)}</span> : '0'}</span>
+                      <span className="tree-num">${n.cost.toFixed(2)}</span>
+                      <span className="tree-num">{pct(total ? (n.count / total) * 100 : 0)}</span>
+                      <span className="tree-cost"><i style={{ width: `${(n.cost / maxCost) * 100}%` }} /></span>
+                    </div>
+                    {isOpen && n.children.map(c => (
+                      <div key={n.topic + (c.subtopic ?? '')} className="tree-row child"
+                        onClick={() => setDetail(c)}>
+                        <span className="tree-name indent">└ {c.subtopic || '（未细分）'}</span>
+                        <span className="tree-num">{nf(c.count)}</span>
+                        <span className="tree-num">{c.errors ? <span style={{ color: 'var(--bad)' }}>{nf(c.errors)}</span> : '0'}</span>
+                        <span className="tree-num">${(c.cost_usd ?? 0).toFixed(2)}</span>
+                        <span className="tree-num">{pct(c.share ?? 0)}</span>
+                        <span className="tree-cost"><i style={{ width: `${((c.cost_usd ?? 0) / maxCost) * 100}%`, background: 'var(--primary)' }} /></span>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })}
+            </div>
           )}
         </Card>
       </div>
+
+      {detail && (
+        <Drawer title={`${detail.topic} · ${detail.subtopic || '未细分'}`} onClose={() => setDetail(null)}>
+          <div className="pad" style={{ paddingTop: 12 }}>
+            <div className="kpis" style={{ marginBottom: 10 }}>
+              <div className="kpi"><div className="kpi-label">链路</div><div className="kpi-value">{nf(detail.count)}</div></div>
+              <div className="kpi"><div className="kpi-label">错误</div><div className="kpi-value" style={{ color: detail.errors ? 'var(--bad)' : undefined }}>{nf(detail.errors)}</div></div>
+              <div className="kpi"><div className="kpi-label">成本</div><div className="kpi-value">${(detail.cost_usd ?? 0).toFixed(2)}</div></div>
+              <div className="kpi"><div className="kpi-label">平均耗时</div><div className="kpi-value">{ms(detail.avg_ms ?? 0)}</div></div>
+            </div>
+            <Card title="样例链路" sub={`${detail.trace_ids?.length ?? 0} 条，点开下钻`}>
+              <Table<{ id: string }> dense
+                cols={[{ key: 'id', label: 'trace_id', render: r => <span className="mono">{r.id.slice(0, 20)}</span> }]}
+                rows={(detail.trace_ids ?? []).slice(0, 20).map(id => ({ id }))}
+                onRow={r => nav('/trace/' + r.id)} />
+            </Card>
+            {detail.sample && (
+              <>
+                <div style={{ height: 10 }} />
+                <Card title="样例内容" sub="链路里的用户输入">
+                  <div className="mono" style={{ fontSize: 12.5, lineHeight: 1.6 }}>{detail.sample}</div>
+                </Card>
+              </>
+            )}
+            <div style={{ height: 10 }} />
+            <button className="btn" style={{ width: '100%' }}
+              onClick={() => nav(`/traces?query=${encodeURIComponent(`topic:"${detail.topic}"`)}`)}>
+              在看板里按该话题筛选 <Pill state="plain">topic</Pill>
+            </button>
+          </div>
+        </Drawer>
+      )}
     </PageWrap>
   );
 }

@@ -17,6 +17,8 @@ export default function Alerts() {
   const [channels, setChannels] = useState<AChannel[]>([]);
   const [dlg, setDlg] = useState<'' | 'rule' | 'silence' | 'channel'>('');
   const [form, setForm] = useState({ name: '', metric: 'error_rate', op: '>', threshold: '10', windowMin: '5', severity: 'warning', matchKey: 'service', matchValue: '', comment: '', chName: '', chType: 'webhook', chUrl: '' });
+  // 规则表单的“范围 / 持续时长 / 通知渠道”：生产规则缺了这三个就没法用
+  const [ruleForm, setRuleForm] = useState({ scopeKey: '', scopeValue: '', forS: '60', channels: [] as string[] });
   const [err, setErr] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'open' | 'ack' | 'closed'>('all');
   const [sel, setSel] = useState<Set<string>>(new Set());
@@ -162,9 +164,16 @@ export default function Alerts() {
             if (!isFinite(th) || th <= 0) { setErr('阈值必须是正数'); return; }
             try {
               const res = await fetch('/api/v1/alert-rules', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ name: form.name.trim(), metric: form.metric, comparator: form.op, threshold: th, window_s: Number(form.windowMin) * 60, severity: form.severity, enabled: true }) });
+                body: JSON.stringify({
+                  name: form.name.trim(), metric: form.metric, comparator: form.op, threshold: th,
+                  window_s: Number(form.windowMin) * 60, for_s: Number(ruleForm.forS) || 0,
+                  severity: form.severity, enabled: true,
+                  scope: ruleForm.scopeKey && ruleForm.scopeValue.trim() ? { [ruleForm.scopeKey]: ruleForm.scopeValue.trim() } : {},
+                  channels: ruleForm.channels,
+                }) });
               if (!res.ok) throw new Error(await res.text());
               toast('规则已创建'); setRules((await agentApi.alertRules()).rules ?? []); setDlg('');
+              setRuleForm({ scopeKey: '', scopeValue: '', forS: '60', channels: [] });
             } catch (e) { setErr(String(e)); }
           }}>创建</button>
         </>}>
@@ -177,7 +186,36 @@ export default function Alerts() {
             <Field label="阈值"><Input value={form.threshold} onChange={v => setForm({ ...form, threshold: v })} placeholder="10" /></Field>
             <Field label="窗口" hint="分钟"><Input value={form.windowMin} onChange={v => setForm({ ...form, windowMin: v })} placeholder="5" /></Field>
           </div>
-          <Field label="级别"><Select value={form.severity} onChange={v => setForm({ ...form, severity: v })} options={[['warning', '警告'], ['critical', '严重']]} /></Field>
+          <div className="grid2">
+            <Field label="级别"><Select value={form.severity} onChange={v => setForm({ ...form, severity: v })} options={[['warning', '警告'], ['critical', '严重'], ['info', '提示']]} /></Field>
+            <Field label="持续时长" hint="秒，0 = 立即触发"><Input value={ruleForm.forS} onChange={v => setRuleForm({ ...ruleForm, forS: v })} placeholder="60" /></Field>
+          </div>
+          <div className="grid2">
+            <Field label="范围维度" hint="留空 = 全部">
+              <Select value={ruleForm.scopeKey} onChange={v => setRuleForm({ ...ruleForm, scopeKey: v })}
+                options={[['', '全部范围'], ['service', '服务'], ['model', '模型'], ['tool', '工具'], ['agent', 'Agent']]} />
+            </Field>
+            <Field label="范围取值"><Input value={ruleForm.scopeValue} onChange={v => setRuleForm({ ...ruleForm, scopeValue: v })} placeholder={ruleForm.scopeKey ? `如：${ruleForm.scopeKey === 'service' ? 'cs-agent' : ruleForm.scopeKey === 'model' ? 'gpt-4o' : 'create_invoice'}` : '先选维度'} /></Field>
+          </div>
+          <Field label="通知渠道" hint={channels.length ? '不选则只记录不通知' : '先去「通知渠道」新建'}>
+            <div className="chk-list">
+              {channels.length === 0 && <span className="dim" style={{ fontSize: 12 }}>暂无渠道</span>}
+              {channels.map(ch => (
+                <label key={ch.id} className="chk">
+                  <input type="checkbox" checked={ruleForm.channels.includes(ch.id)}
+                    onChange={e => setRuleForm(f => ({ ...f, channels: e.target.checked ? [...f.channels, ch.id] : f.channels.filter(x => x !== ch.id) }))} />
+                  {ch.name} <span className="dim">({ch.type})</span>
+                </label>
+              ))}
+            </div>
+          </Field>
+          <div className="rule-preview">
+            <div className="rule-preview-label">触发文案预览</div>
+            <div className="rule-preview-body">
+              <b>{form.name || '规则名'}</b> · {`${ruleForm.scopeKey && ruleForm.scopeValue ? `${ruleForm.scopeKey}=${ruleForm.scopeValue} ` : ''}${form.metric} ${form.op}${form.threshold || '—'}（${form.windowMin || '5'} 分钟窗口${Number(ruleForm.forS) > 0 ? `，持续 ${ruleForm.forS}s` : ''}）`}
+              <span className="dim"> → 通知 {ruleForm.channels.length ? ruleForm.channels.map(id => channels.find(c => c.id === id)?.name ?? id).join('、') : '（未绑定，仅记录）'}</span>
+            </div>
+          </div>
           {err && <div className="field-error">{err}</div>}
         </Modal>
       )}
