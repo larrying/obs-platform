@@ -436,6 +436,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/alert-rules", s.handleAlertRules)
 	s.mux.HandleFunc("POST /api/v1/alert-rules", s.handleAlertRules)
 	s.mux.HandleFunc("DELETE /api/v1/alert-rules/{id}", s.handleAlertRuleByID)
+	s.mux.HandleFunc("GET /api/v1/alert-rules/{id}/simulate", s.handleAlertSimulate)
 	s.mux.HandleFunc("GET /api/v1/alerts", s.handleAlerts)
 	s.mux.HandleFunc("POST /api/v1/alerts/eval", s.handleAlertEval)
 	s.mux.HandleFunc("POST /api/v1/alerts/{id}/{action}", s.handleAlertAction)

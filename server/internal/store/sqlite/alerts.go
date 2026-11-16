@@ -2,10 +2,10 @@ package sqlite
 
 import (
 	"context"
-	"strings"
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/obsplatform/obs/server/internal/store"
@@ -16,7 +16,8 @@ import (
 func (d *DB) AlertRules(ctx context.Context, tenant string) ([]store.AlertRule, error) {
 	q := `SELECT id, tenant, name, COALESCE(metric,'error_rate'), COALESCE(comparator,'>'),
 		threshold, COALESCE(window_s,300), COALESCE(for_s,0), severity,
-		COALESCE(scope,'{}'), COALESCE(channels,'[]'), enabled, COALESCE(last_fired_ms,0)
+		COALESCE(scope,'{}'), COALESCE(channels,'[]'), enabled, COALESCE(last_fired_ms,0),
+		COALESCE(group_by,''), COALESCE(no_data,'')
 		FROM alert_rules`
 	args := []any{}
 	if tenant != "" {
@@ -35,7 +36,8 @@ func (d *DB) AlertRules(ctx context.Context, tenant string) ([]store.AlertRule, 
 		var scope, chans string
 		var enabled int
 		if err := rows.Scan(&r.ID, &r.Tenant, &r.Name, &r.Metric, &r.Comparator, &r.Threshold,
-			&r.WindowS, &r.ForS, &r.Severity, &scope, &chans, &enabled, &r.LastFiredMs); err != nil {
+			&r.WindowS, &r.ForS, &r.Severity, &scope, &chans, &enabled, &r.LastFiredMs,
+			&r.GroupBy, &r.NoData); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(scope), &r.Scope)
@@ -55,15 +57,15 @@ func (d *DB) SaveAlertRule(ctx context.Context, r *store.AlertRule) error {
 	}
 	_, err := d.w.ExecContext(ctx, `INSERT INTO alert_rules
 		(id, tenant, name, expr, threshold, window_s, severity, enabled, channel, last_fired_ms,
-		 metric, comparator, for_s, scope, channels)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		 metric, comparator, for_s, scope, channels, group_by, no_data)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
 		 name=excluded.name, metric=excluded.metric, comparator=excluded.comparator,
 		 threshold=excluded.threshold, window_s=excluded.window_s, for_s=excluded.for_s,
 		 severity=excluded.severity, scope=excluded.scope, channels=excluded.channels,
-		 enabled=excluded.enabled`,
+		 enabled=excluded.enabled, group_by=excluded.group_by, no_data=excluded.no_data`,
 		r.ID, r.Tenant, r.Name, r.Metric, r.Threshold, r.WindowS, r.Severity, enabled, "",
-		r.LastFiredMs, r.Metric, r.Comparator, r.ForS, string(scope), string(chans))
+		r.LastFiredMs, r.Metric, r.Comparator, r.ForS, string(scope), string(chans), r.GroupBy, r.NoData)
 	return err
 }
 
@@ -85,14 +87,26 @@ func (d *DB) AlertsInWindow(ctx context.Context, status string, limit int, fromM
 	}
 	q := `SELECT id, COALESCE(rule_id,''), COALESCE(rule_name,''), tenant, title, severity,
 		status, COALESCE(message,''), COALESCE(value,0), COALESCE(threshold,0),
-		started_ms, COALESCE(ended_ms,0), COALESCE(silenced,0), COALESCE(notified,0)
+		started_ms, COALESCE(ended_ms,0), COALESCE(silenced,0), COALESCE(notified,0),
+		COALESCE(grp,'')
 		FROM alerts`
 	args := []any{}
 	var where []string
-	if fromMs > 0 { where = append(where, "started_ms >= ?"); args = append(args, fromMs) }
-	if toMs > 0 { where = append(where, "started_ms <= ?"); args = append(args, toMs) }
-	if status != "" && status != "all" { where = append(where, "status = ?"); args = append(args, status) }
-	if len(where) > 0 { q += " WHERE " + strings.Join(where, " AND ") }
+	if fromMs > 0 {
+		where = append(where, "started_ms >= ?")
+		args = append(args, fromMs)
+	}
+	if toMs > 0 {
+		where = append(where, "started_ms <= ?")
+		args = append(args, toMs)
+	}
+	if status != "" && status != "all" {
+		where = append(where, "status = ?")
+		args = append(args, status)
+	}
+	if len(where) > 0 {
+		q += " WHERE " + strings.Join(where, " AND ")
+	}
 	q += " ORDER BY started_ms DESC LIMIT ?"
 	args = append(args, limit)
 	rows, err := d.r.QueryContext(ctx, q, args...)
@@ -106,7 +120,7 @@ func (d *DB) AlertsInWindow(ctx context.Context, status string, limit int, fromM
 		var silenced, notified int
 		if err := rows.Scan(&a.ID, &a.RuleID, &a.RuleName, &a.Tenant, &a.Title, &a.Severity,
 			&a.Status, &a.Message, &a.Value, &a.Threshold, &a.StartedMs, &a.EndedMs,
-			&silenced, &notified); err != nil {
+			&silenced, &notified, &a.Group); err != nil {
 			return nil, err
 		}
 		a.Silenced = silenced == 1
@@ -126,19 +140,21 @@ func (d *DB) SaveAlert(ctx context.Context, a *store.Alert) error {
 	}
 	_, err := d.w.ExecContext(ctx, `INSERT INTO alerts
 		(id, rule_id, rule_name, tenant, title, severity, status, value, threshold, message,
-		 started_ms, ended_ms, silenced, notified)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		 started_ms, ended_ms, silenced, notified, grp)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
-		 status=excluded.status, value=excluded.value, threshold=excluded.threshold,
-		 message=excluded.message,
-		 ended_ms=excluded.ended_ms, silenced=excluded.silenced, notified=excluded.notified`,
+		 value=excluded.value, threshold=excluded.threshold,
+		 message=CASE WHEN excluded.message = '' THEN alerts.message ELSE excluded.message END,
+		 ended_ms=excluded.ended_ms, silenced=excluded.silenced, notified=excluded.notified,
+		 status=CASE WHEN alerts.status IN ('ack','closed') AND excluded.status='open'
+		             THEN alerts.status ELSE excluded.status END`,
 		a.ID, a.RuleID, a.RuleName, a.Tenant, a.Title, a.Severity, a.Status, a.Value, a.Threshold,
-		a.Message, a.StartedMs, a.EndedMs, silenced, notified)
+		a.Message, a.StartedMs, a.EndedMs, silenced, notified, a.Group)
 	return err
 }
 
 func (d *DB) UpdateAlertStatus(ctx context.Context, id, status string) error {
-	if status != "open" && status != "ack" && status != "closed" {
+	if status != "open" && status != "ack" && status != "closed" && status != "nodata" {
 		return fmt.Errorf("invalid status %q", status)
 	}
 	end := int64(0)

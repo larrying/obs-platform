@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/obsplatform/obs/server/internal/store"
@@ -117,65 +118,126 @@ func (e *Engine) EvaluateAt(ctx context.Context, now int64) {
 		if !r.Enabled {
 			continue
 		}
-		val, unit, err := e.measure(ctx, r, now)
+		// multi-alert：按 group_by 拆成多个独立告警（每组的 key 带组值）
+		if r.GroupBy != "" {
+			for _, g := range e.measureGroups(ctx, r, now) {
+				e.evaluateOne(ctx, r, now, g.group, g.val, g.unit, g.hasData)
+			}
+			continue
+		}
+		val, unit, hasData, err := e.measure(ctx, r, now)
 		if err != nil {
 			log.Printf("alert: measure %s: %v", r.Name, err)
 			continue
 		}
+		e.evaluateOne(ctx, r, now, "", val, unit, hasData)
+	}
+}
+
+// evaluateOne 评估单个（规则 × 分组）的告警状态机。
+func (e *Engine) evaluateOne(ctx context.Context, r *store.AlertRule, now int64, group string, val float64, unit string, hasData bool) {
+	key := r.ID
+	title := fmt.Sprintf("%s · %s %s%s", r.Name, r.Metric, r.Comparator, trimNum(r.Threshold))
+	if group != "" {
+		key = r.ID + "|" + group
+		title = fmt.Sprintf("%s [%s=%s]", title, r.GroupBy, group)
+	}
+	{
+		// NO DATA：窗口内没数据时按规则策略处理，默认显式标 “无数据”，
+		// 绝不静默当成“已恢复”（服务断流被当成 OK 是最危险的漏报）。
+		if !hasData {
+			switch r.NoData {
+			case "ok":
+				// 当作正常，走下面的关闭逻辑
+			case "zero":
+				val, hasData = 0, true
+			default:
+				if id, ok := e.open[key]; ok {
+					_ = e.st.SaveAlert(ctx, &store.Alert{ID: id, RuleID: r.ID, RuleName: r.Name,
+						Tenant: r.Tenant, Title: title, Severity: r.Severity, Status: "nodata",
+						Message:   fmt.Sprintf("窗口 %ds 内没有数据", r.WindowS),
+						Threshold: r.Threshold, StartedMs: e.started[key], Group: group,
+						Silenced: e.isSilenced(ctx, r, now)})
+					if r.NoData == "nodata_notify" {
+						e.notify(ctx, r, &store.Alert{ID: id, RuleID: r.ID, RuleName: r.Name,
+							Tenant: r.Tenant, Title: title, Severity: r.Severity, Status: "nodata",
+							Message: "窗口内没有数据", Group: group}, "nodata")
+					}
+				} else {
+					alertID := fmt.Sprintf("al_%d_%s%s", now, r.ID, groupSuffix(group))
+					a := &store.Alert{ID: alertID, RuleID: r.ID, RuleName: r.Name, Tenant: r.Tenant,
+						Title: title, Severity: r.Severity, Status: "nodata",
+						Message:   fmt.Sprintf("窗口 %ds 内没有数据", r.WindowS),
+						Threshold: r.Threshold, StartedMs: now, Group: group}
+					a.Silenced = e.isSilenced(ctx, r, now)
+					if err := e.st.SaveAlert(ctx, a); err == nil {
+						e.open[key] = alertID
+						e.started[key] = now
+						if r.NoData == "nodata_notify" {
+							e.notify(ctx, r, a, "nodata")
+						}
+					}
+				}
+				return
+			}
+		}
 		breach := compare(val, r.Comparator, r.Threshold)
 		if !breach {
-			if start, ok := e.pending[r.ID]; ok {
-				delete(e.pending, r.ID)
-				_ = start
-			}
-			if id, ok := e.open[r.ID]; ok {
+			delete(e.pending, key)
+			if id, ok := e.open[key]; ok {
 				_ = e.st.UpdateAlertStatus(ctx, id, "closed")
-				delete(e.open, r.ID)
-				delete(e.started, r.ID)
+				delete(e.open, key)
+				delete(e.started, key)
 				e.notify(ctx, r, &store.Alert{ID: id, RuleID: r.ID, RuleName: r.Name,
-					Tenant: r.Tenant, Title: r.Name, Severity: r.Severity, Status: "closed",
-					Value: val, Threshold: r.Threshold, StartedMs: now, EndedMs: now}, "resolved")
+					Tenant: r.Tenant, Title: title, Severity: r.Severity, Status: "closed",
+					Value: val, Threshold: r.Threshold, StartedMs: now, EndedMs: now, Group: group}, "resolved")
 			}
-			continue
+			return
 		}
-		start, ok := e.pending[r.ID]
+		start, ok := e.pending[key]
 		if !ok {
-			e.pending[r.ID] = now
+			e.pending[key] = now
 			start = now
 		}
 		if int64(r.ForS)*1000 > 0 && now-start < int64(r.ForS)*1000 {
-			continue // still in the "for" period
+			return // still in the "for" period
 		}
-		title := fmt.Sprintf("%s · %s %s%s", r.Name, r.Metric, r.Comparator, trimNum(r.Threshold))
-		if id, firing := e.open[r.ID]; firing {
+		if id, firing := e.open[key]; firing {
 			// Already firing: refresh value and re-evaluate silence (a silence
 			// created after the alert started must still take effect).
 			_ = e.st.SaveAlert(ctx, &store.Alert{ID: id, RuleID: r.ID, RuleName: r.Name,
 				Tenant: r.Tenant, Title: title, Severity: r.Severity, Status: "open",
 				Message: fmt.Sprintf("当前值 %s%s，阈值 %s%s", trimNum(val), unit, r.Comparator, trimNum(r.Threshold)),
-				Value:   val, Threshold: r.Threshold, StartedMs: e.started[r.ID],
-				Silenced: e.isSilenced(ctx, r, now)})
-			continue
+				Value:   val, Threshold: r.Threshold, StartedMs: e.started[key],
+				Group: group, Silenced: e.isSilenced(ctx, r, now)})
+			return
 		}
-		alertID := fmt.Sprintf("al_%d_%s", now, r.ID)
+		alertID := fmt.Sprintf("al_%d_%s%s", now, r.ID, groupSuffix(group))
 		a := &store.Alert{
 			ID: alertID, RuleID: r.ID, RuleName: r.Name, Tenant: r.Tenant,
 			Title: title, Severity: r.Severity, Status: "open",
 			Message: fmt.Sprintf("当前值 %s%s，阈值 %s%s，窗口 %ds", trimNum(val), unit, r.Comparator, trimNum(r.Threshold), r.WindowS),
-			Value:   val, Threshold: r.Threshold, StartedMs: now,
+			Value:   val, Threshold: r.Threshold, StartedMs: now, Group: group,
 		}
 		a.Silenced = e.isSilenced(ctx, r, now)
 		if err := e.st.SaveAlert(ctx, a); err != nil {
 			log.Printf("alert: save: %v", err)
-			continue
+			return
 		}
-		e.open[r.ID] = alertID
-		e.started[r.ID] = now
+		e.open[key] = alertID
+		e.started[key] = now
 		e.notify(ctx, r, a, "firing")
 	}
 }
 
-func (e *Engine) measure(ctx context.Context, r *store.AlertRule, now int64) (float64, string, error) {
+func groupSuffix(g string) string {
+	if g == "" {
+		return ""
+	}
+	return "_g_" + strings.NewReplacer("/", "_", " ", "_", ":", "_").Replace(g)
+}
+
+func (e *Engine) measure(ctx context.Context, r *store.AlertRule, now int64) (float64, string, bool, error) {
 	window := int64(r.WindowS) * 1000
 	if window <= 0 {
 		window = 300_000
@@ -186,34 +248,26 @@ func (e *Engine) measure(ctx context.Context, r *store.AlertRule, now int64) (fl
 		Agent: r.Scope["agent"], Team: r.Scope["team"],
 	}
 	switch r.Metric {
-	case "error_rate":
+	case "error_rate", "p95_latency", "cost", "requests":
 		o, err := e.st.Overview(ctx, f)
 		if err != nil {
-			return 0, "", err
+			return 0, "", false, err
 		}
-		return o.ErrorRate, "%", nil
-	case "p95_latency":
-		o, err := e.st.Overview(ctx, f)
-		if err != nil {
-			return 0, "", err
+		has := o.Traces > 0
+		switch r.Metric {
+		case "error_rate":
+			return o.ErrorRate, "%", has, nil
+		case "p95_latency":
+			return float64(o.P95), "ms", has, nil
+		case "cost":
+			return o.CostUSD, " USD", has, nil
+		default:
+			return float64(o.Traces), "", has, nil
 		}
-		return o.P95, "ms", nil
-	case "cost":
-		o, err := e.st.Overview(ctx, f)
-		if err != nil {
-			return 0, "", err
-		}
-		return o.CostUSD, " USD", nil
-	case "requests":
-		o, err := e.st.Overview(ctx, f)
-		if err != nil {
-			return 0, "", err
-		}
-		return float64(o.Traces), "", nil
 	case "tool_error_rate":
 		rows, err := e.st.Breakdown(ctx, f, "tool")
 		if err != nil {
-			return 0, "", err
+			return 0, "", false, err
 		}
 		var total, errs int64
 		for _, x := range rows {
@@ -221,11 +275,61 @@ func (e *Engine) measure(ctx context.Context, r *store.AlertRule, now int64) (fl
 			errs += x.Errors
 		}
 		if total == 0 {
-			return 0, "%", nil
+			return 0, "%", false, nil
 		}
-		return float64(errs) / float64(total) * 100, "%", nil
+		return float64(errs) / float64(total) * 100, "%", true, nil
 	}
-	return 0, "", fmt.Errorf("unknown metric %q", r.Metric)
+	return 0, "", false, fmt.Errorf("unknown metric %q", r.Metric)
+}
+
+// measureGroups 按 group_by 枚举分组并就地算出每组指标（一次 Breakdown，避免 N 次查询）。
+type groupVal struct {
+	group   string
+	val     float64
+	unit    string
+	hasData bool
+}
+
+func (e *Engine) measureGroups(ctx context.Context, r *store.AlertRule, now int64) []groupVal {
+	window := int64(r.WindowS) * 1000
+	if window <= 0 {
+		window = 300_000
+	}
+	f := store.Filter{Tenant: r.Tenant, FromMs: now - window, ToMs: now,
+		Service: r.Scope["service"], Model: r.Scope["model"], Tool: r.Scope["tool"],
+		Agent: r.Scope["agent"], Team: r.Scope["team"]}
+	dim := r.GroupBy
+	if dim != "service" && dim != "model" && dim != "tool" && dim != "agent" {
+		dim = "service"
+	}
+	rows, err := e.st.Breakdown(ctx, f, dim)
+	if err != nil {
+		log.Printf("alert: group breakdown %s: %v", r.Name, err)
+		return nil
+	}
+	out := make([]groupVal, 0, len(rows))
+	for _, x := range rows {
+		if x.Key == "" || x.Key == "(unknown)" {
+			continue
+		}
+		var v float64
+		var unit string
+		switch r.Metric {
+		case "error_rate", "tool_error_rate":
+			if x.Count == 0 {
+				continue
+			}
+			v, unit = float64(x.Errors)/float64(x.Count)*100, "%"
+		case "p95_latency":
+			v, unit = float64(x.P95), "ms"
+		case "cost":
+			v, unit = x.CostUSD, " USD"
+		default:
+			v, unit = float64(x.Count), ""
+		}
+		out = append(out, groupVal{group: x.Key, val: v, unit: unit, hasData: x.Count > 0})
+	}
+	return out
 }
 
 func (e *Engine) isSilenced(ctx context.Context, r *store.AlertRule, now int64) bool {

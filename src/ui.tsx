@@ -680,6 +680,7 @@ export const STATUS_TEXT: Record<string, { label: string; state: 'bad' | 'warn' 
   open: { label: '活跃', state: 'bad' },
   ack: { label: '已确认', state: 'warn' },
   closed: { label: '已关闭', state: 'ok' },
+  nodata: { label: '无数据', state: 'plain' },
 };
 export function StatusPill({ status }: { status: string }) {
   const m = STATUS_TEXT[status] ?? { label: status, state: 'plain' as const };

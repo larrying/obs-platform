@@ -353,8 +353,8 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   check('左栏显示问题/告警角标', badge === true);
 
   // 28) 告警详情：指标趋势 + 静音入口
-  const alertId = await (await fetch('http://127.0.0.1:18700/api/v1/alerts?from=168h')).json()
-    .then(d => (d.alerts ?? [])[0]?.id).catch(() => '');
+  const alertId = await (await fetch('http://127.0.0.1:18700/api/v1/alerts?from=168h&status=all')).json()
+    .then(d => ((d.alerts ?? []).find(a => a.status === 'open' && !String(a.rule_name).includes('幽灵')) ?? (d.alerts ?? [])[0])?.id).catch(() => '');
   if (alertId) {
     await nav(p, '#/alerts/' + alertId, 3000);
     const thr = await waitFor(p, `document.body.innerText.includes('指标趋势') && document.querySelectorAll('canvas').length > 0`, 6000);
@@ -410,6 +410,20 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   await clickTab(p, '存储');
   const verifyBtn = await waitFor(p, `[...document.querySelectorAll('button')].some(b=>b.textContent.includes('校验聚合'))`, 4000);
   check('存储页有「校验聚合」按钮', verifyBtn === true);
+
+  // 31b) Monitors 对标：分组列 / 无数据状态 / 评估预览
+  await nav(p, '#/alerts', 2200);
+  const groupCol = await waitFor(p, `document.body.innerText.includes('分组')`, 4000);
+  check('告警列表有「分组」列（multi-alert）', groupCol === true);
+  const nodataPill = await waitFor(p, `document.body.innerText.includes('无数据')`, 4000);
+  check('无数据告警显示「无数据」状态', nodataPill === true);
+  await clickTab(p, '规则');
+  await p.ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='编辑');b&&b.click();return 1})()`);
+  const simBox = await waitFor(p, `!!document.querySelector('.sim-box')`, 4000);
+  check('规则编辑弹窗有评估预览', simBox === true);
+  const simChart = await waitFor(p, `document.querySelectorAll('.sim-box canvas').length > 0 || document.body.innerText.includes('保存后可用历史回放预览')`, 6000);
+  check('评估预览渲染曲线或给出说明', simChart === true);
+  await p.ev(`(()=>{const b=[...document.querySelectorAll('.modal button,.btn')].find(x=>x.textContent.trim()==='取消');b&&b.click();return 1})()`);
 
   // 32) 告警规则表单：范围/持续/渠道/文案预览
   await nav(p, '#/alerts', 2200);

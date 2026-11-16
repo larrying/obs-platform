@@ -107,6 +107,17 @@ export default function AlertPage() {
               <Kpi label="开始" value={a.started_ms ? ts(a.started_ms) : '—'} actions={false} />
               <Kpi label="状态" value={a.status === 'open' ? '活跃' : a.status === 'ack' ? '已确认' : '已关闭'} actions={false} />
             </div>
+            {series.length <= 1 && (
+              <div style={{ marginBottom: 10 }}>
+                <Card title="指标趋势" sub="该告警窗口内没有数据">
+                  <div className="dim" style={{ fontSize: 12.5, lineHeight: 1.6 }}>
+                    {a.status === 'nodata'
+                      ? '规则窗口内完全没有数据。按「无数据」策略处理：当前显示为 NO DATA，不会被当成已恢复。'
+                      : '这条告警的窗口里没有可画的数据（可能数据已按留存策略清理）。'}
+                  </div>
+                </Card>
+              </div>
+            )}
             {series.length > 1 && (
               <div style={{ marginBottom: 10 }}>
                 <Card title="指标趋势" sub={rule ? `${rule.name} · 阈值 ${rule.comparator}${nf(rule.threshold)}（${Math.round((rule.window_s ?? 300) / 60)} 分钟窗口，持续 ${rule.for_s ?? 0}s）` : '近 6 小时'}>

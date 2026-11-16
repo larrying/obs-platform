@@ -9,10 +9,12 @@ type AlertRule struct {
 	Comparator  string            `json:"comparator"` // > >= < <=
 	Threshold   float64           `json:"threshold"`
 	WindowS     int               `json:"window_s"`
-	ForS        int               `json:"for_s"`      // how long the breach must persist
-	Severity    string            `json:"severity"`   // info|warning|critical
-	Scope       map[string]string `json:"scope"`      // service/model/tool/tenant
-	Channels    []string          `json:"channels"`   // channel ids
+	ForS        int               `json:"for_s"`    // how long the breach must persist
+	Severity    string            `json:"severity"` // info|warning|critical
+	Scope       map[string]string `json:"scope"`    // service/model/tool/tenant
+	Channels    []string          `json:"channels"` // channel ids
+	GroupBy     string            `json:"group_by"` // multi-alert: service|model|tool|agent
+	NoData      string            `json:"no_data"`  // zero|last|nodata|nodata_notify|ok
 	Enabled     bool              `json:"enabled"`
 	LastFiredMs int64             `json:"last_fired_ms"`
 }
@@ -33,6 +35,7 @@ type Alert struct {
 	EndedMs   int64   `json:"ended_ms"`
 	Silenced  bool    `json:"silenced"`
 	Notified  bool    `json:"notified"`
+	Group     string  `json:"group"` // multi-alert 的分组值
 }
 
 // Channel is a notification target (webhook / wecom / dingtalk / email).

@@ -226,6 +226,118 @@ func (s *Server) handleSilenceByID(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
+// handleAlertSimulate replays a rule over the last N hours so the editor can
+// show "what would have fired" before the rule is saved (Datadog's Evaluated
+// Data preview). It never writes alerts or notifications.
+func (s *Server) handleAlertSimulate(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	rules, err := s.st.AlertRules(r.Context(), "")
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	var rule *store.AlertRule
+	for i := range rules {
+		if rules[i].ID == id {
+			rule = &rules[i]
+			break
+		}
+	}
+	if rule == nil {
+		writeErr(w, 404, "rule not found")
+		return
+	}
+	hours := 6
+	if v := r.URL.Query().Get("hours"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 1 && n <= 168 {
+			hours = n
+		}
+	}
+	now := time.Now().UnixMilli()
+	// 让预览看到“有数据的那段”：数据可能滞后于当前时间
+	if latest, err := s.latestTraceMs(r.Context()); err == nil && latest > 0 && now-latest > 5*60_000 {
+		now = latest
+	}
+	step := int64(60_000)
+	f := store.Filter{Tenant: rule.Tenant, FromMs: now - int64(hours)*3600_000, ToMs: now,
+		Service: rule.Scope["service"], Model: rule.Scope["model"], Tool: rule.Scope["tool"],
+		Agent: rule.Scope["agent"], Team: rule.Scope["team"]}
+	pts, err := s.st.Series(r.Context(), f, step)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	type simPoint struct {
+		TsMs     int64   `json:"ts_ms"`
+		Value    float64 `json:"value"`
+		Breach   bool    `json:"breach"`
+		Alerting bool    `json:"alerting"` // 满足 for_s 之后
+	}
+	cmp := func(v float64) bool {
+		switch rule.Comparator {
+		case ">=":
+			return v >= rule.Threshold
+		case "<":
+			return v < rule.Threshold
+		case "<=":
+			return v <= rule.Threshold
+		default:
+			return v > rule.Threshold
+		}
+	}
+	out := make([]simPoint, 0, len(pts))
+	windowSec := rule.ForS
+	if windowSec <= 0 {
+		windowSec = 0
+	}
+	var breachStart int64
+	transitions, wouldNotify, noData := 0, 0, 0
+	for _, p := range pts {
+		var v float64
+		has := p.Count > 0
+		switch rule.Metric {
+		case "error_rate", "tool_error_rate":
+			if has {
+				v = float64(p.Errors) / float64(p.Count) * 100
+			}
+		case "p95_latency":
+			v = p.P95
+		case "cost":
+			v = p.CostUSD
+		default:
+			v = float64(p.Count)
+		}
+		if !has && rule.Metric != "cost" {
+			noData++
+		}
+		b := has && cmp(v)
+		alerting := false
+		if b {
+			if breachStart == 0 {
+				breachStart = p.TsMs
+			}
+			alerting = p.TsMs-breachStart >= int64(windowSec)*1000
+		} else {
+			breachStart = 0
+		}
+		out = append(out, simPoint{TsMs: p.TsMs, Value: v, Breach: b, Alerting: alerting})
+	}
+	// 统计“会告警”的次数：alerting 从 false 变 true 记一次
+	prev := false
+	for _, p := range out {
+		if p.Alerting && !prev {
+			transitions++
+			wouldNotify++
+		}
+		prev = p.Alerting
+	}
+	writeJSON(w, 200, map[string]any{
+		"rule": rule, "points": out, "threshold": rule.Threshold,
+		"transitions": transitions, "would_notify": wouldNotify,
+		"no_data_minutes": noData, "window_hours": hours,
+	})
+}
+
 // handleAlertEval runs the rule engine once (useful for tests and demos).
 func (s *Server) handleAlertEval(w http.ResponseWriter, r *http.Request) {
 	if s.engine == nil {

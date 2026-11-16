@@ -193,3 +193,10 @@ fresh review（不信旧清单，逐文件对旧版）指出 9 缺 + 7 浅 + 2 �
 - 复制 JSON 改为复制后端原始 `attributes`（与树内容一致）
 - 刻度尺与条形统一用全量 t0/t1（打开"只看错误"不再错位）；关键路径按钮 title 与实际阈值一致
 - 查询语法补 Datadog 语义：**@属性**（`@gen_ai.prompt.name:support-refund`，走 spans EXISTS/JSON 匹配）与 **[lo TO hi] 区间**（`duration:[1000 TO 3000]`），并加单测 `server/internal/query/attrs_test.go`
+
+### dd-r3 Monitors / 告警
+- **multi-alert 分组**：规则新增 `group_by`（service/model/tool/agent），一次 Breakdown 算出每组指标，每组一条告警（`title [service=x]`、`group` 字段），组级确认互不影响
+- **NO DATA 策略**（Datadog 五种取最常见的四种）：`nodata`/`nodata_notify`/`ok`/`zero`；窗口内没数据时显式标「无数据」，**不再静默当成已恢复**
+- **确认状态不再被覆盖**：SaveAlert 的 UPSERT 保留 ack/closed（之前每次评估都写回 open）
+- **评估预览**：`GET /alert-rules/{id}/simulate?hours=6` 回放历史，返回曲线/越界点/会告警次数/无数据分钟；规则编辑弹窗直接画「指标 vs 阈值」
+- 关闭告警不再把 message 清空；邮件渠道从下拉移除（后端本就未实现，不摆假渠道）

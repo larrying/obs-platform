@@ -502,3 +502,6 @@ textarea.input { height: auto; padding: 8px 10px; min-height: 84px; resize: vert
 .wf-focus:hover { color: var(--primary); }
 .jt-click { cursor: pointer; border-radius: 2px; }
 .jt-click:hover { background: #fff6d6; }
+
+/* 规则评估预览 */
+.sim-box { margin-top: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg2); }

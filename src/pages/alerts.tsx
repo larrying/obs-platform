@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { agentApi, type AAlert, type AAlertRule, type AChannel, type ASilence } from '../data/agentApi';
 import { useNavigate } from 'react-router-dom';
-import { Card, Empty, Field, Input, Modal, PageWrap, Pill, Select, SkeletonRows, StatusPill, Table, TabRow, TitleRow, nf, toast, ts } from '../ui';
+import { Card, Empty, Field, Input, Modal, PageWrap, Pill, Select, SkeletonRows, StatusPill, Table, TabRow, TitleRow, nf, toast, ts, Chart } from '../ui';
 
 
 const W: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
@@ -18,7 +18,8 @@ export default function Alerts() {
   const [dlg, setDlg] = useState<'' | 'rule' | 'silence' | 'channel'>('');
   const [form, setForm] = useState({ name: '', metric: 'error_rate', op: '>', threshold: '10', windowMin: '5', severity: 'warning', matchKey: 'service', matchValue: '', comment: '', chName: '', chType: 'webhook', chUrl: '' });
   // 规则表单的“范围 / 持续时长 / 通知渠道”：生产规则缺了这三个就没法用
-  const [ruleForm, setRuleForm] = useState({ scopeKey: '', scopeValue: '', forS: '60', channels: [] as string[] });
+  const [ruleForm, setRuleForm] = useState({ scopeKey: '', scopeValue: '', forS: '60', channels: [] as string[], groupBy: '', noData: 'nodata' });
+  const [sim, setSim] = useState<{ points: { ts_ms: number; value: number; breach: boolean; alerting: boolean }[]; threshold: number; transitions: number; would_notify: number; no_data_minutes: number } | null>(null);
   const [editId, setEditId] = useState('');
   const [editEnabled, setEditEnabled] = useState(true);
   const [editScope, setEditScope] = useState<Record<string, string>>({});
@@ -93,6 +94,8 @@ export default function Alerts() {
                 const kv = Object.entries(r.scope ?? {});
                 return kv.length ? <span className="mono">{kv.map(([k, v]) => `${k}=${v}`).join(',')}</span> : <span className="dim">全部</span>;
               } },
+              { key: 'group_by', label: '分组', render: r => (r.group_by ? <span className="mono">{r.group_by}</span> : <span className="dim">—</span>) },
+              { key: 'no_data', label: '无数据', render: r => <span className="dim">{({'': '显示无数据', nodata: '显示无数据', nodata_notify: '无数据并通知', ok: '视为正常', zero: '按 0 计算'} as Record<string, string>)[r.no_data ?? ''] ?? '显示无数据'}</span> },
               { key: 'channels', label: '通知', render: r => {
                 const ids = r.channels ?? [];
                 if (!ids.length) return <span className="dim">仅记录</span>;
@@ -109,10 +112,13 @@ export default function Alerts() {
                     windowMin: String(Math.round(r.window_s / 60)), severity: r.severity,
                   });
                   const kv = Object.entries(r.scope ?? {})[0];
-                  setRuleForm({ scopeKey: kv?.[0] ?? '', scopeValue: kv?.[1] ?? '', forS: String(r.for_s ?? 0), channels: r.channels ?? [] });
+                  setRuleForm({ scopeKey: kv?.[0] ?? '', scopeValue: kv?.[1] ?? '', forS: String(r.for_s ?? 0),
+                    channels: r.channels ?? [], groupBy: r.group_by ?? '', noData: r.no_data || 'nodata' });
                   setEditScope(r.scope ?? {});
                   setEditEnabled(r.enabled);
                   setEditId(r.id);
+                  setSim(null);
+                  agentApi.simulateRule(r.id, 6).then(setSim).catch(() => setSim(null));
                   setDlg('rule');
                 }}>编辑</button>
                 <button onClick={async () => {
@@ -167,6 +173,7 @@ export default function Alerts() {
               cols={[
                 { key: 'severity', label: '级别', render: r => <Pill state={r.severity === 'critical' ? 'bad' : r.severity === 'warning' ? 'warn' : 'nodata'}>{(r.severity ?? '').toUpperCase()}</Pill> },
                 { key: 'rule_name', label: '规则' },
+                { key: 'group', label: '分组', render: r => (r.group ? <span className="mono">{r.group}</span> : <span className="dim">—</span>) },
                 { key: 'message', label: '详情' },
                 { key: 'started_ms', label: '开始', render: r => (r.started_ms ? new Date(r.started_ms).toLocaleTimeString('zh-CN', { hour12: false }) : '—') },
                 { key: 'status', label: '状态', render: r => <StatusPill status={r.status} /> },
@@ -203,10 +210,12 @@ export default function Alerts() {
                     ...(ruleForm.scopeKey ? (ruleForm.scopeValue.trim() ? { [ruleForm.scopeKey]: ruleForm.scopeValue.trim() } : {}) : {}),
                   },
                   channels: ruleForm.channels,
+                  group_by: ruleForm.groupBy,
+                  no_data: ruleForm.noData,
                 }) });
               if (!res.ok) throw new Error(await res.text());
-              toast(editId ? '规则已更新' : '规则已创建'); setRules((await agentApi.alertRules()).rules ?? []); setDlg(''); setEditId('');
-              setRuleForm({ scopeKey: '', scopeValue: '', forS: '60', channels: [] });
+              toast(editId ? '规则已更新' : '规则已创建'); setRules((await agentApi.alertRules()).rules ?? []); setDlg(''); setEditId(''); setSim(null);
+              setRuleForm({ scopeKey: '', scopeValue: '', forS: '60', channels: [], groupBy: '', noData: 'nodata' });
             } catch (e) { setErr(String(e)); }
           }}>创建</button>
         </>}>
@@ -230,6 +239,16 @@ export default function Alerts() {
             </Field>
             <Field label="范围取值"><Input value={ruleForm.scopeValue} onChange={v => setRuleForm({ ...ruleForm, scopeValue: v })} placeholder={ruleForm.scopeKey ? `如：${ruleForm.scopeKey === 'service' ? 'cs-agent' : ruleForm.scopeKey === 'model' ? 'gpt-4o' : 'create_invoice'}` : '先选维度'} /></Field>
           </div>
+          <div className="grid2">
+            <Field label="多告警分组" hint="按该维度每个取值单独告警">
+              <Select value={ruleForm.groupBy} onChange={v => setRuleForm({ ...ruleForm, groupBy: v })}
+                options={[['', '不分组'], ['service', 'service'], ['model', 'model'], ['tool', 'tool'], ['agent', 'agent']]} />
+            </Field>
+            <Field label="无数据时" hint="窗口内没有数据怎么处理">
+              <Select value={ruleForm.noData} onChange={v => setRuleForm({ ...ruleForm, noData: v })}
+                options={[['nodata', '显示无数据'], ['nodata_notify', '显示无数据并通知'], ['ok', '视为正常'], ['zero', '按 0 计算']]} />
+            </Field>
+          </div>
           <Field label="通知渠道" hint={channels.length ? '不选则只记录不通知' : '先去「通知渠道」新建'}>
             <div className="chk-list">
               {channels.length === 0 && <span className="dim" style={{ fontSize: 12 }}>暂无渠道</span>}
@@ -242,6 +261,24 @@ export default function Alerts() {
               ))}
             </div>
           </Field>
+          {editId && (
+            <div className="sim-box">
+              <div className="row" style={{ gap: 8, marginBottom: 6 }}>
+                <b style={{ fontSize: 12.5 }}>评估预览</b>
+                <span className="dim" style={{ fontSize: 11 }}>近 6 小时回放，不会真的发通知</span>
+                <span className="spacer" />
+                {sim && <span className="dim" style={{ fontSize: 11 }}>
+                  会告警 {sim.transitions} 次 · 无数据 {sim.no_data_minutes} 分钟
+                </span>}
+              </div>
+              {sim && sim.points.length > 1 ? (
+                <Chart height={140} series={[
+                  { name: '指标值', points: sim.points.map(p => ({ ts: p.ts_ms, value: p.value })) },
+                  { name: '阈值', points: sim.points.map(p => ({ ts: p.ts_ms, value: sim.threshold })), dashed: true },
+                ] as never} />
+              ) : <div className="dim" style={{ fontSize: 11.5 }}>保存后可用历史回放预览</div>}
+            </div>
+          )}
           {editId && Object.keys(editScope).length > 1 && (
             <div className="dim" style={{ fontSize: 11.5, marginTop: 4 }}>
               该规则原有 {Object.keys(editScope).length} 个范围条件（{Object.entries(editScope).map(([k, v]) => `${k}=${v}`).join('、')}），保存时会保留未改动的键。
@@ -270,7 +307,7 @@ export default function Alerts() {
           }}>创建</button>
         </>}>
           <Field label="名称"><Input value={form.chName} onChange={v => setForm({ ...form, chName: v })} placeholder="值班群机器人" /></Field>
-          <Field label="类型"><Select value={form.chType} onChange={v => setForm({ ...form, chType: v })} options={[['webhook', 'Webhook（通用）'], ['wecom', '企业微信机器人'], ['email', '邮件']]} /></Field>
+          <Field label="类型"><Select value={form.chType} onChange={v => setForm({ ...form, chType: v })} options={[['webhook', 'Webhook（通用）'], ['wecom', '企业微信机器人']]} /></Field>
           <Field label="地址" hint="webhook URL 或邮箱"><Input value={form.chUrl} onChange={v => setForm({ ...form, chUrl: v })} placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..." /></Field>
           {err && <div className="field-error">{err}</div>}
         </Modal>
