@@ -1,9 +1,9 @@
 // 平台：成本 / 存储 / 管道 / 目录 / 审计 / 密钥（对齐 agentobs 原 Platform 视角）
 import { useEffect, useState } from 'react';
 import { agentApi, type AAudit, type APipeline, type AStorage, type Row } from '../data/agentApi';
-import { Card, Empty, Kpi, PageWrap, Pill, SkeletonRows, Table, TabRow, TitleRow, nf, pct, ts } from '../ui';
+import { Card, Empty, Kpi, PageWrap, Pill, SkeletonRows, Table, TabRow, TitleRow, toast, nf, pct, ts } from '../ui';
 
-const TABS: [string, string][] = [['cost', '成本'], ['pipeline', '管道'], ['storage', '存储'], ['catalog', '目录'], ['audit', '审计'], ['keys', '密钥']];
+const TABS: [string, string][] = [['cost', '成本'], ['pipeline', '管道'], ['onboard', '接入自检'], ['storage', '存储'], ['catalog', '目录'], ['audit', '审计'], ['keys', '密钥']];
 
 export default function Platform() {
   const [tab, setTab] = useState('cost');
@@ -13,6 +13,7 @@ export default function Platform() {
   const [cat, setCat] = useState<Record<string, Row[]>>({});
   const [audit, setAudit] = useState<AAudit[]>([]);
   const [keys, setKeys] = useState<{ mode: string; note: string } | null>(null);
+  const [self, setSelf] = useState<{ ok?: number; results?: { protocol: string; target: string; ok: boolean; detail: string }[] } | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -58,6 +59,33 @@ export default function Platform() {
                 rows={Object.entries(pipe?.config ?? {}).map(([k, v]) => ({ k, v: String(v) }))} />
             </Card>
           </>
+        )}
+
+        {tab === 'onboard' && (
+          <Card title="接入自检" sub="走真实 OTLP（HTTP protobuf+JSON+gzip，gRPC）发一条测试链路"
+            right={<button className="btn btn-primary" onClick={async () => {
+              try {
+                const res = await fetch('/api/v1/ingest/selftest', { method: 'POST' });
+                const j = await res.json();
+                setSelf(j);
+                toast(j.ok ? `自检通过 ${j.ok}/${(j.results ?? []).length}` : '自检有失败项');
+              } catch (e) { toast('自检失败：' + String(e)); }
+            }}>跑一次自检</button>}>
+            {!self ? (
+              <div className="dim" style={{ fontSize: 13, lineHeight: 1.7 }}>
+                1. 选择协议：Go/Node 用 OTLP/HTTP，Python/Java 用 OTLP/gRPC<br />
+                2. 指向本服务：<code className="mono">http://&lt;host&gt;:4318</code>（HTTP）或 <code className="mono">:4317</code>（gRPC）<br />
+                3. 发一条测试链路 → 点右上「跑一次自检」验证全链路（解码/幂等/存储/查询）
+              </div>
+            ) : (
+              <Table dense cols={[
+                { key: 'protocol', label: '协议' },
+                { key: 'target', label: '目标' },
+                { key: 'ok', label: '结果', render: r => <Pill state={r.ok ? 'ok' : 'bad'}>{r.ok ? 'PASS' : 'FAIL'}</Pill> },
+                { key: 'detail', label: '详情', render: r => <span className="mono" style={{ fontSize: 11 }}>{String(r.detail ?? '').slice(0, 80)}</span> },
+              ]} rows={(self.results ?? []) as unknown as Record<string, unknown>[]} />
+            )}
+          </Card>
         )}
 
         {tab === 'storage' && (

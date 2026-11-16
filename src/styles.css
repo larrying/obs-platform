@@ -377,3 +377,7 @@ textarea.input { height: auto; padding: 8px 10px; min-height: 84px; resize: vert
 .qhl-tok.field i { color: var(--primary); font-style: normal; }
 .qhl-tok.neg { background: #fdecee; color: #b3252f; }
 .qhl-tok.neg b { margin-right: 2px; }
+
+/* 瀑布行内 token / 成本 / 跨服务标记 */
+.wf-meta { font-size: 10.5px; color: var(--t3); font-variant-numeric: tabular-nums; margin-left: 6px; white-space: nowrap; }
+.wf-cross { color: var(--primary); font-size: 11px; margin-left: 2px; }

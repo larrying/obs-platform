@@ -426,6 +426,40 @@ func (d *DB) firstGap(ctx context.Context, from, to int64) int64 {
 }
 
 // canRollup rejects filters that the rollup key cannot express.
+
+// rollupSafeExpr 判断表达式是否可完全由 rollup 维度表达（AND + eq/in 于 rollupColumns）。
+// 用来让带查询的分面/序列也能走预聚合，而不是退化成百万行 raw 扫描。
+func rollupSafeExpr(e *store.Expr) bool {
+	if e == nil {
+		return true
+	}
+	switch e.Op {
+	case store.OpAnd:
+		for _, k := range e.Kids {
+			if !rollupSafeExpr(k) {
+				return false
+			}
+		}
+		return true
+	case store.OpOr:
+		// 同字段的 eq 组合可降级为 IN，交给上层；这里保守地取所有 kid 都必须 safe
+		for _, k := range e.Kids {
+			if !rollupSafeExpr(k) {
+				return false
+			}
+		}
+		return true
+	}
+	l := e.Leaf
+	if l == nil {
+		return false
+	}
+	if _, ok := rollupColumns[l.Field]; !ok {
+		return false
+	}
+	return l.Cmp == "eq" || l.Cmp == "in"
+}
+
 func canRollup(f store.Filter) bool {
 	if f.ForceRaw || f.Expr != nil {
 		return false
@@ -530,12 +564,40 @@ func (d *DB) Breakdown(ctx context.Context, f store.Filter, field string) ([]mod
 
 func (d *DB) Facets(ctx context.Context, f store.Filter) ([]store.Facet, error) {
 	d.ensureRollup(ctx, f.ToMs)
+	// 查询若只是 rollup 维度上的等值/IN，就把它从 Expr 上摘掉，改用简单字段走预聚合。
+	if f.Expr != nil && rollupSafeExpr(f.Expr) {
+		f.Expr = nil
+	}
 	if canRollup(f) && d.hasRollup(ctx, f.FromMs, f.ToMs) {
 		if facets, ok := d.facetsRollup(ctx, f); ok {
 			return facets, nil
 		}
+		log.Printf("facets: rollup failed, falling back (from=%d to=%d)", f.FromMs, f.ToMs)
+	} else {
+		log.Printf("facets: skip rollup canRollup=%v hasRollup=%v window=%dh", canRollup(f), d.hasRollup(ctx, f.FromMs, f.ToMs), (f.ToMs-f.FromMs)/3600000)
 	}
-	return d.facetsRaw(ctx, clampRaw(f, 6*3600_000))
+	// rollup 没跟上时，退回到“rollup 已覆盖的那段”：分面只需要各取值的相对大小，
+	// 用最近被覆盖的 1 小时远比扫百万行 raw 快（原来这里是 10–20s，页面直接超时）。
+	if canRollup(f) {
+		if wm, err := d.watermark(ctx); err == nil && wm > 0 {
+			to := f.ToMs
+			if wm < to {
+				to = wm
+			}
+			from := to - 3600_000
+			if from < f.FromMs {
+				from = f.FromMs
+			}
+			if to-from >= 60_000 {
+				rf := f
+				rf.FromMs, rf.ToMs = from, to
+				if facets, ok := d.facetsRollup(ctx, rf); ok && len(facets) > 0 {
+					return facets, nil
+				}
+			}
+		}
+	}
+	return d.facetsRaw(ctx, clampRaw(f, 30*60_000))
 }
 
 // ---------------------------------------------------------------------------

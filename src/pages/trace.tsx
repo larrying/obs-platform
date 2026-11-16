@@ -69,7 +69,14 @@ export default function TracePage() {
     kind: (KIND_OK.includes(s.kind) ? s.kind : 'internal') as Span['kind'],
     start: s.start_ms, duration: s.duration_ms, status: (s.status === 'error' ? 'error' : 'ok') as Span['status'], source: 'obs' as Span['source'],
     attrs: { model: s.model ?? '', tool: s.tool_name ?? '', tokens: `${s.input_tokens ?? 0}/${s.output_tokens ?? 0}`, cost: s.cost_usd ?? 0, ...(s.error_msg ? { error: s.error_msg } : {}) },
-  })).map(sp => ({ ...sp, self_ms: (d as unknown as { self_time_ms?: Record<string, number> })?.self_time_ms?.[sp.spanId] })), [d]);
+  })).map(sp => ({
+    ...sp,
+    self_ms: (d as unknown as { self_time_ms?: Record<string, number> })?.self_time_ms?.[sp.spanId],
+    crossService: (() => {
+      const parent = (d?.spans ?? []).find(x => x.span_id === sp.parentSpanId);
+      return !!parent && parent.service !== sp.service;
+    })(),
+  })), [d]);
 
 
 

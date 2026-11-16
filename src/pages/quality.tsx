@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agentApi, type AEvaluator, type AExperiment, type APrompt, type AScore } from '../data/agentApi';
-import { Card, Empty, Field, Input, Modal, PageWrap, Pill, Select, SkeletonRows, Table, TabRow, TitleRow, nf, toast, ts } from '../ui';
+import { Card, Drawer, Empty, Field, Input, Modal, PageWrap, Pill, Select, SkeletonRows, Table, TabRow, TitleRow, nf, toast, ts } from '../ui';
 
 const W: [string, string][] = [['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 
@@ -16,6 +16,7 @@ export default function Quality() {
   const [dlg, setDlg] = useState<'' | 'prompt' | 'dataset' | 'exp'>('');
   const [ef, setEf] = useState({ name: '', dataset: '', prompt: '', version: '', model: '' });
   const [diffA, setDiffA] = useState('');
+  const [fail, setFail] = useState<AScore | null>(null);
   const [diffB, setDiffB] = useState('');
   const [pf, setPf] = useState({ name: '', version: 'v1', body: '' });
   const [df, setDf] = useState({ name: '', query: '' });
@@ -82,6 +83,7 @@ export default function Quality() {
                   { key: 'reasoning', label: '理由' },
                 ]}
                 rows={scores}
+                onRow={r => setFail(r)}
               />
             )}
           </Card>
@@ -152,6 +154,24 @@ export default function Quality() {
           </Card>
         )}
       </div>
+
+      {fail && (
+        <Drawer title={`评分 · ${fail.evaluator}`} onClose={() => setFail(null)}>
+          <div className="pad" style={{ paddingTop: 12 }}>
+            <div className="row" style={{ gap: 8, marginBottom: 10 }}>
+              <Pill state={fail.score >= 0.8 ? 'ok' : fail.score >= 0.5 ? 'warn' : 'bad'}>{fail.label}</Pill>
+              <span className="mono" style={{ fontSize: 12 }}>trace {fail.trace_id.slice(0, 16)}</span>
+              <span className="spacer" />
+              <b>{fail.score.toFixed(2)}</b>
+            </div>
+            <dl className="kv" style={{ padding: 0 }}>
+              <dt>评估器</dt><dd>{fail.evaluator}</dd>
+              <dt>得分</dt><dd>{fail.score.toFixed(2)} / 1.00</dd>
+              <dt>理由</dt><dd style={{ whiteSpace: 'pre-wrap' }}>{fail.reasoning || '—'}</dd>
+            </dl>
+          </div>
+        </Drawer>
+      )}
 
       {dlg === 'exp' && (
         <Modal title="新建离线实验" onClose={() => setDlg('')} footer={<>

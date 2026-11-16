@@ -471,6 +471,7 @@ export function Waterfall({ spans, onSelect, bare, collapsed, onToggle, zoom, on
                 <i className="dot" style={{ background: KIND_COLOR[s.kind] ?? '#8a949e' }} />
                 <span className="wf-kind">{s.kind}</span>
                 <span className="wf-text">{s.name}</span>
+              {(s as unknown as { crossService?: boolean }).crossService && <span className="wf-cross" title="跨服务调用">⇢</span>}
                 {s.status === 'error' && <Pill state="bad">error</Pill>}
                 {typeof (s as unknown as { self_ms?: number }).self_ms === 'number' && (
                   <span className="wf-self" title="自身耗时">
