@@ -26,7 +26,7 @@ export default function Traces() {
   const [pageSize, setPageSize] = useState(50);
   const [page, setPage] = useState(0);
   const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>({ key: 'start_ms', dir: 'desc' });
-  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [cursor, setCursor] = useState(-1);
   const [total, setTotal] = useState(0);
   const [pts, setPts] = useState<SeriesPoint[]>([]);
@@ -35,7 +35,10 @@ export default function Traces() {
   const [qErr, setQErr] = useState('');
   const [active, setActive] = useState<string[]>([]);
   const [expanded, setExpanded] = useState<string>('');
-  const [range, setRange] = useState<{ from: number; to: number } | null>(null);
+  const [range, setRange] = useState<{ from: number; to: number } | null>(() => {
+    const f = sp.get('from'), t = sp.get('to');
+    return f && t ? { from: Number(f), to: Number(t) } : null;
+  });
   const [live, setLive] = useState(false);
   const [panel, setPanel] = useState<'' | 'hotspots' | 'exceptions' | 'latency'>('');
   const [dist, setDist] = useState<{ from_ms: number; to_ms: number; count: number }[]>([]);
@@ -65,8 +68,8 @@ export default function Traces() {
       if (typing) return;
       if (e.key === 'j' || e.key === 'ArrowDown') { e.preventDefault(); setCursor(c => Math.min(rows.length - 1, c + 1)); }
       if (e.key === 'k' || e.key === 'ArrowUp') { e.preventDefault(); setCursor(c => Math.max(0, c - 1)); }
-      if (e.key === 'x' && cursor >= 0) { e.preventDefault(); setSelected(prev => { const n = new Set(prev); n.has(cursor) ? n.delete(cursor) : n.add(cursor); return n; }); }
-      if (e.key === 'a') { e.preventDefault(); setSelected(new Set(rows.map((_, i) => i))); }
+      if (e.key === 'x' && cursor >= 0 && rows[cursor]) { e.preventDefault(); const id = rows[cursor].trace_id; setSelected(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; }); }
+      if (e.key === 'a' && !(e.metaKey || e.ctrlKey)) { e.preventDefault(); setSelected(new Set(rows.map(r => r.trace_id))); }
       if (e.key === 'Escape') { setSelected(new Set()); setCursor(-1); (document.activeElement as HTMLElement)?.blur(); }
       if (e.key === 'Enter' && cursor >= 0 && rows[cursor]) { e.preventDefault(); nav('/trace/' + rows[cursor].trace_id); }
     };
@@ -124,7 +127,9 @@ export default function Traces() {
     }
   }, [panel]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => { setPage(0); setSelected(new Set()); setCursor(-1); }, [win, q, range]);
+  // 条件变化 → 回第一页；翻页本身不清空选择（选择按 trace_id 存）
+  useEffect(() => { setPage(0); setCursor(-1); }, [win, q, range, pageSize, sort]);
+  useEffect(() => { setCursor(-1); }, [page]);
   const chips = useMemo(() => {
     const out: string[] = [];
     let depth = 0, cur = '';
@@ -148,7 +153,11 @@ export default function Traces() {
     const byField = new Map<string, string[]>();
     next.forEach(t => { const [f, v] = t.split(':'); byField.set(f, [...(byField.get(f) ?? []), v]); });
     const parts = [...byField.entries()].map(([f, vs]) => (vs.length > 1 ? `(${vs.map(v => `${f}:${v}`).join(' OR ')})` : `${f}:${vs[0]}`));
-    setQ(parts.join(' '));
+    // 只替换“由 facet 生成”的部分，保留用户手输的其它条件
+    const manual = chips.filter(c => !/^[(]?\w+[:=]/.test(c.term) || !active.includes(c.term)).map(c => c.term)
+      .filter(t => !t.startsWith('(') && !parts.includes(t));
+    const merged = [...parts, ...manual.filter(t => !parts.some(p => p.startsWith(t.split(':')[0] + ':')))];
+    setQ(merged.join(' ').trim());
   };
 
   return (
@@ -329,12 +338,12 @@ export default function Traces() {
         <div className="viewsbar" style={{ background: '#eef4ff' }}>
           <span style={{ fontSize: 12 }}>已选 {selected.size} 条</span>
           <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => {
-            const ids = [...selected].map(i => rows[i]?.trace_id).filter(Boolean);
+            const ids = [...selected];
             navigator.clipboard?.writeText(ids.join('\n'));
             toast(`已复制 ${ids.length} 个链路 ID`);
           }}>复制 ID</button>
           <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => {
-            const ids = new Set([...selected].map(i => rows[i]).filter(Boolean));
+            const ids = new Set(rows.filter(t => selected.has(t.trace_id)));
             const head = 'trace_id,service,agent,duration_ms,span_count,error_count,cost_usd,start_ms';
             const lines = [head, ...[...ids].map(t => [t.trace_id, t.service, t.agent, t.duration_ms, t.span_count, t.error_count, t.cost_usd ?? 0, t.start_ms].join(','))];
             const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
@@ -357,9 +366,9 @@ export default function Traces() {
               dense
               sort={sort}
               selectable
-              selected={selected}
+              selected={new Set(rows.map((r, i) => (selected.has(r.trace_id) ? i : -1)).filter(i => i >= 0))}
               activeIndex={cursor}
-              onSelect={(i, on) => setSelected(prev => { const n = new Set(prev); on ? n.add(i) : n.delete(i); return n; })}
+              onSelect={(i, on) => { const id = rows[i]?.trace_id; if (!id) return; setSelected(prev => { const n = new Set(prev); on ? n.add(id) : n.delete(id); return n; }); }}
               onSort={s => { setSort(s); setPage(0); }}
               rowTone={r => (r.error_count ? 'bad' : 'ok')}
               onRow={r => setExpanded(expanded === r.trace_id ? '' : r.trace_id)}

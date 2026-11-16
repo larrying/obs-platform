@@ -73,12 +73,18 @@ export default function TracePage() {
 
 
 
-  const selfTimeOf = (x: Span) => Math.max(0, x.duration - spans.filter(c => c.parentSpanId === x.spanId).reduce((a, c) => a + c.duration, 0));
+  // 自身耗时优先用后端并行归并后的值（前端求和会在子 span 重叠时重复计）
+  const selfTimeOf = (x: Span) => {
+    const fromBackend = (d as unknown as { self_time_ms?: Record<string, number> })?.self_time_ms?.[x.spanId];
+    if (typeof fromBackend === 'number') return fromBackend;
+    return Math.max(0, x.duration - spans.filter(c => c.parentSpanId === x.spanId).reduce((a, c) => a + c.duration, 0));
+  };
   const total = spans.length ? Math.max(...spans.map(s => s.start + s.duration)) - spans[0].start : 0;
   // 搜索只做高亮（保留祖先与层级），「只看错误/关键路径」才是过滤
   const shown = spans.filter(s => {
     if (onlyErr && s.status !== 'error') return false;
-    if (onlyCritical) return selfTimeOf(s) >= total * 0.35;
+    const critical = (d as unknown as { critical_path_ms?: number })?.critical_path_ms;
+    if (onlyCritical) return critical ? selfTimeOf(s) >= critical * 0.3 : selfTimeOf(s) >= total * 0.35;
     return true;
   });
     const byService = useMemo(() => {
@@ -172,6 +178,10 @@ export default function TracePage() {
                         <dt>耗时</dt><dd>{ms(sel.duration)}</dd>
                         <dt>自身耗时</dt><dd>{ms(selfTimeOf(sel))}</dd>
                         {Object.entries(sel.attrs).filter(([, v]) => v !== '' && v !== undefined).map(([k, v]) => (<div key={k} style={{ display: 'contents' }}><dt>{k}</dt><dd className="mono">{String(v)}</dd></div>))}
+                        <dt>该 span 的错误</dt>
+                        <dd>{sel.status === 'error' ? <span style={{ color: 'var(--bad)' }}>{String(sel.attrs.error ?? 'error')}</span> : <span className="dim">无</span>}</dd>
+                        <dt>该 span 的评估</dt>
+                        <dd>{evals.length === 0 ? <span className="dim">无（页面级评估见「评估」tab）</span> : evals.slice(0, 2).map(e => `${e.evaluator}:${e.label}`).join(' · ')}</dd>
                         <dt>属性 JSON</dt>
                         <dd>
                           <pre className="mono" style={{ margin: 0, fontSize: 11, whiteSpace: 'pre-wrap', background: 'var(--surface-2)', padding: 8, borderRadius: 4 }}>

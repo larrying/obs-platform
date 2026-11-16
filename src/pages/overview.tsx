@@ -64,9 +64,28 @@ export default function Overview() {
           <Kpi label="Token" value={o ? nf(o.tokens) : '—'} foot="输入 + 输出" actions={false} />
         </div>
 
+        {ov?.by_kind && ov.by_kind.length > 0 && (
+          <div style={{ marginBottom: 10 }}>
+            <Card title="按类型的调用分布" sub={`${ov.by_kind.length} 类 · 占比`}>
+              <div className="hbars">
+                {ov.by_kind.slice(0, 6).map(k => (
+                  <div key={k.key} className="hbar">
+                    <span className="hbar-label">{k.key}</span>
+                    <span className="hbar-track"><i className="hbar-fill" style={{ width: `${Math.min(100, k.share)}%` }} /></span>
+                    <span className="hbar-val">{pct(k.share)}</span>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          </div>
+        )}
         <div className="grid2" style={{ marginBottom: 10 }}>
           <Card title="Span 流量与错误 span" sub={pts.length > 1 ? `${new Date(pts[0].ts_ms).toLocaleTimeString("zh-CN",{hour12:false,hour:"2-digit",minute:"2-digit"})}–${new Date(pts[pts.length-1].ts_ms).toLocaleTimeString("zh-CN",{hour12:false,hour:"2-digit",minute:"2-digit"})} · ${Math.round((pts[1].ts_ms-pts[0].ts_ms)/60000)} 分钟粒度` : win}>
-            {loading ? <SkeletonRows n={4} /> : <Chart height={200} series={series} />}
+            {loading ? <SkeletonRows n={4} /> : <Chart height={200} series={series} onPick={(ts) => {
+              const d = new Date(ts);
+              const from = d.getTime();
+              nav(`/traces?from=${from}&to=${from + 15 * 60000}`);
+            }} />}
           </Card>
           <Card title="延迟分位" sub="p50 / p95 · 与左图同区间">
             {loading ? <SkeletonRows n={4} /> : <Chart height={200} series={lat} />}

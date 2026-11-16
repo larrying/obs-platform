@@ -11,3 +11,9 @@
 ## P2 · 演示数据的时间分布
 
 `server/cmd/sim` 回填时按 `window/total` 均匀取样，所以曲线接近水平线、只有结束点下探。真实感需要按小时分布 + 突发注入（不影响接口与 UI）。
+
+## P1 · `/api/v1/facets?query=...` 会导致连接被重置
+
+- 复现：`curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:18700/api/v1/facets?from=6h&query=status:error'` → `000`（服务端连接中断，无响应体）。
+- 影响：链路页无法做“计数随查询变化”的 facet（前端已回退为不带 query 请求）。
+- 待查：`handleFacets`/`Facets()` 在带 query 时的 SQL 生成或 panic。
