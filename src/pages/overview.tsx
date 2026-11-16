@@ -55,6 +55,19 @@ export default function Overview() {
       <div className="pad fill" style={{ overflow: 'auto' }}>
         {err && <Card title="加载失败"><span style={{ color: 'var(--bad)' }}>{err}</span></Card>}
 
+        <div style={{ marginBottom: 10 }}>
+          <Card title="可用性" sub={`目标 99% · ${win}`}>
+            <div className="row" style={{ gap: 16, alignItems: 'baseline' }}>
+              <div style={{ fontSize: 32, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{o ? pct(100 - o.error_rate, 2) : '—'}</div>
+              <span className="dim" style={{ fontSize: 12 }}>成功率 · {o ? `${nf(o.errors)} 条失败 / ${nf(o.traces)} 条链路` : ''}</span>
+              <span className="spacer" />
+              <Pill state={o && 100 - o.error_rate >= 99 ? 'ok' : 'bad'}>{o && 100 - o.error_rate >= 99 ? '达标' : '低于目标'}</Pill>
+            </div>
+            <div style={{ height: 6, background: 'var(--surface-2)', borderRadius: 3, marginTop: 8 }}>
+              <div style={{ height: 6, borderRadius: 3, background: o && 100 - o.error_rate >= 99 ? 'var(--ok)' : 'var(--bad)', width: `${Math.min(100, Math.max(0, o ? (100 - o.error_rate) : 0))}%` }} />
+            </div>
+          </Card>
+        </div>
         <div className="kpis" style={{ marginBottom: 10 }}>
           <Kpi label="链路" value={o ? nf(o.traces) : '—'} foot={win} actions={false} />
           <Kpi label="Span" value={o ? nf(o.spans) : '—'} foot="含子 span" actions={false} />

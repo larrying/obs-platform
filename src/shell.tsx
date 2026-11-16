@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { CommandPalette, type Cmd } from './ui';
+import { CommandPalette, Modal, type Cmd } from './ui';
 import Copilot from './components/Copilot';
 import { IcCommand } from './icons';
 
@@ -15,6 +15,7 @@ const GROUPS: { title: string; items: [string, string, string?][] }[] = [
 export default function Shell() {
   const nav = useNavigate();
   const [cmdk, setCmdk] = useState(false);
+  const [help, setHelp] = useState(false);
 
   const cmds: Cmd[] = [
     { group: '页面', label: '概览', hint: '/', run: () => nav('/') },
@@ -39,6 +40,7 @@ export default function Shell() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setCmdk(v => !v); }
+      if (e.key === '?' && !(e.target as HTMLElement)?.closest('input,textarea,select')) { e.preventDefault(); setHelp(v => !v); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -70,6 +72,20 @@ export default function Shell() {
         <main className="content"><Outlet /></main>
       </div>
       {cmdk && <CommandPalette cmds={cmds} onClose={() => setCmdk(false)} />}
+      {help && (
+        <Modal title="键盘快捷键" onClose={() => setHelp(false)}>
+          <dl className="kv" style={{ padding: 0 }}>
+            <dt>⌘K / Ctrl+K</dt><dd>命令面板（页面跳转与搜索）</dd>
+            <dt>/</dt><dd>聚焦查询框</dd>
+            <dt>j / k · ↑ / ↓</dt><dd>在链路列表中上下移动</dd>
+            <dt>x</dt><dd>选中/取消当前行</dd>
+            <dt>a</dt><dd>全选当前页</dd>
+            <dt>Enter</dt><dd>打开当前行链路详情</dd>
+            <dt>Esc</dt><dd>取消选择 / 关闭面板</dd>
+            <dt>?</dt><dd>打开/关闭本帮助</dd>
+          </dl>
+        </Modal>
+      )}
     </div>
   );
 }

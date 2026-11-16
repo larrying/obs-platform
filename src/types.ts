@@ -16,6 +16,8 @@ export interface Span {
   spanId: string; parentSpanId: string; name: string; service: string;
   kind: SpanKind; start: number; duration: number; status: 'ok' | 'error';
   source: TraceSource; attrs: Record<string, string | number | boolean>;
+  /** 后端并行归并后的自身耗时（可选） */
+  self_ms?: number;
 }
 export interface Trace {
   traceId: string; source: TraceSource; service: string; start: number;

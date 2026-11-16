@@ -183,7 +183,38 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
     } else check('链路详情 ?span=', false, 'no error span');
   } else check('链路详情 ?span=', false, 'no error trace');
 
-  // 18) AI 助手面板（未配置时应给出引导）
+  // 18) 跨页多选 + 导出（选择按 trace_id，不因翻页丢失）
+  await nav(p, '#/traces', 2000);
+  // 清掉上一步残留的查询，保证有足够行
+  await p.ev(`(()=>{const i=document.querySelector('.qbox input');const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;set.call(i,'');i.dispatchEvent(new Event('input',{bubbles:true}));return 'ok'})()`);
+  await sleep(1200);
+  await waitFor(p, `document.querySelectorAll('.tbl tbody tr').length > 2`);
+  await p.ev(`(()=>{const tr=document.querySelectorAll('.tbl tbody tr')[0];const cb=tr.querySelector('input[type=checkbox]');if(!cb)return 'no-cb';cb.click();return 'ok'})()`);
+  await waitFor(p, `!!document.body.innerText.match(/已选 \d+ 条/)`, 3000);
+  await p.ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('下一页'));b&&b.click();return 'ok'})()`);
+  await sleep(1500);
+  await p.ev(`(()=>{const tr=document.querySelectorAll('.tbl tbody tr')[0];tr.querySelector('input[type=checkbox]').click();return 'ok'})()`);
+  await waitFor(p, `(document.body.innerText.match(/已选 (\d+) 条/)?.[1] || '') === '2'`, 5000);
+  const selText = await p.ev(`document.body.innerText.match(/已选 (\d+) 条/)?.[1] || ''`);
+  check('链路页 跨页多选保持', selText === '2', `已选=${selText}`);
+
+  // 19) facet 合并：手输条件保留，清空后不复活
+  await nav(p, '#/traces', 1500);
+  await p.ev(`(()=>{const i=document.querySelector('.qbox input');const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;set.call(i,'service:cs-agent');i.dispatchEvent(new Event('input',{bubbles:true}));return 'ok'})()`);
+  await sleep(900);
+  await p.ev(`(()=>{const el=[...document.querySelectorAll('.facet-row')].find(n=>n.textContent.includes('error'));el&&el.click();return 'ok'})()`);
+  await sleep(900);
+  const mergedQ = await p.ev(`document.querySelector('.qbox input').value`);
+  check('链路页 facet 合并保留手输条件', mergedQ.includes('service:cs-agent') && mergedQ.includes('status:error'), `q="${mergedQ}"`);
+
+  // 20) ? 快捷键帮助
+  await p.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: '?', code: 'Slash', windowsVirtualKeyCode: 191, modifiers: 8 });
+  await sleep(600);
+  const help = await p.ev(`document.body.innerText.includes('键盘快捷键')`);
+  check('? 打开快捷键帮助', help === true);
+  await p.ev(`(()=>{const b=[...document.querySelectorAll('.modal button')].find(x=>x.textContent.includes('✕'));b&&b.click();return 'ok'})()`);
+
+  // 21) AI 助手面板（未配置时应给出引导）
   await nav(p, '#/traces', 1200);
   await p.ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='AI 助手');b&&b.click();return 'ok'})()`);
   const copilot = await waitFor(p, `!!document.querySelector('.copilot')`, 3000);

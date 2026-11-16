@@ -366,3 +366,7 @@ textarea.input { height: auto; padding: 8px 10px; min-height: 84px; resize: vert
 .hbar-val { text-align: right; font-variant-numeric: tabular-nums; }
 .tbl tbody tr.active-row td { background: #eef4ff; }
 .tbl tbody tr.active-row td:first-child { box-shadow: inset 3px 0 var(--primary); }
+
+/* 瀑布行内自身耗时条 */
+.wf-self { width: 34px; height: 6px; background: var(--surface-2); border-radius: 3px; overflow: hidden; flex: 0 0 34px; margin-left: 6px; }
+.wf-self i { display: block; height: 6px; background: var(--t3); opacity: .55; }

@@ -472,6 +472,11 @@ export function Waterfall({ spans, onSelect, bare, collapsed, onToggle, zoom, on
                 <span className="wf-kind">{s.kind}</span>
                 <span className="wf-text">{s.name}</span>
                 {s.status === 'error' && <Pill state="bad">error</Pill>}
+                {typeof (s as unknown as { self_ms?: number }).self_ms === 'number' && (
+                  <span className="wf-self" title="自身耗时">
+                    <i style={{ width: `${Math.min(100, ((s as unknown as { self_ms: number }).self_ms / Math.max(1, s.duration)) * 100)}%` }} />
+                  </span>
+                )}
                 <span className="wf-dur">{ms(s.duration)}</span>
               </div>
               <div className="wf-track">
