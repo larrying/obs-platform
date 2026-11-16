@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { agentApi, type ATrace, type SeriesPoint } from '../data/agentApi';
-import { Card, Chart, ColumnChooser, Drawer, Empty, Facets, PageWrap, Pill, SkeletonRows, Table, TitleRow, TagChip, ms, nf, toast, ts } from '../ui';
+import { Card, Chart, ColumnChooser, Drawer, Empty, Facets, ms, nf, PageWrap, Pill, SkeletonRows, Table, TagChip, TitleRow, toast, ts, usd } from '../ui';
 import type { FacetGroup } from '../ui';
 
 const W: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
@@ -279,8 +279,8 @@ export default function Traces() {
         </div>
       )}
       {qErr && (
-        <div className="viewsbar" style={{ background: '#fdecee', borderBottom: '1px solid #f5c2c7' }}>
-          <span style={{ color: 'var(--bad)', fontSize: 12 }}>查询语法错误：{qErr}</span>
+        <div className="viewsbar banner-warn">
+          <span style={{ color: 'var(--bad)', fontSize: 12 }}>查询未执行：{qErr}</span>
           <span className="spacer" />
           <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => { setQ(''); setQErr(''); }}>清空查询</button>
         </div>
@@ -467,7 +467,7 @@ export default function Traces() {
                           <td className="num" style={{ color: g.errors ? 'var(--bad)' : undefined }}>{nf(g.errors)}</td>
                           <td className="num">{errPct.toFixed(1)}%</td>
                           <td className="num">{ms(g.p95)}</td>
-                          <td className="num">{g.cost_usd ? `$${g.cost_usd.toFixed(2)}` : '—'}</td>
+                          <td className="num">{g.cost_usd ? `${usd(g.cost_usd)}` : '—'}</td>
                           <td className="num">{g.share.toFixed(1)}%</td>
                         </tr>
                       );
@@ -503,7 +503,7 @@ export default function Traces() {
                 { key: 'duration_ms', label: '耗时', right: true, sortable: true, render: (r: ATrace) => ms(r.duration_ms) },
                 { key: 'span_count', label: 'Span', right: true, sortable: true },
                 { key: 'error_count', label: '错误', right: true, render: (r: ATrace) => (r.error_count ? <span style={{ color: 'var(--bad)', fontWeight: 700 }}>{r.error_count}</span> : '0') },
-                { key: 'cost_usd', label: '成本', right: true, sortable: true, render: (r: ATrace) => (r.cost_usd ? `$${r.cost_usd.toFixed(4)}` : '—') },
+                { key: 'cost_usd', label: '成本', right: true, sortable: true, render: (r: ATrace) => (r.cost_usd ? `${usd(r.cost_usd)}` : '—') },
                 { key: 'start_ms', label: '开始', sortable: true, render: (r: ATrace) => ts(r.start_ms) },
               ] as Parameters<typeof Table<ATrace>>[0]['cols']).filter(c => !hidden.has(c.key))}
               rows={rows}

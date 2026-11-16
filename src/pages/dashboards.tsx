@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { agentApi, type ADashboard, type ADashboardWidget, type ASlo, type Row, type SeriesPoint } from '../data/agentApi';
-import { Card, Chart, Empty, Field, Input, Kpi, Modal, PageWrap, Pill, Select, SkeletonRows, Table, TitleRow, ms, nf, toast, ts } from '../ui';
+import { Card, Chart, Empty, Field, Input, Kpi, Modal, ms, nf, PageWrap, Pill, Select, SkeletonRows, Table, TitleRow, toast, ts, usd } from '../ui';
 
 const W: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 
@@ -336,7 +336,7 @@ function Widget({ w, series, groups, slos, dist }: {
     const avgLatency = series.reduce((a, p) => a + (m.get(p) * p.count), 0) / wsum;
     const isLatency = w.metric === 'p95' || w.metric === 'p99';
     const value = isLatency ? avgLatency : total;
-    const shown = w.metric === 'cost' ? `$${value.toFixed(2)}` : isLatency ? ms(value) : nf(value);
+    const shown = w.metric === 'cost' ? `${usd(value)}` : isLatency ? ms(value) : nf(value);
     const foot = isLatency ? `窗口加权平均 · ${nf(wsum)} 请求` : w.metric === 'cost' ? '窗口合计' : '窗口合计';
     return <Kpi label={m.label} value={shown} foot={foot} actions={false} />;
   }
@@ -347,7 +347,7 @@ function Widget({ w, series, groups, slos, dist }: {
     const nonzero = all.filter(r => metricOf(r) > 0);
     const rows = (nonzero.length >= 3 ? nonzero : all).slice(0, 8);
     if (!rows.length) return <Empty main="没有数据" why="该维度在窗口内为空" />;
-    const val = (r: Row) => (w.metric === 'cost' ? `$${r.cost_usd.toFixed(2)}` : w.metric === 'p95' ? ms(r.p95) : w.metric === 'errors' ? nf(r.errors) : w.metric === 'tokens' ? nf(r.tokens) : nf(r.count));
+    const val = (r: Row) => (w.metric === 'cost' ? `${usd(r.cost_usd)}` : w.metric === 'p95' ? ms(r.p95) : w.metric === 'errors' ? nf(r.errors) : w.metric === 'tokens' ? nf(r.tokens) : nf(r.count));
     void val;
     if (w.type === 'toplist') {
       const max = Math.max(...rows.map(metricOf), 1);
@@ -372,7 +372,7 @@ function Widget({ w, series, groups, slos, dist }: {
         { key: 'count', label: '请求', right: true, render: r => nf(r.count) },
         { key: 'errors', label: '错误', right: true, render: r => nf(r.errors) },
         { key: 'p95', label: 'P95', right: true, render: r => ms(r.p95) },
-        { key: 'cost_usd', label: '成本', right: true, render: r => `$${r.cost_usd.toFixed(2)}` },
+        { key: 'cost_usd', label: '成本', right: true, render: r => `${usd(r.cost_usd)}` },
       ]} rows={rows} />
     );
   }

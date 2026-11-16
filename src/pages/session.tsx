@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { agentApi, type ATrace, type ASession } from '../data/agentApi';
-import { Card, Empty, Kpi, PageWrap, Pill, SkeletonRows, Table, TitleRow, TagChip, ms, nf, ts, tsFull } from '../ui';
+import { Card, Empty, Kpi, ms, nf, PageWrap, Pill, SkeletonRows, Table, TagChip, TitleRow, ts, tsFull, usd } from '../ui';
 
 export default function SessionPage() {
   const { id = '' } = useParams();
@@ -58,7 +58,7 @@ export default function SessionPage() {
           <>
             <div className="kpis" style={{ marginBottom: 10 }}>
               <Kpi label="轮次" value={turns.length} foot={s ? `共 ${s.traces} 条链路` : ''} actions={false} />
-              <Kpi label="总成本" value={`$${turns.reduce((a, t) => a + (t.cost_usd ?? 0), 0).toFixed(4)}`} actions={false} />
+              <Kpi label="总成本" value={`${usd(turns.reduce((a, t) => a + (t.cost_usd ?? 0), 0))}`} actions={false} />
               <Kpi label="Token" value={nf(turns.reduce((a, t) => a + t.input_tokens + t.output_tokens, 0))} actions={false} />
               <Kpi label="错误" value={turns.reduce((a, t) => a + t.error_count, 0)} tone={turns.some(t => t.error_count) ? 'warn' : 'neutral'} actions={false} />
               <Kpi label="时长" value={ms((s?.end_ms ?? 0) - (s?.start_ms ?? 0))} foot="会话跨度" actions={false} />
@@ -102,7 +102,7 @@ export default function SessionPage() {
                 { key: 'duration_ms', label: '耗时', right: true, sortable: true, render: r => ms(r.duration_ms) },
                 { key: 'span_count', label: 'Span', right: true },
                 { key: 'error_count', label: '错误', right: true },
-                { key: 'cost_usd', label: '成本', right: true, render: r => `$${(r.cost_usd ?? 0).toFixed(4)}` },
+                { key: 'cost_usd', label: '成本', right: true, render: r => `${usd((r.cost_usd ?? 0))}` },
               ]} rows={turns} onRow={r => nav('/trace/' + r.trace_id)} />
             </Card>
           </>

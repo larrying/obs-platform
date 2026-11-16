@@ -2,7 +2,7 @@ import { errText, useUrlState } from '../hooks';
 import { useEffect, useState } from 'react';
 import { agentApi, type AAlert, type AAlertRule, type AChannel, type ASilence } from '../data/agentApi';
 import { useNavigate } from 'react-router-dom';
-import { Card, Chart, Empty, ErrorState, Field, Input, Modal, nf, PageWrap, Pill, Select, SkeletonRows, StatusPill, Table, TabRow, TitleRow, toast, ts } from '../ui';
+import { Card, Chart, Empty, ErrorState, Field, Input, Modal, nf, PageWrap, Pill, Select, SeverityPill, SkeletonRows, StatusPill, Table, TabRow, TitleRow, toast, ts } from '../ui';
 
 
 const W: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
@@ -118,7 +118,7 @@ export default function Alerts() {
                 if (!ids.length) return <span className="dim">仅记录</span>;
                 return <span className="row" style={{ gap: 4 }}>{ids.map(id => <Pill key={id} state="plain">{channels.find(c => c.id === id)?.name ?? id}</Pill>)}</span>;
               } },
-              { key: 'severity', label: '级别', render: r => <Pill state={r.severity === 'critical' ? 'bad' : 'warn'}>{r.severity}</Pill> },
+              { key: 'severity', label: '级别', render: r => <SeverityPill severity={r.severity} /> },
               { key: 'enabled', label: '状态', render: r => <Pill state={r.enabled ? 'ok' : 'nodata'}>{r.enabled ? '启用' : '停用'}</Pill> },
             ]} rows={rules}
               rowActions={r => <>

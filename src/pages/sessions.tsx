@@ -2,7 +2,7 @@ import { errText, useUrlState } from '../hooks';
 import { useEffect, useState } from 'react';
 import { agentApi, type ASession } from '../data/agentApi';
 import { useNavigate } from 'react-router-dom';
-import { Card, Empty, ErrorState, nf, PageWrap, SkeletonRows, Table, TitleRow, ts } from '../ui';
+import { Card, Empty, ErrorState, nf, PageWrap, SkeletonRows, Table, TitleRow, ts, usd } from '../ui';
 
 const W: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 
@@ -37,7 +37,7 @@ export default function Sessions() {
                 { key: 'turns', label: '轮次', right: true, sortable: true },
                 { key: 'traces', label: '链路', right: true, sortable: true },
                 { key: 'error_count', label: '错误', right: true, render: r => (r.error_count ? <span style={{ color: 'var(--bad)', fontWeight: 700 }}>{r.error_count}</span> : '0') },
-                { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => `$${(r.cost_usd ?? 0).toFixed(4)}` },
+                { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => `${usd((r.cost_usd ?? 0))}` },
                 { key: 'start_ms', label: '开始', render: r => ts(r.start_ms) },
               ]}
               rows={rows}

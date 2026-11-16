@@ -2,7 +2,7 @@ import { errText, useUrlState } from '../hooks';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agentApi, type Row } from '../data/agentApi';
-import { Card, ErrorState, ms, nf, pct, SkeletonRows, Table, TitleRow } from '../ui';
+import { Card, ErrorState, ms, nf, pct, SkeletonRows, Table, TitleRow, usd } from '../ui';
 
 const WINDOWS: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 
@@ -41,7 +41,7 @@ export default function Apps() {
                 { key: 'count', label: '请求', right: true, sortable: true, render: r => nf(r.count) },
                 { key: 'errors', label: '错误率', right: true, sortable: true, render: r => pct((r.errors / Math.max(1, r.count)) * 100, 2) },
                 { key: 'p95', label: 'p95', right: true, sortable: true, render: r => ms(r.p95) },
-                { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => `$${r.cost_usd.toFixed(2)}` },
+                { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => `${usd(r.cost_usd)}` },
                 { key: 'share', label: '占比', right: true, render: r => (
                   <span className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
                     <span style={{ width: 60, height: 4, background: 'var(--surface-2)', borderRadius: 2 }}><i style={{ display: 'block', height: 4, width: `${Math.min(100, r.share)}%`, background: 'var(--brand)', borderRadius: 2 }} /></span>

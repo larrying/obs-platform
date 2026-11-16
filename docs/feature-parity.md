@@ -244,3 +244,16 @@ fresh review（不信旧清单，逐文件对旧版）指出 9 缺 + 7 浅 + 2 �
 - dashboards：`service`/`range` 随 hashchange 同步（前进后退、粘贴链接）
 - 新增 `ErrorState`：problems/alerts/apps/sessions/quality/topology/slo/patterns 的取数都补了 `.catch`，接口失败显示「加载失败 + 重试」，不再伪装成「没有数据」
 - 修正 hooks 注释里一句不存在的文档引文（不编造出处）
+
+### dd-r10 全站一致性（收尾）
+- **补回丢失的设计 token**：`--bg2/--bg3/--mono` 之前从未定义，13 处分区底色变白、JSON 树丢等宽字体；`body.tv-mode .title-row` 是死选择器（真实类名 `.ph-title`），值班模式「隐藏页头」其实没生效 —— 两者已修
+- **级别文案单一真源**：新增 `SEVERITY_TEXT` / `SeverityPill`，替换 5 套写法（`CRITICAL/WARN/INFO`、裸 `critical`、`toUpperCase()`、`严重/警告`），修掉「info 被显示成警告」
+- **成本格式单一真源**：新增 `usd()`（<1 美元 4 位、≥1 2 位），全站 13 个页面统一（之前 `$0.0138` 与 `$0.01` 混用）
+- **分面行改成原生 button**：`role=checkbox` + `aria-checked` + `aria-label`，键盘可操作；错误率角标统一 1 位小数（原来 4.7% 显示成 5%）
+- 页面级告警条统一 `.banner-warn`，traces 的错误文案从「查询语法错误」改为「查询未执行：<原因>」（不再对所有错误一口咬定是语法问题）
+- 时间格式：problems 首见/最近统一 `ts()`
+- 服务地图加「最小流量 / 搜索 / 含自检流量」过滤：130 节点 → 22，边从 137 → 29，不再是面条
+
+### 仍存的一致性债（已知，未做）
+- 16 个页面各写一份时间窗数组（`W/WINDOWS`），`ui.tsx` 的 `RANGE_OPTS/TimePicker` 至今无人调用；统一会牵动所有页面，留作下一轮
+- `compare.tsx` 表头「请求」与行文案「链路数」仍是同物异名

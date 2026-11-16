@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agentApi, type AOverview, type AProblem, type Row, type SeriesPoint } from '../data/agentApi';
-import { Card, Chart, Empty, Kpi, PageWrap, Pill, SkeletonRows, Table, TitleRow, ms, nf, pct } from '../ui';
+import { Card, Chart, Empty, Kpi, ms, nf, PageWrap, pct, Pill, SkeletonRows, Table, TitleRow, usd } from '../ui';
 
 const WINDOWS: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 
@@ -73,7 +73,7 @@ export default function Overview() {
           <Kpi label="Span" value={o ? nf(o.spans) : '—'} foot="含子 span" actions={false} />
           <Kpi label="链路错误率" value={o ? pct(o.error_rate) : '—'} tone={o && o.error_rate > 10 ? 'bad' : 'warn'} foot={o ? `${nf(o.errors)} 条失败链路` : ''} actions={false} />
           <Kpi label="p95 延迟" value={o ? ms(o.p95) : '—'} foot="端到端" actions={false} />
-          <Kpi label="成本" value={o ? `$${o.cost_usd.toFixed(2)}` : '—'} foot="按模型价目表" actions={false} />
+          <Kpi label="成本" value={o ? `${usd(o.cost_usd)}` : '—'} foot="按模型价目表" actions={false} />
           <Kpi label="Token" value={o ? nf(o.tokens) : '—'} foot="输入 + 输出" actions={false} />
         </div>
 

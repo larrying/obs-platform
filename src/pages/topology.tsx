@@ -25,7 +25,16 @@ export default function Topology() {
   const [hoverEdge, setHoverEdge] = useState<number | null>(null);
   const [selEdge, setSelEdge] = useState<number | null>(null);
   const [selNode, setSelNode] = useState<string | null>(null);
-  const nodes = map?.nodes ?? [];
+  // 自检流量（selftest-*）与一次性服务会把地图撑成面条：默认按最小流量过滤
+  const [minReq, setMinReq] = useState(10);
+  const [showSelfTest, setShowSelfTest] = useState(false);
+  const [q, setQ] = useState('');
+  const allNodes = map?.nodes ?? [];
+  const keep = (n: AMapNode) =>
+    (showSelfTest || !/^selftest-/.test(n.name)) &&
+    (n.requests >= minReq || (q && n.name.toLowerCase().includes(q.toLowerCase()))) &&
+    (!q || n.name.toLowerCase().includes(q.toLowerCase()) || n.requests >= minReq);
+  const nodes = allNodes.filter(keep);
   const byId = new Map(nodes.map(n => [n.id, n]));
   const cols: Record<string, AMapNode[]> = { service: [], tool: [], model: [] };
   nodes.forEach(n => { (cols[n.kind] ??= []).push(n); });
@@ -39,13 +48,25 @@ export default function Topology() {
   // 每类各自归一：服务间调用是 30 分钟采样（10²），工具/模型是全窗口（10³），不能共用一把尺
   // 后端服务间边的 kind 是 "call"，归一化时要并到 service 这一档，否则峰值取 1 → 线宽爆表
   const bucketOf = (k: string) => (k === 'call' ? 'service' : k);
-  const peak = (kind: string) => Math.max(1, ...(map?.edges ?? []).filter(e => bucketOf(e.kind) === kind).map(e => e.count));
+  const visibleIds = new Set(nodes.map(n => n.id));
+  const edges = (map?.edges ?? []).filter(e => visibleIds.has(e.from) && visibleIds.has(e.to));
+  const peak = (kind: string) => Math.max(1, ...edges.filter(e => bucketOf(e.kind) === kind).map(e => e.count));
   const kindOf = (to: string) => (to.startsWith('tool:') ? 'tool' : to.startsWith('model:') ? 'model' : 'service');
 
   return (
     <PageWrap>
       <TitleRow title="服务地图" actions={<span className="dim" style={{ fontSize: 12 }}>{nodes.length} 个节点 · {(map?.edges ?? []).length} 条调用</span>} />
       <div className="queryrow"><div className="seg">{W.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div></div>
+      <div className="queryrow">
+        <input className="input" style={{ maxWidth: 220 }} value={q} onChange={e => setQ(e.target.value)} placeholder="搜索节点…" />
+        <span className="dim" style={{ fontSize: 11.5 }}>最小流量</span>
+        <select className="btn" style={{ height: 26 }} value={minReq} onChange={e => setMinReq(Number(e.target.value))}>
+          {[1, 10, 100, 1000].map(n => <option key={n} value={n}>≥ {n} 次</option>)}
+        </select>
+        <label className="chk"><input type="checkbox" checked={showSelfTest} onChange={e => setShowSelfTest(e.target.checked)} />含自检流量</label>
+        <span className="spacer" />
+        <span className="dim" style={{ fontSize: 11.5 }}>{nodes.length} / {allNodes.length} 节点 · {edges.length} 条边</span>
+      </div>
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
         {err ? <Card title="服务地图"><ErrorState msg={err} onRetry={() => setWin(win)} /></Card> : loading && <Card title="服务地图"><SkeletonRows n={6} /></Card>}
         {!loading && nodes.length === 0 && <Card title="服务地图"><Empty main="当前窗口没有调用关系" why="链路里出现跨服务调用后会自动生成" /></Card>}
@@ -64,7 +85,7 @@ export default function Topology() {
                     </marker>
                   ))}
                 </defs>
-                {(map?.edges ?? []).map((e, i) => {
+                {edges.map((e, i) => {
                   const a = pos.get(e.from), b = pos.get(e.to);
                   if (!a || !b) return null;
                   const kind = kindOf(e.to);
@@ -108,8 +129,8 @@ export default function Topology() {
                   );
                 })}
               </svg>
-              {hoverEdge != null && (map?.edges ?? [])[hoverEdge] && (() => {
-                const e = map!.edges[hoverEdge];
+              {hoverEdge != null && edges[hoverEdge] && (() => {
+                const e = edges[hoverEdge];
                 return (
                   <div className="edge-tip">
                     <b className="mono">{byId.get(e.from)?.name ?? e.from} → {byId.get(e.to)?.name ?? e.to}</b>
@@ -119,8 +140,8 @@ export default function Topology() {
                   </div>
                 );
               })()}
-              {selEdge != null && (map?.edges ?? [])[selEdge] && (() => {
-                const e = map!.edges[selEdge];
+              {selEdge != null && edges[selEdge] && (() => {
+                const e = edges[selEdge];
                 return (
                   <div className="edge-tip pinned">
                     <b className="mono">{byId.get(e.from)?.name ?? e.from} → {byId.get(e.to)?.name ?? e.to}</b>
@@ -142,8 +163,8 @@ export default function Topology() {
               {selNode && (() => {
           const n = byId.get(selNode);
           if (!n) return null;
-          const ups = (map?.edges ?? []).filter(e => e.to === selNode);
-          const downs = (map?.edges ?? []).filter(e => e.from === selNode);
+          const ups = edges.filter(e => e.to === selNode);
+          const downs = edges.filter(e => e.from === selNode);
           return (
             <div style={{ marginTop: 10 }}>
               <Card title={`${n.name} · 依赖`} sub={`${KIND_LABEL[n.kind] ?? n.kind} · ${nf(n.requests)} 次 · 错误率 ${pct(n.error_rate)} · P95 ${ms(n.p95_ms)}`}
@@ -191,8 +212,8 @@ export default function Topology() {
               {selNode && (() => {
           const n = byId.get(selNode);
           if (!n) return null;
-          const ups = (map?.edges ?? []).filter(e => e.to === selNode);
-          const downs = (map?.edges ?? []).filter(e => e.from === selNode);
+          const ups = edges.filter(e => e.to === selNode);
+          const downs = edges.filter(e => e.from === selNode);
           return (
             <div style={{ marginTop: 10 }}>
               <Card title={`${n.name} · 依赖`} sub={`${KIND_LABEL[n.kind] ?? n.kind} · ${nf(n.requests)} 次 · 错误率 ${pct(n.error_rate)} · P95 ${ms(n.p95_ms)}`}

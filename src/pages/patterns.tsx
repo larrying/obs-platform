@@ -3,7 +3,7 @@ import { errText, useUrlState } from '../hooks';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agentApi, type APattern } from '../data/agentApi';
-import { Card, Drawer, Empty, ErrorState, Kpi, ms, nf, PageWrap, pct, SkeletonRows, Table, TitleRow } from '../ui';
+import { Card, Drawer, Empty, ErrorState, Kpi, ms, nf, PageWrap, pct, SkeletonRows, Table, TitleRow, usd } from '../ui';
 
 const W: [string, string][] = [['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 
@@ -68,7 +68,7 @@ export default function Patterns() {
         <Kpi label="话题数" value={String(tree.length)} foot={`${nf(total)} 个 span`} actions={false} />
         <Kpi label="未分类占比" value={total ? pct(((other?.count ?? 0) / total) * 100) : '—'} tone={(other?.count ?? 0) / Math.max(1, total) > 0.3 ? 'warn' : 'neutral'} foot="其他 / 未分类 占比越高，分类规则越该补" actions={false} />
         <Kpi label="失败最多" value={worst?.topic ?? '—'} foot={worst && worst.count ? `${((worst.errors / worst.count) * 100).toFixed(1)}% 失败（${nf(worst.errors)}）` : ''} actions={false} />
-        <Kpi label="话题成本" value={`$${totalCost.toFixed(2)}`} foot={`${nf(totalErr)} 个失败 span`} actions={false} />
+        <Kpi label="话题成本" value={`${usd(totalCost)}`} foot={`${nf(totalErr)} 个失败 span`} actions={false} />
       </div>
       <div className="queryrow">
         <div className="seg">{W.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div>

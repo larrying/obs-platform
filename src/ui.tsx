@@ -126,17 +126,19 @@ export function Facets({ groups, onToggle, onExclude, total, unit = '条', note 
           <div className="facet-group" key={g.title}>
             <h5><IcChevron size={12} /> {g.title}</h5>
             {[...items].sort((a, b) => Number(!!b.outlier) - Number(!!a.outlier) || b.count - a.count).map(it => (
-              <div className={'facet-row' + (it.on ? ' on' : '') + (it.excluded ? ' excluded' : '')} key={it.label}
+              <button type="button" role="checkbox" aria-checked={!!it.on}
+                aria-label={`${g.title} ${it.label}，${it.count} 条`}
+                className={'facet-row' + (it.on ? ' on' : '') + (it.excluded ? ' excluded' : '')} key={it.label}
                 title={it.rate != null ? `错误率 ${it.rate.toFixed(1)}%（Alt+点击排除）` : 'Alt+点击排除'}
                 onClick={e => {
                   if (e.altKey && onExclude) { onExclude(g.title, it.label); return; }
                   onToggle?.(g.title, it.label);
                 }}>
-                <input type="checkbox" readOnly checked={!!it.on} />
+                <span className={'facet-box' + (it.on ? ' on' : '')} aria-hidden="true">{it.on ? '✓' : ''}</span>
                 {it.outlier && <span className="facet-outlier" title="异常值（错误率显著高于同组）">!</span>}
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 13, textDecoration: it.excluded ? 'line-through' : 'none' }}>{it.label}</span>
-                <span className="c">{nf(it.count)}{it.rate != null && it.rate > 0 ? <i className="facet-rate">{it.rate.toFixed(0)}%</i> : null}</span>
-              </div>
+                <span className="c">{nf(it.count)}{it.rate != null && it.rate > 0 ? <i className="facet-rate">{it.rate.toFixed(1)}%</i> : null}</span>
+              </button>
             ))}
           </div>
         );
@@ -690,6 +692,23 @@ export function LevelText({ level }: { level: 'INFO' | 'WARN' | 'ERROR' }) {
 }
 
 // 状态枚举的单一真源：告警与问题共用，避免两页各写一份导致文案漂移
+// 成本显示：<1 美元给 4 位（一次 LLM 调用常是 0.00xx），≥1 给 2 位
+export function usd(v: number) {
+  if (!isFinite(v)) return '—';
+  return v < 1 ? `$${v.toFixed(4)}` : `$${v.toFixed(2)}`;
+}
+
+// 级别文案的唯一真源：之前 5 处各写一套，info 还会被显示成“警告”
+export const SEVERITY_TEXT: Record<string, { label: string; state: 'bad' | 'warn' | 'plain' }> = {
+  critical: { label: '严重', state: 'bad' },
+  warning: { label: '警告', state: 'warn' },
+  info: { label: '提示', state: 'plain' },
+};
+export function SeverityPill({ severity }: { severity: string }) {
+  const m = SEVERITY_TEXT[severity] ?? { label: severity || '—', state: 'plain' as const };
+  return <Pill state={m.state}>{m.label}</Pill>;
+}
+
 export const STATUS_TEXT: Record<string, { label: string; state: 'bad' | 'warn' | 'ok' | 'plain' }> = {
   open: { label: '活跃', state: 'bad' },
   ack: { label: '已确认', state: 'warn' },

@@ -1,10 +1,7 @@
 // Agent 域：数据来自本平台自己的后端 /api/v1（OTLP 接入 + 本地存储）
 import { useEffect, useMemo, useState } from 'react';
 import { agentApi, type ATrace, type ATraceDetail, type AOverview, type AProblem, type ASession } from '../../data/agentApi';
-import {
-  Card, Drawer, Empty, Kpi, PageWrap, Pill, SkeletonRows, Table,
-  TabRow, TagChip, TitleRow, Waterfall, ms, nf, pct, ts, tsFull,
-} from '../../ui';
+import { Card, Drawer, Empty, Kpi, ms, nf, PageWrap, pct, Pill, SkeletonRows, Table, TabRow, TagChip, TitleRow, ts, tsFull, usd, Waterfall } from '../../ui';
 import type { Span } from '../../types';
 
 const WINDOWS: [string, string][] = [['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天'], ['720h', '过去 30 天']];
@@ -70,7 +67,7 @@ export default function AgentPage() {
           <Kpi label="Span 数" value={o ? nf(o.spans) : '—'} foot="含子 span" actions={false} />
           <Kpi label="链路错误率" value={o ? pct(o.error_rate) : '—'} tone={o && o.error_rate > 10 ? 'bad' : 'warn'} foot={o ? `${nf(o.errors)} 条失败` : ''} actions={false} />
           <Kpi label="p95 延迟" value={o ? ms(o.p95) : '—'} foot="端到端" actions={false} />
-          <Kpi label="成本" value={o ? `$${o.cost_usd.toFixed(2)}` : '—'} foot="按模型价目表" actions={false} />
+          <Kpi label="成本" value={o ? `${usd(o.cost_usd)}` : '—'} foot="按模型价目表" actions={false} />
           <Kpi label="Token" value={o ? nf(o.tokens) : '—'} foot="输入 + 输出" actions={false} />
         </div>
 
@@ -95,7 +92,7 @@ export default function AgentPage() {
                     { key: 'duration_ms', label: '耗时', right: true, sortable: true, render: r => ms(r.duration_ms) },
                     { key: 'span_count', label: 'span', right: true, sortable: true },
                     { key: 'error_count', label: '错误', right: true, render: r => (r.error_count ? <span style={{ color: 'var(--bad)', fontWeight: 700 }}>{r.error_count}</span> : '0') },
-                    { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => (r.cost_usd ? `$${r.cost_usd.toFixed(4)}` : '—') },
+                    { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => (r.cost_usd ? `${usd(r.cost_usd)}` : '—') },
                     { key: 'models', label: '模型', render: r => <span className="row" style={{ gap: 4 }}>{(r.models ?? []).slice(0, 2).map(m => <TagChip key={m} k="model" v={m} />)}</span> },
                   ]}
                   rows={tr.data?.traces ?? []}
@@ -139,7 +136,7 @@ export default function AgentPage() {
                     { key: 'turns', label: '轮次', right: true, sortable: true },
                     { key: 'traces', label: '链路', right: true, sortable: true },
                     { key: 'error_count', label: '错误', right: true, render: r => (r.error_count ? <span style={{ color: 'var(--bad)', fontWeight: 700 }}>{r.error_count}</span> : '0') },
-                    { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => (r.cost_usd ? `$${r.cost_usd.toFixed(4)}` : '—') },
+                    { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => (r.cost_usd ? `${usd(r.cost_usd)}` : '—') },
                     { key: 'start_ms', label: '开始', render: r => ts(r.start_ms) },
                   ]}
                   rows={se.data?.sessions ?? []}
@@ -157,7 +154,7 @@ export default function AgentPage() {
                     { key: 'key', label: '模型' },
                     { key: 'count', label: '调用', right: true, sortable: true, render: r => nf(r.count) },
                     { key: 'p95', label: 'p95', right: true, render: r => ms(r.p95) },
-                    { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => `$${r.cost_usd.toFixed(2)}` },
+                    { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => `${usd(r.cost_usd)}` },
                     { key: 'share', label: '占比', right: true, render: r => pct(r.share) },
                   ]}
                   rows={ov.data?.by_model ?? []}
@@ -192,7 +189,7 @@ export default function AgentPage() {
             <TagChip k="service" v={sel.service} />
             <TagChip k="span" v={String(sel.span_count)} />
             <TagChip k="tokens" v={`${nf(sel.input_tokens)}/${nf(sel.output_tokens)}`} />
-            <TagChip k="成本" v={`$${(sel.cost_usd ?? 0).toFixed(4)}`} />
+            <TagChip k="成本" v={`${usd((sel.cost_usd ?? 0))}`} />
             <span className="spacer" />
             <span className="dim" style={{ fontSize: 12 }}>{tsFull(sel.start_ms)}</span>
           </div>

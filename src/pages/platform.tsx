@@ -1,7 +1,7 @@
 // 平台：成本 / 存储 / 管道 / 目录 / 审计 / 密钥（对齐 agentobs 原 Platform 视角）
 import { useEffect, useState } from 'react';
 import { agentApi, type AAudit, type ACost, type APipeline, type AStorage, type Row } from '../data/agentApi';
-import { Card, Chart, Empty, Kpi, PageWrap, Pill, SkeletonRows, Table, TabRow, TitleRow, toast, nf, pct, ts } from '../ui';
+import { Card, Chart, Empty, Kpi, nf, PageWrap, pct, Pill, SkeletonRows, Table, TabRow, TitleRow, toast, ts, usd } from '../ui';
 
 const TABS: [string, string][] = [['cost', '成本'], ['pipeline', '管道'], ['onboard', '接入自检'], ['storage', '存储'], ['catalog', '目录'], ['audit', '审计'], ['keys', '密钥']];
 
@@ -41,9 +41,9 @@ export default function Platform() {
         {tab === 'cost' && (
           <>
             <div className="kpis" style={{ marginBottom: 10 }}>
-              <Kpi label="总成本" value={`$${(costFull?.total_cost_usd ?? 0).toFixed(2)}`} foot="近 24 小时" actions={false} />
+              <Kpi label="总成本" value={`${usd((costFull?.total_cost_usd ?? 0))}`} foot="近 24 小时" actions={false} />
               <Kpi label="调用" value={nf(cost.reduce((a, r) => a + Number(r.count ?? 0), 0))} foot={`Token ${nf(cost.reduce((a, r) => a + Number(r.tokens ?? 0), 0))}`} actions={false} />
-              <Kpi label="最贵 Agent" value={cost.length ? cost[0].key : '—'} foot={cost.length ? `$${Number(cost[0].cost_usd ?? 0).toFixed(2)} · ${pct(Number(cost[0].share ?? 0))}` : ''} actions={false} />
+              <Kpi label="最贵 Agent" value={cost.length ? cost[0].key : '—'} foot={cost.length ? `${usd(Number(cost[0].cost_usd ?? 0))} · ${pct(Number(cost[0].share ?? 0))}` : ''} actions={false} />
               <Kpi label="价目条目" value={String(Object.keys(costFull?.price_table ?? {}).length)} foot="按模型单价计费" actions={false} />
             </div>
             {trend.length > 1 && (
@@ -72,7 +72,7 @@ export default function Platform() {
                       { key: 'key', label: costTab },
                       { key: 'count', label: '调用', right: true, sortable: true, render: r => nf(r.count) },
                       { key: 'tokens', label: 'Token', right: true, sortable: true, render: r => nf(r.tokens) },
-                      { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => `$${Number(r.cost_usd ?? 0).toFixed(2)}` },
+                      { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => `${usd(Number(r.cost_usd ?? 0))}` },
                       { key: 'share', label: '占比', right: true, sortable: true, render: r => pct(Number(r.share ?? 0)) },
                     ]} rows={rows} />
                   );
@@ -102,7 +102,7 @@ export default function Platform() {
                 { key: 'key', label: 'Agent' },
                 { key: 'count', label: '调用', right: true, sortable: true, render: r => nf(r.count) },
                 { key: 'tokens', label: 'Token', right: true, sortable: true, render: r => nf(r.tokens) },
-                { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => `$${r.cost_usd.toFixed(2)}` },
+                { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => `${usd(r.cost_usd)}` },
                 { key: 'share', label: '调用占比', right: true, render: r => pct(r.share) },
               ]} rows={cost} />
             )}

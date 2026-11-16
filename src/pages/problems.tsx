@@ -2,7 +2,7 @@ import { errText, useUrlState } from '../hooks';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agentApi, type AProblem } from '../data/agentApi';
-import { Card, Drawer, Empty, ErrorState, PageWrap, Pill, SkeletonRows, StatusPill, Table, TitleRow, nf, toast } from '../ui';
+import { Card, Drawer, Empty, ErrorState, nf, PageWrap, SeverityPill, SkeletonRows, StatusPill, Table, TitleRow, toast, ts } from '../ui';
 
 
 const W: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
@@ -76,15 +76,15 @@ export default function Problems() {
             <Table<AProblem>
               rowTone={r => (r.severity === 'critical' ? 'bad' : r.severity === 'warning' ? 'warn' : undefined)}
               cols={[
-                { key: 'severity', label: '级别', render: r => <Pill state={r.severity === 'critical' ? 'bad' : r.severity === 'warning' ? 'warn' : 'nodata'}>{r.severity === 'critical' ? 'CRITICAL' : r.severity === 'warning' ? 'WARN' : 'INFO'}</Pill> },
+                { key: 'severity', label: '级别', render: r => <SeverityPill severity={r.severity} /> },
                 { key: 'title', label: '问题', render: r => <span className="row" style={{ gap: 6 }}>{multi && <input type="checkbox" readOnly checked={picked.has(r.id)} />}{r.title}</span> },
                 { key: 'service', label: '对象' },
                 { key: 'impact', label: '影响', render: r => <span className="clamp1" style={{ maxWidth: 420 }}>{r.impact ?? '—'}</span> },
                 { key: 'status', label: '状态', render: r => <StatusPill status={r.status} /> },
                 { key: 'assignee', label: '负责人', render: r => (r.assignee ? <span>{r.assignee}</span> : <span className="dim">未指派</span>) },
-                { key: 'first_ms', label: '首见', right: true, render: r => (r.first_ms ? new Date(r.first_ms).toLocaleString('zh-CN', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—') },
+                { key: 'first_ms', label: '首见', right: true, render: r => (r.first_ms ? ts(r.first_ms) : '—') },
                 { key: 'count', label: '次数', right: true, sortable: true, render: r => nf(Number(r.count ?? 0)) },
-                { key: 'last_ms', label: '最近', right: true, render: r => (r.last_ms ? new Date(r.last_ms).toLocaleTimeString('zh-CN', { hour12: false }) : '—') },
+                { key: 'last_ms', label: '最近', right: true, render: r => (r.last_ms ? ts(r.last_ms) : '—') },
               ]}
               rows={view}
               onRow={r => (multi ? setPicked(p => { const n = new Set(p); n.has(r.id) ? n.delete(r.id) : n.add(r.id); return n; }) : nav('/problems/' + r.id))}
@@ -96,7 +96,7 @@ export default function Problems() {
         <Drawer title={sel.title} onClose={() => setSel(null)}>
           <div className="pad" style={{ paddingTop: 12 }}>
             <div className="row" style={{ gap: 8, marginBottom: 10 }}>
-              <Pill state={sel.severity === 'critical' ? 'bad' : 'warn'}>{sel.severity === 'critical' ? '严重' : sel.severity === 'warning' ? '警告' : '提示'}</Pill>
+              <SeverityPill severity={sel.severity} />
               <StatusPill status={sel.status} />
             </div>
             <div className="row" style={{ gap: 8, marginBottom: 12 }}>

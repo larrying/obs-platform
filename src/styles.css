@@ -6,6 +6,9 @@
 :root {
   --page: #ffffff;
   --surface: #ffffff;
+  --bg2: #f7f8fa;            /* 分区底（旧类名沿用的别名） */
+  --bg3: #eef1f5;            /* 更深一档的分区底 */
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
   --surface-2: #f7f8fa;      /* 表头/分区底 */
   --surface-3: #f0f2f5;      /* hover */
   --line: #e3e5ed;           /* 分栏 */
@@ -542,7 +545,7 @@ textarea.input { height: auto; padding: 8px 10px; min-height: 84px; resize: vert
 
 /* 值班（TV）模式：只看图，不要导航 */
 body.tv-mode .rail { display: none; }
-body.tv-mode .title-row { display: none; }
+body.tv-mode .ph-title { display: none; }
 body.tv-mode .page { padding-left: 0; }
 body.tv-mode .dash-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
@@ -555,3 +558,13 @@ body.tv-mode .dash-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 /* 错误态：和空态区分开，避免“失败伪装成没有数据” */
 .err-state .e-main { color: var(--bad); }
 .err-state { border: 1px solid #f3d3e4; background: #fdf5f9; border-radius: 4px; }
+
+/* 分面行改成原生 button 后要保持原来的行样式 */
+.facet-row { width: 100%; border: 0; background: none; text-align: left; font: inherit; color: inherit; }
+.facet-box { width: 12px; height: 12px; border: 1px solid var(--line-2); border-radius: 2px; display: inline-grid; place-items: center;
+  font-size: 10px; line-height: 1; color: #fff; background: #fff; flex: 0 0 12px; }
+.facet-box.on { background: var(--primary); border-color: var(--primary); }
+.facet-row:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+
+/* 页面级告警条：统一长相（之前每页自己写内联色） */
+.banner-warn { background: #fdf5f9; border-bottom: 1px solid #f3d3e4; }

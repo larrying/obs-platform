@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { agentApi, type AProblemContext, type ATrace, type ARootCause } from '../data/agentApi';
-import { Card, Chart, Empty, Kpi, PageWrap, Pill, SkeletonRows, StatusPill, Table, TabRow, TitleRow, ms, nf, toast, ts, Field, Input, Modal, Select } from '../ui';
+import { Card, Chart, Empty, Field, Input, Kpi, Modal, ms, nf, PageWrap, Pill, Select, SEVERITY_TEXT, SkeletonRows, StatusPill, Table, TabRow, TitleRow, toast, ts, usd } from '../ui';
 
 function fmtHM(ms?: number) { if (!ms) return '—'; const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; }
 
@@ -113,7 +113,7 @@ export default function ProblemPage() {
               </div>
             )}
             <div className="kpis" style={{ marginBottom: 10 }}>
-              <Kpi label="级别" value={p.severity === 'critical' ? '严重' : '警告'} tone={p.severity === 'critical' ? 'bad' : 'warn'} actions={false} />
+              <Kpi label="级别" value={SEVERITY_TEXT[p.severity]?.label ?? p.severity} tone={p.severity === 'critical' ? 'bad' : p.severity === 'warning' ? 'warn' : 'neutral'} actions={false} />
               <Kpi label="症状" value={CAT[rc.category ?? ''] ?? rc.category ?? '—'} foot={rc.symptom ?? ''} actions={false} />
               <Kpi label="影响面" value={rc.root_entity?.name ?? p.service ?? '—'} foot={rc.root_entity ? `根因在 ${rc.root_entity.type}` : '未定位到实体'} actions={false} />
               <Kpi label="窗口" value={fmtHM(ctx.window?.from_ms)} foot={`至 ${fmtHM(ctx.window?.to_ms)} · ${nf(rc.requests ?? 0)} 请求 / ${nf(rc.errors ?? 0)} 失败`} actions={false} />
@@ -292,7 +292,7 @@ export default function ProblemPage() {
                   { key: 'agent', label: 'Agent' },
                   { key: 'duration_ms', label: '耗时', right: true, sortable: true, render: r => ms(r.duration_ms) },
                   { key: 'error_count', label: '错误', right: true, render: r => (r.error_count ? <span style={{ color: 'var(--bad)' }}>{r.error_count}</span> : '0') },
-                  { key: 'cost_usd', label: '成本', right: true, render: r => (r.cost_usd ? `$${r.cost_usd.toFixed(4)}` : '—') },
+                  { key: 'cost_usd', label: '成本', right: true, render: r => (r.cost_usd ? `${usd(r.cost_usd)}` : '—') },
                 ]}
                 rows={(ctx.traces ?? []).slice(0, 10)}
                 onRow={r => nav('/trace/' + r.trace_id)} />

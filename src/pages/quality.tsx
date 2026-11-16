@@ -2,7 +2,7 @@ import { useUrlState } from '../hooks';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agentApi, type AEvaluator, type AExperiment, type APrompt, type APromptVersion, type AScore } from '../data/agentApi';
-import { Chart, ErrorState } from '../ui';
+import { Chart, ErrorState, usd } from '../ui';
 import { Card, Drawer, Empty, Field, Input, Kpi, Modal, PageWrap, Pill, Select, SkeletonRows, Table, TabRow, TitleRow, nf, pct, toast } from '../ui';
 
 const W: [string, string][] = [['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
@@ -228,7 +228,7 @@ export default function Quality() {
                       { key: 'versions', label: '版本', render: r => <span className="row" style={{ gap: 4 }}>{(r.versions ?? []).map(v => <Pill key={v.version} state="plain">{v.version}</Pill>)}</span> },
                       { key: 'count', label: '调用', right: true, sortable: true, render: r => nf(Number(r.count ?? 0)) },
                       { key: 'errors', label: '错误', right: true, sortable: true, render: r => (r.errors ? <span style={{ color: 'var(--bad)' }}>{nf(r.errors)}</span> : '0') },
-                      { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => `$${Number(r.cost_usd ?? 0).toFixed(2)}` },
+                      { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => `${usd(Number(r.cost_usd ?? 0))}` },
                       { key: 'unused', label: '状态', render: r => (r.unused ? <Pill state="warn">未注册</Pill> : <Pill state="ok">使用中</Pill>) },
                     ]}
                     rows={prompts} />

@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { agentApi, type AOverview, type AProblemContext } from '../data/agentApi';
-import { Card, Kpi, PageWrap, SkeletonRows, TitleRow, ms, nf, pct, Table } from '../ui';
+import { Card, Kpi, ms, nf, PageWrap, pct, SkeletonRows, Table, TitleRow, usd } from '../ui';
 
 const PAIRS: [string, string, string, string][] = [
   ['1h', '过去 1 小时', '6h', '过去 6 小时'],
@@ -144,7 +144,7 @@ export default function Compare() {
                   {row('Span 数', oa.spans, ob.spans, nf)}
                   {row('错误率 %', oa.error_rate, ob.error_rate, (v) => pct(v))}
                   {row('p95 延迟', oa.p95, ob.p95, ms)}
-                  {row('成本', oa.cost_usd, ob.cost_usd, (v) => `$${v.toFixed(2)}`)}
+                  {row('成本', oa.cost_usd, ob.cost_usd, (v) => `${usd(v)}`)}
                   {row('Token', oa.tokens, ob.tokens, nf)}
                 </tbody>
               </table>

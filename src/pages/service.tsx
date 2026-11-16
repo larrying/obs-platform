@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { agentApi, type AMap, type ATrace, type Row, type SeriesPoint } from '../data/agentApi';
-import { Card, Chart, Empty, Kpi, PageWrap, Pill, SkeletonRows, Table, TabRow, TitleRow, ms, nf, pct, ts } from '../ui';
+import { Card, Chart, Empty, Kpi, ms, nf, PageWrap, pct, Pill, SkeletonRows, Table, TabRow, TitleRow, ts, usd } from '../ui';
 
 const WINDOWS: [string, string][] = [['1h', '过去 1 小时'], ['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 
@@ -82,7 +82,7 @@ export default function ServicePage() {
           <Kpi label="错误率" value={row ? pct(errRate, 2) : '—'} tone={errRate > 12 ? 'bad' : errRate > 1 ? 'warn' : 'neutral'} foot={row ? `${nf(row.errors)} 条失败` : ''} actions={false} />
           <Kpi label="P50 / P95 / P99" value={row ? ms(p50) : '—'} foot={row ? `P95 ${ms(row.p95)} · P99 ${ms(p99)}` : ''} actions={false} />
           <Kpi label="吞吐" value={row ? `${reqPerSec.toFixed(2)}/s` : '—'} foot={`${nf(row?.count ?? 0)} 请求 / 窗口`} actions={false} />
-          <Kpi label="成本" value={row ? `$${row.cost_usd.toFixed(2)}` : '—'} foot="按模型价目表" actions={false} />
+          <Kpi label="成本" value={row ? `${usd(row.cost_usd)}` : '—'} foot="按模型价目表" actions={false} />
           <Kpi label="Token" value={row ? nf(row.tokens) : '—'} foot="输入 + 输出" actions={false} />
         </div>
 
@@ -110,7 +110,7 @@ export default function ServicePage() {
                     { key: 'name', label: '入口 span' },
                     { key: 'duration_ms', label: '耗时', right: true, sortable: true, render: r => ms(r.duration_ms) },
                     { key: 'span_count', label: 'Span', right: true, sortable: true },
-                    { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => `$${(r.cost_usd ?? 0).toFixed(4)}` },
+                    { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => `${usd((r.cost_usd ?? 0))}` },
                     { key: 'start_ms', label: '开始', render: r => ts(r.start_ms) },
                   ]}
                   rows={traces}

@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { agentApi, type AAlert, type AAlertContext, type AAlertRule, type ATrace } from '../data/agentApi';
-import { Card, Chart, Empty, Field, Kpi, Modal, PageWrap, Pill, SkeletonRows, StatusPill, Table, TitleRow, ms, nf, toast, ts } from '../ui';
+import { Card, Chart, Empty, Field, Kpi, Modal, ms, nf, PageWrap, Pill, SEVERITY_TEXT, SkeletonRows, StatusPill, Table, TitleRow, toast, ts } from '../ui';
 
 type MetricRow = { ts_ms: number; count: number; errors: number; p95: number; p99: number; tokens: number; cost_usd: number };
 
@@ -103,7 +103,7 @@ export default function AlertPage() {
           <>
             <div className="kpis" style={{ marginBottom: 10 }}>
               <Kpi label="当前值" value={a.value != null ? nf(a.value) : '—'} tone={a.status === 'open' ? 'bad' : 'neutral'} actions={false} />
-              <Kpi label="级别" value={a.severity === 'critical' ? '严重' : '警告'} actions={false} />
+              <Kpi label="级别" value={SEVERITY_TEXT[a.severity]?.label ?? a.severity} actions={false} />
               <Kpi label="开始" value={a.started_ms ? ts(a.started_ms) : '—'} actions={false} />
               <Kpi label="状态" value={a.status === 'open' ? '活跃' : a.status === 'ack' ? '已确认' : '已关闭'} actions={false} />
             </div>
