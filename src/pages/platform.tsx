@@ -55,7 +55,14 @@ export default function Platform() {
             )}
             <div style={{ marginBottom: 10 }}>
               <Card title="成本分摊" sub={`按${costTab} · 近 24 小时`} right={
-                <TabRow tabs={[['Agent', 'Agent'], ['模型', '模型'], ['团队', '团队'], ['租户', '租户']]} value={costTab} onChange={v => setCostTab(v as 'Agent')} />
+                <TabRow
+                  tabs={[
+                    ['Agent', 'Agent'],
+                    ['模型', '模型'],
+                    ...((costFull?.by_team ?? []).length ? [['团队', '团队'] as [string, string]] : []),
+                    ['租户', '租户'],
+                  ]}
+                  value={costTab} onChange={v => setCostTab(v as 'Agent')} />
               }>
                 {loading ? <SkeletonRows n={5} /> : (() => {
                   const rows = costTab === 'Agent' ? cost : costTab === '模型' ? (costFull?.by_model ?? []) : costTab === '团队' ? (costFull?.by_team ?? []) : (costFull?.by_tenant ?? []);
@@ -153,6 +160,14 @@ export default function Platform() {
                 } catch (e) { toast('校验失败：' + String((e as Error).message)); }
               }}>校验聚合</button>
             </div>}>
+            {!loading && st && (
+              <div className="kpis" style={{ marginBottom: 10 }}>
+                <Kpi label="未聚合分钟" value={nf(st.ungrouped_minutes ?? 0)} tone={(st.ungrouped_minutes ?? 0) > 5 ? 'warn' : 'neutral'} foot="越大说明看板越可能落后" actions={false} />
+                <Kpi label="聚合延迟" value={`${Math.round((st.rollup_lag_ms ?? 0) / 1000)}s`} foot="最大 bucket 与当前时间差" actions={false} />
+                <Kpi label="表数量" value={String(st.tables.length)} foot={`内容保留 ${st.retention.content_days} 天`} actions={false} />
+                <Kpi label="总行数" value={nf(st.tables.reduce((a, t) => a + t.rows, 0))} actions={false} />
+              </div>
+            )}
             {loading ? <SkeletonRows n={6} /> : !st ? <Empty main="没有存储信息" why="" /> : (
               <Table dense cols={[
                 { key: 'name', label: '表' },

@@ -319,12 +319,58 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
     check('实验详情页可打开', expPage === true);
   } else { check('实验详情（无法创建实验）', true, 'skip'); }
 
-  // 30) AI 助手面板（未配置时应给出引导）
+  // 30) 话题意图树：KPI + 两层树 + 排序
+  await nav(p, '#/patterns', 2500);
+  const treeOk = await waitFor(p, `document.querySelectorAll('.tree-row.parent').length > 0`, 6000);
+  check('话题页显示意图树（父行可展开）', treeOk === true);
+  const treeKpi = await waitFor(p, `document.body.innerText.includes('未分类占比')`, 4000);
+  check('话题页有未分类占比 KPI', treeKpi === true);
+  await p.ev(`(()=>{const b=[...document.querySelectorAll('.seg button')].find(x=>x.textContent==='成本');b&&b.click();return 1})()`);
+  const sortedByCost = await waitFor(p, `document.body.innerText.includes('话题成本')`, 3000);
+  check('话题树支持按成本排序', sortedByCost === true);
+
+  // 31) 平台成本：趋势 + 四维 + 价目表；存储：校验聚合
+  await nav(p, '#/platform', 2500);
+  const costKpi = await waitFor(p, `document.body.innerText.includes('价目条目') && document.querySelectorAll('canvas').length > 0`, 6000);
+  check('成本页有 KPI + 趋势图', costKpi === true);
+  const priceRows = await waitFor(p, `document.body.innerText.includes('输入 $/1M')`, 3000);
+  check('成本页有价目表', priceRows === true);
+  await clickTab(p, '存储');
+  const verifyBtn = await waitFor(p, `[...document.querySelectorAll('button')].some(b=>b.textContent.includes('校验聚合'))`, 4000);
+  check('存储页有「校验聚合」按钮', verifyBtn === true);
+
+  // 32) 告警规则表单：范围/持续/渠道/文案预览
+  await nav(p, '#/alerts', 2200);
+  await clickTab(p, '规则');
+  await p.ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('新建规则'));b&&b.click();return 1})()`);
+  const ruleForm = await waitFor(p, `document.body.innerText.includes('持续时长') && document.body.innerText.includes('触发文案预览')`, 4000);
+  check('规则表单含持续时长与文案预览', ruleForm === true);
+  const scopeSel = await waitFor(p, `document.body.innerText.includes('范围维度')`, 3000);
+  check('规则表单含范围维度', scopeSel === true);
+  await p.ev(`(()=>{const b=[...document.querySelectorAll('.modal button,.btn')].find(x=>x.textContent.trim()==='取消');b&&b.click();return 1})()`);
+
+  // 33) Copilot：上下文条 + 离线分析（无模型也能出结论）+ 第二问不 503
+  await nav(p, '#/problems', 2200);
+  await p.ev(`(()=>{sessionStorage.removeItem('obs:copilot');const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='AI 助手');b&&b.click();return 1})()`);
+  const ctxBar = await waitFor(p, `!!document.querySelector('.cp-ctx') && document.querySelector('.cp-ctx').innerText.includes('problems')`, 4000);
+  check('Copilot 显示当前页面上下文', ctxBar === true);
+  await p.ev(`(()=>{const b=[...document.querySelectorAll('.cp-sugs button')].find(x=>x.textContent.includes('现在有哪些问题'));b&&b.click();return 1})()`);
+  const offAnswer = await waitFor(p, `document.querySelectorAll('.cp-ref').length > 0`, 8000);
+  check('Copilot 离线分析给出结论与引用', offAnswer === true);
+  await p.ev(`(()=>{const el=document.querySelector('.copilot-foot input');
+    const st=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+    el.focus(); st.call(el,'成本花在哪？'); el.dispatchEvent(new Event('input',{bubbles:true}));
+    el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})); return 1})()`);
+  const second = await waitFor(p, `document.body.innerText.includes('离线分析：未接入模型') && !document.body.innerText.includes('[回答失败]')`, 9000);
+  check('Copilot 第二问走离线分析而不是 503', second === true);
+
+  // 34) AI 助手面板（未配置时应给出引导）
   await nav(p, '#/traces', 1200);
-  await p.ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='AI 助手');b&&b.click();return 'ok'})()`);
+  // 面板可能在上一步已经开着，避免点击变成“关闭”
+  await p.ev(`(()=>{if(!document.querySelector('.copilot')){const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='AI 助手');b&&b.click();}return 'ok'})()`);
   const copilot = await waitFor(p, `!!document.querySelector('.copilot')`, 3000);
-  const guided = copilot && await p.ev(`document.querySelector('.copilot').innerText.includes('还没有接入模型') || document.querySelector('.copilot').innerText.includes('发送')`);
-  check('AI 助手面板可用（未配置有引导）', copilot === true && guided === true);
+  const guided = copilot && await p.ev(`(()=>{const t=document.querySelector('.copilot').innerText;return t.includes('离线分析')||t.includes('发送')})()`);
+  check('AI 助手面板可用（未配置走离线分析）', copilot === true && guided === true);
   await p.ev(`(()=>{const b=[...document.querySelectorAll('.copilot button')].find(x=>x.textContent.includes('✕'));b&&b.click();return 'ok'})()`);
 
   // 16) ⌘K 命令面板 → SLO

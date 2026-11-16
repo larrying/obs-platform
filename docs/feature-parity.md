@@ -147,3 +147,18 @@ fresh review（不信旧清单，逐文件对旧版）指出 9 缺 + 7 浅 + 2 �
 | span 属性 tab 只显示 5 个字段 stub | trace API 已回 `attributes` | 优先渲染后端原始 attributes，缺失才回落合成对象 |
 | `compare.tsx` 条件 return 在 hooks 之前 | — | 先跑 hooks 再分支渲染 |
 | problems 抽屉备注无 catch | — | 补 catch + toast |
+
+### R13 补齐（gap-r3 复审后的修正）
+
+复审判定：告警规则表单真做对，其余三块是半成品，并指出 5 个具体缺陷，全部已修：
+
+| 缺陷（reviewer 证据） | 修法 | 验证 |
+|---|---|---|
+| 表单能选 `agent` 维度，但引擎 `Filter` 只读 service/model/tool → 选 Agent 等于全场评估 | engine.go 补 `Agent`/`Team` 到 Filter | 建规则 `scope={service:cs-agent}` 后 GET 回读一致 |
+| 规则列表不显示 scope/持续/渠道，建完无法自证；不能编辑 | 列表加「持续」「范围」「通知」三列 + 编辑（带 id 覆盖） | 截图 + curl 回读 |
+| 意图树无成本/错误排序、无 KPI；父行与单子行数字重复 | 排序段（链路/成本/错误）、4 个 KPI（含**未分类占比**）、列名改 span | uitest 3 条 |
+| `topic:"…"` 下钻必空（查询语言没有 topic 字段） | 删除该按钮，改为说明 + 点 trace_id 下钻 | uitest/截图 |
+| 「团队」维度直接复用租户 | `Breakdown(f,"team")`（team 列本来就存在）；无数据时隐藏该 tab | curl 实测 by_team |
+| 存储页缺「未聚合分钟/聚合延迟」 | `/platform/storage` 增 `rollup_lag_ms`、`ungrouped_minutes`；页面 4 个 KPI | curl + 截图 |
+| Copilot：问题/告警详情传复数 kind，后端只认单数 → 实体上下文丢失 | `singular()` 映射 | 上下文条显示 `problems/error_rate:all` |
+| Copilot：未接模型时第二问必 503，只能看第一条 | **离线分析路由**：关键词 → problems/alert/slow/cost/errors，直接读后端出结论 + 标注「离线分析」；from/to 真传 | uitest「第二问走离线分析而不是 503」 |

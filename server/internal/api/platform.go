@@ -32,9 +32,17 @@ func (s *Server) handleStorage(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
+	lag := s.st.RollupLag(r.Context())
+	ungrouped := 0
+	if lag > 0 {
+		// 聚合延迟折算成“还没进 rollup 的分钟数”，比毫秒直观
+		ungrouped = int(lag / 60000)
+	}
 	writeJSON(w, 200, map[string]any{
-		"driver":   s.cfg.Storage.Driver,
-		"tables":   stats,
+		"driver":            s.cfg.Storage.Driver,
+		"rollup_lag_ms":     lag,
+		"ungrouped_minutes": ungrouped,
+		"tables":            stats,
 		"retention": map[string]any{
 			"metadata_days": s.cfg.Retention.MetadataDays,
 			"content_days":  s.cfg.Retention.ContentDays,
@@ -53,7 +61,7 @@ func (s *Server) handleCostBreakdown(w http.ResponseWriter, r *http.Request) {
 	byTenant, _ := s.st.Breakdown(r.Context(), f, "tenant")
 	byModel, _ := s.st.Breakdown(r.Context(), f, "model")
 	byAgent, _ := s.st.Breakdown(r.Context(), f, "agent")
-	byTeam := byTenant // team column is separate; reuse tenant grouping for now
+	byTeam, _ := s.st.Breakdown(r.Context(), f, "team")
 	total := 0.0
 	for _, x := range byModel {
 		total += x.CostUSD
@@ -136,8 +144,6 @@ func (s *Server) handleEvaluations(w http.ResponseWriter, r *http.Request) {
 		"note": "online evaluation runs are produced by the eval worker; see docs/04-evaluation.md",
 	})
 }
-
-
 
 // handleLogin authenticates a UI user (LDAP mode) and sets a signed cookie.
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {

@@ -183,6 +183,7 @@ func (e *Engine) measure(ctx context.Context, r *store.AlertRule, now int64) (fl
 	f := store.Filter{
 		Tenant: r.Tenant, FromMs: now - window, ToMs: now,
 		Service: r.Scope["service"], Model: r.Scope["model"], Tool: r.Scope["tool"],
+		Agent: r.Scope["agent"], Team: r.Scope["team"],
 	}
 	switch r.Metric {
 	case "error_rate":

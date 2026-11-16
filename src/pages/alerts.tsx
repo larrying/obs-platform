@@ -19,6 +19,7 @@ export default function Alerts() {
   const [form, setForm] = useState({ name: '', metric: 'error_rate', op: '>', threshold: '10', windowMin: '5', severity: 'warning', matchKey: 'service', matchValue: '', comment: '', chName: '', chType: 'webhook', chUrl: '' });
   // 规则表单的“范围 / 持续时长 / 通知渠道”：生产规则缺了这三个就没法用
   const [ruleForm, setRuleForm] = useState({ scopeKey: '', scopeValue: '', forS: '60', channels: [] as string[] });
+  const [editId, setEditId] = useState('');
   const [err, setErr] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'open' | 'ack' | 'closed'>('all');
   const [sel, setSel] = useState<Set<string>>(new Set());
@@ -35,7 +36,7 @@ export default function Alerts() {
       <TitleRow title="告警" actions={<span className="dim" style={{ fontSize: 12 }}>{rows.filter(a => a.status === 'open').length} 个活跃</span>} />
       <div className="queryrow"><div className="seg">{W.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div></div>
       <div className="viewsbar">
-        <button className="btn" onClick={() => { setErr(''); setDlg('rule'); }}>+ 新建规则</button>
+        <button className="btn" onClick={() => { setErr(''); setEditId(''); setDlg('rule'); }}>+ 新建规则</button>
         <button className="btn" onClick={() => { setErr(''); setDlg('silence'); }}>+ 新建静默</button>
         <button className="btn" onClick={async () => {
           try {
@@ -85,14 +86,37 @@ export default function Alerts() {
               { key: 'metric', label: '指标', render: r => <span className="mono">{r.metric}</span> },
               { key: 'comparator', label: '条件', render: r => `${r.comparator} ${nf(r.threshold)}` },
               { key: 'window_s', label: '窗口', right: true, render: r => `${Math.round(r.window_s / 60)} 分钟` },
+              { key: 'for_s', label: '持续', right: true, render: r => (r.for_s ? `${r.for_s}s` : '立即') },
+              { key: 'scope', label: '范围', render: r => {
+                const kv = Object.entries(r.scope ?? {});
+                return kv.length ? <span className="mono">{kv.map(([k, v]) => `${k}=${v}`).join(',')}</span> : <span className="dim">全部</span>;
+              } },
+              { key: 'channels', label: '通知', render: r => {
+                const ids = r.channels ?? [];
+                if (!ids.length) return <span className="dim">仅记录</span>;
+                return <span className="row" style={{ gap: 4 }}>{ids.map(id => <Pill key={id} state="plain">{channels.find(c => c.id === id)?.name ?? id}</Pill>)}</span>;
+              } },
               { key: 'severity', label: '级别', render: r => <Pill state={r.severity === 'critical' ? 'bad' : 'warn'}>{r.severity}</Pill> },
               { key: 'enabled', label: '状态', render: r => <Pill state={r.enabled ? 'ok' : 'nodata'}>{r.enabled ? '启用' : '停用'}</Pill> },
             ]} rows={rules}
-              rowActions={r => <button onClick={async () => {
-                const res = await fetch('/api/v1/alert-rules/' + r.id, { method: 'DELETE' });
-                if (!res.ok) { toast('删除失败'); return; }
-                toast('已删除'); setRules((await agentApi.alertRules()).rules ?? []);
-              }}>删除</button>} />
+              rowActions={r => <>
+                <button onClick={() => {
+                  // 编辑 = 把规则回填进表单，提交时带 id 覆盖
+                  setForm({
+                    ...form, name: r.name, metric: r.metric, op: r.comparator, threshold: String(r.threshold),
+                    windowMin: String(Math.round(r.window_s / 60)), severity: r.severity,
+                  });
+                  const kv = Object.entries(r.scope ?? {})[0];
+                  setRuleForm({ scopeKey: kv?.[0] ?? '', scopeValue: kv?.[1] ?? '', forS: String(r.for_s ?? 0), channels: r.channels ?? [] });
+                  setEditId(r.id);
+                  setDlg('rule');
+                }}>编辑</button>
+                <button onClick={async () => {
+                  const res = await fetch('/api/v1/alert-rules/' + r.id, { method: 'DELETE' });
+                  if (!res.ok) { toast('删除失败'); return; }
+                  toast('已删除'); setRules((await agentApi.alertRules()).rules ?? []);
+                }}>删除</button>
+              </>} />
           </Card>
         )}
         {tab === 'silences' && (
@@ -156,8 +180,8 @@ export default function Alerts() {
       </div>
 
       {dlg === 'rule' && (
-        <Modal title="新建告警规则" onClose={() => setDlg('')} footer={<>
-          <button className="btn" onClick={() => setDlg('')}>取消</button>
+        <Modal title={editId ? '编辑告警规则' : '新建告警规则'} onClose={() => { setDlg(''); setEditId(''); }} footer={<>
+          <button className="btn" onClick={() => { setDlg(''); setEditId(''); }}>取消</button>
           <button className="btn btn-primary" onClick={async () => {
             if (!form.name.trim()) { setErr('请填写规则名称'); return; }
             const th = Number(form.threshold);
@@ -165,6 +189,7 @@ export default function Alerts() {
             try {
               const res = await fetch('/api/v1/alert-rules', { method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
+                  ...(editId ? { id: editId } : {}),
                   name: form.name.trim(), metric: form.metric, comparator: form.op, threshold: th,
                   window_s: Number(form.windowMin) * 60, for_s: Number(ruleForm.forS) || 0,
                   severity: form.severity, enabled: true,
@@ -172,7 +197,7 @@ export default function Alerts() {
                   channels: ruleForm.channels,
                 }) });
               if (!res.ok) throw new Error(await res.text());
-              toast('规则已创建'); setRules((await agentApi.alertRules()).rules ?? []); setDlg('');
+              toast(editId ? '规则已更新' : '规则已创建'); setRules((await agentApi.alertRules()).rules ?? []); setDlg(''); setEditId('');
               setRuleForm({ scopeKey: '', scopeValue: '', forS: '60', channels: [] });
             } catch (e) { setErr(String(e)); }
           }}>创建</button>
@@ -222,7 +247,7 @@ export default function Alerts() {
 
       {dlg === 'channel' && (
         <Modal title="新建通知渠道" onClose={() => setDlg('')} footer={<>
-          <button className="btn" onClick={() => setDlg('')}>取消</button>
+          <button className="btn" onClick={() => { setDlg(''); setEditId(''); }}>取消</button>
           <button className="btn btn-primary" onClick={async () => {
             if (!form.chName.trim() || !form.chUrl.trim()) { setErr('名称与地址必填'); return; }
             try {
@@ -240,7 +265,7 @@ export default function Alerts() {
 
       {dlg === 'silence' && (
         <Modal title="新建静默" onClose={() => setDlg('')} footer={<>
-          <button className="btn" onClick={() => setDlg('')}>取消</button>
+          <button className="btn" onClick={() => { setDlg(''); setEditId(''); }}>取消</button>
           <button className="btn btn-primary" onClick={async () => {
             if (!form.matchValue.trim()) { setErr('请填写匹配值'); return; }
             try {

@@ -17,6 +17,22 @@ const SUGGEST: Record<string, string[]> = {
   overview: ['现在系统健康吗？', '错误率为什么升高？', '成本花在哪？'],
 };
 
+function parseWin(w: string): number {
+  const m = /^(\d+)([hdm])$/.exec(w);
+  if (!m) return 3 * 3600_000;
+  const n = Number(m[1]);
+  return m[2] === 'h' ? n * 3600_000 : m[2] === 'd' ? n * 86400_000 : n * 60_000;
+}
+
+// 路由是复数（problems/alerts），后端 pack 只认单数
+function singular(kind: string): string {
+  const map: Record<string, string> = {
+    problems: 'problem', alerts: 'alert', traces: 'trace', sessions: 'session',
+    apps: 'app', experiments: 'experiment', prompts: 'prompt',
+  };
+  return map[kind] ?? kind;
+}
+
 // 从 hash 里取出路由和查询参数，作为“我在看什么”的上下文
 function useContextPack() {
   const hash = window.location.hash.replace(/^#\/?/, '');
@@ -153,20 +169,37 @@ export default function Copilot() {
 
   const suggests = (SUGGEST[ctx.kind] ?? SUGGEST.traces).slice(0, 3);
 
+  // 没接模型时把问题映射到一种离线分析，避免演示到第二问就 503
+  const routeOffline = (q: string): Parameters<typeof offline>[0] => {
+    if (/告警|静默|通知/.test(q)) return 'alert';
+    if (/成本|花在|贵|省钱|token/i.test(q)) return 'cost';
+    if (/慢|延迟|耗时|卡|p95/i.test(q)) return 'slow';
+    if (/问题|故障|根因|影响/.test(q)) return 'problems';
+    return 'errors';
+  };
+
   const send = async (text?: string) => {
     const q = (text ?? input).trim();
     if (!q || busy) return;
-    setInput(''); setBusy(true); setSteps([]);
+    setInput(''); setSteps([]);
     push({ role: 'user', text: q });
     push({ role: 'assistant', text: '' });
+    if (!status?.enabled) {
+      // 离线模式：直接读后端给结论，并说明这是规则分析而非模型回答
+      await offline(routeOffline(q));
+      patchLast(m => ({ ...m, text: m.text + '\n\n（离线分析：未接入模型，以上由规则读后端数据得出）' }));
+      return;
+    }
+    setBusy(true);
 
     const payload = {
       q,
       route: ctx.route,
-      kind: ctx.kind,
+      kind: singular(ctx.kind),
       id: ctx.id,
       filter: ctx.filter,
-      from_ms: 0, to_ms: Date.now(),
+      from_ms: ctx.from ? Date.now() - parseWin(ctx.from) : 0,
+      to_ms: ctx.to ? Date.now() : Date.now(),
       history: msgs.filter(m => m.text).slice(-6).map(m => ({ role: m.role, content: m.text })),
     };
     esRef.current?.close();

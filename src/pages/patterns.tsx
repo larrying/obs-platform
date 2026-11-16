@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agentApi, type APattern } from '../data/agentApi';
-import { Card, Drawer, Empty, PageWrap, Pill, SkeletonRows, Table, TitleRow, ms, nf, pct } from '../ui';
+import { Card, Drawer, Empty, Kpi, PageWrap, SkeletonRows, Table, TitleRow, ms, nf, pct } from '../ui';
 
 const W: [string, string][] = [['6h', '过去 6 小时'], ['24h', '过去 24 小时'], ['168h', '过去 7 天']];
 
@@ -19,6 +19,7 @@ export default function Patterns() {
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [detail, setDetail] = useState<APattern | null>(null);
+  const [sortBy, setSortBy] = useState<'count' | 'cost' | 'errors'>('count');
 
   useEffect(() => {
     let alive = true; setLoading(true);
@@ -42,19 +43,38 @@ export default function Patterns() {
       n.children.push(p);
       by.set(t, n);
     }
-    return [...by.values()].map(n => ({ ...n, children: n.children.sort((a, b) => b.count - a.count) }))
-      .sort((a, b) => b.count - a.count);
-  }, [rows]);
+    const cmpNode = (a: Node, b: Node) => (sortBy === 'cost' ? b.cost - a.cost : sortBy === 'errors' ? b.errors - a.errors : b.count - a.count);
+    const cmpChild = (a: APattern, b: APattern) => (sortBy === 'cost' ? (b.cost_usd ?? 0) - (a.cost_usd ?? 0) : sortBy === 'errors' ? b.errors - a.errors : b.count - a.count);
+    return [...by.values()]
+      .map(n => ({ ...n, children: n.children.sort(cmpChild) }))
+      .sort(cmpNode);
+  }, [rows, sortBy]);
 
   const total = tree.reduce((a, n) => a + n.count, 0);
+  const totalCost = tree.reduce((a, n) => a + n.cost, 0);
+  const totalErr = tree.reduce((a, n) => a + n.errors, 0);
+  const other = tree.find(n => n.topic === '其他' || n.topic === '未分类');
+  const worst = [...tree].sort((a, b) => (a.count ? b.errors / b.count - a.errors / a.count : 0))[0];
   const maxCost = Math.max(1, ...tree.map(n => n.cost));
 
   return (
     <PageWrap>
-      <TitleRow title="话题" actions={<span className="dim" style={{ fontSize: 12 }}>{tree.length} 个话题 · {nf(total)} 条链路</span>} />
+      <TitleRow title="话题" actions={<span className="dim" style={{ fontSize: 12 }}>{tree.length} 个话题 · {nf(total)} 个 span</span>} />
+      <div className="kpis">
+        <Kpi label="话题数" value={String(tree.length)} foot={`${nf(total)} 个 span`} actions={false} />
+        <Kpi label="未分类占比" value={total ? pct(((other?.count ?? 0) / total) * 100) : '—'} tone={(other?.count ?? 0) / Math.max(1, total) > 0.3 ? 'warn' : 'neutral'} foot="其他 / 未分类 占比越高，分类规则越该补" actions={false} />
+        <Kpi label="失败最多" value={worst?.topic ?? '—'} foot={worst && worst.count ? `${((worst.errors / worst.count) * 100).toFixed(1)}% 失败（${nf(worst.errors)}）` : ''} actions={false} />
+        <Kpi label="话题成本" value={`$${totalCost.toFixed(2)}`} foot={`${nf(totalErr)} 个失败 span`} actions={false} />
+      </div>
       <div className="queryrow">
         <div className="seg">{W.map(([k, l]) => <button key={k} className={k === win ? 'on' : ''} onClick={() => setWin(k)}>{l}</button>)}</div>
         <span className="spacer" />
+        <span className="dim" style={{ fontSize: 12 }}>排序</span>
+        <div className="seg">
+          {([['count', '链路'], ['cost', '成本'], ['errors', '错误']] as const).map(([k, l]) => (
+            <button key={k} className={sortBy === k ? 'on' : ''} onClick={() => setSortBy(k)}>{l}</button>
+          ))}
+        </div>
         <button className="btn btn-ghost" onClick={() => setOpen(new Set(tree.map(n => n.topic)))}>全部展开</button>
         <button className="btn btn-ghost" onClick={() => setOpen(new Set())}>全部折叠</button>
       </div>
@@ -64,7 +84,7 @@ export default function Patterns() {
             <div className="tree">
               <div className="tree-head">
                 <span className="tree-name">话题 / 子话题</span>
-                <span className="tree-num">链路</span>
+                <span className="tree-num">span</span>
                 <span className="tree-num">错误</span>
                 <span className="tree-num">成本</span>
                 <span className="tree-num">占比</span>
@@ -130,10 +150,10 @@ export default function Patterns() {
               </>
             )}
             <div style={{ height: 10 }} />
-            <button className="btn" style={{ width: '100%' }}
-              onClick={() => nav(`/traces?query=${encodeURIComponent(`topic:"${detail.topic}"`)}`)}>
-              在看板里按该话题筛选 <Pill state="plain">topic</Pill>
-            </button>
+            <div className="dim" style={{ fontSize: 11.5, lineHeight: 1.6 }}>
+              话题由链路内容分类得到，不是 span 上的字段，因此不能写成 <span className="mono">topic:…</span> 查询；
+              要按话题看链路，请从上表点具体的 trace_id。
+            </div>
           </div>
         </Drawer>
       )}
