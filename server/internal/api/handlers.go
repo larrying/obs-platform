@@ -539,6 +539,8 @@ func newFacetMatrix(ctx context.Context, st store.Store, f store.Filter) []store
 	}
 	// 带查询时只算 3 个关键维度、并把窗口压到 1 小时：否则每个维度都要扫几百万行，
 	// 一次请求 20s+，前端必然超时。计数会随之变化，这正是分面要回答的问题。
+	// 注意：分面目前恒按窗口全量计算（7 维并行）。带 query 时仍会走同一路径，
+	// 百万级 span 下需 10–20s，超过前端查询预算；因此前端不传 query（见 known-issues.md）。
 	out := make([]store.Facet, len(dims))
 	var wg sync.WaitGroup
 	for i, d := range dims {

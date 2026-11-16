@@ -395,7 +395,7 @@ export default function Traces() {
         </div>
       )}
       <div className="split" style={{ flex: 1, minHeight: 0 }}>
-        <Facets groups={facets} total={total} unit="按 Span 计数" onToggle={toggle} />
+        <Facets groups={facets} total={total} unit="按 Span 计数" note="本窗口全量，不随筛选变化" onToggle={toggle} />
         <div className="maincol">
           {loading && <div className="pad"><SkeletonRows n={8} /></div>}
           {!loading && rows.length === 0 && <Empty main="没有匹配的链路" why="清空查询条件或换一个时间范围" action={<button className="btn" onClick={() => { setQ(''); setActive([]); }}>清空筛选</button>} />}

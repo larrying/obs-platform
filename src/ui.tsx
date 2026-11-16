@@ -105,7 +105,7 @@ export function TimePicker({ value, compare = 'off', onChange, onCompare }: {
 // ---------- 三段式：facet 面板 ----------
 export interface FacetGroup { title: string; items: { label: string; count: number; on?: boolean }[] }
 
-export function Facets({ groups, onToggle, total, unit = '条' }: { groups: FacetGroup[]; onToggle?: (g: string, v: string) => void; total?: number; unit?: string }) {
+export function Facets({ groups, onToggle, total, unit = '条', note }: { groups: FacetGroup[]; onToggle?: (g: string, v: string) => void; total?: number; unit?: string; note?: string }) {
   const [f, setF] = useState('');
   const all = groups.reduce((a, g) => a + g.items.length, 0);
   const shown = groups.reduce((a, g) => a + g.items.filter(i => !f || i.label.toLowerCase().includes(f.toLowerCase())).length, 0);
@@ -114,7 +114,7 @@ export function Facets({ groups, onToggle, total, unit = '条' }: { groups: Face
       <div className="facet-search">
         <input placeholder="搜索分面值…" value={f} onChange={e => setF(e.target.value)} />
         <div className="facet-meta">
-          <span className="dim">显示 {shown} / {all} · <span style={{ color: 'var(--t2)' }}>{unit}</span></span>
+          <span className="dim">显示 {shown} / {all} · <span style={{ color: 'var(--t2)' }}>{unit}</span>{note ? ` · ${note}` : ''}</span>
           <button className="btn btn-ghost" style={{ height: 22, padding: '0 6px' }} disabled title="按字段扩展分面">+ 添加</button>
         </div>
       </div>

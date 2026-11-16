@@ -19,15 +19,30 @@ export default function ExperimentPage() {
   const nav = useNavigate();
   const [d, setD] = useState<ExpResult['experiment'] | null>(null);
   const [loading, setLoading] = useState(true);
+  const [cmpId, setCmpId] = useState('');
+  const [others, setOthers] = useState<{ id: string; name?: string }[]>([]);
+  const [cmp, setCmp] = useState<ExpResult['experiment'] | null>(null);
 
   useEffect(() => {
     let alive = true; setLoading(true);
     agentApi.experiment(id).then(x => { if (alive) setD(x.experiment as unknown as ExpResult['experiment']); }).finally(() => alive && setLoading(false));
+    fetch('/api/v1/experiments').then(r => r.json()).then(j => setOthers((j.experiments ?? []).filter((e: { id: string }) => e.id !== id))).catch(() => {});
     return () => { alive = false; };
   }, [id]);
 
+  useEffect(() => {
+    if (!cmpId) { setCmp(null); return; }
+    agentApi.experiment(cmpId).then(x => setCmp(x.experiment as unknown as ExpResult['experiment'])).catch(() => setCmp(null));
+  }, [cmpId]);
+
   const evals = d?.results?.evaluators ?? [];
   const rows = d?.results?.rows ?? [];
+  const cmpRows = (evals ?? []).map(a => {
+    const b = (cmp?.results?.evaluators ?? []).find(x => x.name === a.name);
+    const av = Number(a.pass_rate) <= 1 ? Number(a.pass_rate) * 100 : Number(a.pass_rate);
+    const bv = b ? (Number(b.pass_rate) <= 1 ? Number(b.pass_rate) * 100 : Number(b.pass_rate)) : 0;
+    return { name: a.name, a: av, b: bv, delta: bv - av };
+  });
   const items = rows as unknown as Record<string, unknown>[];
 
   return (
@@ -48,7 +63,22 @@ export default function ExperimentPage() {
               <Kpi label="样本" value={String(d?.results?.items ?? rows.length ?? '—')} actions={false} />
             </div>
             <Card title="评估器通过率" sub={`${evals.length} 个评估器`} right={
-              <button className="btn btn-ghost" onClick={() => window.location.reload()}>重跑/刷新</button>
+              <span className="row" style={{ gap: 6 }}>
+                <select className="btn" value={cmpId} onChange={e => setCmpId(e.target.value)}>
+                  <option value="">对比另一个实验…</option>
+                  {others.map(o => <option key={o.id} value={o.id}>{o.name || o.id}</option>)}
+                </select>
+                <button className="btn btn-ghost" onClick={async () => {
+                  if (!d) return;
+                  try {
+                    const res = await fetch('/api/v1/experiments', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ name: (d.name || 'exp') + ' · rerun', dataset_id: d.dataset, prompt_name: d.prompt_name, prompt_version: d.prompt_version, model: d.model }) });
+                    if (!res.ok) throw new Error(await res.text());
+                    const j = await res.json();
+                    nav('/experiments/' + (j.experiment?.id ?? j.id));
+                  } catch (e) { alert('重跑失败：' + String(e)); }
+                }}>重跑</button>
+              </span>
             }>
               {evals.length === 0 ? <Empty main="还没有评估结果" why="实验跑完会在这里出现通过率与失败样本" /> : (
                 <Table dense cols={[
@@ -63,6 +93,21 @@ export default function ExperimentPage() {
                 ]} rows={evals as unknown as Record<string, unknown>[]} />
               )}
             </Card>
+            {cmp && (
+              <div style={{ marginTop: 10 }}>
+                <Card title={`对比 · ${d?.name || ''} vs ${cmp.name || cmp.id}`} sub="通过率差值（B − A）">
+                  <Table dense cols={[
+                    { key: 'name', label: '评估器' },
+                    { key: 'a', label: 'A 通过率', right: true, render: r => pct(Number(r.a) <= 1 ? Number(r.a) * 100 : Number(r.a), 1) },
+                    { key: 'b', label: 'B 通过率', right: true, render: r => pct(Number(r.b) <= 1 ? Number(r.b) * 100 : Number(r.b), 1) },
+                    { key: 'delta', label: 'Δ', right: true, render: r => {
+                      const dv = Number(r.delta);
+                      return <span style={{ color: dv > 0 ? 'var(--ok)' : dv < 0 ? 'var(--bad)' : 'var(--t3)' }}>{dv > 0 ? '+' : ''}{dv.toFixed(1)} pt</span>;
+                    } },
+                  ]} rows={cmpRows} />
+                </Card>
+              </div>
+            )}
             {items.length > 0 && (
               <>
                 <div style={{ height: 10 }} />
