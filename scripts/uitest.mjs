@@ -185,17 +185,17 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
 
   // 18) 跨页多选 + 导出（选择按 trace_id，不因翻页丢失）
   await nav(p, '#/traces', 2000);
-  // 清掉上一步残留的查询，保证有足够行
   await p.ev(`(()=>{const i=document.querySelector('.qbox input');const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;set.call(i,'');i.dispatchEvent(new Event('input',{bubbles:true}));return 'ok'})()`);
   await sleep(1200);
-  await waitFor(p, `document.querySelectorAll('.tbl tbody tr').length > 2`);
+  await waitFor(p, `document.querySelectorAll('.tbl tbody tr').length > 2`, 8000);
   await p.ev(`(()=>{const tr=document.querySelectorAll('.tbl tbody tr')[0];const cb=tr.querySelector('input[type=checkbox]');if(!cb)return 'no-cb';cb.click();return 'ok'})()`);
-  await waitFor(p, `!!document.body.innerText.match(/已选 \d+ 条/)`, 3000);
+  await waitFor(p, `(document.body.innerText.match(/已选 (\\d+) 条/)?.[1] || '') === '1'`, 5000);
   await p.ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('下一页'));b&&b.click();return 'ok'})()`);
-  await sleep(1500);
-  await p.ev(`(()=>{const tr=document.querySelectorAll('.tbl tbody tr')[0];tr.querySelector('input[type=checkbox]').click();return 'ok'})()`);
-  await waitFor(p, `(document.body.innerText.match(/已选 (\d+) 条/)?.[1] || '') === '2'`, 5000);
-  const selText = await p.ev(`document.body.innerText.match(/已选 (\d+) 条/)?.[1] || ''`);
+  await waitFor(p, `document.body.innerText.includes('第 2 /')`, 6000);
+  await waitFor(p, `document.querySelectorAll('.tbl tbody tr').length > 0`, 6000);
+  await p.ev(`(()=>{const tr=document.querySelectorAll('.tbl tbody tr')[0];const cb=tr.querySelector('input[type=checkbox]');if(!cb)return 'no-cb';cb.click();return 'ok'})()`);
+  await waitFor(p, `(document.body.innerText.match(/已选 (\\d+) 条/)?.[1] || '') === '2'`, 5000);
+  const selText = await p.ev(`document.body.innerText.match(/已选 (\\d+) 条/)?.[1] || ''`);
   check('链路页 跨页多选保持', selText === '2', `已选=${selText}`);
 
   // 19) facet 合并：手输条件保留，清空后不复活
