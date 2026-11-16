@@ -145,7 +145,12 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   await nav(p, '#/traces', 1600);
   await waitFor(p, `!!document.querySelector('.tbl tbody tr')`);
   const clickTh = (label) => p.ev(`(()=>{const th=[...document.querySelectorAll('.tbl thead th')].find(x=>x.textContent.includes(${JSON.stringify(label)}));if(!th)return 'none';th.click();return 'ok'})()`);
-  await clickTh('耗时'); await sleep(900); await clickTh('耗时'); await sleep(1200);
+  await clickTh('耗时');
+  await waitFor(p, `document.querySelectorAll('.tbl tbody tr').length > 2`, 6000);
+  await sleep(400);
+  await clickTh('耗时');
+  await waitFor(p, `(document.querySelector('.tbl thead th[aria-sort="ascending"]')?.textContent || '').includes('耗时')`, 6000);
+  await sleep(600);
   await waitFor(p, `document.querySelectorAll('.tbl tbody tr').length > 2`, 8000);
   const durations = await p.ev(`(()=>{
     const ths=[...document.querySelectorAll('.tbl thead th')];
