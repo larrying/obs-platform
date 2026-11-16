@@ -174,3 +174,22 @@ fresh review（不信旧清单，逐文件对旧版）指出 9 缺 + 7 浅 + 2 �
 | 意图树标签口径混乱（span/链路）、单子话题父子数字重复 | 统一为 span；单子话题不展开直接开详情 | uitest + 截图 |
 | `classify` 覆盖率低（其他 43.8%） | 规则从 12 条扩到 19 条并调整优先级（竞品对比/报价/安全/线上故障/性能） | `/patterns`：其他 **0.0%**，话题从 6 个→5 类意图 |
 | Copilot 离线答案不读实体上下文 | `entityAnswer()`：在 `/problems/:id` 答根因候选、`/alerts/:id` 答上下文、`/trace/:id` 答瓶颈 | 浏览器实测：答出「首要候选 74%…」+ 首个异常链路引用 |
+
+## J. Datadog 对标循环（dd-r1 / dd-r2 …）
+
+文档基线：`/home/admin/.pi/artifacts/dd-docs/*.txt`（从 docs.datadoghq.com 抓的 Trace Explorer / Query Syntax / Facets / Trace View / Monitors / Incidents / SLO / LLMObs / Dashboards / Error Tracking）。
+
+### dd-r1 Trace Explorer
+- 提交式查询（输入不动表格、失败不连坐），曲线/分面各自降级
+- **Group by / Trace Groups**：service/model/agent/kind/status 五维聚合，REQUESTS/ERRORS/ERR%/P95/COST/占比，点行把取值加进查询（非法取值不可点）
+- 分面勾选态从查询串反解（刷新/分享链接后仍然正确）、单组展示 60 个值、口径改为「表格 N 条链路 · 分面按 span 计数」
+- Saved Views 下拉：搜索 / ★设为默认 / 保存当前 / 删除（替换原来的 `prompt()` 与底部横条）
+- 后端：Analytics 也走 `rollupWhereFull`，避免 `model:gpt*` 被静默忽略
+
+### dd-r2 Trace View
+- 行内显示 service；**Color by: service/kind**，条色、行内圆点、右侧图例三处同色（之前图例恒为品牌色）
+- **聚焦 span**：hover 出现 ⤢，以该 span 为根重标定时间轴、只留子树，`?focus=<span_id>` 可分享，"重置聚焦" 复原
+- 属性树值可点：点击复制、**Alt+点击**转成 `@key:value` 查询并跳转 Trace Explorer
+- 复制 JSON 改为复制后端原始 `attributes`（与树内容一致）
+- 刻度尺与条形统一用全量 t0/t1（打开"只看错误"不再错位）；关键路径按钮 title 与实际阈值一致
+- 查询语法补 Datadog 语义：**@属性**（`@gen_ai.prompt.name:support-refund`，走 spans EXISTS/JSON 匹配）与 **[lo TO hi] 区间**（`duration:[1000 TO 3000]`），并加单测 `server/internal/query/attrs_test.go`

@@ -159,7 +159,7 @@ export default function TracePage() {
         <button className="btn btn-ghost" onClick={() => document.getElementById('span-search')?.focus()} title="聚焦搜索（/）">/</button>
         <input id="span-search" className="btn" style={{ width: 240, textAlign: 'left' }} placeholder="搜索 span（按 / 聚焦）" value={q} onChange={e => setQ(e.target.value)} />
         <button className={'btn' + (onlyErr ? ' btn-primary' : '')} onClick={() => setOnlyErr(v => !v)}>只看错误</button>
-        <button className={'btn' + (onlyCritical ? ' btn-primary' : '')} onClick={() => setOnlyCritical(v => !v)} title="自身耗时 ≥ 总耗时 35%">只看关键路径</button>
+        <button className={'btn' + (onlyCritical ? ' btn-primary' : '')} onClick={() => setOnlyCritical(v => !v)} title="只看自身耗时 ≥ 关键路径 30% 的 span（没有关键路径数据时按总耗时 35%）">只看关键路径</button>
         <button className="btn" onClick={() => setCollapsed(new Set(spans.filter(x => spans.some(c => c.parentSpanId === x.spanId)).map(x => x.spanId)))}>折叠全部</button>
         <button className="btn" onClick={() => setCollapsed(new Set())}>展开全部</button>
         <button className={'btn' + (flat ? ' btn-primary' : '')} onClick={() => setFlat(v => !v)} title="按时间平铺，忽略层级">时间线</button>
