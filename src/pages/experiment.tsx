@@ -40,8 +40,8 @@ export default function ExperimentPage() {
   const cmpRows = (evals ?? []).map(a => {
     const b = (cmp?.results?.evaluators ?? []).find(x => x.name === a.name);
     const av = Number(a.pass_rate) <= 1 ? Number(a.pass_rate) * 100 : Number(a.pass_rate);
-    const bv = b ? (Number(b.pass_rate) <= 1 ? Number(b.pass_rate) * 100 : Number(b.pass_rate)) : 0;
-    return { name: a.name, a: av, b: bv, delta: bv - av };
+    const bv = b ? (Number(b.pass_rate) <= 1 ? Number(b.pass_rate) * 100 : Number(b.pass_rate)) : null;
+    return { name: a.name, a: av, b: bv, delta: bv == null ? null : bv - av };
   });
   const items = rows as unknown as Record<string, unknown>[];
 
@@ -99,8 +99,9 @@ export default function ExperimentPage() {
                   <Table dense cols={[
                     { key: 'name', label: '评估器' },
                     { key: 'a', label: 'A 通过率', right: true, render: r => pct(Number(r.a) <= 1 ? Number(r.a) * 100 : Number(r.a), 1) },
-                    { key: 'b', label: 'B 通过率', right: true, render: r => pct(Number(r.b) <= 1 ? Number(r.b) * 100 : Number(r.b), 1) },
+                    { key: 'b', label: 'B 通过率', right: true, render: r => (r.b == null ? '—' : pct(Number(r.b), 1)) },
                     { key: 'delta', label: 'Δ', right: true, render: r => {
+                      if (r.delta == null) return <span className="dim">—</span>;
                       const dv = Number(r.delta);
                       return <span style={{ color: dv > 0 ? 'var(--ok)' : dv < 0 ? 'var(--bad)' : 'var(--t3)' }}>{dv > 0 ? '+' : ''}{dv.toFixed(1)} pt</span>;
                     } },

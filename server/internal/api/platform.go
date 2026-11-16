@@ -75,7 +75,7 @@ func (s *Server) handleCatalog(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
-	fields := []string{"service", "agent", "model", "tool", "prompt"}
+	fields := []string{"service", "agent", "model", "tool"}
 	out := map[string]any{}
 	for _, fld := range fields {
 		rows, _ := s.st.Breakdown(r.Context(), f, fld)
