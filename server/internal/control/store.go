@@ -96,6 +96,13 @@ CREATE TABLE IF NOT EXISTS datasets (
   size INTEGER NOT NULL DEFAULT 0, trace_ids TEXT NOT NULL DEFAULT '[]',
   created_ms INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS slos (
+  id TEXT PRIMARY KEY, tenant TEXT NOT NULL DEFAULT 'default',
+  name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'metric',
+  service TEXT NOT NULL DEFAULT '', query TEXT NOT NULL DEFAULT '',
+  target REAL NOT NULL DEFAULT 99.9, window_days INTEGER NOT NULL DEFAULT 7,
+  owner TEXT NOT NULL DEFAULT '', created_ms INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 1
+);
 CREATE TABLE IF NOT EXISTS experiments (
   id TEXT PRIMARY KEY, tenant TEXT NOT NULL DEFAULT 'default',
   name TEXT NOT NULL, dataset_id TEXT NOT NULL DEFAULT '',
@@ -267,4 +274,77 @@ func (s *Store) GetExperiment(ctx context.Context, id string) (*Experiment, erro
 		}
 	}
 	return nil, sql.ErrNoRows
+}
+
+// ---------- SLOs ----------
+
+// SLO is a named objective: a service/query filter, a target and a window.
+type SLO struct {
+	ID         string  `json:"id"`
+	Tenant     string  `json:"tenant"`
+	Name       string  `json:"name"`
+	Kind       string  `json:"kind"` // metric | monitor
+	Service    string  `json:"service"`
+	Query      string  `json:"query"`
+	Target     float64 `json:"target"`
+	WindowDays int     `json:"window_days"`
+	Owner      string  `json:"owner"`
+	CreatedMs  int64   `json:"created_ms"`
+	Enabled    bool    `json:"enabled"`
+}
+
+func (s *Store) ListSLOs(ctx context.Context) ([]SLO, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, tenant, name, kind, service, query, target,
+		window_days, owner, created_ms, enabled FROM slos ORDER BY created_ms DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []SLO{}
+	for rows.Next() {
+		var x SLO
+		var en int
+		if err := rows.Scan(&x.ID, &x.Tenant, &x.Name, &x.Kind, &x.Service, &x.Query, &x.Target,
+			&x.WindowDays, &x.Owner, &x.CreatedMs, &en); err != nil {
+			return nil, err
+		}
+		x.Enabled = en == 1
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) SaveSLO(ctx context.Context, x SLO) (SLO, error) {
+	if x.ID == "" {
+		x.ID = newID("slo_")
+	}
+	if x.Kind == "" {
+		x.Kind = "metric"
+	}
+	if x.WindowDays <= 0 {
+		x.WindowDays = 7
+	}
+	if x.CreatedMs == 0 {
+		x.CreatedMs = time.Now().UnixMilli()
+	}
+	en := 0
+	if x.Enabled {
+		en = 1
+	}
+	if x.Tenant == "" {
+		x.Tenant = "default"
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO slos
+		(id, tenant, name, kind, service, query, target, window_days, owner, created_ms, enabled)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?)
+		ON CONFLICT(id) DO UPDATE SET name=excluded.name, kind=excluded.kind,
+		 service=excluded.service, query=excluded.query, target=excluded.target,
+		 window_days=excluded.window_days, owner=excluded.owner, enabled=excluded.enabled`,
+		x.ID, x.Tenant, x.Name, x.Kind, x.Service, x.Query, x.Target, x.WindowDays, x.Owner, x.CreatedMs, en)
+	return x, err
+}
+
+func (s *Store) DeleteSLO(ctx context.Context, id string) error {
+	_, err := s.db.ExecContext(ctx, "DELETE FROM slos WHERE id = ?", id)
+	return err
 }

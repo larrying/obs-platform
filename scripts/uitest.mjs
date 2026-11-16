@@ -310,17 +310,22 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   } else { check('链路详情（无链路可测）', true, 'skip'); }
 
   // 25b) Trace View：行内服务名 + 图例同色 + 聚焦 + 属性可点
-  if (traceId) {
-    await nav(p, '#/trace/' + traceId, 3000);
+  // 选一条多 span 的链路，才能验证行内服务名与图例多色
+  const richTrace = await p.ev(`fetch('/api/v1/traces?from=6h&limit=50').then(r=>r.json()).then(j=>(j.traces||[]).sort((a,b)=>b.span_count-a.span_count)[0]?.trace_id||'')`);
+  const traceForView = richTrace || traceId;
+  if (traceForView) {
+    await nav(p, '#/trace/' + traceForView, 3000);
     const svcInline = await waitFor(p, `document.querySelectorAll('.wf-svc').length > 0`, 4000);
     check('瀑布行内显示服务名', svcInline === true);
+    // 图例必须按服务着色（不再是一个品牌色）：多服务时颜色互不相同
     const sameColor = await p.ev(`(()=>{
-      const svc=[...document.querySelectorAll('.wf-svc')].map(e=>e.textContent.trim());
-      const bar=[...document.querySelectorAll('.wf-bar')].map(e=>getComputedStyle(e).backgroundColor);
-      const legend=[...document.querySelectorAll('.legend-dot')].map(e=>getComputedStyle(e).backgroundColor);
-      return svc.length>0 && bar.length>0 && legend.length>0 && bar.filter(c=>legend.includes(c)).length>0;
+      const dots=[...document.querySelectorAll('.legend-row')].map(x=>getComputedStyle(x.querySelector('.legend-dot')).backgroundColor);
+      if (dots.length>=2) return new Set(dots).size===dots.length;
+      // 单服务：与未高亮行条色一致
+      const rows=[...document.querySelectorAll('.wf-row')].filter(r=>!r.querySelector('.wf-bar').style.outline);
+      return dots.length===1 && rows.length>0 && getComputedStyle(rows[0].querySelector('.wf-bar')).backgroundColor===dots[0];
     })()`);
-    check('瀑布条色与右侧图例一致', sameColor === true);
+    check('图例按服务着色（不再是单一品牌色）', sameColor === true);
     await p.ev(`(()=>{const rows=[...document.querySelectorAll('.wf-row')];const b=(rows[1]||rows[0])?.querySelector('.wf-focus');b&&b.click();return 1})()`);
     const focused = await waitFor(p, `[...document.querySelectorAll('button')].some(b=>b.textContent.includes('重置聚焦')) && location.hash.includes('focus=')`, 4000);
     check('聚焦 span 可分享（?focus=）', focused === true);
@@ -449,6 +454,19 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
     el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})); return 1})()`);
   const second = await waitFor(p, `document.body.innerText.includes('离线分析：未接入模型') && !document.body.innerText.includes('[回答失败]')`, 9000);
   check('Copilot 第二问走离线分析而不是 503', second === true);
+
+  // 33b) SLO 对标：命名 SLO 列表 + 四态 + 燃烧率 + 新建
+  await nav(p, '#/slo', 2600);
+  const sloCols = await waitFor(p, `/SLO|范围|燃烧率/.test(document.body.innerText)`, 5000);
+  check('SLO 页有目标列表与燃烧率列', sloCols === true);
+  const sloState = await p.ev(`['已破目标','预算告急','达标','无数据'].some(x=>document.body.innerText.includes(x))`);
+  check('SLO 状态为四态之一', sloState === true);
+  await p.ev(`[...document.querySelectorAll('button')].find(b=>b.textContent.includes('新建 SLO'))?.click()`);
+  const sloDlg = await waitFor(p, `document.body.innerText.includes('滚动 7 天')`, 4000);
+  check('新建 SLO 弹窗含滚动窗口与目标', sloDlg === true);
+  await p.ev(`(()=>{const b=[...document.querySelectorAll('.modal button,.btn')].find(x=>x.textContent.trim()==='取消');b&&b.click();return 1})()`);
+  const noDataHonest = await p.ev(`fetch('/api/v1/slo?from=1h&target=99.9').then(r=>r.json()).then(j=>j.requests>0 || j.budget_left_pct===0)`);
+  check('无请求时预算不为 100%（不假装达标）', noDataHonest === true);
 
   // 34) AI 助手面板（未配置时应给出引导）
   await nav(p, '#/traces', 1200);

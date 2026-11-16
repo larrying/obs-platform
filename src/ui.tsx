@@ -392,9 +392,11 @@ const KIND_COLOR: Record<Span['kind'], string> = {
 // 服务配色：同一服务在瀑布条、行内圆点、右侧图例里必须是同一个颜色，
 // 否则图例和画面对不上（Datadog 的 Color by: service）。
 const SERVICE_COLORS = ['#632ca6', '#006cc2', '#2f9e44', '#c2410c', '#b5179e', '#0b7285', '#7a5c00', '#4c6ef5'];
-export function serviceColor(service: string, all: string[]) {
-  const i = Math.max(0, all.indexOf(service));
-  return SERVICE_COLORS[i % SERVICE_COLORS.length];
+export function serviceColor(service: string, all?: string[]) {
+  // 用名字哈希取色：过滤后的行与右侧图例必须仍是同一色，不能依赖下标。
+  let h = 0;
+  for (let i = 0; i < service.length; i++) h = (h * 31 + service.charCodeAt(i)) >>> 0;
+  return SERVICE_COLORS[h % SERVICE_COLORS.length];
 }
 
 export function JsonTree({ data, name, depth = 0, onValueClick }: { data: unknown; name?: string; depth?: number; onValueClick?: (key: string, value: unknown, ev: React.MouseEvent) => void }) {

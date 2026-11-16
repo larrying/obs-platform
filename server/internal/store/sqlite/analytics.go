@@ -131,6 +131,14 @@ func (d *DB) SLO(ctx context.Context, f store.Filter, target float64) (*model.SL
 	if st.Requests > 0 {
 		st.Availability = float64(st.Requests-st.Errors) / float64(st.Requests) * 100
 	}
+	// 没数据时不能给出“预算 100%”又“已破线”的矛盾结论：统一按无数据处理。
+	if st.Requests == 0 {
+		st.Availability = 0
+		st.AllowedBad = 0
+		st.BadEvents = 0
+		st.BudgetLeftPct = 0
+		return st, nil
+	}
 	// Error budget: how many failures were allowed in this window.
 	st.AllowedBad = int64(float64(st.Requests) * (1 - target/100))
 	st.BadEvents = st.Errors
