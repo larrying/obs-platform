@@ -225,7 +225,26 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
     check('实验详情页渲染通过率', ok === true);
   } else check('实验详情页', false, 'no experiment');
 
-  // 22) AI 助手面板（未配置时应给出引导）
+  // 22) 平台：接入自检
+  await nav(p, '#/platform', 1500);
+  await clickTab(p, '接入自检');
+  const selfBtn = await waitFor(p, `[...document.querySelectorAll('button')].some(b=>b.textContent.includes('跑一次自检'))`, 4000);
+  if (selfBtn) {
+    await p.ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('跑一次自检'));b.click();return 'ok'})()`);
+    const okSelf = await waitFor(p, `document.body.innerText.includes('PASS') || document.body.innerText.includes('FAIL')`, 8000);
+    check('平台页 接入自检可执行并出结果', okSelf === true);
+  } else check('平台页 接入自检', false, 'no button');
+
+  // 23) 质量：评分行打开抽屉（含理由）
+  await nav(p, '#/quality', 1500);
+  await clickTab(p, '评分记录');
+  await waitFor(p, `document.querySelectorAll('.tbl tbody tr').length > 0`, 6000);
+  await p.ev(`(()=>{const tr=document.querySelector('.tbl tbody tr');tr&&tr.click();return 'ok'})()`);
+  const drawer = await waitFor(p, `!!document.querySelector('.drawer') && document.body.innerText.includes('理由')`, 4000);
+  check('质量页 评分行打开详情抽屉', drawer === true);
+  await p.ev(`(()=>{const b=[...document.querySelectorAll('.drawer button')].find(x=>x.textContent.includes('✕'));b&&b.click();return 'ok'})()`);
+
+  // 24) AI 助手面板（未配置时应给出引导）
   await nav(p, '#/traces', 1200);
   await p.ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='AI 助手');b&&b.click();return 'ok'})()`);
   const copilot = await waitFor(p, `!!document.querySelector('.copilot')`, 3000);
