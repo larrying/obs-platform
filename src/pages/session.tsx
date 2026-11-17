@@ -90,7 +90,7 @@ export default function SessionPage() {
                     <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.name}</span>
                     <Pill state={t.error_count ? 'bad' : 'ok'}>{t.error_count ? `${t.error_count} 错误` : 'ok'}</Pill>
                     <span className="dim tnum" style={{ width: 70, textAlign: 'right' }}>{ms(t.duration_ms)}</span>
-                    <span className="dim tnum" style={{ width: 80, textAlign: 'right' }}>${(t.cost_usd ?? 0).toFixed(4)}</span>
+                    <span className="dim tnum" style={{ width: 80, textAlign: 'right' }}>{usd(t.cost_usd ?? 0)}</span>
                   </div>
                 ))}
               </div>

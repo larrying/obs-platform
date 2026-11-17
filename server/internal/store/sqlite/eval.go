@@ -88,7 +88,8 @@ func (d *DB) ScoresForTrace(ctx context.Context, traceID string) ([]store.EvalSc
 	for rows.Next() {
 		var s store.EvalScore
 		if err := rows.Scan(&s.ID, &s.RunID, &s.TraceID, &s.SpanID, &s.Evaluator, &s.Score,
-			&s.Label, &s.Reasoning, &s.Source, &s.TsMs); err != nil {
+			&s.Label, &s.Reasoning, &s.Source, &s.TsMs, &s.Threshold, &s.Service,
+			&s.Agent, &s.Model, &s.PromptVersion); err != nil {
 			return nil, err
 		}
 		out = append(out, s)
@@ -119,8 +120,12 @@ func (d *DB) RecentScores(ctx context.Context, limit int) ([]store.EvalScore, er
 	if limit <= 0 {
 		limit = 50
 	}
+	// 归因列必须一起查出来：之前 SELECT 漏了 threshold/service/agent/model/prompt_version，
+	// 评分记录页因此永远显示“—”，看着像没写入。
 	rows, err := d.r.QueryContext(ctx, `SELECT id, run_id, trace_id, span_id, evaluator, score,
-		label, reasoning, source, ts_ms FROM eval_scores ORDER BY ts_ms DESC LIMIT ?`, limit)
+		label, reasoning, source, ts_ms, COALESCE(NULLIF(threshold,0),0.7), COALESCE(service,''),
+		COALESCE(agent,''), COALESCE(model,''), COALESCE(prompt_version,'')
+		FROM eval_scores ORDER BY ts_ms DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -129,7 +134,8 @@ func (d *DB) RecentScores(ctx context.Context, limit int) ([]store.EvalScore, er
 	for rows.Next() {
 		var s store.EvalScore
 		if err := rows.Scan(&s.ID, &s.RunID, &s.TraceID, &s.SpanID, &s.Evaluator, &s.Score,
-			&s.Label, &s.Reasoning, &s.Source, &s.TsMs); err != nil {
+			&s.Label, &s.Reasoning, &s.Source, &s.TsMs, &s.Threshold, &s.Service,
+			&s.Agent, &s.Model, &s.PromptVersion); err != nil {
 			return nil, err
 		}
 		out = append(out, s)
@@ -357,17 +363,19 @@ func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, 
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
-	q := `SELECT run_id, trace_id, span_id, evaluator, score, label, reasoning, source, ts_ms
+	q := `SELECT run_id, trace_id, span_id, evaluator, score, label, reasoning, source, ts_ms,
+		COALESCE(NULLIF(threshold,0),0.7), COALESCE(service,''), COALESCE(agent,''),
+		COALESCE(model,''), COALESCE(prompt_version,'')
 		FROM eval_scores`
 	args := []any{}
 	if evaluator != "" {
 		q += " WHERE evaluator = ?"
 		args = append(args, evaluator)
 		if failedOnly {
-			q += " AND score < 0.7"
+			q += " AND score < COALESCE(NULLIF(threshold,0),0.7)"
 		}
 	} else if failedOnly {
-		q += " WHERE score < 0.7"
+		q += " WHERE score < COALESCE(NULLIF(threshold,0),0.7)"
 	}
 	q += " ORDER BY ts_ms DESC LIMIT ?"
 	args = append(args, limit)
@@ -379,7 +387,8 @@ func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, 
 	var out []store.EvalScore
 	for rows.Next() {
 		var s store.EvalScore
-		if err := rows.Scan(&s.RunID, &s.TraceID, &s.SpanID, &s.Evaluator, &s.Score, &s.Label, &s.Reasoning, &s.Source, &s.TsMs); err == nil {
+		if err := rows.Scan(&s.RunID, &s.TraceID, &s.SpanID, &s.Evaluator, &s.Score, &s.Label,
+			&s.Reasoning, &s.Source, &s.TsMs, &s.Threshold, &s.Service, &s.Agent, &s.Model, &s.PromptVersion); err == nil {
 			out = append(out, s)
 		}
 	}

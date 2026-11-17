@@ -257,3 +257,34 @@ fresh review（不信旧清单，逐文件对旧版）指出 9 缺 + 7 浅 + 2 �
 ### 仍存的一致性债（已知，未做）
 - 16 个页面各写一份时间窗数组（`W/WINDOWS`），`ui.tsx` 的 `RANGE_OPTS/TimePicker` 至今无人调用；统一会牵动所有页面，留作下一轮
 - `compare.tsx` 表头「请求」与行文案「链路数」仍是同物异名
+
+## K. 验收 loop（acc-r1 ~ acc-r3）
+
+### acc-r1（R1–R5 复核，reviewer）
+10 项里 5 真 5 半真，没有 P0；指出 ⑨ 个具体缺陷，全部修完：
+
+| 缺陷 | 修法 |
+|---|---|
+| 多告警分组重启后按 RuleID 归并 → 兄弟组被判恢复、重启后重发 | `hydrate` 改为按 `ruleID\|group` 归并，并把 ack/nodata 一并纳入 |
+| nodata 覆盖 ack；重启只捞 open 导致 ack 丢失 | UPSERT 增加 `nodata` 也保护 ack/closed；hydrate 捞 open+ack+nodata |
+| Color by=kind 时右栏图例仍是服务 | 图例维度跟随 colorBy（kind 用 KIND_COLOR / 占比） |
+| 聚焦只裁剪子树，不重标定时间轴 | t0/t1 用被聚焦 span 的起止（真重标定） |
+| 刷新后分面勾选点不掉 | toggle 以查询串（selFromQ）为准，不再看本地 active |
+| 同名保存视图会清掉默认星标 | upsert 保留 star |
+| 框选时段未传给 series/facets | 传 `to` 与等效窗口 |
+| CH 无请求时预算 100% | 与 sqlite 对齐：requests=0 → budget=0 |
+| 分组表 REQUESTS 是 span 口径易误读 | 加 `*` 与说明 |
+
+### acc-r2（R6–R10 复核，自查；reviewer 触发 provider 限额）
+12 项逐条验证，发现并修掉 2 个「看着像没做」的真 bug：
+- `RecentScores` / `EvalScores` 的 SELECT 漏了新列 → 评分记录页永远显示「—」（DB 里其实有值）
+- 阈值 0 的行被 `COALESCE(threshold,0.7)` 当成 0 → 显示「1.00 / 0.00」；改 `NULLIF(threshold,0)`
+- 遗留 `toFixed(4)` 只剩 `usd()` 实现本身；分面行已是原生 button + aria
+
+### acc-r3（端到端演示走查，22 条断言全过）
+概览 → 链路（分面/分组/保存视图）→ 链路详情（瀑布/Color by/聚焦/属性）→ 问题（列/根因/首个异常/时间线/异常展开）→ 告警（分组/无数据/评估预览）→ SLO（燃烧率）→ 看板（变量/值班）→ 质量（阈值/归因/Prompt）→ 地图（过滤/边 tooltip）→ Copilot（离线分析）。
+
+### 顺带完成的 P0/P1
+- **时间窗统一**：新增 `TimeRange`（15m/1h/6h/24h/7d，agent 页额外 30d），16 个页面的重复 `W/WINDOWS` 全部删掉；`winMs/normWin` 处理 168h 兼容
+- **数据规模护栏（临时）**：prune 到 6h + VACUUM（2.0M spans → 0.86M，库 549MB）；`/facets?query=` 从 25s 回到 **0.10s**
+- 看板自动刷新/停更提示、服务地图流量过滤（130→22 节点）

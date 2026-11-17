@@ -145,6 +145,12 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   await nav(p, '#/traces', 1600);
   await waitFor(p, `!!document.querySelector('.tbl tbody tr')`);
   const clickTh = (label) => p.ev(`(()=>{const th=[...document.querySelectorAll('.tbl thead th')].find(x=>x.textContent.includes(${JSON.stringify(label)}));if(!th)return 'none';th.click();return 'ok'})()`);
+  // 先归零：清查询 + 24h，保证有足够行可排序
+  await p.ev(`(()=>{const i=document.querySelector('.q-input input');if(!i)return 0;const st=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+    st.call(i,''); i.dispatchEvent(new Event('input',{bubbles:true}));
+    i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+    const w=[...document.querySelectorAll('.seg button')].find(x=>x.textContent.includes('24 小时'));w&&w.click();return 1})()`);
+  await waitFor(p, `document.querySelectorAll('.tbl tbody tr').length > 2`, 9000);
   await clickTh('耗时');
   await waitFor(p, `document.querySelectorAll('.tbl tbody tr').length > 2`, 6000);
   await sleep(400);

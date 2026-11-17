@@ -1,6 +1,8 @@
 # 已知问题
 
-## 数据规模硬上限（本轮踩到，务必遵守）
+## 数据规模硬上限（本轮踩到两次，务必遵守）
+- 第二次：2.0M spans 时 `/facets?query=` 又是 25s → 已 prune 到 6h（0.86M / 549MB），回到 0.10s。**说明护栏还没自动化，只是手工 prune**。
+- 待做：`obs prune --keep <dur>` 子命令 + 启动自检（spans/mtime 超阈值时告警或自动裁剪）。
 SQLite 版实测：**spans ≤ 70 万、库 ≤ 500MB** 时全部接口亚秒；到 1,600 万行时 `/facets`、`/problems/{id}`、`/rootcause` 全部 15s 超时（写锁 + 无索引扫描 + rollup 追不上）。
 处理：`scripts/rebuild.sh` 重启后跑 `python3 -c "…delete spans older than N"` 或配 retention；演示环境建议保留 4–6 小时数据、sim 速率 ≤1/s。
 另注意：磁盘曾被「已删除但仍被进程打开」的 15GB DB 占满 —— 停进程才会真正释放，`VACUUM` 之前先确认 `lsof | grep deleted`。
