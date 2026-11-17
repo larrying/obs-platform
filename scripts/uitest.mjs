@@ -431,6 +431,25 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   })()`);
   check('话题树支持按成本排序（首行为最大成本）', sortedByCost === true);
 
+  // 30b) 数据源：每个 tab 的“测试连接/看原始数据”必须真的出结果（不是 toast“示例”）
+  await nav(p, '#/datasources', 2200);
+  const dsTabs = await p.ev(`[...document.querySelectorAll('button.tab')].map(b=>b.textContent)`);
+  check('数据源按数据源分 tab', ['OpenTelemetry','Prometheus','SkyWalking','Doris','Elasticsearch'].every(n => dsTabs.includes(n)), JSON.stringify(dsTabs));
+  await clickTab(p, 'OpenTelemetry');
+  await p.ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='测试连接');b&&b.click();return 'ok'})()`);
+  const testOk = await waitFor(p, `document.body.innerText.includes('入库正常') || document.body.innerText.includes('没有 span 入库')`, 6000);
+  check('数据源 测试连接给出真实结论', testOk === true);
+  await p.ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='看原始数据');b&&b.click();return 'ok'})()`);
+  const rawRows = await waitFor(p, `document.querySelectorAll('.drawer .tbl tbody tr').length > 0`, 6000);
+  const rawNote = await p.ev(`document.querySelector('.drawer')?.innerText.includes('明细表，未聚合') || false`);
+  check('数据源 看原始数据打开真实样本', rawRows === true && rawNote === true, `rows=${rawRows} note=${rawNote}`);
+  await p.ev(`(()=>{const b=document.querySelector('.drawer-head button, .drawer button');b&&b.click();return 'ok'})()`);
+  await sleep(400);
+  await clickTab(p, 'Prometheus');
+  await p.ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='测试连接');b&&b.click();return 'ok'})()`);
+  const promHonest = await waitFor(p, `document.body.innerText.includes('未配置端点') || document.body.innerText.includes('可达') || document.body.innerText.includes('连接失败')`, 6000);
+  check('未配置的数据源如实说明（不假绿灯）', promHonest === true);
+
   // 31) 平台成本：趋势 + 四维 + 价目表；存储：校验聚合
   await nav(p, '#/platform', 1800);
   // 上一段可能把 tab 留在「存储」上：先显式切到成本，避免顺序依赖
@@ -447,8 +466,12 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   await nav(p, '#/alerts', 2200);
   const groupCol = await waitFor(p, `document.body.innerText.includes('分组')`, 4000);
   check('告警列表有「分组」列（multi-alert）', groupCol === true);
-  const nodataPill = await waitFor(p, `document.body.innerText.includes('无数据')`, 4000);
-  check('无数据告警显示「无数据」状态', nodataPill === true);
+  // 是否正好有一条 nodata 告警取决于当前数据（稳定有流量时不会有），
+  // 所以断言“页面具备无数据语义”（规则表里的无数据策略列），而不是碰运气。
+  await clickTab(p, '规则');
+  const nodataCol = await waitFor(p, `document.body.innerText.includes('无数据时') || document.body.innerText.includes('无数据并通知') || document.body.innerText.includes('显示无数据')`, 5000);
+  check('规则表有无数据策略（NO DATA 四态）', nodataCol === true);
+  await clickTab(p, '告警记录');
   await clickTab(p, '规则');
   await p.ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='编辑');b&&b.click();return 1})()`);
   const simBox = await waitFor(p, `!!document.querySelector('.sim-box')`, 4000);

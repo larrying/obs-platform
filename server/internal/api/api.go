@@ -50,6 +50,7 @@ type Server struct {
 	notifier        *alert.Notifier
 	eval            *eval.Worker
 	rcCache         sync.Map // key -> cachedRootCause
+	srcTests        sync.Map // data source id -> last test result
 	respCache       sync.Map // url -> cachedPayload (dashboard aggregates)
 	ai              *ai.Client
 	aiDeep          *ai.Client
@@ -459,6 +460,11 @@ func (s *Server) routes() {
 
 	// query
 	s.mux.HandleFunc("GET /api/v1/meta", s.handleMeta)
+	// Data sources: the page must be able to prove a source is reachable and
+	// show what its raw data looks like, not just render a green badge.
+	s.mux.HandleFunc("GET /api/v1/datasources", s.handleDataSources)
+	s.mux.HandleFunc("POST /api/v1/datasources/{id}/test", s.handleDataSourceTest)
+	s.mux.HandleFunc("GET /api/v1/datasources/{id}/raw", s.handleDataSourceRaw)
 	s.mux.HandleFunc("GET /api/v1/overview", s.handleOverview)
 	s.mux.HandleFunc("GET /api/v1/traces", s.handleTraces)
 	s.mux.HandleFunc("GET /api/v1/traces/{id}", s.handleTraceDetail)

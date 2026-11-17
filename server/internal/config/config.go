@@ -32,6 +32,17 @@ type Config struct {
 	Sampling  SamplingConfig  `yaml:"sampling"`
 	Eval      EvalConfig      `yaml:"eval"`
 	AI        AIConfig        `yaml:"ai"`
+	Sources   SourcesConfig   `yaml:"sources"`
+}
+
+// SourcesConfig lists the external systems the platform reads from. Empty
+// means "not configured": the data source page reports it honestly instead of
+// pretending the integration is live.
+type SourcesConfig struct {
+	PrometheusURL    string `yaml:"prometheus_url"`
+	SkyWalkingURL    string `yaml:"skywalking_url"`
+	DorisAddr        string `yaml:"doris_addr"`
+	ElasticsearchURL string `yaml:"elasticsearch_url"`
 }
 
 // AIConfig configures the LLM assistant (explain / investigate / copilot).
@@ -348,6 +359,18 @@ func (c *Config) applyEnv() {
 		if n, err := strconv.Atoi(v); err == nil {
 			c.Retention.ContentDays = n
 		}
+	}
+	if v := os.Getenv("OBS_PROM_URL"); v != "" {
+		c.Sources.PrometheusURL = v
+	}
+	if v := os.Getenv("OBS_SKYWALKING_URL"); v != "" {
+		c.Sources.SkyWalkingURL = v
+	}
+	if v := os.Getenv("OBS_DORIS_ADDR"); v != "" {
+		c.Sources.DorisAddr = v
+	}
+	if v := os.Getenv("OBS_ES_URL"); v != "" {
+		c.Sources.ElasticsearchURL = v
 	}
 	if v := os.Getenv("OBS_AI_ENABLED"); v != "" {
 		c.AI.Enabled = v == "1" || v == "true"

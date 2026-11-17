@@ -1,96 +1,184 @@
-// 数据源：内部系统只对接 5 类（指标 Prometheus / 链路 SkyWalking+OTel / 日志 Doris+ES），
-// 与 Datadog 的“上百种集成”故意不同 —— 这里的每个卡片都对应真实会接的东西。
-import { useState } from 'react';
-import { Card, Kpi, PageWrap, Pill, Table, TitleRow, nf, toast } from '../ui';
+// 数据源：内部系统只对接 5 类（指标 Prometheus / 链路 OTel+SkyWalking / 日志 Doris+ES）。
+// 每个数据源一个 tab，tab 里的两个动作都是真的：
+// · 测试连接 = 后端真发一次请求（未配置就直说“未配置”，不给假绿灯）
+// · 看原始数据 = 后端真读一次明细（未接入就说明没有数据，而不是弹个“示例”）
+import { useCallback, useEffect, useState } from 'react';
+import { agentApi, type ADataSource, type ASourceRawRow, type ASourceTest } from '../data/agentApi';
+import { Card, Drawer, Empty, ErrorState, Kpi, PageWrap, Pill, SkeletonRows, Table, TabRow, TitleRow, ts } from '../ui';
+import { errText } from '../hooks';
 
-interface Source {
-  kind: '指标' | '链路' | '日志';
-  name: string;
-  proto: string;
-  endpoint: string;
-  status: 'connected' | 'planned' | 'error';
-  signals: string[];
-  lastSync: string;
-  coverage: number;
-  note: string;
+/** 状态只有四档，且都由事实推出：有数据 > 测通了 > 配了没测 > 没配。 */
+function stateOf(s: ADataSource): { label: string; state: 'ok' | 'warn' | 'bad' | 'plain' } {
+  if (s.coverage > 0) return { label: '已接入', state: 'ok' };
+  if (s.last_test?.ok) return { label: '可达未取数', state: 'warn' };
+  if (s.last_test && !s.last_test.ok) return { label: '不可达', state: 'bad' };
+  if (s.configured || s.builtin) return { label: '待验证', state: 'warn' };
+  return { label: '未配置', state: 'plain' };
 }
 
-const SOURCES: Source[] = [
-  { kind: '指标', name: 'Prometheus', proto: 'HTTP / PromQL', endpoint: 'http://prometheus.monitoring:9090', status: 'planned', signals: ['node_*', 'process_*', 'http_*'], lastSync: '—', coverage: 0, note: '中间件/数据库/主机三页的指标来源（M1 接入）' },
-  { kind: '链路', name: 'OpenTelemetry', proto: 'OTLP/HTTP :14320 · OTLP/gRPC :14321', endpoint: '/v1/traces', status: 'connected', signals: ['spans', 'span events', 'resource attrs'], lastSync: '实时', coverage: 100, note: 'LLM 链路的主通道（gen_ai.* 语义约定）' },
-  { kind: '链路', name: 'SkyWalking', proto: 'OAP GraphQL / OTLP 兼容', endpoint: 'http://skywalking-oap:12800', status: 'planned', signals: ['traces', 'service map'], lastSync: '—', coverage: 0, note: '存量 Java 服务走 SkyWalking，接入后合并进服务地图' },
-  { kind: '日志', name: 'Doris', proto: 'MySQL 协议', endpoint: 'doris-fe:9030 / logs.*', status: 'planned', signals: ['app logs', 'access logs'], lastSync: '—', coverage: 0, note: '高吞吐日志主库，按天分区' },
-  { kind: '日志', name: 'Elasticsearch', proto: 'HTTP / _search', endpoint: 'http://es:9200/logs-*', status: 'planned', signals: ['app logs'], lastSync: '—', coverage: 0, note: '存量索引，只读查询' },
-];
-
-const STATUS: Record<Source['status'], { label: string; state: 'ok' | 'warn' | 'plain' }> = {
-  connected: { label: '已接入', state: 'ok' },
-  planned: { label: '待接入', state: 'plain' },
-  error: { label: '异常', state: 'warn' },
+const TAB_LABEL: Record<string, string> = {
+  overview: '总览', otel: 'OpenTelemetry', prometheus: 'Prometheus',
+  skywalking: 'SkyWalking', doris: 'Doris', elasticsearch: 'Elasticsearch',
 };
 
 export default function DataSources() {
-  const [kind, setKind] = useState<'全部' | Source['kind']>('全部');
-  const rows = kind === '全部' ? SOURCES : SOURCES.filter(s => s.kind === kind);
+  const [tab, setTab] = useState('overview');
+  const [srcs, setSrcs] = useState<ADataSource[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState<string | null>(null);
+  const [tests, setTests] = useState<Record<string, ASourceTest | 'pending'>>({});
+  const [raw, setRaw] = useState<{ id: string; rows: ASourceRawRow[]; note: string; total?: number } | null>(null);
+  const [rawLoading, setRawLoading] = useState(false);
+
+  const load = useCallback(() => {
+    setLoading(true); setErr(null);
+    agentApi.dataSources()
+      .then(r => setSrcs(r.sources ?? []))
+      .catch(e => setErr(errText(e)))
+      .finally(() => setLoading(false));
+  }, []);
+  useEffect(load, [load]);
+
+  const test = async (id: string) => {
+    setTests(t => ({ ...t, [id]: 'pending' }));
+    try {
+      const r = await agentApi.testDataSource(id);
+      setTests(t => ({ ...t, [id]: r }));
+      // 测试结果可能改变“最近同步”，顺手刷新一次列表
+      load();
+    } catch (e) {
+      setTests(t => ({ ...t, [id]: { id, ok: false, latency_ms: 0, checked_at: Date.now(), detail: errText(e) } }));
+    }
+  };
+
+  const openRaw = async (id: string) => {
+    setRaw({ id, rows: [], note: '' });
+    setRawLoading(true);
+    try {
+      const r = await agentApi.dataSourceRaw(id, 20);
+      setRaw({ id, rows: r.rows ?? [], note: r.note, total: r.total });
+    } catch (e) {
+      setRaw({ id, rows: [], note: '读取失败：' + errText(e) });
+    } finally {
+      setRawLoading(false);
+    }
+  };
+
+  const connected = srcs.filter(s => s.coverage > 0).length;
+  const reachable = srcs.filter(s => s.last_test?.ok).length;
+  const current = srcs.find(s => s.id === tab);
 
   return (
     <PageWrap>
-      <TitleRow title="数据源" actions={<>
-        <button className="btn" onClick={() => toast('示例：新增数据源表单')}>+ 添加数据源</button>
+      <TitleRow title="数据源" actions={
         <span className="dim" style={{ fontSize: 12 }}>内部系统只用 5 类，不追求 Datadog 的集成数量</span>
-      </>} />
-      <div className="queryrow">
-        <div className="seg">
-          {(['全部', '指标', '链路', '日志'] as const).map(k => (
-            <button key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>{k}</button>
-          ))}
-        </div>
-        <span className="spacer" />
-        <span className="dim" style={{ fontSize: 11.5 }}>健康检查每 30s 一次</span>
-      </div>
-      <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
-        <div className="kpis" style={{ marginBottom: 10 }}>
-          <Kpi label="已接入" value={String(SOURCES.filter(s => s.status === 'connected').length)} foot={`共 ${SOURCES.length} 个`} actions={false} />
-          <Kpi label="信号覆盖" value="1 / 3" foot="链路已通，指标与日志待接" actions={false} />
-          <Kpi label="最近同步" value="实时" foot="OTLP 推送" actions={false} />
-          <Kpi label="采集延迟" value="< 1s" foot="p95 入库延迟" actions={false} />
-        </div>
+      } />
+      <TabRow
+        tabs={[['overview', TAB_LABEL.overview], ...srcs.map(s => [s.id, s.name] as [string, string])]}
+        value={tab} onChange={setTab} />
 
-        <Card title="接入清单">
-          <Table<Source> dense
-            rowTone={r => (r.status === 'connected' ? 'ok' : r.status === 'error' ? 'warn' : undefined)}
-            cols={[
-              { key: 'kind', label: '类型', render: r => <Pill state="plain">{r.kind}</Pill> },
-              { key: 'name', label: '数据源', render: r => <b>{r.name}</b> },
-              { key: 'proto', label: '协议', render: r => <span className="mono dim">{r.proto}</span> },
-              { key: 'endpoint', label: '端点', render: r => <span className="mono">{r.endpoint}</span> },
-              { key: 'signals', label: '采集信号', render: r => <span className="dim">{r.signals.join(' · ')}</span> },
-              { key: 'coverage', label: '覆盖率', right: true, render: r => `${r.coverage}%` },
-              { key: 'lastSync', label: '最近同步', right: true },
-              { key: 'status', label: '状态', render: r => <Pill state={STATUS[r.status].state}>{STATUS[r.status].label}</Pill> },
-            ]}
-            rows={rows} />
-        </Card>
+      {err && <div className="pad"><ErrorState msg={err} onRetry={load} /></div>}
+      {loading && !srcs.length && <div className="pad"><SkeletonRows n={5} /></div>}
 
-        <div style={{ height: 10 }} />
-        <div className="grid2">
-          {rows.map(s => (
-            <Card key={s.name} title={s.name} sub={s.note}
-              right={<Pill state={STATUS[s.status].state}>{STATUS[s.status].label}</Pill>}>
-              <dl className="kv" style={{ padding: 0 }}>
-                <div style={{ display: 'contents' }}><dt>协议</dt><dd className="mono">{s.proto}</dd></div>
-                <div style={{ display: 'contents' }}><dt>端点</dt><dd className="mono">{s.endpoint}</dd></div>
-                <div style={{ display: 'contents' }}><dt>信号</dt><dd>{s.signals.join('、')}</dd></div>
-                <div style={{ display: 'contents' }}><dt>覆盖率</dt><dd>{nf(s.coverage)}%</dd></div>
-              </dl>
-              <div className="row" style={{ gap: 8, marginTop: 8 }}>
-                <button className="btn btn-ghost" style={{ height: 24, fontSize: 11.5 }} onClick={() => toast('示例：测试连接')}>测试连接</button>
-                <button className="btn btn-ghost" style={{ height: 24, fontSize: 11.5 }} onClick={() => toast('示例：查看最近 100 条原始数据')}>看原始数据</button>
+      {tab === 'overview' && !!srcs.length && (
+        <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
+          <div className="kpis" style={{ marginBottom: 10 }}>
+            <Kpi label="已接入" value={`${connected} / ${srcs.length}`} foot={reachable ? `另有 ${reachable} 个测通但无数据` : '覆盖率 > 0 才算接入'} actions={false} />
+            <Kpi label="信号覆盖" value={`${srcs.filter(s => s.coverage > 0).length} 类`} foot="链路 / 指标 / 日志" actions={false} />
+            <Kpi label="最近同步" value={srcs.some(s => s.last_sync_ms) ? ts(Math.max(...srcs.map(s => s.last_sync_ms))) : '—'} foot="来自真实入库水位" actions={false} />
+            <Kpi label="未配置" value={String(srcs.filter(s => !s.configured).length)} foot="填环境变量后可用" tone={srcs.some(s => !s.configured) ? 'warn' : 'neutral'} actions={false} />
+          </div>
+          <Card title="接入清单" sub="点数据源名进入对应 tab，可单独测试连接、看原始数据">
+            <Table<ADataSource> dense
+              onRow={r => setTab(r.id)}
+              cols={[
+                { key: 'kind', label: '类型', render: r => <Pill state="plain">{r.kind}</Pill> },
+                { key: 'name', label: '数据源', render: r => <b>{r.name}</b> },
+                { key: 'proto', label: '协议', render: r => <span className="mono dim">{r.proto}</span> },
+                { key: 'endpoint', label: '端点', render: r => <span className="mono">{r.endpoint || <span className="dim">未配置</span>}</span> },
+                { key: 'coverage', label: '覆盖率', right: true, render: r => `${r.coverage}%` },
+                { key: 'last_sync_ms', label: '最近同步', right: true, render: r => (r.last_sync_ms ? ts(r.last_sync_ms) : '—') },
+                { key: 'id', label: '状态', render: r => { const st = stateOf(r); return <Pill state={st.state}>{st.label}</Pill>; } },
+              ]}
+              rows={srcs} />
+          </Card>
+        </div>
+      )}
+
+      {tab !== 'overview' && current && (
+        <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
+          <Card
+            title={current.name}
+            sub={current.note}
+            right={<Pill state={stateOf(current).state}>{stateOf(current).label}</Pill>}
+          >
+            <dl className="kv" style={{ padding: 0 }}>
+              <div style={{ display: 'contents' }}><dt>协议</dt><dd className="mono">{current.proto}</dd></div>
+              <div style={{ display: 'contents' }}><dt>端点</dt><dd className="mono">{current.endpoint || <span className="dim">未配置</span>}</dd></div>
+              <div style={{ display: 'contents' }}><dt>采集信号</dt><dd>{current.signals.join('、')}</dd></div>
+              <div style={{ display: 'contents' }}><dt>覆盖率</dt><dd>{current.coverage}%</dd></div>
+              <div style={{ display: 'contents' }}><dt>最近同步</dt><dd>{current.last_sync_ms ? ts(current.last_sync_ms) : '—'}</dd></div>
+              {!current.configured && current.env_hint && (
+                <div style={{ display: 'contents' }}><dt>如何接入</dt><dd className="mono dim">设置 {current.env_hint} 后重启</dd></div>
+              )}
+            </dl>
+            <div className="row" style={{ gap: 8, marginTop: 10 }}>
+              <button className="btn" onClick={() => test(current.id)} disabled={tests[current.id] === 'pending'}>
+                {tests[current.id] === 'pending' ? '测试中…' : '测试连接'}
+              </button>
+              <button className="btn btn-ghost" onClick={() => openRaw(current.id)}>看原始数据</button>
+            </div>
+            <TestResult r={tests[current.id] ?? current.last_test} />
+          </Card>
+        </div>
+      )}
+
+      {raw && (
+        <Drawer title={`${TAB_LABEL[raw.id] ?? raw.id} · 原始数据`} onClose={() => setRaw(null)} width={980}>
+          {rawLoading ? <SkeletonRows n={6} /> : raw.rows.length === 0 ? (
+            <Empty main="没有原始数据" why={raw.note || '该数据源尚未接入'} />
+          ) : (
+            <>
+              <div className="dim" style={{ fontSize: 12, marginBottom: 8 }}>
+                {raw.note}{typeof raw.total === 'number' ? ` · 窗口内共 ${raw.total} 条，显示前 ${raw.rows.length} 条` : ''}
               </div>
-            </Card>
-          ))}
-        </div>
-      </div>
+              <Table<ASourceRawRow> dense
+                cols={[
+                  { key: 'time_ms', label: '时间', render: r => <span className="mono dim">{ts(r.time_ms)}</span> },
+                  { key: 'service', label: '服务', render: r => <b>{r.service}</b> },
+                  { key: 'name', label: '名称', render: r => <span className="mono">{r.name}</span> },
+                  { key: 'kind', label: '类型', render: r => <Pill state="plain">{r.kind}</Pill> },
+                  { key: 'model', label: '模型', render: r => r.model || <span className="dim">—</span> },
+                  { key: 'duration_ms', label: '耗时', right: true, render: r => `${r.duration_ms}ms` },
+                  { key: 'status', label: '状态', render: r => <Pill state={r.status === 'error' ? 'warn' : 'ok'}>{r.status}</Pill> },
+                  { key: 'attributes', label: '属性', render: r => (
+                    <span className="mono dim ellipsis" style={{ fontSize: 11, display: 'block', maxWidth: 300 }}>
+                      {Object.entries(r.attributes || {}).slice(0, 2).map(([k, v]) => `${k}=${String(v).slice(0, 28)}`).join('  ') || '—'}
+                    </span>
+                  ) },
+                ]}
+                rows={raw.rows} />
+            </>
+          )}
+        </Drawer>
+      )}
     </PageWrap>
+  );
+}
+
+function TestResult({ r }: { r?: ASourceTest | 'pending' }) {
+  if (!r) return null;
+  if (r === 'pending') return <div className="dim" style={{ marginTop: 10, fontSize: 12 }}>正在连接…</div>;
+  return (
+    <div className="banner" style={{ marginTop: 10, display: 'flex', gap: 8, alignItems: 'flex-start', borderColor: r.ok ? 'var(--ok)' : 'var(--warn)' }}>
+      <span style={{ color: r.ok ? 'var(--ok)' : 'var(--warn)', fontWeight: 700 }}>{r.ok ? '✓' : '✗'}</span>
+      <div style={{ minWidth: 0 }}>
+        <div style={{ fontSize: 12.5 }}>{r.detail}</div>
+        <div className="dim" style={{ fontSize: 11.5, marginTop: 2 }}>
+          {ts(r.checked_at)}{r.latency_ms ? ` · 耗时 ${r.latency_ms}ms` : ''}
+        </div>
+        {r.hint && <div className="mono dim" style={{ fontSize: 11.5, marginTop: 4 }}>{r.hint}</div>}
+      </div>
+    </div>
   );
 }
