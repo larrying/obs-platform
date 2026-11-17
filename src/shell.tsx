@@ -7,6 +7,10 @@ import { IcCommand, IcChevron, IcGrid, IcLayers, IcSearch, IcGear } from './icon
 
 // 左栏两级：L1 = 可折叠分组（带图标与计数），L2 = 分组内的页面。
 // 只有当前路由所在组默认展开，其余收起 —— 30 项全平铺时看不出层级。
+// hash 路由下查询串在 location.hash 里；用 location.search 会永远拿到空串，
+// 结果就是“点了 LLM 应用，展开的却是 APM”。
+const hashQuery = () => new URLSearchParams(location.hash.split('?')[1] ?? '');
+
 const GROUPS: { title: string; icon: 'grid' | 'layers' | 'search' | 'gear'; items: [string, string, string?][] }[] = [
   { title: '概览', icon: 'grid', items: [['/', '概览']] },
   { title: 'AI 可观测', icon: 'layers', items: [
@@ -77,7 +81,7 @@ export default function Shell() {
   useEffect(() => {
     const path = loc.pathname || '/';
     const detail = DETAIL_GROUP.find(([re]) => re.test(path))?.[1];
-    const query = new URLSearchParams(loc.search || '');
+    const query = hashQuery();
     const hit = GROUPS.find(g => (detail ? g.title === detail : g.items.some(([to]) => {
       const [p, qs] = to.split('?');
       const path0 = p || '/';
@@ -89,7 +93,7 @@ export default function Shell() {
     })));
     // 只展开当前组：多项同时展开会把左栏顶出可视区（Datadog 也是这个行为）
     if (hit && hit.items.length > 1) setOpenGroups({ [hit.title]: true });
-  }, [loc.pathname]);
+  }, [loc.pathname, loc.search]);
   // 角标：每 30s 拉一次“未恢复的问题 / 活跃告警”，让人不用挨页点也知道有事。
   const [badge, setBadge] = useState<{ problems: number; alerts: number }>({ problems: 0, alerts: 0 });
   useEffect(() => {
@@ -161,10 +165,11 @@ export default function Shell() {
         <aside className="rail">
           {GROUPS.map(g => {
             const single = g.items.length === 1;
-            const routePath = location.pathname || '/';
+            // 必须用 react-router 的 location（hash 路由下 window.location.pathname 恒为 '/'）
+            const routePath = loc.pathname || '/';
             const detailGroup = DETAIL_GROUP.find(([re]) => re.test(routePath))?.[1];
             // 最长前缀匹配：/apps/cs-agent 属于 APM，/sessions/x 属于 AI 可观测
-            const query = new URLSearchParams(location.search || '');
+            const query = hashQuery();
             const activeGroup = detailGroup
               ? detailGroup === g.title
               : g.items.some(([to]) => {
