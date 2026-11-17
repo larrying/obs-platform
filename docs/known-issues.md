@@ -36,3 +36,18 @@ SQLite 版实测：**spans ≤ 70 万、库 ≤ 500MB** 时全部接口亚秒；
   SQLite 读连接数有限 → 串行化，总计 14–20s。要闭环 A18，需要把 7 维合并成一次扫描（或按维度预聚合到 rollup 并对齐表达式）。
 - 已做的改善：无查询时 /facets 走 rollup（6h：0.19s）；`Expr` 可翻译到 rollup 维度的查询（等值/IN/同字段 OR + AND）
   已支持走 rollup（`rollupExprCond`/`rollupWhereFor`），但目前前端未传 query，所以收益尚未体现。
+
+## 2026-11-17 · LLM 开箱即用（review 3 后）
+
+| 项 | 状态 | 说明 |
+|---|---|---|
+| 首页概览不刷新 | 已修 | 加 10s 轮询；`agentApi` 全部 `cache:'no-store'`（此前 GET 命中浏览器缓存，轮询打的是假请求） |
+| rollup 覆盖后 KPI 少一条 | 已修 | `appendRollupTail`：用 `max(trace_1m.bucket)+60s` 之后的部分走明细补，避免与刚写入的桶重叠重复计数 |
+| 分组视图一分钟后 400 | 已修 | `analytics` 表达式翻译不到 rollup 时回退明细，不再报「不支持当前过滤条件」 |
+| 新建 SLO 显示无数据 | 已修 | rollup 覆盖但 `trace_1m` 该分钟为空时，再数一次 `traces` 明细 |
+| 链路详情评估 500 | 已修 | `ScoresForTrace` 的 SELECT 漏了 5 个归因列（Scan 15 列只选了 10 列）→ `expected 10 destination arguments` |
+| 打字丢字 / facet 合并丢条件 | 已修 | `useUrlState` 以 `JSON.stringify(defaults)` 做依赖（行内字面量导致 state 每次换身份）；traces 页对「自己写进 URL 的参数」做回声抑制 |
+| 属性过滤查询慢 | 缓解 | 简单键先用 `instr(attrs,'"key"')` 挡行再 `json_extract`（6h/500k span：4.2s → 2.5s） |
+| 评分记录页慢 | 已修 | `eval_scores` 补 `(ts_ms)`、`(evaluator, ts_ms)` 索引（14.7 万行：0.77s → 0.22s） |
+| 超宽查询 500 | 已修 | `/traces` 命中 25s 超时时返回 503 + 可照做的提示，而不是 Internal Server Error |
+| `uitest` 偶发失败 | 已知 | 跑在持续写入的演示实例上，重查询断言有 4–6s 上限：3 次连跑 94/94、93/94、91/94、94/94；`e2e-llm` 43/43 稳定 |

@@ -223,6 +223,9 @@ CREATE TABLE IF NOT EXISTS eval_scores (
   ts_ms      INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_scores_trace ON eval_scores(trace_id);
+-- 评分记录页按时间倒序翻页：没有这个索引时 14 万行要做全表排序。
+CREATE INDEX IF NOT EXISTS ix_scores_ts ON eval_scores(ts_ms);
+CREATE INDEX IF NOT EXISTS ix_scores_evaluator ON eval_scores(evaluator, ts_ms);
 CREATE INDEX IF NOT EXISTS ix_scores_run   ON eval_scores(run_id);
 
 CREATE TABLE IF NOT EXISTS prompts (

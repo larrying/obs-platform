@@ -5,6 +5,10 @@ import { useSearchParams } from 'react-router-dom';
 
 export function useUrlState<T extends Record<string, string>>(defaults: T) {
   const [sp, setSp] = useSearchParams();
+  // defaults 通常是行内字面量（每次渲染都是新对象）。若把它当依赖，state 每次渲染
+  // 都会换身份，页面里依赖 state 的「URL → 表单」effect 就会在 URL 尚未写回时
+  // 用旧值覆盖用户刚输入的内容（打字丢字）。
+  const dkey = JSON.stringify(defaults);
   const state = useMemo(() => {
     const out = { ...defaults } as T;
     for (const k of Object.keys(defaults)) {
@@ -12,7 +16,8 @@ export function useUrlState<T extends Record<string, string>>(defaults: T) {
       if (v != null && v !== '') out[k as keyof T] = v as T[keyof T];
     }
     return out;
-  }, [sp, defaults]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sp, dkey]);
 
   const set = useCallback((patch: Partial<T>) => {
     setSp(prev => {

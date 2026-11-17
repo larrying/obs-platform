@@ -39,9 +39,9 @@ func (d *DB) Analytics(ctx context.Context, f store.Filter, dims []string, metri
 	}
 	w, args, ok := rollupWhereFull(f, rollupColumns)
 	if !ok {
-		// 表达式无法翻译成 rollup 维度（例如按 duration 过滤）：退化成基础维度过滤，
-		// 并在结果里让上层知道口径不完整，而不是悄悄算错。
-		return nil, fmt.Errorf("group_by 不支持该过滤条件（属性/范围条件），请改用维度过滤")
+		// 表达式翻译不到 rollup（属性/范围条件）→ 走明细，而不是报 400。
+		// 之前会在 rollup 追上来的那一刻把「本来能用的分组视图」变成错误。
+		return d.analyticsRaw(ctx, clampRaw(f, 6*3600_000), dims, metric)
 	}
 	sel := make([]string, len(cols))
 	for i, c := range cols {
@@ -152,12 +152,28 @@ func (d *DB) SLO(ctx context.Context, f store.Filter, target float64) (*model.SL
 	if target <= 0 || target >= 100 {
 		target = 99
 	}
-	w, args := traceRollupWhere(f)
-	row := d.r.QueryRowContext(ctx,
-		"SELECT COALESCE(SUM(cnt),0), COALESCE(SUM(errors),0) FROM trace_1m WHERE "+w, args...)
 	st := &model.SLOStatus{Target: target, WindowMs: f.ToMs - f.FromMs}
-	if err := row.Scan(&st.Requests, &st.Errors); err != nil {
-		return nil, err
+	useRaw := !d.hasRollup(ctx, f.FromMs, f.ToMs)
+	if !useRaw {
+		w, args := traceRollupWhere(f)
+		if err := d.r.QueryRowContext(ctx,
+			"SELECT COALESCE(SUM(cnt),0), COALESCE(SUM(errors),0) FROM trace_1m WHERE "+w, args...).
+			Scan(&st.Requests, &st.Errors); err != nil {
+			return nil, err
+		}
+		// rollup 是分钟粒度：刚接入的 SLO 可能这一分钟还没进 trace_1m。
+		// 数到 0 时再用明细兜一次，避免“新建 SLO 立刻显示无数据”。
+		useRaw = st.Requests == 0
+	}
+	if useRaw {
+		// rollup 还没覆盖这个窗口（刚接入/刚重启）→ 直接数明细，
+		// 否则新建的 SLO 会是 0 请求，看起来像“没接上”。
+		w, args := whereTraces(f)
+		if err := d.r.QueryRowContext(ctx,
+			"SELECT COUNT(*), COALESCE(SUM(CASE WHEN error_count>0 THEN 1 ELSE 0 END),0) FROM traces WHERE "+w, args...).
+			Scan(&st.Requests, &st.Errors); err != nil {
+			return nil, err
+		}
 	}
 	if st.Requests > 0 {
 		st.Availability = float64(st.Requests-st.Errors) / float64(st.Requests) * 100

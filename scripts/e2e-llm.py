@@ -97,17 +97,17 @@ spans_t2 = [
     }),
 ]
 
+t_post = time.time()
 print("① 发送 OTLP/JSON：2 条链路（同一会话，第 2 条含超时+工具失败）")
 for blk in (trace_block(T1, spans_t1), trace_block(T2, spans_t2)):
     st, body = post(OTLP + "/v1/traces", blk)
     print("   ingest", st, body[:80])
-# TTV 分两段量：① 数据可见（写路径）② 概览/曲线可读（读路径，可能触发一次 rollup）
-t0 = time.time()
-while time.time() - t0 < 10:
+# TTV 分两段量：① 数据可见（从 POST 发起算）② 概览/曲线可读
+while time.time() - t_post < 10:
     if (get("/traces?from=1h&limit=1").get("total") or 0) >= 2:
         break
     time.sleep(0.15)
-ttv_write = round(time.time() - t0, 2)
+ttv_write = round(time.time() - t_post, 2)
 t1 = time.time()
 ttv = {}
 while time.time() - t1 < 15:
@@ -171,9 +171,10 @@ print("   ingest(messages)", st)
 time.sleep(1.5)
 
 print("② 链路")
-t = get("/traces?from=1h&limit=10")
+t = get("/traces?from=1h&limit=50")
 tr = t.get("traces") or []
-chk("链路已入库", t.get("total", 0) >= 2, f"total={t.get('total')}")
+ids = {x["trace_id"] for x in tr}
+chk("链路已入库（逐条核对）", all(x in ids for x in (T1, T2)), f"total={t.get('total')} ids={sorted(ids)[:3]}")
 svc = {x["service"] for x in tr}
 chk("服务名来自 resource", "shop-agent" in svc, str(svc))
 llm = [x for x in tr if x.get("models")]
@@ -210,7 +211,9 @@ chk("agent 从 span 属性取到", any(x.get("agent") == "SupportAgent" for x in
 d5 = get("/traces/" + T5)
 sp5 = (d5.get("spans") or [{}])[0]
 chk("结构化 messages → 输入预览", "退货" in (sp5.get("input_preview") or ""), str(sp5.get("input_preview"))[:60])
-chk("结构化 messages → 输出预览", "退货" in (sp5.get("output_preview") or ""), str(sp5.get("output_preview"))[:60])
+chk("结构化 messages → 输出预览（不串台）",
+    "已为您发起退货" in (sp5.get("output_preview") or "") and "订单 123" not in (sp5.get("output_preview") or ""),
+    str(sp5.get("output_preview"))[:60])
 
 T6 = "66666666666666666666666666666666"
 vercel = trace_block(T6, [
@@ -282,7 +285,9 @@ print("⑨ SLO / 看板 / 存储")
 st, body = post(BASE + "/api/v1/slos", {"name": "shop-agent 可用性", "service": "shop-agent", "target": 99.9, "window_days": 7})
 chk("SLO 可创建", st in (200, 201), str(body)[:120])
 sl = get("/slos")
-chk("SLO 带状态", bool(sl.get("slos")) and "status" in (sl["slos"][0] if sl.get("slos") else {}), str(sl)[:120])
+first = (sl.get("slos") or [{}])[0]
+chk("SLO 真吃到请求且有状态", (first.get("requests") or 0) > 0 and bool(first.get("status")),
+    f"requests={first.get('requests')} status={first.get('status')}")
 db = get("/dashboards")
 dbl = db.get("dashboards") or []
 chk("首启种子看板存在且有小部件", bool(dbl) and len((dbl[0] or {}).get("widgets") or []) >= 3,

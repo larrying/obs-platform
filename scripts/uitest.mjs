@@ -1,7 +1,10 @@
 // 交互验收：CDP 真点页面，断言 DOM 变化。node scripts/uitest.mjs [base] [cdp]
 const BASE = process.argv[2] || 'http://127.0.0.1:18700';
 const CDP = process.argv[3] || 'http://127.0.0.1:9333';
-const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+// 页面在测试期间仍会刷新（自动轮询/新数据），操作后留一点静默期，
+// 否则断言会打在重渲染的中间状态上。SLOW=1.5 可整体放慢。
+const SLOW = Number(process.env.SLOW || 1.35);
+const sleep = (ms) => new Promise(r => setTimeout(r, Math.round(ms * SLOW)));
 const results = [];
 const check = (name, ok, detail = '') => { results.push({ name, ok }); console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  · ' + detail : ''}`); };
 
@@ -209,8 +212,11 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
     const w=[...document.querySelectorAll('.seg button')].find(x=>x.textContent.includes('24 小时'));w&&w.click();return 'ok'})()`);
   await waitFor(p, `!!document.querySelector('.qbox input') && document.querySelector('.qbox input').value === ''`, 5000);
   await waitFor(p, `/第 1 \/ [2-9]/.test(document.body.innerText)`, 9000);
-  await p.ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('下一页'));b&&b.click();return 'ok'})()`);
-  const page2 = await waitFor(p, `document.body.innerText.includes('第 2 /')`, 4000);
+  // 等表格落定再翻页：加载中点击会被按钮的 disabled 吃掉
+  await waitFor(p, `!document.querySelector('.skel')`, 8000);
+  const nextRes = await p.ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('下一页'));if(!b)return 'no';if(b.disabled)return 'disabled';b.click();return 'ok'})()`);
+  const page2 = await waitFor(p, `document.body.innerText.includes('第 2 /')`, 8000);
+  if (!page2) console.log('      · 下一页点击结果:', nextRes);
   await p.ev(`(()=>{const i=document.querySelector('.qbox input');const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
     set.call(i,'status:error'); i.dispatchEvent(new Event('input',{bubbles:true}));
     i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})); return 'ok'})()`);
@@ -426,7 +432,9 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   check('话题树支持按成本排序（首行为最大成本）', sortedByCost === true);
 
   // 31) 平台成本：趋势 + 四维 + 价目表；存储：校验聚合
-  await nav(p, '#/platform', 2500);
+  await nav(p, '#/platform', 1800);
+  // 上一段可能把 tab 留在「存储」上：先显式切到成本，避免顺序依赖
+  await clickTab(p, '成本');
   const costKpi = await waitFor(p, `document.body.innerText.includes('价目条目') && document.querySelectorAll('canvas').length > 0`, 6000);
   check('成本页有 KPI + 趋势图', costKpi === true);
   const priceRows = await waitFor(p, `document.body.innerText.includes('输入 $/1M')`, 3000);

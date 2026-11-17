@@ -11,6 +11,9 @@ DIR=${DIR:-/tmp/obs-e2e}
 KEEP=${KEEP:-0}
 
 go build -o bin/obs ./server/cmd/obs
+# 端口上有上一个实例就清掉，否则自检会打到旧进程上（旧库/旧 UI 会给出假绿/假红）
+fuser -k "$HTTP_PORT/tcp" "$OTLP_PORT/tcp" "$GRPC_PORT/tcp" >/dev/null 2>&1 || true
+sleep 0.5
 [ "$KEEP" = "1" ] || rm -rf "$DIR"
 mkdir -p "$DIR"
 OBS_SQLITE_PATH="$DIR/obs.db" setsid nohup ./bin/obs \
@@ -20,8 +23,8 @@ PID=$!
 trap '[ "$KEEP" = "1" ] || kill $PID 2>/dev/null || true' EXIT
 
 for _ in $(seq 1 40); do
-  curl -sf -o /dev/null "http://127.0.0.1:$HTTP_PORT/healthz" && break
+  curl -sf --noproxy "*" -m2 -o /dev/null "http://127.0.0.1:$HTTP_PORT/healthz" && break
   sleep 0.25
 done
 
-python3 scripts/e2e-llm.py "http://127.0.0.1:$HTTP_PORT" "http://127.0.0.1:$OTLP_PORT"
+timeout 300 python3 scripts/e2e-llm.py "http://127.0.0.1:$HTTP_PORT" "http://127.0.0.1:$OTLP_PORT"

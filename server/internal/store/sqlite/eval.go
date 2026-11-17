@@ -78,8 +78,11 @@ func (d *DB) SaveEvalScores(ctx context.Context, list []store.EvalScore) error {
 }
 
 func (d *DB) ScoresForTrace(ctx context.Context, traceID string) ([]store.EvalScore, error) {
+	// 归因列必须一起选：UI 的分数表要显示 service/agent/model/prompt_version。
 	rows, err := d.r.QueryContext(ctx, `SELECT id, run_id, trace_id, span_id, evaluator, score,
-		label, reasoning, source, ts_ms FROM eval_scores WHERE trace_id = ? ORDER BY ts_ms DESC`, traceID)
+		label, reasoning, source, ts_ms, COALESCE(NULLIF(threshold,0),0.7),
+		COALESCE(service,''), COALESCE(agent,''), COALESCE(model,''), COALESCE(prompt_version,'')
+		FROM eval_scores WHERE trace_id = ? ORDER BY ts_ms DESC`, traceID)
 	if err != nil {
 		return nil, err
 	}

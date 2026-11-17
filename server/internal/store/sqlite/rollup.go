@@ -687,11 +687,21 @@ func (d *DB) Series(ctx context.Context, f store.Filter, stepMs int64) ([]model.
 	return d.seriesRaw(ctx, clampRaw(f, 6*3600_000), stepMs)
 }
 
+// rollupFresh 表示 rollup 已经推进到窗口所在的这一分钟：否则最近一分钟的数据
+// 还只在明细里，KPI/曲线会“少一截”（发完请求看不到自己的那条）。
+func (d *DB) rollupFresh(ctx context.Context, to int64) bool {
+	wm, err := d.watermark(ctx)
+	if err != nil || wm <= 0 {
+		return false
+	}
+	return wm >= floorMinute(to)
+}
+
 func (d *DB) Overview(ctx context.Context, f store.Filter) (*model.Overview, error) {
 	d.ensureRollup(ctx, f.ToMs)
 	if canRollup(f) && d.hasRollup(ctx, f.FromMs, f.ToMs) {
 		if o, err := d.overviewRollup(ctx, f); err == nil {
-			return o, nil
+			return d.appendRollupTail(ctx, o, f)
 		}
 	}
 	return d.overviewRaw(ctx, clampRaw(f, 31*86400_000))
@@ -1364,4 +1374,50 @@ func (d *DB) RefreshRecent(ctx context.Context, minutes int) {
 		}
 		_ = d.rollupMinute(ctx, m, m+60000)
 	}
+}
+
+// appendRollupTail 把「rollup 还没覆盖到的最后一分钟」用明细补上，
+// 否则刚发完请求的人会在首页看到少一条（rollup 只处理完整分钟）。
+func (d *DB) appendRollupTail(ctx context.Context, o *model.Overview, f store.Filter) (*model.Overview, error) {
+	wm, err := d.watermark(ctx)
+	if err != nil || wm <= 0 {
+		return o, nil
+	}
+	// 尾巴从「rollup 实际写到的最晚分钟」之后开始：只用 wm 会与刚写入的
+	// 桶重叠（overviewRollup 读的是当前表，可能已经包含 wm 之后的分钟）。
+	var maxBucket sql.NullInt64
+	_ = d.r.QueryRowContext(ctx, "SELECT MAX(bucket_ms) FROM trace_1m").Scan(&maxBucket)
+	from := wm
+	if maxBucket.Valid && maxBucket.Int64+60000 > from {
+		from = maxBucket.Int64 + 60000
+	}
+	if from < f.FromMs {
+		from = f.FromMs
+	}
+	if from >= f.ToMs {
+		return o, nil
+	}
+	tail := f
+	tail.FromMs = from
+	w, args := whereTraces(tail)
+	var cnt, errs, spans int64
+	var tok int64
+	var cost float64
+	if err := d.r.QueryRowContext(ctx,
+		"SELECT COUNT(*), COALESCE(SUM(CASE WHEN error_count>0 THEN 1 ELSE 0 END),0), COALESCE(SUM(span_count),0), COALESCE(SUM(input_tokens+output_tokens),0), COALESCE(SUM(cost_usd),0) FROM traces WHERE "+w, args...).
+		Scan(&cnt, &errs, &spans, &tok, &cost); err != nil {
+		return o, nil
+	}
+	if cnt == 0 {
+		return o, nil
+	}
+	o.Traces += cnt
+	o.Errors += errs
+	o.Spans += spans
+	o.Tokens += tok
+	o.CostUSD += cost
+	if o.Traces > 0 {
+		o.ErrorRate = float64(o.Errors) / float64(o.Traces) * 100
+	}
+	return o, nil
 }

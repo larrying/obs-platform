@@ -14,6 +14,11 @@ export default function Overview() {
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
+  // 10s 自动刷新：首页是落地页，发完 OTLP 停在这里必须能自己看到数据
+  useEffect(() => {
+    const t = setInterval(() => setTick(v => v + 1), 10_000);
+    return () => clearInterval(t);
+  }, []);
   const [at, setAt] = useState<number>(0);
 
   useEffect(() => {

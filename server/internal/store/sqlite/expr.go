@@ -101,14 +101,17 @@ func renderLeafSpan(l *store.Leaf) (string, []any) {
 		simple := key != "" && !strings.ContainsAny(key, ".[]*")
 		if simple {
 			path := "$." + key
+			// 先用 instr 在原文里挡掉不含该键的行：json_extract 每行都要解析 JSON，
+			// 而 instr 只是子串比较（500k span 的宽窗口上差一个数量级）。
+			pre := `"` + key + `"`
 			if l.HasNum {
 				op := map[string]string{"eq": "=", "gt": ">", "gte": ">=", "lt": "<", "lte": "<="}[l.Cmp]
 				if op == "" {
 					op = "="
 				}
-				return "CAST(json_extract(attrs, ?) AS REAL) " + op + " ?", []any{path, l.Num}
+				return "(instr(attrs, ?) > 0 AND CAST(json_extract(attrs, ?) AS REAL) " + op + " ?)", []any{pre, path, l.Num}
 			}
-			return "lower(COALESCE(json_extract(attrs, ?),'')) LIKE ?", []any{path, pattern(l)}
+			return "(instr(attrs, ?) > 0 AND lower(COALESCE(json_extract(attrs, ?),'')) LIKE ?)", []any{pre, path, pattern(l)}
 		}
 		if l.HasNum {
 			op := map[string]string{"eq": "=", "gt": ">", "gte": ">=", "lt": "<", "lte": "<="}[l.Cmp]

@@ -92,7 +92,16 @@ export default function Traces() {
   });
 
   // URL → 状态：后退/前进/粘贴链接时把查询与窗口还原（不触发再次写 URL）
+  // 写 URL 和读 URL 是两条异步链：用户连续输入时，旧的 search params 会晚到，
+  // 把刚组合好的条件覆盖回去（表现为「facet 合并后手输条件丢了」）。
+  // 记下自己写过的参数串，回声到达时直接忽略。
+  const writtenRef = useRef<string[]>([]);
   useEffect(() => {
+    const raw = sp.toString();
+    if (writtenRef.current.includes(raw)) {
+      writtenRef.current = writtenRef.current.filter(x => x !== raw);
+      return;
+    }
     const spq = sp.get('query') ?? '';
     const spw = sp.get('win') ?? '6h';
     const f = Number(sp.get('from')), t = Number(sp.get('to'));
@@ -119,6 +128,10 @@ export default function Traces() {
     if (q) next.set('query', q); else next.delete('query');
     if (range) { next.set('from', String(range.from)); next.set('to', String(range.to)); }
     else { next.delete('from'); next.delete('to'); }
+    const sig = next.toString();
+    if (sig !== sp.toString()) {
+      writtenRef.current = [...writtenRef.current.slice(-4), sig];
+    }
     setSp(next, { replace: true });
   }, [win, q, range, setSp]);
 
