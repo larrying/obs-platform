@@ -48,6 +48,7 @@ export default function Metrics() {
   }).map(s => ({ ...s, chart: (graph === 'bars' ? 'bar' : graph) as 'line' | 'area' | 'bar' })), [qs, win, graph]);
 
   const total = series.reduce((a, s) => a + (s.points.at(-1)?.value ?? 0), 0);
+  const allVals = series.flatMap(s => s.points.map(p => p.value));
 
   return (
     <PageWrap>
@@ -92,8 +93,8 @@ export default function Metrics() {
         <div style={{ height: 10 }} />
         <div className="kpis" style={{ marginBottom: 10 }}>
           <Kpi label="当前合计" value={total ? total.toFixed(1) : "—"} foot={`${qs.length} 条查询`} actions={false} />
-          <Kpi label="最高" value={Math.max(...series.flatMap(s => s.points.map(p => p.value))).toFixed(1)} actions={false} />
-          <Kpi label="最低" value={Math.min(...series.flatMap(s => s.points.map(p => p.value))).toFixed(1)} actions={false} />
+          <Kpi label="最高" value={allVals.length ? Math.max(...allVals).toFixed(1) : '—'} actions={false} />
+          <Kpi label="最低" value={allVals.length ? Math.min(...allVals).toFixed(1) : '—'} actions={false} />
           <Kpi label="指标目录" value={String(CATALOG.length)} foot="常用指标" actions={false} />
         </div>
 

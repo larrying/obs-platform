@@ -15,7 +15,8 @@ const GROUPS: { title: string; items: [string, string, string?][] }[] = [
     ['/quality?tab=prompts', 'Prompt 管理'],
     ['/quality?tab=experiments', '实验'],
     ['/annotations', '标注队列'],
-    ['/usage', '成本'],
+    ['/agent', 'Agent 概览'],
+    ['/platform?tab=cost', '成本'],
   ] },
   { title: 'APM', items: [
     ['/traces', '链路'],
@@ -111,7 +112,7 @@ export default function Shell() {
         <div className="topbar-right">
           <Copilot />
           <button className="btn btn-ghost" onClick={() => setCmdk(true)} title="命令面板"><IcCommand size={12} /><span className="kbd" style={{ border: 0 }}>K</span></button>
-          <a className="btn btn-ghost" href="https://docs.datadoghq.com/" target="_blank" rel="noreferrer">帮助</a>
+          <button className="btn btn-ghost" onClick={() => setHelp(true)}>帮助</button>
           <span className="dim" style={{ fontSize: 12, padding: "0 6px" }}>admin</span>
         </div>
       </header>

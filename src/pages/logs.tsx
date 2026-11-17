@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { logs as mockLogs, logHistogram, type LogRow } from '../data/mock';
 import { Card, Drawer, Empty, Facets, Histogram, PageWrap, Pill, ResultsHeader, Table, TagChip, TimeRange, TitleRow, ts, tsFull } from '../ui';
 import type { FacetGroup } from '../ui';
@@ -7,9 +7,9 @@ import type { FacetGroup } from '../ui';
 const IDX: [string, string][] = [['all', '全部'], ['doris', 'Doris'], ['es', 'ES']];
 
 export default function Logs() {
-  const nav = useNavigate();
   const [win, setWin] = useState('1h');
-  const [q, setQ] = useState('');
+  const [sp] = useSearchParams();
+  const [q, setQ] = useState(sp.get('q') ?? '');
   const [idx, setIdx] = useState<'all' | 'doris' | 'es'>('all');
   const [group, setGroup] = useState('fields');
   const [sel, setSel] = useState<LogRow | null>(null);
@@ -109,7 +109,8 @@ export default function Logs() {
             rowTone={r => (r.level === 'ERROR' ? 'bad' : r.level === 'WARN' ? 'warn' : undefined)}
             rowActions={r => (<>
               <button onClick={() => setSel(r)}>详情</button>
-              {r.traceId && <button onClick={() => nav('/trace/' + r.traceId)}>链路</button>}
+              {/* 示例日志的 trace_id 是随机生成的，跳过去必然 404：只提示，不做假跳转 */}
+              {r.traceId && <button disabled title="示例数据：trace_id 未关联真实链路">链路</button>}
             </>)}
             cols={[
               { key: 'ts', label: '时间', sortable: true, render: r => <span className="tnum">{ts(r.ts)}</span> },
@@ -117,7 +118,7 @@ export default function Logs() {
               { key: 'service', label: '服务' },
               ...(cols.pod ? [{ key: 'pod', label: 'Pod', render: (r: LogRow) => <span className="mono dim">{r.pod}</span> }] : []),
               ...(cols.body ? [{ key: 'body', label: '内容', render: (r: LogRow) => <span className="clamp1" style={{ maxWidth: 620 }}>{r.body}</span> }] : []),
-              ...(cols.trace ? [{ key: 'trace', label: '链路', render: (r: LogRow) => (r.traceId ? <a className="mono" onClick={e => { e.stopPropagation(); nav('/trace/' + r.traceId); }}>{r.traceId.slice(0, 12)}</a> : <span className="dim">—</span>) }] : []),
+              ...(cols.trace ? [{ key: 'trace', label: '链路', render: (r: LogRow) => (r.traceId ? <span className="mono dim" title="示例数据：未关联真实链路">{r.traceId.slice(0, 12)}</span> : <span className="dim">—</span>) }] : []),
               ...(cols.source ? [{ key: 'source', label: '来源', render: (r: LogRow) => <Pill state="plain">{r.source}</Pill> }] : []),
             ]}
             rows={rows}
@@ -130,6 +131,7 @@ export default function Logs() {
           <div className="row" style={{ gap: 6, padding: '10px 16px', flexWrap: 'wrap', borderBottom: '1px solid var(--line)' }}>
             <TagChip k="service" v={sel.service} /><TagChip k="pod" v={sel.pod} /><TagChip k="source" v={sel.source} />
             {sel.traceId ? <TagChip k="trace_id" v={sel.traceId.slice(0, 18)} /> : <Pill state="warn">无链路关联</Pill>}
+            <Pill state="plain">示例数据：trace_id 未关联真实链路</Pill>
           </div>
           <div className="pad mono" style={{ fontSize: 12, whiteSpace: 'pre-wrap', borderBottom: '1px solid var(--line)' }}>{sel.body}</div>
           <dl className="kv">
@@ -138,7 +140,7 @@ export default function Logs() {
             <dt>Pod</dt><dd>{sel.pod}</dd>
             <dt>来源</dt><dd>{sel.source === 'doris' ? 'Doris' : 'Elasticsearch'}</dd>
           </dl>
-          {sel.traceId && <div className="pad"><Card title="关联链路"><button className="btn btn-primary" onClick={() => { setSel(null); nav('/trace/' + sel.traceId); }}>打开链路 →</button></Card></div>}
+          {sel.traceId && <div className="pad"><Card title="关联链路"><div className="dim" style={{ fontSize: 12 }}>示例日志没有真实链路；接入 Doris/ES 后这里会显示对应的 OTel 链路。</div></Card></div>}
         </Drawer>
       )}
     </PageWrap>

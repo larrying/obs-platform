@@ -23,11 +23,20 @@ export default function Overview() {
       .then(([o, s, p, b]) => { if (!alive) return; setOv(o); setPts(s.series ?? []); setProbs(p.problems ?? []); setSvcs(b.rows ?? []); setAt(Date.now()); })
       .catch(e => alive && setErr(String(e.message ?? e)))
       .finally(() => alive && setLoading(false));
-    return () => { alive = false; };
+  
+  return () => { alive = false; };
   }, [win, tick]);
 
   const o = ov?.overview;
   const active = probs.filter(p => p.status !== 'closed');
+
+  // 聚合覆盖不足时，概览与链路页的数字会不同（链路页走明细表）。显式说明，别让两页互相打脸。
+  const coverageNote = (() => {
+    if (pts.length < 2) return '';
+    const covered = (pts[pts.length - 1].ts_ms - pts[0].ts_ms) / 3600_000;
+    const want = win.endsWith('h') ? Number(win.slice(0, -1)) : win.endsWith('d') ? Number(win.slice(0, -1)) * 24 : 24;
+    return covered < want * 0.9 ? `聚合覆盖 ${covered.toFixed(1)}h / ${want}h，明细以链路页为准` : '';
+  })();
 
   // /series 返回的是 span 级计数（metrics_1m），图里必须叫 Span，不能叫链路
   const series = [
@@ -38,6 +47,7 @@ export default function Overview() {
     { name: 'p50', points: pts.map(p => ({ ts: p.ts_ms, value: p.p50 })) },
     { name: 'p95', points: pts.map(p => ({ ts: p.ts_ms, value: p.p95 })) },
   ];
+
 
   return (
     <PageWrap>
@@ -68,7 +78,7 @@ export default function Overview() {
           </Card>
         </div>
         <div className="kpis" style={{ marginBottom: 10 }}>
-          <Kpi label="链路" value={o ? nf(o.traces) : '—'} foot={win} actions={false} />
+          <Kpi label="链路" value={o ? nf(o.traces) : '—'} foot={coverageNote || win} actions={false} />
           <Kpi label="Span" value={o ? nf(o.spans) : '—'} foot="含子 span" actions={false} />
           <Kpi label="链路错误率" value={o ? pct(o.error_rate) : '—'} tone={o && o.error_rate > 10 ? 'bad' : 'warn'} foot={o ? `${nf(o.errors)} 条失败链路` : ''} actions={false} />
           <Kpi label="p95 延迟" value={o ? ms(o.p95) : '—'} foot="端到端" actions={false} />
