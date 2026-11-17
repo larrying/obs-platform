@@ -33,10 +33,10 @@ const GROUPS: { title: string; icon: 'grid' | 'layers' | 'search' | 'gear'; item
   ] },
   { title: '告警', icon: 'gear', items: [
     ['/alerts', '监控器'],
+    ['/slo', 'SLO'],
     ['/alerts?tab=channels', '告警投递'],
     ['/events', '事件'],
   ] },
-  { title: '事件与值班', icon: 'gear', items: [['/slo', 'SLO'], ['/oncall', '值班']] },
   { title: '看板', icon: 'grid', items: [['/dashboards', '看板']] },
   { title: '平台', icon: 'gear', items: [
     ['/datasources', '数据源'],
@@ -80,7 +80,8 @@ export default function Shell() {
       const p = to.split('?')[0] || '/';
       return p === '/' ? path === '/' : path === p || path.startsWith(p + '/');
     })));
-    if (hit && hit.items.length > 1) setOpenGroups(o => ({ ...o, [hit.title]: true }));
+    // 只展开当前组：多项同时展开会把左栏顶出可视区（Datadog 也是这个行为）
+    if (hit && hit.items.length > 1) setOpenGroups({ [hit.title]: true });
   }, [loc.pathname]);
   // 角标：每 30s 拉一次“未恢复的问题 / 活跃告警”，让人不用挨页点也知道有事。
   const [badge, setBadge] = useState<{ problems: number; alerts: number }>({ problems: 0, alerts: 0 });
@@ -125,7 +126,6 @@ export default function Shell() {
     { group: '页面', label: '监控器', hint: '/alerts', run: () => nav('/alerts') },
     { group: '页面', label: '事件', hint: '/events', run: () => nav('/events') },
     { group: '页面', label: 'SLO', hint: '/slo', run: () => nav('/slo') },
-    { group: '页面', label: '值班', hint: '/oncall', run: () => nav('/oncall') },
     { group: '页面', label: '看板', hint: '/dashboards', run: () => nav('/dashboards') },
     { group: '页面', label: '数据源', hint: '/datasources', run: () => nav('/datasources') },
     { group: '页面', label: '平台', hint: '/platform', run: () => nav('/platform') },

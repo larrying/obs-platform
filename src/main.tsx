@@ -30,7 +30,6 @@ import LLMTraces from './pages/llmtraces';
 import Annotations from './pages/annotations';
 import DataSources from './pages/datasources';
 import Events from './pages/events';
-import OnCall from './pages/oncall';
 import Containers from './pages/containers';
 import Usage from './pages/usage';
 import LogPatterns from './pages/logpatterns';
@@ -64,7 +63,6 @@ const router = createHashRouter([
       { path: 'annotations', element: <Annotations /> },
       { path: 'datasources', element: <DataSources /> },
       { path: 'events', element: <Events /> },
-      { path: 'oncall', element: <OnCall /> },
       { path: 'containers', element: <Containers /> },
       { path: 'containers/:name', element: <Containers /> },
       { path: 'usage', element: <Usage /> },
