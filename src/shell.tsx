@@ -10,6 +10,7 @@ import { IcCommand, IcChevron, IcGrid, IcLayers, IcSearch, IcGear } from './icon
 const GROUPS: { title: string; icon: 'grid' | 'layers' | 'search' | 'gear'; items: [string, string, string?][] }[] = [
   { title: '概览', icon: 'grid', items: [['/', '概览']] },
   { title: 'AI 可观测', icon: 'layers', items: [
+    ['/apps?type=llm', 'LLM 应用'],
     ['/llm/traces', 'LLM 链路'],
     ['/sessions', '会话'],
     ['/patterns', '话题聚类'],
@@ -21,7 +22,7 @@ const GROUPS: { title: string; icon: 'grid' | 'layers' | 'search' | 'gear'; item
   ] },
   { title: 'APM', icon: 'layers', items: [
     ['/traces', '链路'],
-    ['/apps', '服务'],
+    ['/apps?type=standard', '普通应用'],
     ['/topology', '服务地图'],
     ['/problems', '错误追踪'],
   ] },
@@ -76,9 +77,15 @@ export default function Shell() {
   useEffect(() => {
     const path = loc.pathname || '/';
     const detail = DETAIL_GROUP.find(([re]) => re.test(path))?.[1];
+    const query = new URLSearchParams(loc.search || '');
     const hit = GROUPS.find(g => (detail ? g.title === detail : g.items.some(([to]) => {
-      const p = to.split('?')[0] || '/';
-      return p === '/' ? path === '/' : path === p || path.startsWith(p + '/');
+      const [p, qs] = to.split('?');
+      const path0 = p || '/';
+      const pathHit = path0 === '/' ? path === '/' : path === path0 || path.startsWith(path0 + '/');
+      if (!pathHit) return false;
+      const want = new URLSearchParams(qs ?? '');
+      for (const [k, v] of want.entries()) if ((query.get(k) ?? '') !== v) return false;
+      return [...want.keys()].length > 0 || (!query.get('tab') && !query.get('type'));
     })));
     // 只展开当前组：多项同时展开会把左栏顶出可视区（Datadog 也是这个行为）
     if (hit && hit.items.length > 1) setOpenGroups({ [hit.title]: true });
@@ -157,11 +164,18 @@ export default function Shell() {
             const routePath = location.pathname || '/';
             const detailGroup = DETAIL_GROUP.find(([re]) => re.test(routePath))?.[1];
             // 最长前缀匹配：/apps/cs-agent 属于 APM，/sessions/x 属于 AI 可观测
+            const query = new URLSearchParams(location.search || '');
             const activeGroup = detailGroup
               ? detailGroup === g.title
               : g.items.some(([to]) => {
-                  const p = (to.split('?')[0] || '/');
-                  return p === '/' ? routePath === '/' : routePath === p || routePath.startsWith(p + '/');
+                  const [p, qs] = to.split('?');
+                  const path = p || '/';
+                  const pathHit = path === '/' ? routePath === '/' : routePath === path || routePath.startsWith(path + '/');
+                  if (!pathHit) return false;
+                  const want = new URLSearchParams(qs ?? '');
+                  // 带参数的入口要精确匹配（LLM 应用 vs 普通应用）；不带参数的入口只在无参数时命中
+                  for (const [k, v] of want.entries()) if ((query.get(k) ?? '') !== v) return false;
+                  return [...want.keys()].length > 0 || (!query.get('tab') && !query.get('type'));
                 });
             const open = single || (openGroups[g.title] ?? activeGroup);
             const Icon = g.icon === 'grid' ? IcGrid : g.icon === 'search' ? IcSearch : g.icon === 'gear' ? IcGear : IcLayers;
@@ -186,11 +200,16 @@ export default function Shell() {
                       <NavLink key={to} to={to} end={to === '/'}
                         className={({ isActive }) => {
                           if (!isActive) return 'rail-item';
-                          const want = to.split('?')[1] ?? '';
-                          const have = location.hash.split('?')[1] ?? '';
-                          const wantTab = new URLSearchParams(want).get('tab') ?? '';
-                          const haveTab = new URLSearchParams(have).get('tab') ?? '';
-                          return 'rail-item' + (wantTab === haveTab ? ' on' : '');
+                          // 同一 path 的多个入口（评估/Prompt/实验、LLM 应用/普通应用、成本/存储）
+                          // 要比较查询参数，否则会同时高亮
+                          const want = new URLSearchParams(to.split('?')[1] ?? '');
+                          const have = new URLSearchParams(location.hash.split('?')[1] ?? '');
+                          for (const [k, v] of want.entries()) {
+                            if ((have.get(k) ?? '') !== v) return 'rail-item';
+                          }
+                          // 目标链接没带参数（如 /apps 全部）时，只有当前也没有对应参数才算命中
+                          if ([...want.keys()].length === 0 && (have.get('tab') || have.get('type'))) return 'rail-item';
+                          return 'rail-item on';
                         }}>
                         <span>{label}</span>
                         {to === '/problems' && badge.problems > 0 && <span className="rail-badge">{badge.problems}</span>}

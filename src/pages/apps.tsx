@@ -1,8 +1,8 @@
 import { errText, useUrlState } from '../hooks';
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { agentApi, type Row } from '../data/agentApi';
-import { Card, ErrorState, ms, nf, pct, SkeletonRows, Table, TimeRange, TitleRow, usd } from '../ui';
+import { Card, ErrorState, ms, nf, pct, Pill, SkeletonRows, Table, TabRow, TimeRange, TitleRow, usd } from '../ui';
 
 
 export default function Apps() {
@@ -13,6 +13,18 @@ export default function Apps() {
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
+  // 应用分两类：LLM 应用（有模型调用）与普通应用（传统服务）。
+  // 分类先按“窗口内是否存在 LLM span”判定：/facets?query=kind:llm 会返回带 LLM span 的服务。
+  const [sp, setSp] = useSearchParams();
+  const type = (sp.get('type') as 'llm' | 'standard' | 'all') || (sp.get('type') === null ? 'all' : 'all');
+  const [llmSvcs, setLlmSvcs] = useState<Set<string>>(new Set());
+  // 自检/压测产生的一次性服务会把列表冲垮：默认隐藏，可手动打开
+  const [showTest, setShowTest] = useState(false);
+  const setType = (v: string) => {
+    const next = new URLSearchParams(sp);
+    if (v === 'all') next.delete('type'); else next.set('type', v);
+    setSp(next, { replace: true });
+  };
 
   useEffect(() => {
     let alive = true;
@@ -21,22 +33,68 @@ export default function Apps() {
       .then(r => { if (alive) { setRows(r.rows ?? []); setErr(''); } })
       .catch(e => { if (alive) setErr(errText(e)); })
       .finally(() => alive && setLoading(false));
+    // 判定依据：该服务在本窗口内是否真的调用过模型（model 维度非 unknown）。
+    // 不能只看 kind:llm —— 自检/测试流量也会产出 kind=llm 的 span。
+    agentApi.analytics(win, 'service,model')
+      .then(r => {
+        if (!alive) return;
+        const set = new Set<string>();
+        for (const row of r.rows ?? []) {
+          const [svc, model] = String(row.key).split(' · ');
+          if (!svc || !model) continue;
+          if (model === '(unknown)' || model === '(none)' || model === '') continue;
+          set.add(svc);
+        }
+        setLlmSvcs(set);
+      })
+      .catch(() => {});
     return () => { alive = false; };
   }, [win]);
 
+  const base = showTest ? rows : rows.filter(r => !/^selftest-/.test(r.key));
+  const llmRows = base.filter(r => llmSvcs.has(r.key));
+  const stdRows = base.filter(r => !llmSvcs.has(r.key));
+  const shown = type === 'llm' ? llmRows : type === 'standard' ? stdRows : base;
+
   return (
     <div className="page">
-      <TitleRow title="服务" actions={<span className="dim" style={{ fontSize: 12 }}>{rows.length} 个服务{rows.length >= 200 ? '（已截断）' : ''}</span>} />
+      <TitleRow
+        title={type === 'llm' ? 'LLM 应用' : type === 'standard' ? '普通应用' : '全部服务'}
+        actions={<span className="dim" style={{ fontSize: 12 }}>
+          {type === 'llm' ? `${llmRows.length} 个 LLM 应用` : type === 'standard' ? `${stdRows.length} 个普通应用` : `${rows.length} 个服务`}
+          {rows.length >= 200 ? '（已截断）' : ''}
+        </span>} />
       <div className="queryrow">
+        <TabRow tabs={[['all', '全部'], ['llm', 'LLM 应用'], ['standard', '普通应用']]} value={type} onChange={setType} />
         <TimeRange value={win} onChange={setWin} />
+        <span className="spacer" />
+        <label className="chk" style={{ fontSize: 11.5 }}>
+          <input type="checkbox" checked={showTest} onChange={e => setShowTest(e.target.checked)} />含自检流量
+        </label>
+        <span className="dim" style={{ fontSize: 11.5 }}>按窗口内是否有模型调用区分</span>
       </div>
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
-        <Card title="服务" sub={`${win} · 按请求统计（trace 级，不被子 span 稀释）· 最多显示前 200 个`}>
-          {err ? <ErrorState msg={err} onRetry={() => { setErr(''); setWin(win); }} /> : loading ? <SkeletonRows n={6} /> : (
+        <Card title={type === 'llm' ? 'LLM 应用' : type === 'standard' ? '普通应用' : '服务'}
+          sub={`${win} · 按请求统计（trace 级，不被子 span 稀释）· 最多显示前 200 个`}>
+          {err ? <ErrorState msg={err} onRetry={() => { setErr(''); setWin(win); }} /> : loading ? <SkeletonRows n={6} /> : shown.length === 0 ? (
+            <div className="empty">
+              <div className="e-main">{type === 'standard' ? '当前窗口没有普通应用' : '没有匹配的服务'}</div>
+              <div className="e-why">
+                {type === 'standard'
+                  ? '本环境目前只接入了 LLM 应用（OTel gen_ai）。传统服务接入 SkyWalking 或普通 OTel 后会自动出现在这里。'
+                  : '换个时间窗，或勾选「含自检流量」看看测试服务。'}
+              </div>
+            </div>
+          ) : (
             <Table<Row>
               rowTone={r => (r.errors / Math.max(1, r.count) > 0.12 ? 'bad' : r.errors > 0 ? 'warn' : 'ok')}
               cols={[
-                { key: 'key', label: '服务', render: r => <a onClick={e => { e.stopPropagation(); nav('/apps/' + r.key); }}>{r.key}</a> },
+                { key: 'key', label: type === 'llm' ? 'LLM 应用' : '服务', render: r => (
+                  <span className="row" style={{ gap: 6 }}>
+                    <a onClick={e => { e.stopPropagation(); nav('/apps/' + r.key); }}>{r.key}</a>
+                    {llmSvcs.has(r.key) ? <Pill state="plain">LLM</Pill> : <Pill state="nodata">标准</Pill>}
+                  </span>
+                ) },
                 { key: 'count', label: '请求', right: true, sortable: true, render: r => nf(r.count) },
                 { key: 'errors', label: '错误率', right: true, sortable: true, render: r => pct((r.errors / Math.max(1, r.count)) * 100, 2) },
                 { key: 'p95', label: 'p95', right: true, sortable: true, render: r => ms(r.p95) },
@@ -48,7 +106,7 @@ export default function Apps() {
                   </span>
                 ) },
               ]}
-              rows={rows}
+              rows={shown}
               onRow={r => nav('/apps/' + r.key)}
             />
           )}

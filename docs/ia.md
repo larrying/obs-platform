@@ -67,3 +67,16 @@
 - **交付契约（schema_version 1）**：`firing|updated|resolved|nodata|test`；必填 `event_id`（幂等键）、`fingerprint`（规则+分组）、`rule{...}`、`status/value/unit`、`occurred_at/started_at`；可选 `resolved_at/duration_s/labels/links/text`。
 - **可靠性**：HMAC-SHA256（`X-Obs-Signature`）、`X-Obs-Event-Id` 幂等头、重试 1s→4s→16s、每次尝试写 `alert_deliveries`、UI 可看失败原因并手工重发、`POST /webhook/test` 发送测试事件。
 - **配置**：`OBS_ALERT_WEBHOOK_URL/_SECRET/_ENABLED`，或用「监控器 → 告警投递」在 UI 里改（存控制面，重启保留）。
+
+## 应用分两类（2026-11）
+
+| | LLM 应用 | 普通应用 |
+|---|---|---|
+| 菜单 | AI 可观测 › **LLM 应用**（`/apps?type=llm`） | APM › **普通应用**（`/apps?type=standard`） |
+| 判定 | 窗口内存在 **model 非 unknown** 的调用 | 其余（传统 HTTP/gRPC/任务服务） |
+| 关注 | 模型 / Token / 成本 / 评估 | RED / 依赖 / 实例 / 日志 |
+
+- 同一张服务表用 `?type=` 切换三种视图（全部 / LLM 应用 / 普通应用），行内带类型徽标；
+- 默认隐藏 `selftest-*` 一次性服务，可勾「含自检流量」；
+- **分类判定暂用启发式**（是否存在模型调用），后端 `service.type` 字段留到下一轮再做；
+- 当前环境只接入了 LLM 应用，「普通应用」会显示明确空态（说明要接 SkyWalking / 普通 OTel），不假装有数据。
