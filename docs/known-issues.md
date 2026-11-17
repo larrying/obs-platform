@@ -2,7 +2,8 @@
 
 ## 数据规模硬上限（本轮踩到两次，务必遵守）
 - 第二次：2.0M spans 时 `/facets?query=` 又是 25s → 已 prune 到 6h（0.86M / 549MB），回到 0.10s。**说明护栏还没自动化，只是手工 prune**。
-- 待做：`obs prune --keep <dur>` 子命令 + 启动自检（spans/mtime 超阈值时告警或自动裁剪）。
+- **已做**：`obs prune --keep 3h [--vacuum] [--dry-run]`（小时粒度、分批删、清 rollup、可回收磁盘）+ 启动自检（spans/库大小/rollup 滞后/磁盘余量写日志，并在 `/platform/storage` 的 `warnings` 里显示）+ `retention.keep: 3h`（worker 每小时按窗口裁剪）。
+- 当前部署：`OBS_RETENTION_KEEP=3h`，数据实测 705MB → 155MB（--vacuum 一次）。
 SQLite 版实测：**spans ≤ 70 万、库 ≤ 500MB** 时全部接口亚秒；到 1,600 万行时 `/facets`、`/problems/{id}`、`/rootcause` 全部 15s 超时（写锁 + 无索引扫描 + rollup 追不上）。
 处理：`scripts/rebuild.sh` 重启后跑 `python3 -c "…delete spans older than N"` 或配 retention；演示环境建议保留 4–6 小时数据、sim 速率 ≤1/s。
 另注意：磁盘曾被「已删除但仍被进程打开」的 15GB DB 占满 —— 停进程才会真正释放，`VACUUM` 之前先确认 `lsof | grep deleted`。

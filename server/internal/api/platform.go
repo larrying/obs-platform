@@ -1,7 +1,9 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
+	"os"
 	"sort"
 	"time"
 
@@ -27,12 +29,42 @@ func (s *Server) handlePipeline(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleStorage(w http.ResponseWriter, r *http.Request) {
+	keepLabel := s.cfg.Retention.Keep
+	if keepLabel == "" {
+		keepLabel = fmt.Sprintf("%dd", s.cfg.Retention.MetadataDays)
+	}
 	stats, err := s.st.TableStats(r.Context())
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
 	lag := s.st.RollupLag(r.Context())
+	warnings := []string{}
+	var spansRow, totalBytes int64
+	for _, t := range stats {
+		totalBytes += t.Bytes
+		if t.Name == "spans" {
+			spansRow = t.Rows
+		}
+	}
+	// dbstat 的按表统计是异步刷新的，冷启动后可能全为 0。总大小直接读文件（准，且便宜）。
+	if p := s.cfg.Storage.SQLite.Path; p != "" {
+		var fileBytes int64
+		for _, f := range []string{p, p + "-wal"} {
+			if fi, err := os.Stat(f); err == nil {
+				fileBytes += fi.Size()
+			}
+		}
+		if fileBytes > 0 {
+			totalBytes = fileBytes
+		}
+	}
+	if spansRow > 2_000_000 {
+		warnings = append(warnings, fmt.Sprintf("raw spans %d 超过 2M，接口会明显变慢：请执行 obs prune --keep %s", spansRow, keepLabel))
+	}
+	if lag > 10*60_000 {
+		warnings = append(warnings, fmt.Sprintf("rollup 落后 %.0f 分钟，看板读到的是旧数据", float64(lag)/60000))
+	}
 	ungrouped := 0
 	if lag > 0 {
 		// 聚合延迟折算成“还没进 rollup 的分钟数”，比毫秒直观
@@ -42,6 +74,9 @@ func (s *Server) handleStorage(w http.ResponseWriter, r *http.Request) {
 		"driver":            s.cfg.Storage.Driver,
 		"rollup_lag_ms":     lag,
 		"ungrouped_minutes": ungrouped,
+		"retention_keep":    keepLabel,
+		"warnings":          warnings,
+		"total_bytes":       totalBytes,
 		"tables":            stats,
 		"retention": map[string]any{
 			"metadata_days": s.cfg.Retention.MetadataDays,

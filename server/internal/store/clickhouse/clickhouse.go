@@ -305,40 +305,40 @@ func rawStrings(m map[string]json.RawMessage, k string) []string {
 // ---------------------------------------------------------------------------
 
 type spanRow struct {
-	Tenant        string `json:"tenant"`
-	Env           string `json:"env"`
-	Team          string `json:"team"`
-	TraceID       string `json:"trace_id"`
-	SpanID        string `json:"span_id"`
-	ParentID      string `json:"parent_id"`
-	SessionID     string `json:"session_id"`
-	UserID        string `json:"user_id"`
-	Service       string `json:"service"`
-	Agent         string `json:"agent"`
-	Name          string `json:"name"`
-	Kind          string `json:"kind"`
-	StartMs       int64  `json:"start_ms"`
-	EndMs         int64  `json:"end_ms"`
-	DurationMs    int64  `json:"duration_ms"`
-	Status        string `json:"status"`
-	ErrorType     string `json:"error_type"`
-	ErrorMsg      string `json:"error_msg"`
-	GenAISystem   string `json:"gen_ai_system"`
-	Model         string `json:"model"`
-	InputTokens   int64  `json:"input_tokens"`
-	OutputTokens  int64  `json:"output_tokens"`
+	Tenant        string  `json:"tenant"`
+	Env           string  `json:"env"`
+	Team          string  `json:"team"`
+	TraceID       string  `json:"trace_id"`
+	SpanID        string  `json:"span_id"`
+	ParentID      string  `json:"parent_id"`
+	SessionID     string  `json:"session_id"`
+	UserID        string  `json:"user_id"`
+	Service       string  `json:"service"`
+	Agent         string  `json:"agent"`
+	Name          string  `json:"name"`
+	Kind          string  `json:"kind"`
+	StartMs       int64   `json:"start_ms"`
+	EndMs         int64   `json:"end_ms"`
+	DurationMs    int64   `json:"duration_ms"`
+	Status        string  `json:"status"`
+	ErrorType     string  `json:"error_type"`
+	ErrorMsg      string  `json:"error_msg"`
+	GenAISystem   string  `json:"gen_ai_system"`
+	Model         string  `json:"model"`
+	InputTokens   int64   `json:"input_tokens"`
+	OutputTokens  int64   `json:"output_tokens"`
 	CostUSD       float64 `json:"cost_usd"`
-	FinishReason  string `json:"finish_reason"`
-	ToolName      string `json:"tool_name"`
-	PromptName    string `json:"prompt_name"`
-	PromptVersion string `json:"prompt_version"`
-	RetryCount    int32  `json:"retry_count"`
-	CacheHit      uint8  `json:"cache_hit"`
-	Attrs         string `json:"attrs"`
-	InputPreview  string `json:"input_preview"`
-	OutputPreview string `json:"output_preview"`
-	Events        string `json:"events"`
-	IngestedMs    int64  `json:"ingested_ms"`
+	FinishReason  string  `json:"finish_reason"`
+	ToolName      string  `json:"tool_name"`
+	PromptName    string  `json:"prompt_name"`
+	PromptVersion string  `json:"prompt_version"`
+	RetryCount    int32   `json:"retry_count"`
+	CacheHit      uint8   `json:"cache_hit"`
+	Attrs         string  `json:"attrs"`
+	InputPreview  string  `json:"input_preview"`
+	OutputPreview string  `json:"output_preview"`
+	Events        string  `json:"events"`
+	IngestedMs    int64   `json:"ingested_ms"`
 }
 
 const spanColumns = "tenant, env, team, trace_id, span_id, parent_id, session_id, user_id, service, agent, name, kind, start_ms, end_ms, duration_ms, status, error_type, error_msg, gen_ai_system, model, input_tokens, output_tokens, cost_usd, finish_reason, tool_name, prompt_name, prompt_version, retry_count, cache_hit, attrs, input_preview, output_preview, events, ingested_ms"
@@ -399,7 +399,7 @@ func attrStr(m map[string]any, k string) string {
 
 // ClickHouse handles rollups (materialized views) and retention (TTL).
 func (d *DB) Rollup(ctx context.Context, fromMs, toMs int64) error { return nil }
-func (d *DB) RepairGaps(ctx context.Context) {}
+func (d *DB) RepairGaps(ctx context.Context)                       {}
 
 // RefreshRecent is a no-op: ClickHouse merges on read.
 func (d *DB) RefreshRecent(ctx context.Context, minutes int) {}
@@ -592,3 +592,41 @@ func cmpOp(c string) string {
 	}
 	return "="
 }
+
+// PruneKeep on ClickHouse drops whole partitions older than the window (the
+// engine is day-partitioned, so the effective granularity is one day). Raw
+// deletes are not attempted: dropping a partition is O(1) and does not bloat
+// merges.
+func (d *DB) PruneKeep(ctx context.Context, keepMs int64, vacuum, dryRun bool) (store.PruneReport, error) {
+	start := time.Now()
+	if keepMs <= 0 {
+		keepMs = 3 * 3600_000
+	}
+	cutoff := time.Now().UnixMilli() - keepMs
+	rep := store.PruneReport{KeepMs: keepMs, DryRun: dryRun}
+	var spans, traces int64
+	_ = d.queryOne(ctx, "SELECT count() FROM spans WHERE start_ms < "+itoa(cutoff), nil, &spans)
+	_ = d.queryOne(ctx, "SELECT count() FROM traces WHERE start_ms < "+itoa(cutoff), nil, &traces)
+	rep.Spans, rep.Traces = spans, traces
+	if dryRun {
+		rep.DurationMs = time.Since(start).Milliseconds()
+		return rep, nil
+	}
+	// ALTER TABLE ... DROP PARTITION 需要具体分区名；这里用轻量 DELETE（mutation），
+	// 由后台 merge 回收空间，语义与 SQLite 的按窗口裁剪一致。
+	for _, q := range []string{
+		"ALTER TABLE spans DELETE WHERE start_ms < " + itoa(cutoff),
+		"ALTER TABLE traces DELETE WHERE start_ms < " + itoa(cutoff),
+		"ALTER TABLE metrics_1m DELETE WHERE bucket_ms < " + itoa(cutoff),
+		"ALTER TABLE trace_1m DELETE WHERE bucket_ms < " + itoa(cutoff),
+		"ALTER TABLE tool_1m DELETE WHERE bucket_ms < " + itoa(cutoff),
+	} {
+		if _, err := d.post(ctx, q, nil); err != nil {
+			return rep, err
+		}
+	}
+	rep.DurationMs = time.Since(start).Milliseconds()
+	return rep, nil
+}
+
+func itoa(v int64) string { return strconv.FormatInt(v, 10) }

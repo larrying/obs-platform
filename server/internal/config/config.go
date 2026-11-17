@@ -175,6 +175,11 @@ type RetentionConfig struct {
 	MetadataDays int `yaml:"metadata_days"`
 	// ContentDays is the hot retention for prompt/completion payloads (7).
 	ContentDays int `yaml:"content_days"`
+	// Keep is the raw-data window as a duration string ("3h", "7d"). When set it
+	// wins over metadata_days: the retention worker and `obs prune` both use it.
+	// Demo boxes keep 3h so a long-running sim cannot push queries into the slow
+	// regime again (we hit 25s /facets twice at ~2M and ~16M spans).
+	Keep string `yaml:"keep"`
 	// Archive enables moving expired content to object storage.
 	Archive     bool `yaml:"archive"`
 	ObjectStore struct {
@@ -335,6 +340,9 @@ func (c *Config) applyEnv() {
 		if n, err := strconv.Atoi(v); err == nil {
 			c.Retention.MetadataDays = n
 		}
+	}
+	if v := os.Getenv("OBS_RETENTION_KEEP"); v != "" {
+		c.Retention.Keep = v
 	}
 	if v := os.Getenv("OBS_RETENTION_CONTENT_DAYS"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
@@ -500,8 +508,13 @@ func (c *Config) Validate() error {
 	if c.Role == "ingest" && c.Bus.Driver != "kafka" {
 		return fmt.Errorf("role=ingest requires bus=kafka")
 	}
-	if c.Retention.MetadataDays < 1 {
-		return fmt.Errorf("retention.metadata_days must be >= 1")
+	if c.Retention.MetadataDays < 1 && c.Retention.Keep == "" {
+		return fmt.Errorf("retention.metadata_days must be >= 1 (or set retention.keep)")
+	}
+	if c.Retention.Keep != "" {
+		if _, ok := ParseKeep(c.Retention.Keep); !ok {
+			return fmt.Errorf("retention.keep must look like 3h / 90m / 7d, got %q", c.Retention.Keep)
+		}
 	}
 	if c.Ingest.Shards < 1 || c.Ingest.QueueSize < 128 {
 		return fmt.Errorf("ingest shards/queue_size too small")
@@ -513,4 +526,38 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("retention.archive is not implemented yet (Prune deletes expired content instead of archiving it); set retention.archive=false or raise retention.content_days")
 	}
 	return nil
+}
+
+// ParseKeep parses "15m" / "3h" / "7d" into milliseconds.
+func ParseKeep(s string) (int64, bool) {
+	s = strings.TrimSpace(strings.ToLower(s))
+	if s == "" {
+		return 0, false
+	}
+	unit := s[len(s)-1]
+	num := s[:len(s)-1]
+	v, err := strconv.ParseFloat(num, 64)
+	if err != nil || v <= 0 {
+		return 0, false
+	}
+	switch unit {
+	case 'm':
+		return int64(v * 60_000), true
+	case 'h':
+		return int64(v * 3600_000), true
+	case 'd':
+		return int64(v * 86400_000), true
+	}
+	return 0, false
+}
+
+// KeepMs returns the configured raw-data window in ms (0 = use days).
+func (c RetentionConfig) KeepMs() int64 {
+	if c.Keep == "" {
+		return 0
+	}
+	if ms, ok := ParseKeep(c.Keep); ok {
+		return ms
+	}
+	return 0
 }

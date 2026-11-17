@@ -372,6 +372,10 @@ type Store interface {
 	UpsertProblem(ctx context.Context, p *Problem) error
 	// Prune enforces the retention policy (metadata/content days).
 	Prune(ctx context.Context, metadataDays, contentDays int) error
+	// PruneKeep deletes raw data older than keepMs (hour granularity), trims the
+	// rollups, optionally VACUUMs, and reports what it did. It never touches the
+	// control plane (alerts/problems/SLOs/dashboards/prompts live elsewhere).
+	PruneKeep(ctx context.Context, keepMs int64, vacuum, dryRun bool) (PruneReport, error)
 	// Pre-aggregation maintenance (SQLite implements; ClickHouse no-ops).
 	Rollup(ctx context.Context, fromMs, toMs int64) error
 	RepairGaps(ctx context.Context)
@@ -418,4 +422,20 @@ var BreakdownFields = map[string]string{
 	"provider":      "gen_ai_system",
 	"finish_reason": "finish_reason",
 	"user":          "user_id",
+}
+
+// PruneReport is what `obs prune` (and the retention worker) reports.
+type PruneReport struct {
+	KeepMs      int64 `json:"keep_ms"`
+	Spans       int64 `json:"spans"`
+	Traces      int64 `json:"traces"`
+	Sessions    int64 `json:"sessions"`
+	Metrics     int64 `json:"metrics_1m"`
+	TraceRollup int64 `json:"trace_1m"`
+	ToolRollup  int64 `json:"tool_1m"`
+	BytesBefore int64 `json:"bytes_before"`
+	BytesAfter  int64 `json:"bytes_after"`
+	Vacuumed    bool  `json:"vacuumed"`
+	DryRun      bool  `json:"dry_run"`
+	DurationMs  int64 `json:"duration_ms"`
 }

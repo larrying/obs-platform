@@ -2,6 +2,7 @@
 # 一次到位：前端产物 → embed 进 Go 二进制 → 重启服务
 set -euo pipefail
 cd "$(dirname "$0")/.."
+export OBS_RETENTION_KEEP=${OBS_RETENTION_KEEP:-3h}
 export PATH=$PATH:/home/admin/.local/go/bin
 npx vite build >/dev/null
 go build -o bin/obs ./server/cmd/obs

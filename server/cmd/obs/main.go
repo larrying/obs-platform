@@ -61,6 +61,11 @@ func runHealthCheck() int {
 }
 
 func main() {
+	// `obs prune` 是独立子命令：手动按小时裁剪历史数据（演示/小机器必备）。
+	if len(os.Args) > 1 && os.Args[1] == "prune" {
+		os.Exit(runPrune(os.Args[2:]))
+	}
+
 	var (
 		cfgPath   = flag.String("config", "", "path to config.yaml")
 		role      = flag.String("role", "", "all|ingest|query|writer")
@@ -109,6 +114,7 @@ func main() {
 		log.Fatalf("storage: %v", err)
 	}
 	defer st.Close()
+	selfCheck(cfg, st)
 
 	costs := cost.New(cfg.Ingest.CostTable)
 	pipe := ingest.NewPipeline(cfg.Ingest, st, costs, ingest.NewRedactor(), cfg.Sampling.HeadPercent)
@@ -240,6 +246,15 @@ func main() {
 			t := time.NewTicker(time.Hour)
 			defer t.Stop()
 			for {
+				if keepMs := cfg.Retention.KeepMs(); keepMs > 0 {
+					// 配置了 retention.keep（如 3h）：按小时裁剪，且每小时顺带回收磁盘
+					// 不在这里 VACUUM：它会锁库几十秒到几分钟。稳态下 SQLite 复用空闲页，
+					// 文件大小到达高水位后不再增长；需要真正回收磁盘时跑 `obs prune --vacuum`。
+					if _, err := st.PruneKeep(ctx, keepMs, false, false); err != nil && ctx.Err() == nil {
+						log.Printf("retention: %v", err)
+					}
+					continue
+				}
 				if err := st.Prune(ctx, cfg.Retention.MetadataDays, cfg.Retention.ContentDays); err != nil && ctx.Err() == nil {
 					log.Printf("prune: %v", err)
 				}
@@ -282,6 +297,115 @@ func openStore(cfg *config.Config) (store.Store, error) {
 		return clickhouse.Open(cfg.Storage)
 	default:
 		return nil, errors.New("unknown storage driver")
+	}
+}
+
+// selfCheck logs the conditions that historically made the platform slow or
+// fall over: too many raw spans, a big database file, rollup falling behind, and
+// a nearly full disk. Warnings are advisory — the process still starts, because
+// refusing to boot an observability backend is worse than a slow query.
+func selfCheck(cfg *config.Config, st store.Store) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	stats, err := st.TableStats(ctx)
+	if err == nil {
+		var spans, total int64
+		var bytes int64
+		for _, t := range stats {
+			total += t.Rows
+			bytes += t.Bytes
+			if t.Name == "spans" {
+				spans = t.Rows
+			}
+		}
+		if spans > 2_000_000 {
+			log.Printf("selfcheck: %d raw spans (limit ~2M) — queries will degrade; run `obs prune --keep %s`",
+				spans, keepLabel(cfg))
+		}
+		if bytes > 2<<30 {
+			log.Printf("selfcheck: data file %.1f GB — run `obs prune --keep %s --vacuum`", float64(bytes)/(1<<30), keepLabel(cfg))
+		}
+		log.Printf("selfcheck: %d rows / %.0f MB total, retention keep=%s", total, float64(bytes)/(1<<20), keepLabel(cfg))
+	}
+	if lag := st.RollupLag(ctx); lag > 10*60_000 {
+		log.Printf("selfcheck: rollup is %.0f min behind — dashboards read stale numbers", float64(lag)/60000)
+	}
+	if free, ok := diskFreeMB("."); ok && free < 2048 {
+		log.Printf("selfcheck: only %d MB free on the data volume — prune or expand before it fills (a full disk truncates the DB)", free)
+	}
+}
+
+func keepLabel(cfg *config.Config) string {
+	if cfg.Retention.Keep != "" {
+		return cfg.Retention.Keep
+	}
+	return fmt.Sprintf("%dd", cfg.Retention.MetadataDays)
+}
+
+func diskFreeMB(dir string) (int64, bool) {
+	var fs syscall.Statfs_t
+	if err := syscall.Statfs(dir, &fs); err != nil {
+		return 0, false
+	}
+	return int64(fs.Bavail) * int64(fs.Bsize) / (1 << 20), true
+}
+
+// runPrune implements `obs prune --keep 3h [--vacuum] [--dry-run]`.
+// It prints a report so an operator can see what disappeared before/after.
+func runPrune(args []string) int {
+	fs := flag.NewFlagSet("prune", flag.ExitOnError)
+	keep := fs.String("keep", "", "raw-data window to keep, e.g. 3h / 90m / 7d (default: retention.keep or 3h)")
+	vacuum := fs.Bool("vacuum", false, "VACUUM afterwards to give disk space back (slow, needs ~2x free space)")
+	dry := fs.Bool("dry-run", false, "only report how much would be deleted")
+	cfgPath := fs.String("config", "", "path to config.yaml")
+	storage := fs.String("storage", "", "sqlite|clickhouse")
+	_ = fs.Parse(args)
+
+	loadDotEnv(".judge.env")
+	cfg, err := config.Load(*cfgPath)
+	if err != nil {
+		log.Fatalf("config: %v", err)
+	}
+	if *storage != "" {
+		cfg.Storage.Driver = *storage
+	}
+	keepMs := cfg.Retention.KeepMs()
+	if *keep != "" {
+		ms, ok := config.ParseKeep(*keep)
+		if !ok {
+			log.Fatalf("--keep %q is not a duration (try 3h / 90m / 7d)", *keep)
+		}
+		keepMs = ms
+	}
+	if keepMs <= 0 {
+		keepMs = 3 * 3600_000
+	}
+	st, err := openStore(cfg)
+	if err != nil {
+		log.Fatalf("storage: %v", err)
+	}
+	defer st.Close()
+	rep, err := st.PruneKeep(context.Background(), keepMs, *vacuum, *dry)
+	if err != nil {
+		log.Fatalf("prune: %v", err)
+	}
+	printPruneReport(rep)
+	return 0
+}
+
+func printPruneReport(r store.PruneReport) {
+	mb := func(b int64) string { return fmt.Sprintf("%.0f MB", float64(b)/1048576) }
+	mode := "pruned"
+	if r.DryRun {
+		mode = "would delete (dry-run)"
+	}
+	fmt.Printf("keep=%-5s  %s\n", time.Duration(r.KeepMs)*time.Millisecond, mode)
+	fmt.Printf("  spans        %10d\n  traces       %10d\n  sessions     %10d\n", r.Spans, r.Traces, r.Sessions)
+	fmt.Printf("  metrics_1m   %10d\n  trace_1m     %10d\n  tool_1m      %10d\n", r.Metrics, r.TraceRollup, r.ToolRollup)
+	fmt.Printf("  size         %s -> %s%s\n", mb(r.BytesBefore), mb(r.BytesAfter), map[bool]string{true: "  (VACUUMed)", false: ""}[r.Vacuumed])
+	fmt.Printf("  took         %d ms\n", r.DurationMs)
+	if r.DryRun {
+		fmt.Println("  (dry-run: nothing was deleted; re-run without --dry-run to apply)")
 	}
 }
 

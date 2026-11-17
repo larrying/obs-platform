@@ -288,3 +288,11 @@ fresh review（不信旧清单，逐文件对旧版）指出 9 缺 + 7 浅 + 2 �
 - **时间窗统一**：新增 `TimeRange`（15m/1h/6h/24h/7d，agent 页额外 30d），16 个页面的重复 `W/WINDOWS` 全部删掉；`winMs/normWin` 处理 168h 兼容
 - **数据规模护栏（临时）**：prune 到 6h + VACUUM（2.0M spans → 0.86M，库 549MB）；`/facets?query=` 从 25s 回到 **0.10s**
 - 看板自动刷新/停更提示、服务地图流量过滤（130→22 节点）
+
+## L. 数据保留与规模护栏（P1-5）
+
+- **`obs prune` 子命令**：`--keep 3h|90m|7d`、`--vacuum`、`--dry-run`；小时粒度，分批删除（5000 行/批）避免长写事务；同时裁剪 `metrics_1m/trace_1m/tool_1m`，重置 `rollup_min_seen`，最后可选 `VACUUM` 回收磁盘。
+- **控制面不删**：alerts / alert_rules / silences / problems（含时间线）/ eval_scores / prompts / datasets / experiments / dashboards / slos / evaluator_configs / audit 全部保留（有单测 `TestPruneKeepWindowAndBulkheads` 断言告警不被删）。
+- **`retention.keep`**：配置成 `3h` 后，retention worker 每小时按小时窗口裁剪（不再用 30 天/7 天）；`OBS_RETENTION_KEEP` 环境变量同样生效。
+- **启动自检**：>2M spans、库 >2GB、rollup 落后 >10min、磁盘 <2GB 都会在启动日志里明确告警；`/platform/storage` 返回 `warnings[]` + 库文件大小 + 保留窗口，平台页顶部直接显示红条。
+- **实测**：705MB/86 万 span（含 3 天历史）→ `prune --keep 3h --vacuum` 后 155MB；`/facets?query=` 稳定在 0.1s 量级。

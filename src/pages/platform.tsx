@@ -165,11 +165,17 @@ export default function Platform() {
                 } catch (e) { toast('校验失败：' + String((e as Error).message)); }
               }}>校验聚合</button>
             </div>}>
+            {!loading && st && (st.warnings ?? []).length > 0 && (
+              <div className="banner-warn" style={{ padding: '8px 10px', marginBottom: 10, borderRadius: 4, border: '1px solid #f3d3e4' }}>
+                {(st.warnings ?? []).map((w, i) => <div key={i} style={{ fontSize: 12, color: 'var(--bad)' }}>⚠ {w}</div>)}
+              </div>
+            )}
             {!loading && st && (
               <div className="kpis" style={{ marginBottom: 10 }}>
                 <Kpi label="未聚合分钟" value={nf(st.ungrouped_minutes ?? 0)} tone={(st.ungrouped_minutes ?? 0) > 5 ? 'warn' : 'neutral'} foot="越大说明看板越可能落后" actions={false} />
                 <Kpi label="聚合延迟" value={`${Math.round((st.rollup_lag_ms ?? 0) / 1000)}s`} foot="最大 bucket 与当前时间差" actions={false} />
-                <Kpi label="表数量" value={String(st.tables.length)} foot={`内容保留 ${st.retention.content_days} 天`} actions={false} />
+                <Kpi label="库文件" value={st.total_bytes ? `${(st.total_bytes / 1048576).toFixed(0)} MB` : '—'}
+                  foot={`原始数据保留 ${st.retention_keep ?? st.retention.content_days + ' 天'}`} actions={false} />
                 <Kpi label="总行数" value={nf(st.tables.reduce((a, t) => a + t.rows, 0))} actions={false} />
               </div>
             )}
@@ -177,7 +183,11 @@ export default function Platform() {
               <Table dense cols={[
                 { key: 'name', label: '表' },
                 { key: 'rows', label: '行数', right: true, sortable: true, render: r => nf(Number(r.rows)) },
-                { key: 'bytes', label: '体积', right: true, sortable: true, render: r => `${(Number(r.bytes) / 1048576).toFixed(1)} MB` },
+                { key: 'bytes', label: '体积', right: true, sortable: true, render: r => {
+                  const b = Number(r.bytes);
+                  if (!b) return '—';
+                  return b < 102400 ? '<0.1 MB' : `${(b / 1048576).toFixed(1)} MB`;
+                } },
                 { key: 'newest_ms', label: '最新数据', render: r => (Number(r.newest_ms) ? ts(Number(r.newest_ms)) : '—') },
               ]} rows={st.tables as unknown as Record<string, unknown>[]} />
             )}
