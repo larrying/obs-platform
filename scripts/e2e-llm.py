@@ -34,7 +34,7 @@ def any_value(v):
     if isinstance(v, float):
         return {"doubleValue": v}
     if isinstance(v, (list, tuple)):
-        return {"arrayValue": {"values": [any_value(x) for x in v]}}
+        return {"arrayValue": {"values": [x if isinstance(x, dict) and any(k.endswith("Value") for k in x) else any_value(x) for x in v]}}
     return {"stringValue": str(v)}
 
 def attrs(**kw):
@@ -140,7 +140,7 @@ oi = [{
 }]
 # 带 span event 的异常（status 仍是 unset）
 exc = trace_block("44444444444444444444444444444444", [
-    span("44444444444444444444444444444444", "ddddddddddddddd1", "", "chat claude", 3, 0, 700,
+    span("44444444444444444444444444444444", "ddddddddddddddd1", "", "chat claude", 3, 0, 700, 0,
          **{"gen_ai.request.model": "claude-3-5-sonnet", "gen_ai.usage.input_tokens": 100}),
 ])
 exc["resourceSpans"][0]["scopeSpans"][0]["spans"][0]["events"] = [{
@@ -151,6 +151,24 @@ for blk in (oi[0], exc):
     st, body = post(OTLP + "/v1/traces", blk)
     print("   ingest", st, body[:60])
 time.sleep(2)
+
+T5 = "55555555555555555555555555555555"
+msgs = trace_block(T5, [
+    span(T5, "eeeeeeeeeeeeeee1", "", "chat gpt-4o", 3, 0, 600, **{
+        "gen_ai.request.model": "gpt-4o", "gen_ai.usage.input_tokens": 50,
+        # 真实 SDK 发的是 OTLP arrayValue + kvlistValue；这里按协议构造
+        "gen_ai.input.messages": [{"kvlistValue": {"values": [
+            {"key": "role", "value": {"stringValue": "system"}}, {"key": "content", "value": {"stringValue": "你是客服"}}]}},
+            {"kvlistValue": {"values": [
+                {"key": "role", "value": {"stringValue": "user"}}, {"key": "content", "value": {"stringValue": "我要退货，订单 123"}}]}}],
+        "gen_ai.output.messages": [{"kvlistValue": {"values": [
+            {"key": "role", "value": {"stringValue": "assistant"}}, {"key": "content", "value": {"stringValue": "已为您发起退货"}}]}}],
+        "gen_ai.tool.call.arguments": '{"order_id":"123"}',
+    }),
+])
+st, _ = post(OTLP + "/v1/traces", msgs)
+print("   ingest(messages)", st)
+time.sleep(1.5)
 
 print("② 链路")
 t = get("/traces?from=1h&limit=10")
@@ -188,6 +206,27 @@ chk("span event 异常 → status=error", sp4.get("status") == "error", str(sp4.
 chk("span event 异常 → error_type", sp4.get("error_type") == "RateLimitError", str(sp4.get("error_type")))
 t_agent = [x for x in (get("/traces?from=1h&limit=20").get("traces") or []) if x.get("agent")]
 chk("agent 从 span 属性取到", any(x.get("agent") == "SupportAgent" for x in t_agent), str([x.get("agent") for x in t_agent])[:80])
+
+d5 = get("/traces/" + T5)
+sp5 = (d5.get("spans") or [{}])[0]
+chk("结构化 messages → 输入预览", "退货" in (sp5.get("input_preview") or ""), str(sp5.get("input_preview"))[:60])
+chk("结构化 messages → 输出预览", "退货" in (sp5.get("output_preview") or ""), str(sp5.get("output_preview"))[:60])
+
+T6 = "66666666666666666666666666666666"
+vercel = trace_block(T6, [
+    span(T6, "fffffffffffffff1", "", "ai.generateText", 1, 0, 500, **{
+        "ai.model.id": "gpt-4o-mini", "ai.usage.promptTokens": 70, "ai.usage.completionTokens": 9,
+        "ai.response.finishReason": "length",
+    }),
+])
+st, _ = post(OTLP + "/v1/traces", vercel)
+print("   ingest(vercel v4)", st)
+time.sleep(1.2)
+
+d6 = get("/traces/" + T6)
+sp6 = (d6.get("spans") or [{}])[0]
+chk("Vercel v4：model/token/finish", sp6.get("model") == "gpt-4o-mini" and (sp6.get("input_tokens") or 0) == 70
+    and sp6.get("finish_reason") == "length", f"{sp6.get('model')}/{sp6.get('input_tokens')}/{sp6.get('finish_reason')}")
 
 print("④ 分面 / 分组 / 曲线")
 f = get("/facets?from=1h&query=kind%3Allm")
@@ -245,7 +284,9 @@ chk("SLO 可创建", st in (200, 201), str(body)[:120])
 sl = get("/slos")
 chk("SLO 带状态", bool(sl.get("slos")) and "status" in (sl["slos"][0] if sl.get("slos") else {}), str(sl)[:120])
 db = get("/dashboards")
-chk("看板列表可用", db.get("dashboards") is not None)
+dbl = db.get("dashboards") or []
+chk("首启种子看板存在且有小部件", bool(dbl) and len((dbl[0] or {}).get("widgets") or []) >= 3,
+    str([(d.get("name"), len(d.get("widgets") or [])) for d in dbl])[:100])
 sto = get("/platform/storage")
 chk("存储页有保留窗口", bool(sto.get("retention_keep")), str(sto.get("retention_keep")))
 

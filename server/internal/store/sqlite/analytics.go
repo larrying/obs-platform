@@ -30,7 +30,10 @@ func (d *DB) Analytics(ctx context.Context, f store.Filter, dims []string, metri
 	}
 	// 刚入库的前几秒 rollup 还没跟上：直接扫原始 span，别让“刚发完数据分组是空的”。
 	if !d.hasRollup(ctx, f.FromMs, f.ToMs) {
-		if rows, err := d.analyticsRaw(ctx, f, dims, metric); err == nil {
+		// 与 Series/Overview 一致：先尽量补齐最近几分钟，再对窗口做钳制，
+		// 否则首次大批量导入会把整个窗口扫一遍并抢写锁。
+		d.ensureRollup(ctx, f.ToMs)
+		if rows, err := d.analyticsRaw(ctx, clampRaw(f, 6*3600_000), dims, metric); err == nil {
 			return rows, nil
 		}
 	}

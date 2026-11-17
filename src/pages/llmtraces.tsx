@@ -45,7 +45,7 @@ export default function LLMTraces() {
     if (q) next.set('query', q); else next.delete('query');
     setSp(next, { replace: true });
     setDraft(q);
-  }, [win, q, page, tick]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [win, q, page]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     let alive = true;
@@ -67,7 +67,7 @@ export default function LLMTraces() {
       setScores(m);
     }).catch(() => {});
     return () => { alive = false; };
-  }, [win, q]);
+  }, [win, q, page, tick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const kpis = useMemo(() => {
     const calls = rows.length;

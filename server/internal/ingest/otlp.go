@@ -104,6 +104,8 @@ func buildSpan(sp rawSpan, res map[string]any, tenant, env string, now time.Time
 			if s.ErrorMsg == "" {
 				s.ErrorMsg = attrAny(ev.Attributes, "exception.message")
 			}
+			// 有 exception 事件就标红（与 Datadog 一致）；SDK 把异常吞掉重试的情况
+			// 仍会保留事件本身，排障时能看到。
 			s.Status = model.StatusError
 			break
 		}
@@ -170,21 +172,28 @@ func applyGenAIAttrs(s *model.Span) {
 	s.GenAISystem = get(semconv.GenAIProviderNameKey, aGenAISystemLegacy, aLLMProvider)
 	s.Model = get(semconv.GenAIRequestModelKey, semconv.GenAIResponseModelKey, aLLMModel, aLLMModelName, aAIModelID)
 	s.InputTokens = getInt(semconv.GenAIUsageInputTokensKey, aGenAIUsagePromptTokens, aLLMUsagePromptTokens,
-		aUsagePromptTokens, aLLMTokenPrompt, aAIUsageInput)
+		aUsagePromptTokens, aLLMTokenPrompt, aAIUsageInput, aAIUsagePromptTokens)
 	s.OutputTokens = getInt(semconv.GenAIUsageOutputTokensKey, aGenAIUsageCompletionTokens, aLLMUsageCompletionTokens,
-		aUsageCompletionTokens, aLLMTokenCompletion, aAIUsageOutput)
-	s.FinishReason = get(semconv.GenAIResponseFinishReasonsKey, aGenAIResponseFinishReason, aLLMFinishReason)
+		aUsageCompletionTokens, aLLMTokenCompletion, aAIUsageOutput, aAIUsageCompletionTokens)
+	s.FinishReason = get(semconv.GenAIResponseFinishReasonsKey, aGenAIResponseFinishReason, aLLMFinishReason, aAIResponseFinishReason)
 	s.ToolName = get(semconv.GenAIToolNameKey, aToolName, aToolNameLegacy, aAIToolName)
 	s.PromptName = get(semconv.GenAIPromptNameKey, aPromptName, aPromptNameLegacy)
 	s.PromptVersion = get(aGenAIPromptVersion, aPromptVersion)
 	s.SessionID = get(semconv.GenAIConversationIDKey, aSessionID, aConversationID, aMLAppSessionID)
 	s.UserID = get(aUserID, aEnduserID, aGenAIUserID, aMLAppUserID)
+	// OTel 的 gen_ai.input.messages/output.messages 是结构化数组，
+	// 不是字符串；get() 取不到，导致很多 SDK 的输入/输出预览是空的。
+
+	// 结构化 messages 优先：工具入参（gen_ai.tool.call.arguments）只作为最后兜底，
+	// 否则 LLM span 的“输入”会显示成一段 JSON 参数。
 	s.InputPreview = firstNonEmpty(
-		get(aGenAIPrompt0Content, semconv.GenAIToolCallArgumentsKey, aInputValue, semconv.GenAIInputMessagesKey, aLLMInput),
-		get(aInput))
+		messagesPreview(s.Attrs["gen_ai.input.messages"], []string{"user", "human", "system"}),
+		get(aGenAIPrompt0Content, aInputValue, aLLMInput),
+		get(aInput, semconv.GenAIToolCallArgumentsKey))
 	s.OutputPreview = firstNonEmpty(
-		get(aGenAICompletion0Content, semconv.GenAIToolCallResultKey, aOutputValue, semconv.GenAIOutputMessagesKey, aLLMOutput),
-		get(aOutput))
+		messagesPreview(s.Attrs["gen_ai.output.messages"], []string{"assistant", "ai", "model"}),
+		get(aGenAICompletion0Content, aOutputValue, aLLMOutput, aAIResponseText),
+		get(aOutput, semconv.GenAIToolCallResultKey))
 	s.CostUSD = parseFloat(get(aObsCostUSD, aLLMCost))
 	if get(semconv.GenAIUsageCacheReadInputTokensKey, aGenAIUsageCachedTokens, aCacheReadInputTokens) != "" {
 		s.CacheHit = true
@@ -266,7 +275,12 @@ const (
 	aAIOperationID         = attribute.Key("ai.operationId")
 	aAIToolName            = attribute.Key("ai.toolCall.name")
 	aSystemInstructions    = attribute.Key("gen_ai.system_instructions")
-	aCacheCreationTokens   = attribute.Key("cache_creation.input_tokens")
+	// Vercel AI SDK v4 的键名（与 v5 的 ai.usage.inputTokens 不同）
+	aAIUsagePromptTokens     = attribute.Key("ai.usage.promptTokens")
+	aAIUsageCompletionTokens = attribute.Key("ai.usage.completionTokens")
+	aAIResponseFinishReason  = attribute.Key("ai.response.finishReason")
+	aAIResponseText          = attribute.Key("ai.response.text")
+	aCacheCreationTokens     = attribute.Key("cache_creation.input_tokens")
 )
 
 func inferKind(s *model.Span, get func(...string) string) model.SpanKind {
@@ -276,7 +290,7 @@ func inferKind(s *model.Span, get func(...string) string) model.SpanKind {
 	// gen_ai.operation.name 决定 span 类型：invoke_agent / execute_tool / chat…
 	// 之前所有带该属性的 span 都判成 LLM，导致 agent 根 span 不是 Agent，
 	// 会话轮次永远为 0、服务类型判定也跟着错。
-	switch strings.ToLower(get("openinference.span.kind")) {
+	switch strings.ToLower(get(string(aOpenInferenceSpanKind))) {
 	case "agent":
 		return model.KindAgent
 	case "tool":
@@ -290,7 +304,7 @@ func inferKind(s *model.Span, get func(...string) string) model.SpanKind {
 	case "embedding":
 		return model.KindEmbedding
 	}
-	switch strings.ToLower(get("ai.operationId")) {
+	switch strings.ToLower(get(string(aAIOperationID))) {
 	case "ai.generate-text", "ai.stream-text", "ai.generate-object", "ai.stream-object":
 		return model.KindLLM
 	case "ai.generate-text.tool", "ai.tool-call":
@@ -361,6 +375,14 @@ func ParseSpansJSON(body []byte, tenant, env string, now time.Time) ([]*model.Sp
 			s.ToolName = firstNonEmpty(s.ToolName, attrStr(s.Attrs, "gen_ai.tool.name"), attrStr(s.Attrs, "tool.name"))
 			s.Model = firstNonEmpty(s.Model, attrStr(s.Attrs, "gen_ai.request.model"), attrStr(s.Attrs, "gen_ai.response.model"))
 			s.PromptName = firstNonEmpty(s.PromptName, attrStr(s.Attrs, "gen_ai.prompt.name"))
+			// OTel 的 gen_ai.input.messages/output.messages 是结构化数组，
+			// 不是字符串；get() 取不到，导致很多 SDK 的输入/输出预览是空的。
+			if s.InputPreview == "" {
+				s.InputPreview = messagesPreview(s.Attrs["gen_ai.input.messages"], []string{"user", "human", "system"})
+			}
+			if s.OutputPreview == "" {
+				s.OutputPreview = messagesPreview(s.Attrs["gen_ai.output.messages"], []string{"assistant", "ai", "model"})
+			}
 			s.InputPreview = firstNonEmpty(s.InputPreview, attrStr(s.Attrs, "input"), attrStr(s.Attrs, "gen_ai.input.messages"))
 			s.OutputPreview = firstNonEmpty(s.OutputPreview, attrStr(s.Attrs, "output"), attrStr(s.Attrs, "gen_ai.output.messages"))
 			s.Kind = inferKind(s, func(keys ...string) string {
@@ -458,3 +480,69 @@ func parseFloat(s string) float64 {
 }
 
 // normID accepts hex, base64-ish and 0x-prefixed ids. OTLP/JSON mandates hex.
+
+// messagesPreview 从 gen_ai.input/output.messages 这类结构里抽出可读文本。
+// 结构大致是 [{role, parts:[{type:"text", content:"..."}]}]，也兼容 content 为字符串。
+func messagesPreview(v any, roles []string) string {
+	list, ok := v.([]any)
+	if !ok || len(list) == 0 {
+		return ""
+	}
+	roleOf := func(m map[string]any) string {
+		if r, ok := m["role"].(string); ok {
+			return strings.ToLower(r)
+		}
+		return ""
+	}
+	pick := func(m map[string]any) string {
+		if c, ok := m["content"].(string); ok && c != "" {
+			return c
+		}
+		if parts, ok := m["parts"].([]any); ok {
+			var b strings.Builder
+			for _, p := range parts {
+				pm, ok := p.(map[string]any)
+				if !ok {
+					continue
+				}
+				if c, ok := pm["content"].(string); ok && c != "" {
+					if b.Len() > 0 {
+						b.WriteString(" ")
+					}
+					b.WriteString(c)
+				}
+			}
+			return b.String()
+		}
+		if t, ok := m["text"].(string); ok {
+			return t
+		}
+		return ""
+	}
+	// 先找期望的角色（从后往前，取最新一条），没有就取最后一条有内容的
+	for _, want := range roles {
+		for i := len(list) - 1; i >= 0; i-- {
+			if m, ok := list[i].(map[string]any); ok && roleOf(m) == want {
+				if txt := pick(m); txt != "" {
+					return truncRunes(txt, 240)
+				}
+			}
+		}
+	}
+	for i := len(list) - 1; i >= 0; i-- {
+		if m, ok := list[i].(map[string]any); ok {
+			if txt := pick(m); txt != "" {
+				return truncRunes(txt, 240)
+			}
+		}
+	}
+	return ""
+}
+
+func truncRunes(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n]) + "…"
+}
