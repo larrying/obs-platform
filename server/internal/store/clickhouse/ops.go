@@ -539,3 +539,11 @@ func (d *DB) PromptUsage(ctx context.Context, f store.Filter) ([]store.PromptUsa
 
 // VerifyRollup is a no-op on ClickHouse (ReplacingMergeTree merges rows).
 func (d *DB) VerifyRollup(ctx context.Context, hours int) int { return 0 }
+
+// SaveWebhookDelivery / ListWebhookDeliveries live in SQLite (control-plane
+// style data); the ClickHouse driver keeps them in memory-free no-ops.
+func (d *DB) SaveWebhookDelivery(ctx context.Context, w store.WebhookDelivery) error { return nil }
+
+func (d *DB) ListWebhookDeliveries(ctx context.Context, limit int) ([]store.WebhookDelivery, error) {
+	return nil, nil
+}

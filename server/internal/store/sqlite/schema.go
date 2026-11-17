@@ -197,6 +197,19 @@ CREATE TABLE IF NOT EXISTS eval_runs (
   finished_ms INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS alert_deliveries (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  alert_id    TEXT NOT NULL DEFAULT '',
+  fingerprint TEXT NOT NULL DEFAULT '',
+  event       TEXT NOT NULL DEFAULT '',
+  attempt     INTEGER NOT NULL DEFAULT 1,
+  code        INTEGER NOT NULL DEFAULT 0,
+  error       TEXT NOT NULL DEFAULT '',
+  ts_ms       INTEGER NOT NULL,
+  payload     TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ix_delivery_ts ON alert_deliveries(ts_ms);
+
 CREATE TABLE IF NOT EXISTS eval_scores (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   run_id     TEXT NOT NULL,

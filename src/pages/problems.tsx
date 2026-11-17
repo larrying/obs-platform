@@ -44,7 +44,7 @@ export default function Problems() {
   }, [win]);
   return (
     <PageWrap>
-      <TitleRow title="问题" actions={<><button className="btn btn-ghost" onClick={() => setShowClosed(v => !v)}>{showClosed ? '只看活跃' : '含已恢复/已忽略'}</button><span className="dim" style={{ fontSize: 12 }}>{rows.filter(r => r.status !== 'closed').length} 个活跃</span></>} />
+      <TitleRow title="错误追踪" actions={<><button className="btn btn-ghost" onClick={() => setShowClosed(v => !v)}>{showClosed ? '只看活跃' : '含已恢复/已忽略'}</button><span className="dim" style={{ fontSize: 12 }}>{rows.filter(r => r.status !== 'closed').length} 个活跃</span></>} />
       <div className="queryrow">
         <TimeRange value={win} onChange={setWin} />
         <input className="input" style={{ maxWidth: 260 }} value={q} onChange={e => setQ(e.target.value)} placeholder="搜索问题 / 服务 / 根因…" />

@@ -382,6 +382,9 @@ type Store interface {
 	PruneKeep(ctx context.Context, keepMs int64, vacuum, dryRun bool) (PruneReport, error)
 	// ScoresForTraces loads evaluation scores for a set of traces (session view).
 	ScoresForTraces(ctx context.Context, traceIDs []string) ([]EvalScore, error)
+	// Webhook delivery log (internal alerting platform hand-off).
+	SaveWebhookDelivery(ctx context.Context, d WebhookDelivery) error
+	ListWebhookDeliveries(ctx context.Context, limit int) ([]WebhookDelivery, error)
 	// Pre-aggregation maintenance (SQLite implements; ClickHouse no-ops).
 	Rollup(ctx context.Context, fromMs, toMs int64) error
 	RepairGaps(ctx context.Context)
@@ -444,4 +447,18 @@ type PruneReport struct {
 	Vacuumed    bool  `json:"vacuumed"`
 	DryRun      bool  `json:"dry_run"`
 	DurationMs  int64 `json:"duration_ms"`
+}
+
+// WebhookDelivery is one attempt to deliver an alert event to the internal
+// alerting platform. Kept so failures are visible and re-sendable.
+type WebhookDelivery struct {
+	ID          int64  `json:"id"`
+	AlertID     string `json:"alert_id"`
+	Fingerprint string `json:"fingerprint"`
+	Event       string `json:"event"`
+	Attempt     int    `json:"attempt"`
+	Code        int    `json:"code"`
+	Error       string `json:"error"`
+	TsMs        int64  `json:"ts_ms"`
+	Payload     string `json:"payload,omitempty"`
 }

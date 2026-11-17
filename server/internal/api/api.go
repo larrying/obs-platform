@@ -35,6 +35,9 @@ import (
 
 // Server wires config, storage, the ingest pipeline and the HTTP mux.
 type Server struct {
+	webhookMu       sync.RWMutex
+	webhookCfg      alert.WebhookConfig
+	webhook         *alert.WebhookSender
 	cfg             *config.Config
 	st              store.Store
 	pipe            *ingest.Pipeline
@@ -109,6 +112,13 @@ func New(cfg *config.Config, st store.Store, pipe *ingest.Pipeline, costs *cost.
 	}
 	if ctl, err := control.Open(ctlPath + ".control"); err == nil {
 		s.ctl = ctl
+		// 告警投递配置持久化在控制面：重启后不能退回“未配置”，否则规则触发了也不发事件
+		if v, ok := ctl.GetSetting(context.Background(), "alert_webhook"); ok && v != "" {
+			var wc alert.WebhookConfig
+			if json.Unmarshal([]byte(v), &wc) == nil {
+				s.webhookCfg = wc
+			}
+		}
 		// 载入持久化的评估器开关与阈值：重启后 UI 与 worker 的判定保持一致
 		if confs, err := ctl.EvaluatorConfigs(context.Background()); err == nil && len(confs) > 0 {
 			entries := make([]eval.CatalogEntry, 0, len(confs))
@@ -124,6 +134,19 @@ func New(cfg *config.Config, st store.Store, pipe *ingest.Pipeline, costs *cost.
 	s.routes()
 	return s
 }
+
+// SetWebhookConfig wires the outbound alert webhook (called from main).
+func (s *Server) SetWebhookConfig(cfg alert.WebhookConfig) {
+	s.webhookMu.Lock()
+	s.webhookCfg = cfg
+	s.webhookMu.Unlock()
+}
+
+// WebhookConfigSnapshot is read on every delivery so UI edits apply without a restart.
+func (s *Server) WebhookConfigSnapshot() alert.WebhookConfig { return s.webhookConfig() }
+
+// AttachWebhook lets the alert engine emit to the same sender the API exposes.
+func (s *Server) AttachWebhook(w *alert.WebhookSender) { s.webhook = w }
 
 func (s *Server) Handler() http.Handler {
 	var h http.Handler = s.mux
@@ -454,6 +477,11 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/alerts", s.handleAlerts)
 	s.mux.HandleFunc("POST /api/v1/alerts/eval", s.handleAlertEval)
 	s.mux.HandleFunc("POST /api/v1/alerts/{id}/{action}", s.handleAlertAction)
+	s.mux.HandleFunc("GET /api/v1/webhook", s.handleWebhookConfig)
+	s.mux.HandleFunc("POST /api/v1/webhook", s.handleWebhookConfig)
+	s.mux.HandleFunc("POST /api/v1/webhook/test", s.handleWebhookTest)
+	s.mux.HandleFunc("GET /api/v1/alert-deliveries", s.handleAlertDeliveries)
+	s.mux.HandleFunc("POST /api/v1/alert-deliveries/{id}/resend", s.handleDeliveryResend)
 	s.mux.HandleFunc("GET /api/v1/alert-channels", s.handleChannels)
 	s.mux.HandleFunc("POST /api/v1/alert-channels", s.handleChannels)
 	s.mux.HandleFunc("DELETE /api/v1/alert-channels/{id}", s.handleChannelByID)

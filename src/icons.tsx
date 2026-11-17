@@ -17,3 +17,4 @@ export const IcClose = (p: P = {}) => wrap(<path d="M4 4l8 8M12 4l-8 8" />, p);
 export const IcSort = (p: P = {}) => wrap(<><path d="M5 6.2 8 3.2l3 3" /><path d="M5 9.8 8 12.8l3-3" /></>, p);
 export const IcMenu = (p: P = {}) => wrap(<><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" /></>, p);
 export const IcLayers = (p: P = {}) => wrap(<><path d="M8 2.2 13.6 5 8 7.8 2.4 5z" /><path d="M2.4 8 8 10.8 13.6 8" /></>, p);
+export const IcGrid = (p: P = {}) => wrap(<><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1" /><rect x="9" y="2.5" width="4.5" height="4.5" rx="1" /><rect x="2.5" y="9" width="4.5" height="4.5" rx="1" /><rect x="9" y="9" width="4.5" height="4.5" rx="1" /></>, p);

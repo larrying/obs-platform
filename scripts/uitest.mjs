@@ -65,12 +65,12 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   check('告警页 规则 tab', r.ok, `active=${r.active}`);
   check('告警页 规则表渲染', await waitFor(p, text('告警规则')));
 
-  // 5) 告警：新建静默 对话框可打开
-  await p.ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('新建静默'));b&&b.click();return 'ok'})()`);
-  const dlg = await waitFor(p, `!!document.querySelector('.modal')`);
-  check('告警页 「新建静默」打开对话框', dlg === true);
-  await p.ev(`(()=>{const b=[...document.querySelectorAll('.modal button')].find(x=>x.textContent.includes('取消'));b&&b.click();return 'ok'})()`);
-  await sleep(400);
+  // 5) 告警：内部告警平台投递配置（静默/通知交给内部平台，本地不再有静默入口）
+  await p.ev(`(()=>{const t=[...document.querySelectorAll('.tab')].find(x=>x.textContent.includes('告警投递'));t&&t.click();return 'ok'})()`);
+  const dlg = await waitFor(p, `document.body.innerText.includes('内部告警平台') && document.body.innerText.includes('投递记录')`, 5000);
+  check('告警页 有内部告警平台投递配置', dlg === true);
+  const noSilence = await p.ev(`![...document.querySelectorAll('button')].some(b=>b.textContent.includes('新建静默'))`);
+  check('告警页 不再提供本地静默入口', noSilence === true);
 
   // 6) 质量：评分记录 + 实验
   await nav(p, '#/quality');

@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react';
 import { agentApi } from './data/agentApi';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { CommandPalette, Modal, type Cmd } from './ui';
 import Copilot from './components/Copilot';
-import { IcCommand } from './icons';
+import { IcCommand, IcChevron, IcGrid, IcLayers, IcSearch, IcGear } from './icons';
 
-const GROUPS: { title: string; items: [string, string, string?][] }[] = [
-  { title: '概览', items: [['/', '概览']] },
-  { title: 'AI 可观测', items: [
+// 左栏两级：L1 = 可折叠分组（带图标与计数），L2 = 分组内的页面。
+// 只有当前路由所在组默认展开，其余收起 —— 30 项全平铺时看不出层级。
+const GROUPS: { title: string; icon: 'grid' | 'layers' | 'search' | 'gear'; items: [string, string, string?][] }[] = [
+  { title: '概览', icon: 'grid', items: [['/', '概览']] },
+  { title: 'AI 可观测', icon: 'layers', items: [
     ['/llm/traces', 'LLM 链路'],
     ['/sessions', '会话'],
     ['/patterns', '话题聚类'],
@@ -16,27 +18,29 @@ const GROUPS: { title: string; items: [string, string, string?][] }[] = [
     ['/quality?tab=experiments', '实验'],
     ['/annotations', '标注队列'],
     ['/agent', 'Agent 概览'],
-    ['/platform?tab=cost', '成本'],
   ] },
-  { title: 'APM', items: [
+  { title: 'APM', icon: 'layers', items: [
     ['/traces', '链路'],
     ['/apps', '服务'],
     ['/topology', '服务地图'],
     ['/problems', '错误追踪'],
   ] },
-  { title: '日志', items: [['/logs', '日志探索'], ['/logs/patterns', '模式'], ['/logs/pipelines', '管道']] },
-  { title: '指标', items: [['/metrics', '指标探索']] },
-  { title: '基础设施', items: [['/hosts', '主机'], ['/containers', '容器']] },
-  { title: '告警', items: [
-    ['/alerts', '监控器'],
-    ['/events', '事件'],
-    ['/alerts?tab=silences', '静默'],
-    ['/alerts?tab=channels', '通知渠道'],
+  { title: '日志', icon: 'search', items: [['/logs', '日志探索'], ['/logs/patterns', '模式'], ['/logs/pipelines', '管道']] },
+  { title: '指标与基础设施', icon: 'search', items: [
+    ['/metrics', '指标探索'],
+    ['/hosts', '主机'],
+    ['/containers', '容器'],
   ] },
-  { title: '事件管理', items: [['/slo', 'SLO'], ['/oncall', '值班']] },
-  { title: '看板', items: [['/dashboards', '看板']] },
-  { title: '管理', items: [
+  { title: '告警', icon: 'gear', items: [
+    ['/alerts', '监控器'],
+    ['/alerts?tab=channels', '告警投递'],
+    ['/events', '事件'],
+  ] },
+  { title: '事件与值班', icon: 'gear', items: [['/slo', 'SLO'], ['/oncall', '值班']] },
+  { title: '看板', icon: 'grid', items: [['/dashboards', '看板']] },
+  { title: '平台', icon: 'gear', items: [
     ['/datasources', '数据源'],
+    ['/platform?tab=cost', '成本'],
     ['/platform?tab=storage', '存储'],
     ['/platform?tab=keys', '访问与密钥'],
     ['/platform?tab=audit', '审计'],
@@ -44,10 +48,40 @@ const GROUPS: { title: string; items: [string, string, string?][] }[] = [
   ] },
 ];
 
+// 详情页要归属到对应分组（否则 /trace/:id、/problems/:id 打开时整栏都是收起的）
+const DETAIL_GROUP: [RegExp, string][] = [
+  [/^\/trace\//, 'APM'],
+  [/^\/apps\//, 'APM'],
+  [/^\/problems\//, 'APM'],
+  [/^\/sessions\//, 'AI 可观测'],
+  [/^\/experiments\//, 'AI 可观测'],
+  [/^\/alerts\//, '告警'],
+  [/^\/containers\//, '指标与基础设施'],
+  [/^\/dashboards\//, '看板'],
+];
+
 export default function Shell() {
   const nav = useNavigate();
+  const loc = useLocation();
   const [cmdk, setCmdk] = useState(false);
   const [help, setHelp] = useState(false);
+  // 记住手动展开/收起的组合（默认只展开当前路由所在组）
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
+    try { return JSON.parse(localStorage.getItem('obs:navOpen') ?? '{}') as Record<string, boolean>; } catch { return {}; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem('obs:navOpen', JSON.stringify(openGroups)); } catch { /* ignore */ }
+  }, [openGroups]);
+  // 路由变化 → 展开目标组（用户手动的结果仍优先，因为只覆盖匹配到的那一组）
+  useEffect(() => {
+    const path = loc.pathname || '/';
+    const detail = DETAIL_GROUP.find(([re]) => re.test(path))?.[1];
+    const hit = GROUPS.find(g => (detail ? g.title === detail : g.items.some(([to]) => {
+      const p = to.split('?')[0] || '/';
+      return p === '/' ? path === '/' : path === p || path.startsWith(p + '/');
+    })));
+    if (hit && hit.items.length > 1) setOpenGroups(o => ({ ...o, [hit.title]: true }));
+  }, [loc.pathname]);
   // 角标：每 30s 拉一次“未恢复的问题 / 活跃告警”，让人不用挨页点也知道有事。
   const [badge, setBadge] = useState<{ problems: number; alerts: number }>({ problems: 0, alerts: 0 });
   useEffect(() => {
@@ -85,7 +119,7 @@ export default function Shell() {
     { group: '页面', label: '日志探索', hint: '/logs', run: () => nav('/logs') },
     { group: '页面', label: '日志模式', hint: '/logs/patterns', run: () => nav('/logs/patterns') },
     { group: '页面', label: '日志管道', hint: '/logs/pipelines', run: () => nav('/logs/pipelines') },
-    { group: '页面', label: '指标探索', hint: '/metric', run: () => nav('/metric') },
+    { group: '页面', label: '指标探索', hint: '/metrics', run: () => nav('/metrics') },
     { group: '页面', label: '主机', hint: '/hosts', run: () => nav('/hosts') },
     { group: '页面', label: '容器', hint: '/containers', run: () => nav('/containers') },
     { group: '页面', label: '监控器', hint: '/alerts', run: () => nav('/alerts') },
@@ -118,28 +152,57 @@ export default function Shell() {
       </header>
       <div className="body">
         <aside className="rail">
-          {GROUPS.map(g => (
-            <div className="rail-group" key={g.title}>
-              <h4>{g.title}</h4>
-              {g.items.map(([to, label, soon]) => (
-                <NavLink key={to} to={to} end={to === '/'}
-                  className={({ isActive }) => {
-                    if (!isActive) return 'rail-item';
-                    // 同一 path 的多个 tab（评估/Prompt/实验、静默/通知渠道）不能同时高亮
-                    const want = to.split('?')[1] ?? '';
-                    const have = location.hash.split('?')[1] ?? '';
-                    const wantTab = new URLSearchParams(want).get('tab') ?? '';
-                    const haveTab = new URLSearchParams(have).get('tab') ?? '';
-                    return 'rail-item' + (wantTab === haveTab ? ' on' : '');
-                  }}>
-                  <span>{label}</span>
-                  {to === '/problems' && badge.problems > 0 && <span className="rail-badge">{badge.problems}</span>}
-                  {to === '/alerts' && badge.alerts > 0 && <span className="rail-badge bad">{badge.alerts}</span>}
-                  {soon && <span className="soon">{soon}</span>}
-                </NavLink>
-              ))}
-            </div>
-          ))}
+          {GROUPS.map(g => {
+            const single = g.items.length === 1;
+            const routePath = location.pathname || '/';
+            const detailGroup = DETAIL_GROUP.find(([re]) => re.test(routePath))?.[1];
+            // 最长前缀匹配：/apps/cs-agent 属于 APM，/sessions/x 属于 AI 可观测
+            const activeGroup = detailGroup
+              ? detailGroup === g.title
+              : g.items.some(([to]) => {
+                  const p = (to.split('?')[0] || '/');
+                  return p === '/' ? routePath === '/' : routePath === p || routePath.startsWith(p + '/');
+                });
+            const open = single || (openGroups[g.title] ?? activeGroup);
+            const Icon = g.icon === 'grid' ? IcGrid : g.icon === 'search' ? IcSearch : g.icon === 'gear' ? IcGear : IcLayers;
+            return (
+              <div className={'rail-group' + (activeGroup ? ' active' : '') + (open ? ' open' : '')} key={g.title}>
+                {single ? (
+                  <NavLink to={g.items[0][0]} end={g.items[0][0] === '/'} className="rail-l1 as-link">
+                    <Icon size={14} /><span className="rail-l1-label">{g.title}</span>
+                  </NavLink>
+                ) : (
+                  <button className="rail-l1" aria-expanded={open}
+                    onClick={() => setOpenGroups(o => ({ ...o, [g.title]: !open }))}>
+                    <Icon size={14} />
+                    <span className="rail-l1-label">{g.title}</span>
+                    <span className="rail-l1-count">{g.items.length}</span>
+                    <IcChevron size={12} className={'rail-chev' + (open ? ' open' : '')} />
+                  </button>
+                )}
+                {!single && open && (
+                  <div className="rail-l2">
+                    {g.items.map(([to, label, soon]) => (
+                      <NavLink key={to} to={to} end={to === '/'}
+                        className={({ isActive }) => {
+                          if (!isActive) return 'rail-item';
+                          const want = to.split('?')[1] ?? '';
+                          const have = location.hash.split('?')[1] ?? '';
+                          const wantTab = new URLSearchParams(want).get('tab') ?? '';
+                          const haveTab = new URLSearchParams(have).get('tab') ?? '';
+                          return 'rail-item' + (wantTab === haveTab ? ' on' : '');
+                        }}>
+                        <span>{label}</span>
+                        {to === '/problems' && badge.problems > 0 && <span className="rail-badge">{badge.problems}</span>}
+                        {to === '/alerts' && badge.alerts > 0 && <span className="rail-badge bad">{badge.alerts}</span>}
+                        {soon && <span className="soon">{soon}</span>}
+                      </NavLink>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </aside>
         <main className="content"><Outlet /></main>
       </div>

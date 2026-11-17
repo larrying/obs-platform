@@ -258,3 +258,34 @@ func (d *DB) DeleteSilence(ctx context.Context, id string) error {
 }
 
 var _ = sql.ErrNoRows
+
+// ---------------- webhook deliveries ----------------
+
+func (d *DB) SaveWebhookDelivery(ctx context.Context, w store.WebhookDelivery) error {
+	_, err := d.w.ExecContext(ctx, `INSERT INTO alert_deliveries
+		(alert_id, fingerprint, event, attempt, code, error, ts_ms, payload)
+		VALUES (?,?,?,?,?,?,?,?)`,
+		w.AlertID, w.Fingerprint, w.Event, w.Attempt, w.Code, w.Error, w.TsMs, w.Payload)
+	return err
+}
+
+func (d *DB) ListWebhookDeliveries(ctx context.Context, limit int) ([]store.WebhookDelivery, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	rows, err := d.r.QueryContext(ctx, `SELECT id, alert_id, fingerprint, event, attempt, code,
+		COALESCE(error,''), ts_ms FROM alert_deliveries ORDER BY id DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []store.WebhookDelivery{}
+	for rows.Next() {
+		var w store.WebhookDelivery
+		if err := rows.Scan(&w.ID, &w.AlertID, &w.Fingerprint, &w.Event, &w.Attempt, &w.Code, &w.Error, &w.TsMs); err != nil {
+			return nil, err
+		}
+		out = append(out, w)
+	}
+	return out, rows.Err()
+}

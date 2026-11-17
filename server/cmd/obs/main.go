@@ -144,7 +144,22 @@ func main() {
 	}
 
 	notifier := alert.NewNotifier(st, "http://"+cfg.HTTP.Addr)
+	// 内部告警平台：单出口 webhook（OBS_ALERT_WEBHOOK_URL / _SECRET）
+	whCfg := alert.WebhookConfig{
+		Enabled: os.Getenv("OBS_ALERT_WEBHOOK_ENABLED") == "1" || os.Getenv("OBS_ALERT_WEBHOOK_URL") != "",
+		URL:     os.Getenv("OBS_ALERT_WEBHOOK_URL"),
+		Secret:  os.Getenv("OBS_ALERT_WEBHOOK_SECRET"),
+		Tenant:  "default",
+		BaseURL: "http://localhost" + cfg.HTTP.Addr,
+	}
+	// env 只在显式配置时覆盖（否则保留控制面里保存的配置）
+	if whCfg.URL != "" {
+		srv.SetWebhookConfig(whCfg)
+	}
+	webhookSender := alert.NewWebhookSender(st, srv.WebhookConfigSnapshot)
+	srv.AttachWebhook(webhookSender)
 	engine := alert.New(st, notifier)
+	engine.SetWebhook(webhookSender)
 	srv.SetAlerting(engine, notifier)
 	if cfg.Role == "all" || cfg.Role == "query" {
 		go engine.Run(ctx)

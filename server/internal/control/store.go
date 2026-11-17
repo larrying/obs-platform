@@ -96,6 +96,9 @@ CREATE TABLE IF NOT EXISTS datasets (
   size INTEGER NOT NULL DEFAULT 0, trace_ids TEXT NOT NULL DEFAULT '[]',
   created_ms INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS settings (
+  k TEXT PRIMARY KEY, v TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS evaluator_configs (
   name TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 1, threshold REAL NOT NULL DEFAULT 0.7
 );
@@ -449,4 +452,20 @@ func (s *Store) EvaluatorConfigs(ctx context.Context) (map[string][2]float64, er
 		out[name] = [2]float64{float64(en), th}
 	}
 	return out, rows.Err()
+}
+
+// ---------- settings (small JSON blobs, e.g. the alert webhook config) ----------
+
+func (s *Store) SetSetting(ctx context.Context, key, value string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO settings (k, v) VALUES (?,?)
+		ON CONFLICT(k) DO UPDATE SET v=excluded.v`, key, value)
+	return err
+}
+
+func (s *Store) GetSetting(ctx context.Context, key string) (string, bool) {
+	var v string
+	if err := s.db.QueryRowContext(ctx, "SELECT v FROM settings WHERE k = ?", key).Scan(&v); err != nil {
+		return "", false
+	}
+	return v, true
 }

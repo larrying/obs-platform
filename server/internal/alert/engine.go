@@ -14,15 +14,20 @@ import (
 type Engine struct {
 	st         store.Store
 	notifier   *Notifier
+	webhook    *WebhookSender
 	interval   time.Duration
 	pending    map[string]int64  // ruleID -> breach start (ms)
 	open       map[string]string // ruleID -> alert ID
 	recovering map[string]int64  // ruleID -> first non-breach time (hysteresis)
 	started    map[string]int64  // ruleID -> alert start (preserved across refreshes)
+	// muted 记录“人已手工关闭”的 key：指标恢复前不再重开，避免和内部告警平台
+	// 的生命周期打架（平台侧已 resolved，我们却又 fire 一次）。
+	muted map[string]bool
 }
 
 func New(st store.Store, n *Notifier) *Engine {
 	return &Engine{st: st, notifier: n, interval: 30 * time.Second,
+		muted:      map[string]bool{},
 		pending:    map[string]int64{},
 		open:       map[string]string{},
 		recovering: map[string]int64{},
@@ -187,6 +192,12 @@ func (e *Engine) evaluateOne(ctx context.Context, r *store.AlertRule, now int64,
 			}
 		}
 		breach := compare(val, r.Comparator, r.Threshold)
+		if e.muted[key] {
+			if !breach {
+				delete(e.muted, key) // 恢复了，下次再越界可以正常告警
+			}
+			return
+		}
 		if !breach {
 			delete(e.pending, key)
 			if id, ok := e.open[key]; ok {
@@ -369,7 +380,51 @@ func (e *Engine) isSilenced(ctx context.Context, r *store.AlertRule, now int64) 
 	return false
 }
 
+func (e *Engine) SetWebhook(w *WebhookSender) { e.webhook = w }
+
+// ManualClose is called when an operator closes an alert from the UI: emit a
+// resolved event (the internal platform closes its incident) and stay muted
+// until the metric recovers, so we don't immediately re-fire.
+func (e *Engine) ManualClose(ctx context.Context, alertID string) {
+	for key, id := range e.open {
+		if id != alertID {
+			continue
+		}
+		delete(e.open, key)
+		delete(e.started, key)
+		e.muted[key] = true
+		if r := e.ruleByKey(ctx, key); r != nil {
+			e.notify(ctx, r, &store.Alert{ID: alertID, RuleID: r.ID, RuleName: r.Name,
+				Tenant: r.Tenant, Title: r.Name, Severity: r.Severity, Status: "closed",
+				Message: "操作员手工关闭", Threshold: r.Threshold,
+				StartedMs: time.Now().UnixMilli(), EndedMs: time.Now().UnixMilli()}, "resolved")
+		}
+		return
+	}
+}
+
+func (e *Engine) ruleByKey(ctx context.Context, key string) *store.AlertRule {
+	ruleID := key
+	if i := strings.IndexByte(key, '|'); i > 0 {
+		ruleID = key[:i]
+	}
+	rules, err := e.st.AlertRules(ctx, "")
+	if err != nil {
+		return nil
+	}
+	for i := range rules {
+		if rules[i].ID == ruleID {
+			return &rules[i]
+		}
+	}
+	return nil
+}
+
 func (e *Engine) notify(ctx context.Context, r *store.AlertRule, a *store.Alert, phase string) {
+	// 内部告警平台是主出口：一条事件一个幂等键，分组/升级/值班由平台负责。
+	if e.webhook != nil {
+		_ = e.webhook.Send(ctx, BuildPayload(e.webhook.cfg(), r, a, phase, time.Now().UnixMilli()))
+	}
 	if a.Silenced {
 		return
 	}

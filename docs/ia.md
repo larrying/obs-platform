@@ -46,3 +46,23 @@
 
 **rv3（收尾）**
 - 已修：日志页读 URL 的 `q`（从模式页跳转生效）、示例日志不再提供假的「打开链路」（点了必 404）、概览在聚合覆盖不足时显式标注「聚合覆盖 Xh/Yh，明细以链路页为准」、指标空序列不再显示 Infinity、帮助改成站内弹窗、成本/用量重复菜单合并。
+
+## 导航层级（2026-11 调整）
+
+反馈：「菜单看上去好乱，一级菜单和二级菜单都看不出来」。根因是 10 组 30+ 项全部平铺、组标题只是 11px 灰字，父级比子级更小更淡。
+
+现在的结构：
+- **L1 = 9 个可折叠分组**（图标 + 名称 + 子项数 + 箭头）：AI 可观测 / APM / 日志 / 指标与基础设施 / 告警 / 事件与值班 / 平台，加两个直链 **概览**、**看板**。
+- **L2 = 缩进 20px 的页面项**，左侧一条细导引线；当前项用 2px 品牌色竖条高亮。
+- 只展开当前路由所在组（详情页按 `/trace/`、`/apps/`、`/problems/`、`/sessions/`、`/alerts/`、`/containers/` 映射到组），其余收起；手动展开状态存 localStorage。
+- 1366×768 下收起态 9 行 = 约 320px，不再出现“2.5 屏菜单”。
+
+## 告警：改为对接公司内部告警平台
+
+结论（reviewer + 决策）：**Obs 不做告警生命周期**，只产出事件，分组/升级/值班/通知全部交给内部平台。
+
+- **删/降级**：本地通知渠道（webhook/企微/邮件）、静默入口、ack/close 的本地语义（保留只读状态，关闭时发 resolved 事件并静默到指标恢复）、告警详情页不再复刻 Monitor 详情。
+- **保留**：规则定义（metric/comparator/threshold/window/for_s/severity/scope/group_by）、NO DATA 四策略、multi-alert 分组、评估预览、立即评估。
+- **交付契约（schema_version 1）**：`firing|updated|resolved|nodata|test`；必填 `event_id`（幂等键）、`fingerprint`（规则+分组）、`rule{...}`、`status/value/unit`、`occurred_at/started_at`；可选 `resolved_at/duration_s/labels/links/text`。
+- **可靠性**：HMAC-SHA256（`X-Obs-Signature`）、`X-Obs-Event-Id` 幂等头、重试 1s→4s→16s、每次尝试写 `alert_deliveries`、UI 可看失败原因并手工重发、`POST /webhook/test` 发送测试事件。
+- **配置**：`OBS_ALERT_WEBHOOK_URL/_SECRET/_ENABLED`，或用「监控器 → 告警投递」在 UI 里改（存控制面，重启保留）。

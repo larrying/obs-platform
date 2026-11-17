@@ -1,6 +1,6 @@
 import { errText, useUrlState } from '../hooks';
 import { useEffect, useState } from 'react';
-import { agentApi, type AAlert, type AAlertRule, type AChannel, type ASilence } from '../data/agentApi';
+import { agentApi, type AAlert, type AAlertRule, type AChannel, type ADelivery, type ASilence } from '../data/agentApi';
 import { useNavigate } from 'react-router-dom';
 import { Card, Chart, Empty, ErrorState, Field, Input, Modal, nf, PageWrap, Pill, Select, SeverityPill, SkeletonRows, StatusPill, Table, TabRow, TimeRange, TitleRow, toast, ts } from '../ui';
 
@@ -14,7 +14,7 @@ export default function Alerts() {
   const [rows, setRows] = useState<AAlert[]>([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<string>(() => new URLSearchParams(location.hash.split('?')[1] ?? '').get('tab') || 'alerts');
-  // 导航里的「静默 / 通知渠道」直接落到对应 tab
+  // 导航里的「告警投递」直接落到对应 tab
   useEffect(() => {
     const t = new URLSearchParams(location.hash.split('?')[1] ?? '').get('tab');
     if (t) setTab(t);
@@ -22,6 +22,10 @@ export default function Alerts() {
   const [rules, setRules] = useState<AAlertRule[]>([]);
   const [silences, setSilences] = useState<ASilence[]>([]);
   const [channels, setChannels] = useState<AChannel[]>([]);
+  const [wh, setWh] = useState<{ enabled: boolean; url: string; secret_set: boolean } | null>(null);
+  const [whEdit, setWhEdit] = useState(false);
+  const [whForm, setWhForm] = useState({ enabled: true, url: '', secret: '' });
+  const [deliveries, setDeliveries] = useState<ADelivery[]>([]);
   const [dlg, setDlg] = useState<'' | 'rule' | 'silence' | 'channel'>('');
   const [form, setForm] = useState({ name: '', metric: 'error_rate', op: '>', threshold: '10', windowMin: '5', severity: 'warning', matchKey: 'service', matchValue: '', comment: '', chName: '', chType: 'webhook', chUrl: '' });
   // 规则表单的“范围 / 持续时长 / 通知渠道”：生产规则缺了这三个就没法用
@@ -53,6 +57,8 @@ export default function Alerts() {
       })
       .catch(e => { if (alive) setErr(errText(e)); })
       .finally(() => alive && setLoading(false));
+    agentApi.webhook().then(x => { if (alive) setWh(x.webhook); }).catch(() => {});
+    agentApi.deliveries().then(x => { if (alive) setDeliveries(x.deliveries ?? []); }).catch(() => {});
     return () => { alive = false; };
   }, [win]);
   return (
@@ -61,7 +67,6 @@ export default function Alerts() {
       <div className="queryrow"><TimeRange value={win} onChange={setWin} /></div>
       <div className="viewsbar">
         <button className="btn" onClick={() => { setErr(''); setEditId(''); setDlg('rule'); }}>+ 新建规则</button>
-        <button className="btn" onClick={() => { setErr(''); setDlg('silence'); }}>+ 新建静默</button>
         <button className="btn" onClick={async () => {
           try {
             const res = await fetch('/api/v1/alerts/eval?anchor=latest', { method: 'POST' });
@@ -72,9 +77,9 @@ export default function Alerts() {
           } catch (e) { toast('失败：' + String(e)); }
         }}>立即评估</button>
         <span className="spacer" />
-        <span className="dim" style={{ fontSize: 11 }}>规则与静默保存在平台内，动作会写审计</span>
+        <span className="dim" style={{ fontSize: 11 }}>规则保存在本平台；抑制/升级/值班由内部告警平台负责</span>
       </div>
-      <TabRow tabs={[['alerts', '告警记录', rows.length], ['rules', '规则', rules.length], ['silences', '静默', silences.length], ['channels', '通知渠道', channels.length]]} value={tab} onChange={setTab} />
+      <TabRow tabs={[['alerts', '告警记录', rows.length], ['rules', '规则', rules.length], ['channels', '告警投递']]} value={tab} onChange={setTab} />
       <div className="viewsbar">
         {([['all', '全部'], ['open', '活跃'], ['ack', '已确认'], ['closed', '已关闭']] as const).map(([k, l]) => {
           const n = k === 'all' ? rows.length : rows.filter(r => r.status === k).length;
@@ -168,23 +173,47 @@ export default function Alerts() {
           </Card>
         )}
         {tab === 'channels' && (
-          <Card title="通知渠道" sub={`${channels.length} 个 · 发送失败会写 last_error`} right={
-            <button className="btn btn-ghost" onClick={() => { setErr(''); setDlg('channel'); }}>+ 新建渠道</button>
-          }>
-            {channels.length === 0 ? <Empty main="还没有通知渠道" why="新建 webhook / 企微机器人后，规则才会真的通知到人" /> : (
-              <Table<AChannel> dense cols={[
-                { key: 'name', label: '名称' },
-                { key: 'type', label: '类型', render: r => <Pill state="plain">{r.type}</Pill> },
-                { key: 'config', label: '地址', render: r => <span className="mono" style={{ fontSize: 11 }}>{(r.config?.url ?? '').slice(0, 48)}</span> },
-                { key: 'enabled', label: '状态', render: r => <Pill state={r.enabled ? 'ok' : 'nodata'}>{r.enabled ? '启用' : '停用'}</Pill> },
-                { key: 'last_error', label: '最近错误', render: r => r.last_error ? <span style={{ color: 'var(--bad)' }}>{r.last_error}</span> : '—' },
-              ]} rows={channels}
-                rowActions={r => (<>
-                  <button onClick={async () => { try { await agentApi.testChannel(r.id); toast('已发送测试'); } catch (e) { toast('测试失败：' + String(e)); } }}>测试</button>
-                  <button onClick={async () => { if (await agentApi.deleteChannel(r.id)) { toast('已删除'); setChannels((await agentApi.channels()).channels ?? []); } }}>删除</button>
-                </>)} />
-            )}
-          </Card>
+          <>
+            <Card title="内部告警平台" sub="Obs 只产出事件；分组、升级、值班、通知由公司告警平台负责"
+              right={<div className="row" style={{ gap: 6 }}>
+                <button className="btn btn-ghost" disabled={!wh?.enabled} onClick={async () => {
+                  try { await agentApi.testWebhook(); toast('已发送测试事件'); setDeliveries((await agentApi.deliveries()).deliveries ?? []); }
+                  catch (e) { toast('测试失败：' + String((e as Error).message)); }
+                }}>发送测试</button>
+                <button className="btn" onClick={() => setWhEdit(true)}>编辑</button>
+              </div>}>
+              <div className="row" style={{ gap: 18, fontSize: 12.5, flexWrap: 'wrap' }}>
+                <span>状态 <Pill state={wh?.enabled ? 'ok' : 'plain'}>{wh?.enabled ? '已启用' : '未配置'}</Pill></span>
+                <span>端点 <span className="mono">{wh?.url || '—'}</span></span>
+                <span>签名 <Pill state={wh?.secret_set ? 'ok' : 'plain'}>{wh?.secret_set ? 'HMAC-SHA256' : '无'}</Pill></span>
+              </div>
+              <div className="dim" style={{ fontSize: 11.5, marginTop: 6, lineHeight: 1.7 }}>
+                事件类型：firing / updated / resolved / nodata / test；每条带 <span className="mono">fingerprint</span>（规则+分组）与 <span className="mono">event_id</span> 幂等键；
+                失败按 1s→4s→16s 重试，全部失败会记在下方投递记录里，可手工重发。
+              </div>
+            </Card>
+            <div style={{ height: 10 }} />
+            <Card title="投递记录" sub="最近 100 次投递（含重试与失败原因）"
+              right={<button className="btn btn-ghost" onClick={async () => setDeliveries((await agentApi.deliveries()).deliveries ?? [])}>刷新</button>}>
+              {deliveries.length === 0 ? <Empty main="还没有投递记录" why="触发一次规则或点「发送测试」后会出现" /> : (
+                <Table<ADelivery> dense
+                  rowTone={r => (r.code >= 200 && r.code < 300 ? 'ok' : 'bad')}
+                  cols={[
+                    { key: 'ts_ms', label: '时间', render: r => <span className="mono">{new Date(r.ts_ms).toLocaleTimeString('zh-CN', { hour12: false })}</span> },
+                    { key: 'event', label: '事件', render: r => <Pill state="plain">{r.event}</Pill> },
+                    { key: 'fingerprint', label: 'fingerprint', render: r => <span className="mono clamp1" style={{ maxWidth: 260 }}>{r.fingerprint || '—'}</span> },
+                    { key: 'attempt', label: '次数', right: true },
+                    { key: 'code', label: 'HTTP', right: true, render: r => (r.code ? String(r.code) : '—') },
+                    { key: 'error', label: '错误', render: r => (r.error ? <span style={{ color: 'var(--bad)' }}>{r.error}</span> : '—') },
+                  ]}
+                  rows={deliveries}
+                  rowActions={r => <button onClick={async () => {
+                    try { await agentApi.resendDelivery(r.id); toast('已重发'); setDeliveries((await agentApi.deliveries()).deliveries ?? []); }
+                    catch (e) { toast('重发失败：' + String((e as Error).message)); }
+                  }}>重发</button>} />
+              )}
+            </Card>
+          </>
         )}
         {tab === 'alerts' && (
         <Card title="告警记录" sub="规则引擎计算 · 按开始时间倒序">
@@ -313,6 +342,23 @@ export default function Alerts() {
             </div>
           </div>
           {err && <div className="field-error">{err}</div>}
+        </Modal>
+      )}
+
+      {whEdit && (
+        <Modal title="内部告警平台 webhook" onClose={() => setWhEdit(false)} footer={<>
+          <button className="btn" onClick={() => setWhEdit(false)}>取消</button>
+          <button className="btn btn-primary" onClick={async () => {
+            try {
+              await agentApi.setWebhook({ enabled: whForm.enabled, url: whForm.url, secret: whForm.secret });
+              setWh((await agentApi.webhook()).webhook);
+              setWhEdit(false); toast('已保存');
+            } catch (e) { toast('保存失败：' + String((e as Error).message)); }
+          }}>保存</button>
+        </>}>
+          <Field label="启用"><Select value={whForm.enabled ? '1' : '0'} onChange={v => setWhForm(f => ({ ...f, enabled: v === '1' }))} options={[['1', '启用'], ['0', '停用']]} /></Field>
+          <Field label="Endpoint" hint="内部平台的告警接收地址"><Input value={whForm.url} onChange={v => setWhForm(f => ({ ...f, url: v }))} placeholder="https://alert.internal/api/obs/events" /></Field>
+          <Field label="HMAC 密钥" hint="留空表示不签名；接收方用 X-Obs-Signature 校验"><Input value={whForm.secret} onChange={v => setWhForm(f => ({ ...f, secret: v }))} placeholder="shared-secret" /></Field>
         </Modal>
       )}
 
