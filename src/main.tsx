@@ -14,6 +14,7 @@ import Traces from './pages/traces';
 import Patterns from './pages/patterns';
 import Logs from './pages/logs';
 import MetricPage from './pages/metric';
+import Metrics from './pages/metrics';
 import Problems from './pages/problems';
 import Alerts from './pages/alerts';
 import Quality from './pages/quality';
@@ -65,9 +66,10 @@ const router = createHashRouter([
       { path: 'events', element: <Events /> },
       { path: 'oncall', element: <OnCall /> },
       { path: 'containers', element: <Containers /> },
+      { path: 'containers/:name', element: <Containers /> },
       { path: 'usage', element: <Usage /> },
-      { path: 'middleware', element: <MetricPage kind="middleware" /> },
-      { path: 'db', element: <MetricPage kind="db" /> },
+      { path: 'metrics', element: <Metrics /> },
+      { path: 'metric', element: <Metrics /> },
       { path: 'hosts', element: <MetricPage kind="host" /> },
       { path: 'problems', element: <Problems /> },
       { path: 'problems/compare', element: <Compare /> },

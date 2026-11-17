@@ -1,11 +1,13 @@
 // 日志模式：Datadog Log Patterns 的等价（按模板聚类，而不是逐条看）
 import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Card, Chart, Empty, Kpi, PageWrap, Pill, Table, TimeRange, TitleRow, nf, pct } from '../ui';
 import { logHistogram, logs } from '../data/mock';
 
 interface Pattern { id: string; template: string; count: number; errors: number; services: string; sample: string }
 
 export default function LogPatterns() {
+  const nav = useNavigate();
   const [win, setWin] = useState('6h');
   const rows = useMemo(() => {
     const all = logs(win, 400);
@@ -58,7 +60,7 @@ export default function LogPatterns() {
                 { key: 'services', label: '服务', render: r => <span className="dim">{r.services}</span> },
                 { key: 'sample', label: '示例', render: r => <span className="dim clamp1" style={{ maxWidth: 260 }}>{r.sample}</span> },
               ]}
-              rows={rows.slice(0, 40)} />
+              rows={rows.slice(0, 40)} onRow={r => nav('/logs?q=' + encodeURIComponent(r.template.replace(/<n>|<id>/g, '').trim().slice(0, 30)))} />
           )}
         </Card>
       </div>

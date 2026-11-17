@@ -1,6 +1,7 @@
 // 用量：内部计费/容量视角（Datadog Usage & Cost 的最小等价）
 import { useMemo, useState } from 'react';
 import { Card, Chart, Kpi, PageWrap, Pill, Table, TimeRange, TitleRow, nf, pct, usd } from '../ui';
+import { useNavigate } from 'react-router-dom';
 import { series } from '../data/mock';
 
 interface RowUsage { key: string; unit: string; volume: number; cost: number; share: number }
@@ -19,6 +20,7 @@ const AGENTS: RowUsage[] = [
 ];
 
 export default function Usage() {
+  const nav = useNavigate();
   const [win, setWin] = useState('24h');
   const pts = useMemo(() => series('usage_cost', win, 1.4, 0.5), [win]);
   return (
@@ -47,7 +49,7 @@ export default function Usage() {
                 { key: 'cost', label: '成本', right: true, render: r => (r.cost ? usd(r.cost) : '—') },
                 { key: 'share', label: '占比', right: true, render: r => pct(r.share, 1) },
               ]}
-              rows={SOURCES} />
+              rows={SOURCES} onRow={r => nav(r.key.includes('日志') ? '/logs' : r.key.includes('指标') ? '/metrics' : '/traces')} />
           </Card>
           <Card title="按 Agent" sub="LLM 成本拆分">
             <Table<RowUsage> dense
@@ -57,7 +59,7 @@ export default function Usage() {
                 { key: 'cost', label: '成本', right: true, render: r => usd(r.cost) },
                 { key: 'share', label: '占比', right: true, render: r => pct(r.share, 1) },
               ]}
-              rows={AGENTS} />
+              rows={AGENTS} onRow={() => nav('/llm/traces')} />
           </Card>
         </div>
       </div>

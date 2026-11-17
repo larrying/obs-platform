@@ -1,7 +1,8 @@
 // 容器：Datadog Containers 的最小等价（mock；等 Prometheus/cAdvisor 接入后替换）
 import { useMemo, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
 import { series } from '../data/mock';
-import { Card, Chart, Kpi, PageWrap, Pill, Table, TimeRange, TitleRow, nf, pct } from '../ui';
+import { Card, Chart, Facets, Kpi, PageWrap, Pill, Table, TabRow, TimeRange, TitleRow, nf, pct } from '../ui';
 
 interface Ctr { name: string; image: string; node: string; cpu: number; mem: number; restarts: number; status: 'running' | 'crash' | 'pending' }
 
@@ -14,15 +15,69 @@ const CTRS: Ctr[] = [
 ];
 
 export default function Containers() {
+  const { name } = useParams();
+  const nav = useNavigate();
   const [win, setWin] = useState('6h');
   const pts = useMemo(() => series('ctr_cpu', win, 46, 18, [0, 100], '%'), [win]);
+  const [facets, setFacets] = useState<Record<string, string[]>>({});
+  const [tab, setTab] = useState('overview');
+  const rows = CTRS.filter(c => Object.entries(facets).every(([g, vs]) => !vs.length || (g === '节点' ? vs.includes(c.node) : g === '状态' ? vs.includes(c.status) : g === '镜像' ? vs.includes(c.image) : true)));
+
+  if (name) {
+    const c = CTRS.find(x => x.name === name);
+    if (!c) return <PageWrap><TitleRow title="容器" /><div className="pad">找不到容器 {name}</div></PageWrap>;
+    const cpu = series('ctr_' + c.name + '_cpu', win, c.cpu, 12, [0, 100], '%');
+    const mem = series('ctr_' + c.name + '_mem', win, c.mem, 8, [0, 100], '%');
+    return (
+      <PageWrap>
+        <TitleRow crumb={<button className="btn btn-ghost" onClick={() => nav('/containers')}>基础设施 ›</button>}
+          title={<span className="row" style={{ gap: 8 }}><span className="mono">{c.name}</span><Pill state={c.status === 'crash' ? 'bad' : 'ok'}>{c.status}</Pill></span>}
+          actions={<TimeRange value={win} onChange={setWin} />} />
+        <div className="queryrow">
+          <TabRow tabs={[['overview', '概览'], ['cpu', 'CPU'], ['mem', '内存'], ['proc', '进程'], ['logs', '日志']]} value={tab} onChange={setTab} />
+          <span className="spacer" /><span className="dim" style={{ fontSize: 11.5 }}>示例数据（待接 cAdvisor / Prometheus）</span>
+        </div>
+        <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
+          {tab === 'overview' && (
+            <>
+              <div className="kpis" style={{ marginBottom: 10 }}>
+                <Kpi label="CPU" value={pct(c.cpu, 0)} actions={false} />
+                <Kpi label="内存" value={pct(c.mem, 0)} actions={false} />
+                <Kpi label="重启" value={String(c.restarts)} tone={c.restarts ? 'warn' : 'neutral'} actions={false} />
+                <Kpi label="节点" value={c.node} actions={false} />
+              </div>
+              <Card title="镜像与标签" sub={c.image}>
+                <dl className="kv" style={{ padding: 0 }}>
+                  <div style={{ display: 'contents' }}><dt>镜像</dt><dd className="mono">{c.image}</dd></div>
+                  <div style={{ display: 'contents' }}><dt>节点</dt><dd className="mono">{c.node}</dd></div>
+                  <div style={{ display: 'contents' }}><dt>状态</dt><dd>{c.status}</dd></div>
+                  <div style={{ display: 'contents' }}><dt>重启</dt><dd>{c.restarts}</dd></div>
+                </dl>
+              </Card>
+            </>
+          )}
+          {tab === 'cpu' && <Card title="CPU 使用率"><Chart height={240} series={[{ name: 'CPU %', color: '#632ca6', points: cpu.map(p => ({ ts: p.ts, value: p.value })) }]} /></Card>}
+          {tab === 'mem' && <Card title="内存使用率"><Chart height={240} series={[{ name: '内存 %', color: '#006cc2', points: mem.map(p => ({ ts: p.ts, value: p.value })) }]} /></Card>}
+          {tab === 'proc' && <Card title="进程"><Table dense cols={[{ key: 'pid', label: 'PID' }, { key: 'cmd', label: '命令' }, { key: 'cpu', label: 'CPU', right: true }, { key: 'mem', label: '内存', right: true }]}
+            rows={[{ pid: 1, cmd: 'node server.js', cpu: '62%', mem: '71%' }, { pid: 27, cmd: 'otel-collector', cpu: '4%', mem: '6%' }]} /></Card>}
+          {tab === 'logs' && <Card title="容器日志"><div className="dim">示例：接入 Doris 后显示该容器的最近日志</div></Card>}
+        </div>
+      </PageWrap>
+    );
+  }
   return (
     <PageWrap>
       <TitleRow title={<span className="row" style={{ gap: 8 }}>容器<Pill state="plain">示例数据</Pill></span>} />
       <div className="queryrow"><TimeRange value={win} onChange={setWin} />
         <span className="spacer" /><span className="dim" style={{ fontSize: 11.5 }}>待接入 cAdvisor / Prometheus kubelet 指标</span>
       </div>
-      <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
+      <div className="split" style={{ flex: 1, minHeight: 0, display: 'flex', gap: 10, padding: '0 12px 12px' }}>
+        <Facets unit="个容器" groups={[
+          { title: '节点', items: [...new Set(CTRS.map(c => c.node))].map(n => ({ label: n, count: CTRS.filter(c => c.node === n).length, on: (facets['节点'] ?? []).includes(n) })) },
+          { title: '状态', items: [...new Set(CTRS.map(c => c.status))].map(v => ({ label: v, count: CTRS.filter(c => c.status === v).length, on: (facets['状态'] ?? []).includes(v) })) },
+          { title: '镜像', items: [...new Set(CTRS.map(c => c.image))].map(v => ({ label: v, count: CTRS.filter(c => c.image === v).length, on: (facets['镜像'] ?? []).includes(v) })) },
+        ]} onToggle={(g, v) => setFacets(f => { const cur = f[g] ?? []; return { ...f, [g]: cur.includes(v) ? cur.filter(x => x !== v) : [...cur, v] }; })} />
+        <div style={{ flex: 1, minWidth: 0, overflow: 'auto' }}>
         <div className="kpis" style={{ marginBottom: 10 }}>
           <Kpi label="运行中" value={String(CTRS.filter(c => c.status === 'running').length)} foot={`共 ${CTRS.length} 个`} actions={false} />
           <Kpi label="重启次数" value={String(CTRS.reduce((a, c) => a + c.restarts, 0))} tone="warn" foot="近 6 小时" actions={false} />
@@ -45,7 +100,7 @@ export default function Containers() {
               { key: 'restarts', label: '重启', right: true, render: r => (r.restarts ? <span style={{ color: 'var(--warn)' }}>{r.restarts}</span> : '0') },
               { key: 'status', label: '状态', render: r => <Pill state={r.status === 'crash' ? 'bad' : r.status === 'pending' ? 'warn' : 'ok'}>{r.status}</Pill> },
             ]}
-            rows={CTRS} />
+            rows={rows} onRow={r => nav('/containers/' + r.name)} />
         </Card>
         <div style={{ height: 10 }} />
         <Card title="节点分布" sub="按宿主节点汇总">
@@ -60,6 +115,7 @@ export default function Containers() {
           </div>
           <div className="dim" style={{ fontSize: 11, marginTop: 6 }}>示例数据；接入 Prometheus 后显示真实节点与容器 CPU/内存/网络</div>
         </Card>
+        </div>
       </div>
     </PageWrap>
   );

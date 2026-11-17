@@ -24,7 +24,7 @@ const GROUPS: { title: string; items: [string, string, string?][] }[] = [
     ['/problems', '错误追踪'],
   ] },
   { title: '日志', items: [['/logs', '日志探索'], ['/logs/patterns', '模式'], ['/logs/pipelines', '管道']] },
-  { title: '指标', items: [['/metric', '指标探索']] },
+  { title: '指标', items: [['/metrics', '指标探索']] },
   { title: '基础设施', items: [['/hosts', '主机'], ['/containers', '容器']] },
   { title: '告警', items: [
     ['/alerts', '监控器'],

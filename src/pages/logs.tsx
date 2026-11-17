@@ -14,13 +14,17 @@ export default function Logs() {
   const [group, setGroup] = useState('fields');
   const [sel, setSel] = useState<LogRow | null>(null);
   const [facet, setFacet] = useState<Record<string, string[]>>({});
+  const [range, setRange] = useState<{ from: number; to: number } | null>(null);
+  const [cols, setCols] = useState<Record<string, boolean>>({ ts: true, level: true, service: true, body: true, source: true, pod: false, trace: false });
 
   const rows = useMemo(() => {
-    const all = mockLogs(win).filter(r => !q || (r.body + r.service + r.level).toLowerCase().includes(q.toLowerCase()));
+    const all = mockLogs(win)
+      .filter(r => !range || (r.ts >= range.from && r.ts <= range.to))
+      .filter(r => !q || (r.body + r.service + r.level).toLowerCase().includes(q.toLowerCase()));
     return all
       .filter(r => idx === 'all' || r.source === idx)
       .filter(r => Object.entries(facet).every(([g, vs]) => !vs.length || (g === '级别' ? vs.includes(r.level) : g === '服务' ? vs.includes(r.service) : g === '来源' ? vs.includes(r.source) : true)));
-  }, [win, q, idx, facet]);
+  }, [win, q, idx, facet, range]);
   const hist = useMemo(() => logHistogram(rows), [rows]);
 
   const facets: FacetGroup[] = [
@@ -47,14 +51,53 @@ export default function Logs() {
           <span className="ctrl-hint">{group === 'fields' ? '按字段分组' : group === 'patterns' ? '变量段替换为 <*>' : '按链路聚合'}</span>
         </div>
       </div>
-      <Histogram points={hist.map(h => ({ ts: h.ts, value: h.value }))} errors={hist.map(h => ({ ts: h.ts, value: h.errors }))} height={104} />
+      {range && (
+        <div className="viewsbar" style={{ padding: '4px 12px' }}>
+          <Pill state="plain">已选时段 {new Date(range.from).toLocaleTimeString('zh-CN', { hour12: false })}–{new Date(range.to).toLocaleTimeString('zh-CN', { hour12: false })}</Pill>
+          <button className="btn btn-ghost" style={{ height: 22 }} onClick={() => setRange(null)}>清除时段</button>
+          <span className="dim" style={{ fontSize: 11 }}>拖动直方图可直接缩放到该区间</span>
+        </div>
+      )}
+      <Histogram points={hist.map(h => ({ ts: h.ts, value: h.value }))} errors={hist.map(h => ({ ts: h.ts, value: h.errors }))} height={104}
+        onSelect={(from, to) => setRange({ from, to })} />
       <div className="split" style={{ flex: 1, minHeight: 0 }}>
         <Facets groups={facets} total={rows.length} onToggle={(g, v) => setFacet(f => {
           const cur = f[g] ?? [];
           return { ...f, [g]: cur.includes(v) ? cur.filter(x => x !== v) : [...cur, v] };
         })} />
         <div className="maincol">
-          <ResultsHeader label={`${rows.length} 条`} right={<><button className="btn btn-ghost" disabled title="接入真实数据源后开放">下载 CSV</button><button className="btn btn-ghost" disabled>选项</button></>} />
+          {group !== 'fields' && (
+            <Card title={group === 'patterns' ? '按模式分组' : '按事务（链路）分组'} sub="点一行收窄到该分组">
+              <Table<{ key: string; count: number; errors: number; sample: string }> dense
+                cols={[
+                  { key: 'key', label: group === 'patterns' ? '模式' : '链路', render: r => <span className="mono clamp1" style={{ maxWidth: 520 }}>{r.key}</span> },
+                  { key: 'count', label: '条数', right: true, sortable: true },
+                  { key: 'errors', label: '错误', right: true, render: r => (r.errors ? <span style={{ color: 'var(--bad)' }}>{r.errors}</span> : '0') },
+                  { key: 'sample', label: '示例', render: r => <span className="dim clamp1" style={{ maxWidth: 300 }}>{r.sample}</span> },
+                ]}
+                rows={(() => {
+                  const m = new Map<string, { count: number; errors: number; sample: string }>();
+                  for (const r of rows) {
+                    const k = group === 'patterns'
+                      ? r.body.replace(/\b\d+\b/g, '<n>').replace(/[0-9a-f]{8,}/gi, '<id>')
+                      : (r.traceId || '(无链路)');
+                    const cur = m.get(k) ?? { count: 0, errors: 0, sample: r.body };
+                    cur.count++; if (r.level === 'ERROR') cur.errors++;
+                    m.set(k, cur);
+                  }
+                  return [...m.entries()].map(([key, v]) => ({ key, ...v })).sort((a, b) => b.count - a.count).slice(0, 30);
+                })()}
+                onRow={r => { setQ(group === 'patterns' ? '' : r.key); if (group === 'transactions') setQ(''); }} />
+            </Card>
+          )}
+          <ResultsHeader label={`${rows.length} 条`} right={<><button className="btn btn-ghost" disabled title="接入真实数据源后开放">下载 CSV</button><div className="row" style={{ gap: 4 }}>
+              <span className="dim" style={{ fontSize: 11 }}>列</span>
+              {[['pod', 'Pod'], ['trace', '链路'], ['source', '来源'], ['body', '内容']].map(([k, l]) => (
+                <label key={k} className="chk" style={{ fontSize: 11 }}>
+                  <input type="checkbox" checked={!!cols[k]} onChange={e => setCols(c => ({ ...c, [k]: e.target.checked }))} />{l}
+                </label>
+              ))}
+            </div></>} />
           {rows.length === 0 && (
             <div className="pad">
               <Empty main="没有匹配的日志" why="换个关键词，或清空筛选条件"
@@ -72,8 +115,10 @@ export default function Logs() {
               { key: 'ts', label: '时间', sortable: true, render: r => <span className="tnum">{ts(r.ts)}</span> },
               { key: 'level', label: '级别', render: r => <span style={{ color: r.level === 'ERROR' ? 'var(--bad)' : r.level === 'WARN' ? '#c47a00' : 'var(--t2)', fontWeight: 700, fontSize: 12 }}>{r.level}</span> },
               { key: 'service', label: '服务' },
-              { key: 'body', label: '内容' },
-              { key: 'source', label: '来源', render: r => <Pill state="plain">{r.source}</Pill> },
+              ...(cols.pod ? [{ key: 'pod', label: 'Pod', render: (r: LogRow) => <span className="mono dim">{r.pod}</span> }] : []),
+              ...(cols.body ? [{ key: 'body', label: '内容', render: (r: LogRow) => <span className="clamp1" style={{ maxWidth: 620 }}>{r.body}</span> }] : []),
+              ...(cols.trace ? [{ key: 'trace', label: '链路', render: (r: LogRow) => (r.traceId ? <a className="mono" onClick={e => { e.stopPropagation(); nav('/trace/' + r.traceId); }}>{r.traceId.slice(0, 12)}</a> : <span className="dim">—</span>) }] : []),
+              ...(cols.source ? [{ key: 'source', label: '来源', render: (r: LogRow) => <Pill state="plain">{r.source}</Pill> }] : []),
             ]}
             rows={rows}
             onRow={setSel}

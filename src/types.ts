@@ -9,7 +9,7 @@ export type LogIndex = 'doris' | 'es';
 export type SpanKind = 'entry' | 'db' | 'cache' | 'mq' | 'rpc' | 'internal' | 'llm' | 'tool' | 'agent' | 'chain';
 
 export interface MetricPoint { ts: number; value: number }
-export interface MetricSeries { name: string; points: MetricPoint[]; color?: string; axis?: 'left' | 'right'; dashed?: boolean; chart?: 'line' | 'bar' }
+export interface MetricSeries { name: string; points: MetricPoint[]; color?: string; axis?: 'left' | 'right'; dashed?: boolean; chart?: 'line' | 'bar' | 'area' }
 export interface PromResult { series: MetricSeries[]; source: 'prometheus' }
 
 export interface Span {

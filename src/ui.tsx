@@ -372,7 +372,8 @@ export function Chart({ series, height = 220, onPick }: { series: MetricSeries[]
         stack: s.chart === 'bar' ? 'total' : undefined,
         barMaxWidth: 10, showSymbol: false, smooth: false,
         yAxisIndex: s.axis === 'right' ? 1 : 0,
-        areaStyle: undefined,
+        // 面积/柱状由调用方按 series 指定（Metrics Explorer 的图型切换）
+        areaStyle: s.chart === 'area' ? { opacity: 0.18 } : undefined,
         lineStyle: { width: 1.6, type: (s as MetricSeries & { dashed?: boolean }).dashed ? 'dashed' : 'solid', opacity: (s as MetricSeries & { dashed?: boolean }).dashed ? 0.55 : 1 },
         itemStyle: { color: s.color ?? PALETTE[i % PALETTE.length], opacity: s.chart === 'bar' ? 0.85 : 1 },
         data: s.points.map(p => [p.ts, p.value]),

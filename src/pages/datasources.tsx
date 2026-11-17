@@ -1,7 +1,7 @@
 // 数据源：内部系统只对接 5 类（指标 Prometheus / 链路 SkyWalking+OTel / 日志 Doris+ES），
 // 与 Datadog 的“上百种集成”故意不同 —— 这里的每个卡片都对应真实会接的东西。
 import { useState } from 'react';
-import { Card, Kpi, PageWrap, Pill, Table, TimeRange, TitleRow, nf, toast } from '../ui';
+import { Card, Kpi, PageWrap, Pill, Table, TitleRow, nf, toast } from '../ui';
 
 interface Source {
   kind: '指标' | '链路' | '日志';
@@ -30,7 +30,6 @@ const STATUS: Record<Source['status'], { label: string; state: 'ok' | 'warn' | '
 };
 
 export default function DataSources() {
-  const [win, setWin] = useState('24h');
   const [kind, setKind] = useState<'全部' | Source['kind']>('全部');
   const rows = kind === '全部' ? SOURCES : SOURCES.filter(s => s.kind === kind);
 
@@ -46,7 +45,6 @@ export default function DataSources() {
             <button key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)}>{k}</button>
           ))}
         </div>
-        <TimeRange value={win} onChange={setWin} />
         <span className="spacer" />
         <span className="dim" style={{ fontSize: 11.5 }}>健康检查每 30s 一次</span>
       </div>

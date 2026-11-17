@@ -568,3 +568,8 @@ body.tv-mode .dash-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
 /* 页面级告警条：统一长相（之前每页自己写内联色） */
 .banner-warn { background: #fdf5f9; border-bottom: 1px solid #f3d3e4; }
+
+/* Metrics Explorer 查询行 */
+.promq { display: flex; align-items: center; gap: 6px; padding: 6px 0; border-bottom: 1px solid var(--line-soft, #f2f4f7); }
+.promq:last-child { border-bottom: 0; }
+.promq-dot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 8px; }
