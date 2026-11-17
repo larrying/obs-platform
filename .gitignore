@@ -4,7 +4,7 @@ webui/
 web/ui/assets/
 .vite/
 *.log
-data/
+/data/
 *.db
 *.db-shm
 *.db-wal

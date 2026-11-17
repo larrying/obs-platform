@@ -1,0 +1,258 @@
+// ============================================================================
+// 平台后端（server/）的真实 API 客户端。
+// 全部走 /api/v1，由 vite 代理到 obs-platform 自己启动的进程（:18700）。
+// ============================================================================
+export interface SeriesPoint { ts_ms: number; count: number; errors: number; p50: number; p95: number; p99: number; tokens: number; cost_usd: number }
+export interface Row { key: string; count: number; errors: number; avg_ms: number; p95: number; tokens: number; cost_usd: number; share: number }
+export interface AOverview {
+  overview: { traces: number; spans: number; sessions: number; errors: number; error_rate: number; p95: number; tokens: number; cost_usd: number };
+  by_kind?: Row[]; by_model?: Row[]; by_tool?: Row[]; by_status?: Row[];
+}
+export interface ATrace {
+  trace_id: string; service: string; agent: string; name: string; session_id: string; user_id: string;
+  preview_in?: string; preview_out?: string;
+  start_ms: number; end_ms: number; duration_ms: number; span_count: number; error_count: number;
+  input_tokens: number; output_tokens: number; cost_usd: number; status: string; models?: string[]; tools?: string[];
+}
+export interface ASpan {
+  span_id: string; parent_span_id: string; name: string; service: string; agent: string; kind: string;
+  start_ms: number; duration_ms: number; status: string; model?: string; tool_name?: string;
+  input_tokens?: number; output_tokens?: number; cost_usd?: number; error_msg?: string; attributes?: Record<string, unknown>;
+}
+export interface ATraceDetail { summary: ATrace; spans: ASpan[]; critical_path_ms?: number; self_time_ms?: Record<string, number>; bottleneck?: string }
+export interface AProblemEvent { ts_ms: number; kind: string; actor?: string; message: string }
+export interface AProblem {
+  id: string; title: string; severity: string; status: string; service: string;
+  root_cause?: string; impact?: string; evidence?: string;
+  assignee?: string; first_ms?: number; last_ms?: number; count?: number;
+  ignore_until_ms?: number; ignore_reason?: string; events?: string;
+}
+export interface AFacetItem { value: string; count: number; errors: number; rate: number; outlier: boolean }
+export interface AFacet { field: string; items: AFacetItem[] }
+export interface ARootPathNode { type: string; name: string; state: string; errors?: number; ms?: number }
+export interface AHypothesis { rank: number; kind: string; title: string; detail: string; confidence: number; query?: string; trace_id?: string; span_id?: string }
+export interface ARcImpact { type: string; name: string; issue: string; error_rate: number; p95_ms: number; requests: number; errors: number; is_root: boolean; share: number }
+export interface ABaselineSeries { metric?: string; current?: { ts_ms: number; v: number }[]; baseline?: { ts_ms: number; v: number }[] }
+export interface AFirstBad { trace_id: string; span_id?: string; start_ms: number; error_type: string; service: string }
+export interface ARootCause {
+  from_ms?: number; to_ms?: number; symptom?: string; category?: string; severity?: string;
+  summary?: string; root_entity?: { type: string; name: string }; path?: ARootPathNode[];
+  confidence?: number; evidence?: string[] | Record<string, unknown>;
+  hypotheses?: AHypothesis[]; impact?: ARcImpact[]; baseline?: ABaselineSeries;
+  first_bad?: AFirstBad; requests?: number; errors?: number; drills?: { label: string; query: string }[];
+}
+export interface AImpactRow { key: string; count: number; errors: number; avg_ms: number; p95: number; tokens: number; cost_usd: number; share: number }
+export interface AErrorGroup {
+  type: string; message: string; count: number; first_ms: number; last_ms: number;
+  trace_id?: string; service?: string; tool?: string; model?: string;
+  /** Error Tracking 的样本：栈帧与关键属性（点开 issue 就地看，不必跳链路） */
+  stack_trace?: string; span_id?: string; span_name?: string;
+  attributes?: Record<string, string>; triaged?: boolean;
+}
+export interface AAlertContext {
+  alert: AAlert;
+  rule?: AAlertRule;
+  window?: { from_ms: number; to_ms: number };
+  series?: { ts_ms: number; count: number; errors: number; p50: number; p95: number; p99: number; tokens: number; cost_usd: number }[];
+  root_cause?: ARootCause;
+  impact?: AImpactRow[];
+  errors?: AErrorGroup[];
+  related_problems?: AProblem[];
+  traces?: ATrace[];
+  queries?: Record<string, string>;
+}
+export interface AProblemContext {
+  problem: AProblem;
+  root_cause: ARootCause;
+  window: { from_ms: number; to_ms: number };
+  series: { ts_ms: number; count: number; errors: number; p95_ms: number; cost_usd?: number }[];
+  impact: AImpactRow[];
+  traces: ATrace[];
+  errors: AErrorGroup[];
+  exceptions: AErrorGroup[];
+  queries: Record<string, string>;
+}
+export interface AAlert { id: string; rule_id?: string; group?: string; rule_name: string; title: string; severity: string; status: string; message: string; value?: number; threshold?: number; started_ms?: number; ended_ms?: number; silenced?: boolean; notified?: boolean; service?: string }
+export interface AEvaluator { name: string; kind: string; target: string; description: string; threshold: number; enabled: boolean }
+export interface AScore {
+  id: number; run_id: string; trace_id: string; span_id?: string; evaluator: string;
+  score: number; label: string; reasoning?: string; ts_ms?: number;
+  service?: string; agent?: string; model?: string; prompt_version?: string; threshold?: number;
+}
+export interface APromptVersion { name: string; version: string; body?: string; model?: string; notes?: string; created_ms?: number; created_by?: string }
+/** /prompts 按名称聚合：一个 prompt 有多个版本 + 真实使用量（来自 spans） */
+export interface APrompt {
+  name: string; versions: APromptVersion[];
+  count?: number; errors?: number; avg_ms?: number; cost_usd?: number; unused?: boolean;
+}
+export interface AStorage { driver: string; rollup_lag_ms?: number; ungrouped_minutes?: number; retention_keep?: string; warnings?: string[]; total_bytes?: number; retention: { content_days: number; metadata_days: number; archive: boolean }; tables: { name: string; rows: number; bytes: number; oldest_ms: number; newest_ms: number }[] }
+export interface AAudit { id?: number; ts_ms?: number; actor?: string; action?: string; target?: string }
+export interface AMapNode { id: string; kind: string; name: string; requests: number; errors: number; error_rate: number; p95_ms: number; cost_usd: number; tier: number; upstream: number; downstream: number }
+export interface AMapEdge { from: string; to: string; kind: string; count: number; errors: number; error_rate: number }
+export interface AMap { from_ms: number; to_ms: number; nodes: AMapNode[]; edges: AMapEdge[]; note?: string }
+export interface AExperiment {
+  id: string; name?: string; status?: string; error?: string; created_ms?: number; finished_ms?: number;
+  dataset?: string; dataset_id?: string; prompt_name?: string; prompt_version?: string; model?: string;
+  evaluators?: string[]; rerun_of?: string; mode?: string;
+  results?: { evaluators?: { name: string; count: number; passed: number; pass_rate: number }[]; items?: number; note?: string };
+  variants?: { id: string; name: string; pass_rate?: number; count?: number }[];
+}
+export interface ACost {
+  total_cost_usd: number;
+  by_agent: Row[]; by_model: Row[]; by_team: Row[]; by_tenant: Row[];
+  price_table: Record<string, [number, number]>;
+  ungrouped_minutes?: number;
+}
+export interface APattern { topic: string; subtopic?: string; count: number; share: number; errors: number; cost_usd: number; avg_ms: number; sample?: string; trace_ids: string[] }
+export interface APipeline { config: Record<string, string | number>; pipeline: { accepted_spans: number; rejected_spans: number; queue_depth: number; dropped_spans: number; flush_latency_ms: number; ingest_qps: number; rate_limited: number; spool_bytes: number; uptime_seconds: number } }
+export interface AAlertRule { id: string; name: string; metric: string; comparator: string; threshold: number; window_s: number; for_s?: number; severity: string; enabled: boolean; scope?: Record<string, string>; channels?: string[] | null; group_by?: string; no_data?: string }
+export interface ADelivery {
+  id: number; alert_id: string; fingerprint: string; event: string;
+  attempt: number; code: number; error: string; ts_ms: number;
+}
+export interface AChannel { id: string; name: string; type: string; config?: Record<string, string>; enabled: boolean; last_sent_ms?: number; last_error?: string }
+export interface ASilence { id: string; matchers?: Record<string, string>; start_ms?: number; end_ms?: number; comment?: string; creator?: string; created_ms?: number }
+export interface ASlo {
+  target: number; requests: number; errors: number; availability: number;
+  budget_left_pct: number; burn_rate?: number; short_window_ms?: number; short_availability?: number;
+  // 命名 SLO（/slos）：一个对象一份承诺
+  id?: string; name?: string; kind?: string; service?: string; query?: string;
+  window_days?: number; owner?: string; status?: 'ok' | 'warning' | 'breached' | 'nodata';
+  burn_1h?: number; burn_6h?: number; burn_1d?: number;
+  series?: { ts_ms: number; count: number; errors: number }[];
+}
+export interface ADashboardWidget {
+  id: string; type: 'timeseries' | 'query_value' | 'toplist' | 'table' | 'slo' | 'distribution';
+  title?: string; metric: string; group_by?: string; query?: string;
+}
+export interface ADashboard {
+  id: string; name: string; description?: string; widgets: ADashboardWidget[];
+  /** 模板变量：所有小部件共用（Datadog template variables 的最小可用版） */
+  variables?: { service?: string; env?: string };
+  created_ms?: number; updated_ms?: number;
+}
+export interface ASession {
+  session_id: string; user_id: string; agent: string; start_ms: number; end_ms: number; turns: number;
+  traces: number; error_count: number; input_tokens: number; output_tokens: number; cost_usd: number; satisfaction: number;
+}
+
+const BASE = '/api/v1';
+
+async function post<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetch(BASE + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store' });
+  if (!res.ok) throw new Error(`${res.status} ${(await res.text()).slice(0, 160)}`);
+  return (await res.json().catch(() => ({}))) as T;
+}
+
+async function del<T>(path: string, params: Record<string, string | number> = {}): Promise<T> {
+  const qs = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]));
+  const res = await fetch(`${BASE}${path}?${qs}`, { method: 'DELETE' });
+  if (!res.ok) throw new Error(`${res.status} ${(await res.text()).slice(0, 160)}`);
+  return (await res.json().catch(() => ({}))) as T;
+}
+
+async function get<T>(path: string, params: Record<string, string | number> = {}): Promise<T> {
+  const qs = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]));
+  // no-store：自动刷新必须真的走网络。之前命中了浏览器的启发式缓存，
+  // 页面每 10s 打一次“假请求”，KPI 永远是旧的。
+  const res = await fetch(`${BASE}${path}?${qs}`, { headers: { Accept: 'application/json' }, cache: 'no-store' });
+  if (!res.ok) throw new Error(`${res.status} ${(await res.text()).slice(0, 160)}`);
+  return (await res.json()) as T;
+}
+
+export interface ADataSource {
+  id: string; name: string; kind: string; proto: string; endpoint: string;
+  configured: boolean; builtin: boolean; env_hint: string;
+  signals: string[]; coverage: number; last_sync_ms: number; note: string;
+  last_test?: ASourceTest;
+}
+export interface ASourceTest {
+  id: string; ok: boolean; latency_ms: number; checked_at: number; detail: string; hint?: string;
+}
+export interface ASourceRawRow {
+  time_ms: number; trace_id: string; span_id: string; service: string; name: string; kind: string;
+  model?: string; duration_ms: number; status: string; attributes?: Record<string, unknown>;
+}
+
+export const agentApi = {
+  overview: (from: string) => get<AOverview>('/overview', { from }),
+  traces: (from: string, limit = 50) => get<{ total: number; traces: ATrace[] }>('/traces', { from, limit }),
+  trace: (id: string) => get<ATraceDetail>(`/traces/${id}`),
+  problems: (from: string) => get<{ problems: AProblem[] }>('/problems', { from }),
+  problemContext: (id: string) => get<AProblemContext>('/problems/' + encodeURIComponent(id)),
+  sessions: (from: string, limit = 50) => get<{ total: number; sessions: ASession[] }>('/sessions', { from, limit }),
+  meta: () => get<Record<string, unknown>>('/meta'),
+  // 数据源页：列表 / 真实连通性测试 / 原始数据样本
+  dataSources: () => get<{ sources: ADataSource[] }>('/datasources'),
+  testDataSource: (id: string) => post<ASourceTest>(`/datasources/${encodeURIComponent(id)}/test`, {}),
+  dataSourceRaw: (id: string, limit = 20) => get<{ rows: ASourceRawRow[]; columns: string[]; note: string; total?: number }>(
+    `/datasources/${encodeURIComponent(id)}/raw`, { limit }),
+  series: (from: string, opts: { service?: string; query?: string; to?: number } = {}) => get<{ series: SeriesPoint[] }>('/series', { from, ...opts }),
+  breakdown: (from: string, field = 'service', opts: { scope?: 'span' | 'trace'; service?: string } = {}) =>
+    get<{ field: string; rows: Row[] }>('/breakdown', { from, field, ...(opts.scope === 'trace' ? { scope: 'trace' } : {}), ...(opts.service ? { service: opts.service } : {}) }),
+  analytics: (from: string, groupBy: string, query = '', service = '') => get<{ group_by: string[]; rows: Row[] }>(
+    '/analytics', { from, group_by: groupBy, ...(query ? { query } : {}), ...(service ? { service } : {}) }),
+  slo: (from: string, target = 99.9) => get<ASlo & { target: number; short_window_ms: number }>('/slo', { from, target }),
+  dashboards: () => get<{ dashboards: ADashboard[] }>('/dashboards'),
+  saveDashboard: (d: { id?: string; name: string; description?: string; widgets: ADashboardWidget[] }) =>
+    post<{ dashboard: ADashboard }>('/dashboards', d),
+  deleteDashboard: (id: string) => del<{ ok: boolean }>('/dashboards', { id }),
+  slos: () => get<{ slos: ASlo[] }>('/slos'),
+  createSlo: (x: { name: string; service?: string; query?: string; target: number; window_days?: number; owner?: string }) =>
+    post<{ slo: ASlo }>('/slos', x),
+  deleteSlo: (id: string) => del<{ ok: boolean }>('/slos', { id }),
+  traceEvals: (id: string) => get<{ scores: AScore[] }>(`/traces/${id}/evaluations`),
+  baseline: (id: string) => get<Record<string, unknown>>(`/traces/${id}/baseline`),
+  alertRules: () => get<{ rules: AAlertRule[] }>('/alert-rules'),
+  simulateRule: (id: string, hours = 6) => get<{
+    points: { ts_ms: number; value: number; breach: boolean; alerting: boolean }[];
+    threshold: number; transitions: number; would_notify: number; no_data_minutes: number; window_hours: number;
+  }>(`/alert-rules/${encodeURIComponent(id)}/simulate`, { hours }),
+  silences: () => get<{ silences: ASilence[] }>('/silences'),
+  createSilence: (matchers: Record<string, string>, comment: string, minutes: number) => post<unknown>('/silences', {
+    matchers, comment, end_ms: Date.now() + minutes * 60_000,
+  }),
+  channels: () => get<{ channels: AChannel[] }>('/alert-channels'),
+  webhook: () => get<{ webhook: { enabled: boolean; url: string; secret_set: boolean; base_url: string } }>('/webhook'),
+  setWebhook: (x: { enabled: boolean; url?: string; secret?: string }) => post<{ webhook: unknown }>('/webhook', x),
+  testWebhook: () => post<{ ok: boolean; at: number }>('/webhook/test', {}),
+  deliveries: (limit = 100) => get<{ deliveries: ADelivery[] }>('/alert-deliveries', { limit }),
+  resendDelivery: (id: number) => post<{ ok: boolean }>(`/alert-deliveries/${id}/resend`, {}),
+  createChannel: (name: string, type: string, config: Record<string, string>) => post<unknown>('/alert-channels', { name, type, config }),
+  testChannel: (id: string) => post<unknown>(`/alert-channels/${id}/test`, {}),
+  deleteChannel: (id: string) => fetch(`/api/v1/alert-channels/${id}`, { method: 'DELETE' }).then(r => r.ok),
+  ackProblem: (id: string) => post<unknown>(`/problems/${id}/ack`, {}),
+  closeProblem: (id: string) => post<unknown>(`/problems/${id}/close`, {}),
+  commentProblem: (id: string, text: string) => post<unknown>(`/problems/${id}/comments`, { text }),
+  ignoreProblem: (id: string, minutes: number, reason: string) => post<{ until_ms: number }>(`/problems/${id}/ignore`, { minutes, reason }),
+  assignProblem: (id: string, assignee: string) => post<unknown>(`/problems/${id}/assign`, { assignee }),
+  alertAction: (id: string, action: 'ack' | 'close' | 'reopen') => post<unknown>(`/alerts/${id}/${action}`, {}),
+  alertContext: (id: string) => get<AAlertContext>(`/alerts/${encodeURIComponent(id)}/context`),
+  evalRun: (name: string, from: string) => post<unknown>('/evaluations/run', { evaluator: name, from }),
+  createPrompt: (name: string, version: string, body: string) => post<unknown>('/prompts', { name, version, body }),
+  datasets: () => get<{ datasets: { id: string; name?: string; items?: number }[] | null }>('/datasets'),
+  createDataset: (name: string, opts: { fromMs?: number; toMs?: number; limit?: number; query?: string } = {}) =>
+    post<unknown>('/datasets', { name, from_ms: opts.fromMs, to_ms: opts.toMs, limit: opts.limit, query: opts.query ?? '' }),
+  traceOf: (from: string, service: string, limit = 40) => get<{ total: number; traces: ATrace[] }>('/traces', { from, service, limit }),
+  alerts: (from: string) => get<{ alerts: AAlert[] }>('/alerts', { from }),
+  evaluators: (from: string) => get<{ evaluators: AEvaluator[]; stats: { evaluator: string; count: number; passed: number; avg_score: number }[] }>('/evaluations', { from }),
+  setEvaluatorConfig: (name: string, enabled: boolean, threshold: number) =>
+    post<{ evaluators: AEvaluator[] }>('/evaluator-configs', { name, enabled, threshold }),
+  scores: (from: string) => get<{ scores: AScore[] }>('/evaluations/scores', { from }),
+  prompts: () => get<{ prompts: APrompt[] }>('/prompts'),
+  cost: (from: string) => get<ACost>('/platform/cost', { from }),
+  rollupVerify: () => post<{ repaired: number }>('/platform/rollup/verify', {}),
+  storage: () => get<AStorage>('/platform/storage'),
+  audit: (from: string) => get<{ audit: AAudit[] }>('/platform/audit', { from }),
+  patterns: (from: string) => get<{ patterns: APattern[] }>('/patterns', { from }),
+  serviceMap: (from: string) => get<AMap>('/servicemap', { from }),
+  tracesDistribution: (from: string) => get<{ buckets: { from_ms: number; to_ms: number; count: number; errors: number }[] }>('/traces/distribution', { from }),
+  experiment: (id: string) => get<{ experiment: Record<string, unknown> }>(`/experiments/${id}`),
+  facets: (from: string, query = '') => get<{ facets: AFacet[] }>('/facets', query ? { from, query } : { from }),
+  tracesQuery: (from: string, query: string, limit = 60, offset = 0, range?: { from: number; to: number } | null, sort?: { key: string; dir: 'asc' | 'desc' } | null, preview = false) => get<{ total: number; traces: ATrace[] }>('/traces', { ...(query ? { query } : {}), ...(range ? { from: Math.round(range.from), to: Math.round(range.to) } : { from }), limit, offset, ...(sort ? { order: sort.key, desc: sort.dir === 'desc' ? 1 : 0 } : {}), ...(preview ? { preview: 1 } : {}) }) as Promise<{ total: number; traces: ATrace[] }>,
+  session: (id: string, from = '168h') => get<{ session_id: string; traces: ATrace[] }>(`/sessions/${id}`, { from }),
+  pipeline: () => get<APipeline>('/platform/pipeline'),
+  catalog: () => get<{ agent: Row[]; model: Row[]; prompt: Row[]; service: Row[]; tool: Row[] }>('/platform/catalog'),
+  keys: () => get<{ mode: string; note: string }>('/keys'),
+  experiments: () => get<{ experiments: AExperiment[] | null }>('/experiments'),
+};
