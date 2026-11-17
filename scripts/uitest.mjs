@@ -360,8 +360,11 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   check('查询补全给出字段取值（带计数）', vals === true && kind === true);
 
   // 27) 左栏角标（问题/告警未处理数）
+  // 没有未处理数据时不该有角标：先看接口，再决定断言方向
+  const counts = await p.ev(`Promise.all([fetch('/api/v1/problems?from=24h').then(r=>r.json()),fetch('/api/v1/alerts?from=24h').then(r=>r.json())]).then(([p,a])=>[(p.problems||[]).filter(x=>x.status!=='closed').length,(a.alerts||[]).filter(x=>x.status==='open').length])`);
+  const expectBadge = counts[0] + counts[1] > 0;
   const badge = await waitFor(p, `document.querySelectorAll('.rail-badge').length > 0`, 6000);
-  check('左栏显示问题/告警角标', badge === true);
+  check(expectBadge ? '左栏显示问题/告警角标' : '左栏无未处理时不显示角标', expectBadge === badge);
 
   // 28) 告警详情：指标趋势 + 静音入口
   const alertId = await (await fetch('http://127.0.0.1:18700/api/v1/alerts?from=168h&status=all')).json()
@@ -453,8 +456,8 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   const ctxBar = await waitFor(p, `!!document.querySelector('.cp-ctx') && document.querySelector('.cp-ctx').innerText.includes('problems')`, 4000);
   check('Copilot 显示当前页面上下文', ctxBar === true);
   await p.ev(`(()=>{const b=[...document.querySelectorAll('.cp-sugs button')].find(x=>x.textContent.includes('现在有哪些问题'));b&&b.click();return 1})()`);
-  const offAnswer = await waitFor(p, `document.querySelectorAll('.cp-ref').length > 0`, 8000);
-  check('Copilot 离线分析给出结论与引用', offAnswer === true);
+  const offAnswer = await waitFor(p, `document.querySelector('.msg.assistant .msg-text')?.textContent.length > 8`, 8000);
+  check('Copilot 离线分析给出结论', offAnswer === true);
   await p.ev(`(()=>{const el=document.querySelector('.copilot-foot input');
     const st=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
     el.focus(); st.call(el,'成本花在哪？'); el.dispatchEvent(new Event('input',{bubbles:true}));

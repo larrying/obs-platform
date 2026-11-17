@@ -165,6 +165,33 @@ export default function Shell() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+  // 当前命中的导航项（用于滚动定位 + 判断是否存在“当前分组”）
+  const activeTo = (() => {
+    const path = loc.pathname || '/';
+    const q = hashQuery();
+    for (const g of GROUPS) {
+      for (const [to] of g.items) {
+        const [p, qs] = to.split('?');
+        const path0 = p || '/';
+        const hit = path0 === '/' ? path === '/' : path === path0 || path.startsWith(path0 + '/');
+        if (!hit) continue;
+        const want = new URLSearchParams(qs ?? '');
+        let ok = true;
+        for (const [k, v] of want.entries()) if ((q.get(k) ?? '') !== v) ok = false;
+        if (!ok) continue;
+        if ([...want.keys()].length === 0 && (q.get('tab') || q.get('type'))) continue;
+        return to;
+      }
+    }
+    return '';
+  })();
+
+  // 路由变化后把当前项滚进可视区：左栏滚动位置停留会让“当前分组”跑到屏幕外
+  useEffect(() => {
+    const el = document.querySelector('.rail-item.on') ?? document.querySelector('.rail-group.active .rail-l1');
+    el?.scrollIntoView({ block: 'nearest' });
+  }, [loc.pathname, loc.search]);
+
   return (
     <div className="app">
       <header className="topbar">
@@ -191,19 +218,9 @@ export default function Shell() {
             const detailGroup = DETAIL_GROUP.find(([re]) => re.test(routePath))?.[1];
             // 最长前缀匹配：/apps/cs-agent 属于 APM，/sessions/x 属于 AI 可观测
             const query = hashQuery();
-            const activeGroup = detailGroup
-              ? detailGroup === g.title
-              : g.items.some(([to]) => {
-                  const [p, qs] = to.split('?');
-                  const path = p || '/';
-                  const pathHit = path === '/' ? routePath === '/' : routePath === path || routePath.startsWith(path + '/');
-                  if (!pathHit) return false;
-                  const want = new URLSearchParams(qs ?? '');
-                  // 带参数的入口要精确匹配（LLM 应用 vs 普通应用）；不带参数的入口只在无参数时命中
-                  for (const [k, v] of want.entries()) if ((query.get(k) ?? '') !== v) return false;
-                  return [...want.keys()].length > 0 || (!query.get('tab') && !query.get('type'));
-                });
-            // 当前路由所在组永远展开：localStorage 里的旧状态不能把“当前所在分组”藏起来
+            const activeGroup = detailGroup ? detailGroup === g.title : g.items.some(([to]) => to === activeTo);
+            void routePath; void query;
+            // 手动展开要允许（否则点不开别的分组），但切换路由时由 effect 收敛到“只有当前分组”
             const open = single || activeGroup || openGroups[g.title] === true;
             const Icon = g.icon === 'grid' ? IcGrid : g.icon === 'search' ? IcSearch : g.icon === 'gear' ? IcGear : IcLayers;
             return (
@@ -217,6 +234,9 @@ export default function Shell() {
                     onClick={() => setOpenGroups(o => ({ ...o, [g.title]: !open }))}>
                     <Icon size={14} />
                     <span className="rail-l1-label">{g.title}</span>
+                    {/* 分组收起时，未处理数量要挂在 L1 上，否则角标会跟着二级项一起消失 */}
+                    {g.items.some(([to]) => to === '/problems') && badge.problems > 0 && <span className="rail-badge">{badge.problems}</span>}
+                    {g.items.some(([to]) => to === '/alerts') && badge.alerts > 0 && <span className="rail-badge bad">{badge.alerts}</span>}
                     <span className="rail-l1-count">{g.items.length}</span>
                     <IcChevron size={12} className={'rail-chev' + (open ? ' open' : '')} />
                   </button>

@@ -100,7 +100,7 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
 .ph-title h1 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.01em; }
 .ph-title .crumb { color: var(--t3); font-size: 13px; }
 .ph-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
-.queryrow { height: var(--h-query); display: flex; align-items: center; gap: 8px; padding: 0 16px; }
+.queryrow { min-height: var(--h-query); display: flex; align-items: center; gap: 8px; padding: 4px 16px; flex-wrap: wrap; row-gap: 6px; }
 .qbox {
   flex: 1; min-width: 0; height: 44px; display: flex; align-items: center; gap: 8px;
   border: 1px solid var(--line-2); border-radius: var(--r); padding: 0 10px; background: #fff;
@@ -113,6 +113,7 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
 /* ---------- tabs ---------- */
 .tabs { height: var(--h-tab); display: flex; align-items: stretch; gap: 2px; padding: 0 16px; border-bottom: 1px solid var(--line); background: var(--surface); }
 .tab {
+  white-space: nowrap;
   display: flex; align-items: center; padding: 0 12px; font-size: 13px; color: var(--t2);
   border-bottom: 2px solid transparent; background: none; border-top: 0; border-left: 0; border-right: 0; cursor: pointer;
 }
@@ -164,7 +165,8 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
 .btn-ghost { border-color: transparent; background: transparent; color: var(--t2); }
 .btn[disabled] { opacity: .5; cursor: not-allowed; }
 .seg { display: inline-flex; height: 32px; border: 1px solid var(--line-2); border-radius: var(--r); overflow: hidden; }
-.seg button { border: 0; background: #fff; padding: 0 12px; font-size: 13px; color: var(--t2); cursor: pointer; border-right: 1px solid var(--line); }
+.seg button {
+  white-space: nowrap; border: 0; background: #fff; padding: 0 12px; font-size: 13px; color: var(--t2); cursor: pointer; border-right: 1px solid var(--line); }
 .seg button:last-child { border-right: 0; }
 .seg button.on { background: var(--primary); color: #fff; }
 .pill { height: 22px; padding: 0 7px; border-radius: 4px; font-size: 11px; font-weight: 700; letter-spacing: .02em; color: #fff; display: inline-flex; align-items: center; }
