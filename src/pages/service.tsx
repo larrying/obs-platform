@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { agentApi, type AMap, type ATrace, type Row, type SeriesPoint } from '../data/agentApi';
 import { Card, Chart, Empty, Kpi, ms, nf, PageWrap, pct, Pill, SkeletonRows, Table, TabRow, TimeRange, TitleRow, ts, usd } from '../ui';
 
@@ -7,6 +7,8 @@ import { Card, Chart, Empty, Kpi, ms, nf, PageWrap, pct, Pill, SkeletonRows, Tab
 export default function ServicePage() {
   const { name = '' } = useParams();
   const nav = useNavigate();
+  const [sp] = useSearchParams();
+  const type = sp.get('type') === 'llm' ? 'llm' : sp.get('type') === 'standard' ? 'standard' : '';
   const [win, setWin] = useState('6h');
   const [tab, setTab] = useState('traces');
   const [row, setRow] = useState<Row | null>(null);
@@ -63,9 +65,11 @@ export default function ServicePage() {
   return (
     <PageWrap>
       <TitleRow
-        title={<span className="row" style={{ gap: 8 }}>{name}<Pill state={errRate > 12 ? 'bad' : errRate > 1 ? 'warn' : 'ok'}>{errRate > 12 ? 'ALERT' : errRate > 1 ? 'WARN' : 'OK'}</Pill></span>}
-        crumb="应用 ›"
-        actions={<><button className="btn" onClick={() => nav('/apps')}>返回列表</button></>}
+        title={<span className="row" style={{ gap: 8 }}>{name}
+          {type && <Pill state="plain">{type === 'llm' ? 'LLM 应用' : '普通应用'}</Pill>}
+          <Pill state={errRate > 12 ? 'bad' : errRate > 1 ? 'warn' : 'ok'}>{errRate > 12 ? 'ALERT' : errRate > 1 ? 'WARN' : 'OK'}</Pill></span>}
+        crumb={<button className="btn btn-ghost" onClick={() => nav('/apps' + (type ? '?type=' + type : ''))}>应用 ›</button>}
+        actions={<><button className="btn" onClick={() => nav('/apps' + (type ? '?type=' + type : ''))}>返回列表</button></>}
       />
       <div className="queryrow">
         <TimeRange value={win} onChange={setWin} />

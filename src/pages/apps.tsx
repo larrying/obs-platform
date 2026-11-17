@@ -91,7 +91,8 @@ export default function Apps() {
               cols={[
                 { key: 'key', label: type === 'llm' ? 'LLM 应用' : '服务', render: r => (
                   <span className="row" style={{ gap: 6 }}>
-                    <a onClick={e => { e.stopPropagation(); nav('/apps/' + r.key); }}>{r.key}</a>
+                    {/* 带上 ?type=，详情页才知道自己属于 LLM 应用还是普通应用 */}
+                    <a onClick={e => { e.stopPropagation(); nav('/apps/' + r.key + (llmSvcs.has(r.key) ? '?type=llm' : '?type=standard')); }}>{r.key}</a>
                     {llmSvcs.has(r.key) ? <Pill state="plain">LLM</Pill> : <Pill state="nodata">标准</Pill>}
                   </span>
                 ) },
@@ -107,7 +108,7 @@ export default function Apps() {
                 ) },
               ]}
               rows={shown}
-              onRow={r => nav('/apps/' + r.key)}
+              onRow={r => nav('/apps/' + r.key + (llmSvcs.has(r.key) ? '?type=llm' : '?type=standard'))}
             />
           )}
         </Card>

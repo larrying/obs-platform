@@ -54,16 +54,17 @@ const GROUPS: { title: string; icon: 'grid' | 'layers' | 'search' | 'gear'; item
 ];
 
 // 详情页要归属到对应分组（否则 /trace/:id、/problems/:id 打开时整栏都是收起的）
-const DETAIL_GROUP: [RegExp, string][] = [
-  [/^\/trace\//, 'APM'],
-  [/^\/apps\//, 'APM'],
-  [/^\/problems\//, 'APM'],
-  [/^\/sessions\//, 'AI 可观测'],
-  [/^\/experiments\//, 'AI 可观测'],
-  [/^\/alerts\//, '告警'],
-  [/^\/containers\//, '指标与基础设施'],
-  [/^\/dashboards\//, '看板'],
-];
+// 详情页归到哪个 L1：/apps/:name 既可能是 LLM 应用也可能是普通应用，
+// 由跳转时带上的 ?type= 决定；否则点开 cs-agent 会被硬塞进 APM。
+function detailGroupFor(path: string, q: URLSearchParams): string {
+  if (/^\/apps\//.test(path)) return q.get('type') === 'llm' ? 'AI 可观测' : 'APM';
+  if (/^\/trace\//.test(path) || /^\/problems\//.test(path)) return 'APM';
+  if (/^\/sessions\//.test(path) || /^\/experiments\//.test(path)) return 'AI 可观测';
+  if (/^\/alerts\//.test(path)) return '告警';
+  if (/^\/containers\//.test(path)) return '指标与基础设施';
+  if (/^\/dashboards\//.test(path)) return '看板';
+  return '';
+}
 
 export default function Shell() {
   const nav = useNavigate();
@@ -95,8 +96,8 @@ export default function Shell() {
   // 路由变化 → 展开目标组（用户手动的结果仍优先，因为只覆盖匹配到的那一组）
   useEffect(() => {
     const path = loc.pathname || '/';
-    const detail = DETAIL_GROUP.find(([re]) => re.test(path))?.[1];
     const query = hashQuery();
+    const detail = detailGroupFor(path, query);
     const hit = GROUPS.find(g => (detail ? g.title === detail : g.items.some(([to]) => {
       const [p, qs] = to.split('?');
       const path0 = p || '/';
@@ -215,9 +216,8 @@ export default function Shell() {
             const single = g.items.length === 1;
             // 必须用 react-router 的 location（hash 路由下 window.location.pathname 恒为 '/'）
             const routePath = loc.pathname || '/';
-            const detailGroup = DETAIL_GROUP.find(([re]) => re.test(routePath))?.[1];
-            // 最长前缀匹配：/apps/cs-agent 属于 APM，/sessions/x 属于 AI 可观测
             const query = hashQuery();
+            const detailGroup = detailGroupFor(routePath, query);
             const activeGroup = detailGroup ? detailGroup === g.title : g.items.some(([to]) => to === activeTo);
             void routePath; void query;
             // 手动展开要允许（否则点不开别的分组），但切换路由时由 effect 收敛到“只有当前分组”

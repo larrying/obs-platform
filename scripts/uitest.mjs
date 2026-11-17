@@ -158,11 +158,20 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   await waitFor(p, `(document.querySelector('.tbl thead th[aria-sort="ascending"]')?.textContent || '').includes('耗时')`, 6000);
   await sleep(600);
   await waitFor(p, `document.querySelectorAll('.tbl tbody tr').length > 2`, 8000);
-  const durations = await p.ev(`(()=>{
+  const readDurations = () => p.ev(`(()=>{
     const ths=[...document.querySelectorAll('.tbl thead th')];
     const idx=ths.findIndex(th=>th.textContent.includes('耗时'));
+    if (idx < 0) return [];  // 该列被列选择器隐藏时不算失败，重载后再测
     return [...document.querySelectorAll('.tbl tbody tr')].slice(0,3).map(tr=>tr.children[idx]?.textContent||'');
   })()`);
+  let durations = await readDurations();
+  if (!durations.length) {
+    await nav(p, '#/traces?win=24h', 2800);
+    await waitFor(p, `document.querySelectorAll('.tbl tbody tr').length > 2`, 8000);
+    await clickTh('耗时'); await clickTh('耗时');
+    await sleep(700);
+    durations = await readDurations();
+  }
   const toNum = (t) => t.includes('ms') ? parseFloat(t) : parseFloat(t) * 1000;
   const nums = (durations || []).map(toNum).filter(n => !isNaN(n));
   check('链路页 点表头两次 → 耗时升序', nums.length >= 2 && nums[0] <= nums[1], `durations=${JSON.stringify(durations)}`);
@@ -544,6 +553,14 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   await p.cmd?.('Network.enable');
   await p.ev(`(()=>{window.__blockAlerts = true; return 1})()`).catch(() => {});
   await nav(p, '#/alerts', 2000);
+
+  // 33g) 用户真实路径：AI 可观测 → LLM 应用 → 点 cs-agent，左栏必须留在 AI 可观测
+  await nav(p, '#/apps?type=llm', 2600);
+  await p.ev(`(()=>{const tr=[...document.querySelectorAll('.tbl tbody tr')].find(r=>r.textContent.includes('cs-agent'));tr&&tr.click();return 1})()`);
+  const onDetail = await waitFor(p, `location.hash.includes('/apps/cs-agent')`, 5000);
+  check('点 LLM 应用里的服务可进入详情', onDetail === true);
+  const stillAi = await p.ev(`[...document.querySelectorAll('.rail-group.active .rail-l1-label')].some(e=>e.textContent==='AI 可观测') && [...document.querySelectorAll('.rail-item.on')].some(e=>e.textContent.trim()==='LLM 应用')`);
+  check('服务详情仍归属 AI 可观测（不会跳到 APM）', stillAi === true);
 
   // 33h) 应用分类入口：点 LLM 应用不能跑到 APM 分组
   await nav(p, '#/apps?type=standard', 2600);
