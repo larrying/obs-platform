@@ -47,6 +47,9 @@ func (s *Server) handleStorage(w http.ResponseWriter, r *http.Request) {
 			spansRow = t.Rows
 		}
 	}
+	// dbstat 的按表统计是异步刷新的；冷启动或 VACUUM 之后可能只归到极少几张表。
+	// 若各表之和远小于文件总大小，说明按表拆分不可信 —— 宁可显示“—”，也不显示假数字。
+	dbstatSum := totalBytes
 	// dbstat 的按表统计是异步刷新的，冷启动后可能全为 0。总大小直接读文件（准，且便宜）。
 	if p := s.cfg.Storage.SQLite.Path; p != "" {
 		var fileBytes int64
@@ -57,6 +60,11 @@ func (s *Server) handleStorage(w http.ResponseWriter, r *http.Request) {
 		}
 		if fileBytes > 0 {
 			totalBytes = fileBytes
+		}
+	}
+	if totalBytes > 0 && dbstatSum < totalBytes/2 {
+		for i := range stats {
+			stats[i].Bytes = 0
 		}
 	}
 	if spansRow > 2_000_000 {

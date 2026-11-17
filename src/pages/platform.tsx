@@ -6,7 +6,11 @@ import { Card, Chart, Empty, Kpi, nf, PageWrap, pct, Pill, SkeletonRows, Table, 
 const TABS: [string, string][] = [['cost', '成本'], ['pipeline', '管道'], ['onboard', '接入自检'], ['storage', '存储'], ['catalog', '目录'], ['audit', '审计'], ['keys', '密钥']];
 
 export default function Platform() {
-  const [tab, setTab] = useState('cost');
+  const [tab, setTab] = useState(() => new URLSearchParams(location.hash.split('?')[1] ?? '').get('tab') || 'cost');
+  useEffect(() => {
+    const t = new URLSearchParams(location.hash.split('?')[1] ?? '').get('tab');
+    if (t) setTab(t);
+  }, []);
   const [cost, setCost] = useState<Row[]>([]);
   const [costFull, setCostFull] = useState<ACost | null>(null);
   const [costTab, setCostTab] = useState<'Agent' | '模型' | '团队' | '租户'>('Agent');

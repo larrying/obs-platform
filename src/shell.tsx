@@ -6,11 +6,40 @@ import Copilot from './components/Copilot';
 import { IcCommand } from './icons';
 
 const GROUPS: { title: string; items: [string, string, string?][] }[] = [
-  { title: '观测', items: [['/', '概览'], ['/traces', '链路'], ['/apps', '应用'], ['/sessions', '会话'], ['/patterns', '话题']] },
-  { title: '领域', items: [['/logs', '日志'], ['/middleware', '中间件'], ['/db', '数据库'], ['/hosts', '主机']] },
-  { title: 'AI', items: [['/agent', 'Agent'], ['/quality', '质量']] },
-  { title: '排查', items: [['/problems', '问题'], ['/alerts', '告警'], ['/slo', 'SLO'], ['/topology', '服务地图'], ['/dashboards', '看板']] },
-  { title: '平台', items: [['/platform', '平台']] },
+  { title: '概览', items: [['/', '概览']] },
+  { title: 'LLM 可观测', items: [
+    ['/traces?query=kind%3Allm', 'LLM 链路'],
+    ['/sessions', '会话'],
+    ['/patterns', '话题聚类'],
+    ['/quality?tab=evals', '评估'],
+    ['/quality?tab=prompts', 'Prompt'],
+    ['/quality?tab=experiments', '实验'],
+    ['/annotations', '标注队列'],
+  ] },
+  { title: 'APM', items: [
+    ['/traces', '链路探索'],
+    ['/apps', '服务'],
+    ['/topology', '服务地图'],
+    ['/problems', '错误追踪'],
+  ] },
+  { title: '日志', items: [['/logs', '日志探索'], ['/logs/patterns', '模式'], ['/logs/pipelines', '管道']] },
+  { title: '指标', items: [['/metric', '指标探索']] },
+  { title: '基础设施', items: [['/hosts', '主机'], ['/containers', '容器']] },
+  { title: '告警', items: [
+    ['/alerts', '监控器'],
+    ['/events', '事件'],
+    ['/alerts?tab=silences', '静默'],
+    ['/alerts?tab=channels', '通知渠道'],
+  ] },
+  { title: '事件管理', items: [['/slo', 'SLO'], ['/oncall', '值班']] },
+  { title: '看板', items: [['/dashboards', '看板']] },
+  { title: '管理', items: [
+    ['/datasources', '数据源'],
+    ['/platform?tab=storage', '存储'],
+    ['/platform?tab=keys', '访问与密钥'],
+    ['/platform?tab=audit', '审计'],
+    ['/usage', '用量'],
+  ] },
 ];
 
 export default function Shell() {

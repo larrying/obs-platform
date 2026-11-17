@@ -11,7 +11,11 @@ export default function Quality() {
   const [winObj, setWinObj] = useUrlState({ win: '24h' });
   const win = winObj.win;
   const setWin = (v: string) => setWinObj({ win: v });
-  const [tab, setTab] = useState('evals');
+  const [tab, setTab] = useState(() => new URLSearchParams(location.hash.split('?')[1] ?? '').get('tab') || 'evals');
+  useEffect(() => {
+    const t = new URLSearchParams(location.hash.split('?')[1] ?? '').get('tab');
+    if (t) setTab(t);
+  }, []);
   const [evs, setEvs] = useState<AEvaluator[]>([]);
   const [scores, setScores] = useState<AScore[]>([]);
   const [prompts, setPrompts] = useState<APrompt[]>([]);
@@ -48,7 +52,7 @@ export default function Quality() {
 
   return (
     <PageWrap>
-      <TitleRow title="质量" actions={<>
+      <TitleRow title="评估中心" actions={<>
         <button className="btn" onClick={async () => {
           const name = prompt('评估器名称', 'quality')?.trim();
           if (!name) return;

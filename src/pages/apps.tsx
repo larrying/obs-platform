@@ -26,7 +26,7 @@ export default function Apps() {
 
   return (
     <div className="page">
-      <TitleRow title="应用" actions={<span className="dim" style={{ fontSize: 12 }}>{rows.length} 个服务{rows.length >= 200 ? '（已截断）' : ''}</span>} />
+      <TitleRow title="服务" actions={<span className="dim" style={{ fontSize: 12 }}>{rows.length} 个服务{rows.length >= 200 ? '（已截断）' : ''}</span>} />
       <div className="queryrow">
         <TimeRange value={win} onChange={setWin} />
       </div>

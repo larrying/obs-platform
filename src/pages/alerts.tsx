@@ -13,7 +13,12 @@ export default function Alerts() {
   const setWin = (v: string) => setWinObj({ win: v });
   const [rows, setRows] = useState<AAlert[]>([]);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState('alerts');
+  const [tab, setTab] = useState<string>(() => new URLSearchParams(location.hash.split('?')[1] ?? '').get('tab') || 'alerts');
+  // 导航里的「静默 / 通知渠道」直接落到对应 tab
+  useEffect(() => {
+    const t = new URLSearchParams(location.hash.split('?')[1] ?? '').get('tab');
+    if (t) setTab(t);
+  }, []);
   const [rules, setRules] = useState<AAlertRule[]>([]);
   const [silences, setSilences] = useState<ASilence[]>([]);
   const [channels, setChannels] = useState<AChannel[]>([]);
@@ -52,7 +57,7 @@ export default function Alerts() {
   }, [win]);
   return (
     <PageWrap>
-      <TitleRow title="告警" actions={<span className="dim" style={{ fontSize: 12 }}>{rows.filter(a => a.status === 'open').length} 个活跃</span>} />
+      <TitleRow title="监控器" actions={<span className="dim" style={{ fontSize: 12 }}>{rows.filter(a => a.status === 'open').length} 个活跃</span>} />
       <div className="queryrow"><TimeRange value={win} onChange={setWin} /></div>
       <div className="viewsbar">
         <button className="btn" onClick={() => { setErr(''); setEditId(''); setDlg('rule'); }}>+ 新建规则</button>
