@@ -17,6 +17,8 @@ import (
 	"github.com/obsplatform/obs/server/internal/ingest"
 	"github.com/obsplatform/obs/server/internal/model"
 	"github.com/obsplatform/obs/server/internal/store"
+
+	"github.com/obsplatform/obs/server/web"
 )
 
 func (s *Server) handleReady(w http.ResponseWriter, r *http.Request) {
@@ -83,8 +85,13 @@ func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request) {
 	for k, v := range s.costs.Snapshot() {
 		costs[k] = fmt.Sprintf("%g/%g", v[0], v[1])
 	}
+	uiBuild := ""
+	if b, err := web.FS.ReadFile("ui/build.txt"); err == nil {
+		uiBuild = strings.TrimSpace(string(b))
+	}
 	writeJSON(w, 200, map[string]any{
 		"version":      s.version,
+		"ui_build":     uiBuild,
 		"user":         p.User,
 		"role":         p.Role,
 		"perspectives": []string{"dev", "ops", "platform"},

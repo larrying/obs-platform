@@ -71,6 +71,21 @@ export default function Shell() {
   const [cmdk, setCmdk] = useState(false);
   const [help, setHelp] = useState(false);
   // 记住手动展开/收起的组合（默认只展开当前路由所在组）
+  // 版本戳：服务端 ui_build 与我加载的 __BUILD_ID__ 不一致说明 tab 是旧的
+  const [stale, setStale] = useState<string>('');
+  useEffect(() => {
+    let alive = true;
+    const check = () => fetch('/api/v1/meta').then(r => r.json()).then(m => {
+      if (!alive) return;
+      const serverBuild = String(m.ui_build ?? '');
+      const mine = typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : '';
+      if (serverBuild && mine && serverBuild !== mine) setStale(serverBuild);
+    }).catch(() => {});
+    check();
+    const t = setInterval(check, 60_000);
+    return () => { alive = false; clearInterval(t); };
+  }, []);
+
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
     try { return JSON.parse(localStorage.getItem('obs:navOpen') ?? '{}') as Record<string, boolean>; } catch { return {}; }
   });
@@ -153,7 +168,7 @@ export default function Shell() {
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand"><i />Obs Platform</div>
+        <div className="brand" title={`build ${typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : 'dev'}`}><i />Obs Platform</div>
         <div className="topbar-right">
           <Copilot />
           <button className="btn btn-ghost" onClick={() => setCmdk(true)} title="命令面板"><IcCommand size={12} /><span className="kbd" style={{ border: 0 }}>K</span></button>
@@ -161,6 +176,12 @@ export default function Shell() {
           <span className="dim" style={{ fontSize: 12, padding: "0 6px" }}>admin</span>
         </div>
       </header>
+      {stale && (
+        <div className="stale-bar">
+          <span>界面已更新（服务端 build {stale}），当前标签页还是旧版本。</span>
+          <button className="btn btn-primary" style={{ height: 24 }} onClick={() => location.reload()}>刷新</button>
+        </div>
+      )}
       <div className="body">
         <aside className="rail">
           {GROUPS.map(g => {
@@ -182,7 +203,8 @@ export default function Shell() {
                   for (const [k, v] of want.entries()) if ((query.get(k) ?? '') !== v) return false;
                   return [...want.keys()].length > 0 || (!query.get('tab') && !query.get('type'));
                 });
-            const open = single || (openGroups[g.title] ?? activeGroup);
+            // 当前路由所在组永远展开：localStorage 里的旧状态不能把“当前所在分组”藏起来
+            const open = single || activeGroup || openGroups[g.title] === true;
             const Icon = g.icon === 'grid' ? IcGrid : g.icon === 'search' ? IcSearch : g.icon === 'gear' ? IcGear : IcLayers;
             return (
               <div className={'rail-group' + (activeGroup ? ' active' : '') + (open ? ' open' : '')} key={g.title}>
@@ -242,6 +264,7 @@ export default function Shell() {
             <dt>Enter</dt><dd>打开当前行链路详情</dd>
             <dt>Esc</dt><dd>取消选择 / 关闭面板</dd>
             <dt>?</dt><dd>打开/关闭本帮助</dd>
+            <dt>build</dt><dd className="mono">{typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : 'dev'}</dd>
           </dl>
         </Modal>
       )}

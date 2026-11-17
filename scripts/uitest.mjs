@@ -542,6 +542,18 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   await p.ev(`(()=>{window.__blockAlerts = true; return 1})()`).catch(() => {});
   await nav(p, '#/alerts', 2000);
 
+  // 33h) 应用分类入口：点 LLM 应用不能跑到 APM 分组
+  await nav(p, '#/apps?type=standard', 2600);
+  const gStd = await waitFor(p, `[...document.querySelectorAll('.rail-item.on')].some(e=>e.textContent.trim()==='普通应用')`, 5000);
+  check('普通应用高亮在 APM 分组', gStd === true);
+  await p.ev(`(()=>{const b=[...document.querySelectorAll('.rail-l1')].find(x=>x.textContent.includes('AI 可观测'));if(b&&!b.closest('.rail-group').classList.contains('open'))b.click();return 1})()`);
+  await new Promise(r => setTimeout(r, 500));
+  await p.ev(`(()=>{const a=[...document.querySelectorAll('.rail-item')].find(x=>x.textContent.trim()==='LLM 应用');a&&a.click();return 1})()`);
+  const gLlm = await waitFor(p, `[...document.querySelectorAll('.rail-item.on')].some(e=>e.textContent.trim()==='LLM 应用') && [...document.querySelectorAll('.rail-group.active .rail-l1-label')].some(e=>e.textContent==='AI 可观测')`, 5000);
+  check('点 LLM 应用后分组落在 AI 可观测（不会跳 APM）', gLlm === true);
+  const apmCollapsed = await p.ev(`![...document.querySelectorAll('.rail-group.open .rail-l1-label')].some(e=>e.textContent==='APM')`);
+  check('切到 LLM 应用后 APM 分组收起', apmCollapsed === true);
+
   // 34) AI 助手面板（未配置时应给出引导）
   await nav(p, '#/traces', 1200);
   // 面板可能在上一步已经开着，避免点击变成“关闭”

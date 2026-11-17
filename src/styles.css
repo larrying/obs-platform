@@ -591,3 +591,7 @@ body.tv-mode .dash-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .promq { display: flex; align-items: center; gap: 6px; padding: 6px 0; border-bottom: 1px solid var(--line-soft, #f2f4f7); }
 .promq:last-child { border-bottom: 0; }
 .promq-dot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 8px; }
+
+/* 旧标签页提示条 */
+.stale-bar { display: flex; align-items: center; gap: 10px; justify-content: center; padding: 6px 12px;
+  background: #fff4e5; border-bottom: 1px solid #f0d9b5; font-size: 12.5px; color: #7a4b00; }

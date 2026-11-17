@@ -4,6 +4,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export OBS_RETENTION_KEEP=${OBS_RETENTION_KEEP:-3h}
 export PATH=$PATH:/home/admin/.local/go/bin
+# 先写 build 戳，再构建：vite 会把它注入 __BUILD_ID__，与 /api/v1/meta 的 ui_build 必须同一个字符串
+SHA=$(git rev-parse --short HEAD 2>/dev/null || echo dev)
+printf '%s-%s' "$SHA" "$(date +%m-%d\ %H:%M)" > server/web/ui/build.txt
 npx vite build >/dev/null
 go build -o bin/obs ./server/cmd/obs
 pkill -x obs 2>/dev/null || true

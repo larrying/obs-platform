@@ -1,5 +1,22 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { execSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+
+// 构建戳：界面上能看到当前 bundle 的版本，避免“我明明修了但你看的是旧 tab”这种扯皮。
+// 与服务端的 ui/build.txt 共用同一个字符串，否则“版本不一致”会误报。
+function buildId() {
+  try {
+    const f = 'server/web/ui/build.txt';
+    if (existsSync(f)) {
+      const v = readFileSync(f, 'utf8').trim();
+      if (v) return v;
+    }
+  } catch { /* ignore */ }
+  let sha = 'dev';
+  try { sha = execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch { /* ignore */ }
+  return `${sha}-${new Date().toISOString().slice(5, 16).replace('T', ' ')}`;
+}
 
 // 前端只依赖 DataSource 接口；接真实后端时把 /api /prom /logs 代理过去即可。
 export default defineConfig({
@@ -19,5 +36,6 @@ export default defineConfig({
     //   '/api/es':      { target: 'http://es.internal:9200', changeOrigin: true },
     // },
   },
+  define: { __BUILD_ID__: JSON.stringify(buildId()) },
   build: { outDir: 'server/web/ui', emptyOutDir: false, sourcemap: false },
 });
