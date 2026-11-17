@@ -10,12 +10,15 @@ export default function SessionPage() {
   const [s, setS] = useState<ASession | null>(null);
   const [traces, setTraces] = useState<ATrace[]>([]);
   const [loading, setLoading] = useState(true);
+  const [scores, setScores] = useState<Record<string, { evaluator: string; score: number; label: string; threshold?: number }[]>>({});
+  const [onlyBad, setOnlyBad] = useState(false);
 
   useEffect(() => {
     let alive = true; setLoading(true);
     agentApi.session(id).then(d => {
       if (!alive) return;
       const ts = d.traces ?? [];
+      setScores((d as unknown as { scores?: typeof scores }).scores ?? {});
       // 后端只回 {session_id, traces}，摘要由链路推导（首/末时间、轮次、成本、错误）
       const first = ts.length ? Math.min(...ts.map(t => t.start_ms)) : 0;
       const last = ts.length ? Math.max(...ts.map(t => t.end_ms)) : 0;
@@ -34,7 +37,13 @@ export default function SessionPage() {
     return () => { alive = false; };
   }, [id]);
 
-  const turns = [...traces].sort((a, b) => a.start_ms - b.start_ms);
+  const worstOf = (id: string) => {
+    const list = scores[id];
+    if (!list || !list.length) return null;
+    return list.reduce((a, b) => (b.score < a.score ? b : a));
+  };
+  const allTurns = [...traces].sort((a, b) => a.start_ms - b.start_ms);
+  const turns = onlyBad ? allTurns.filter(t => t.error_count > 0 || (worstOf(t.trace_id)?.score ?? 1) < 0.7) : allTurns;
 
   return (
     <PageWrap>
@@ -47,6 +56,12 @@ export default function SessionPage() {
         actions={<button className="btn" onClick={() => nav('/sessions')}>返回列表</button>}
       />
       <div className="pad" style={{ padding: '6px 16px', borderBottom: '1px solid var(--line)' }}>
+        <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
+          <button className={'btn' + (onlyBad ? ' btn-primary' : '')} style={{ height: 24 }} onClick={() => setOnlyBad(v => !v)}>
+            只看异常轮次（{allTurns.filter(t => t.error_count > 0 || (worstOf(t.trace_id)?.score ?? 1) < 0.7).length}）
+          </button>
+          <span className="dim" style={{ fontSize: 11.5 }}>异常 = 有错误 span 或任一评估器不通过</span>
+        </div>
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
           {s && <><TagChip k="user" v={s.user_id} /><TagChip k="agent" v={s.agent} /><TagChip k="轮次" v={String(s.turns)} /><TagChip k="开始" v={tsFull(s.start_ms)} /></>}
         </div>
@@ -88,6 +103,16 @@ export default function SessionPage() {
                     <span className="dim mono" style={{ width: 28 }}>#{i + 1}</span>
                     <span className="dim" style={{ width: 66, fontSize: 12 }}>{ts(t.start_ms)}</span>
                     <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.name}</span>
+                    {/* 每轮的评估徽标：LLMObs 会话视图必须能一眼看出哪一轮被判失败 */}
+                    {(() => {
+                      const w = worstOf(t.trace_id);
+                      if (!w) return <span className="dim" style={{ width: 56, textAlign: 'right', fontSize: 11 }}>未评估</span>;
+                      return (
+                        <span style={{ width: 92, display: 'inline-flex', justifyContent: 'flex-end' }}>
+                          <Pill state={w.score >= (w.threshold ?? 0.7) ? 'ok' : 'bad'}>{w.evaluator} {w.score.toFixed(2)}</Pill>
+                        </span>
+                      );
+                    })()}
                     <Pill state={t.error_count ? 'bad' : 'ok'}>{t.error_count ? `${t.error_count} 错误` : 'ok'}</Pill>
                     <span className="dim tnum" style={{ width: 70, textAlign: 'right' }}>{ms(t.duration_ms)}</span>
                     <span className="dim tnum" style={{ width: 80, textAlign: 'right' }}>{usd(t.cost_usd ?? 0)}</span>
@@ -103,6 +128,13 @@ export default function SessionPage() {
                 { key: 'span_count', label: 'Span', right: true },
                 { key: 'error_count', label: '错误', right: true },
                 { key: 'cost_usd', label: '成本', right: true, render: r => `${usd((r.cost_usd ?? 0))}` },
+                { key: 'eval', label: '评估', render: r => {
+                  const list = scores[r.trace_id] ?? [];
+                  if (!list.length) return <span className="dim">—</span>;
+                  return <span className="row" style={{ gap: 4 }}>{list.slice(0, 2).map(x => (
+                    <Pill key={x.evaluator} state={x.score >= (x.threshold ?? 0.7) ? 'ok' : 'bad'}>{x.evaluator} {x.score.toFixed(2)}</Pill>
+                  ))}</span>;
+                } },
               ]} rows={turns} onRow={r => nav('/trace/' + r.trace_id)} />
             </Card>
           </>

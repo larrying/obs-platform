@@ -25,6 +25,7 @@ import ExperimentPage from './pages/experiment';
 import ProblemPage from './pages/problem';
 import Compare from './pages/compare';
 import AlertPage from './pages/alert';
+import LLMTraces from './pages/llmtraces';
 import Annotations from './pages/annotations';
 import DataSources from './pages/datasources';
 import Events from './pages/events';
@@ -54,6 +55,7 @@ const router = createHashRouter([
       { path: 'sessions', element: <Sessions /> },
       { path: 'sessions/:id', element: <SessionPage /> },
       { path: 'traces', element: <Traces /> },
+      { path: 'llm/traces', element: <LLMTraces /> },
       { path: 'patterns', element: <Patterns /> },
       { path: 'logs', element: <Logs /> },
       { path: 'logs/patterns', element: <LogPatterns /> },

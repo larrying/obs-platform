@@ -8,7 +8,7 @@ import { IcCommand } from './icons';
 const GROUPS: { title: string; items: [string, string, string?][] }[] = [
   { title: '概览', items: [['/', '概览']] },
   { title: 'LLM 可观测', items: [
-    ['/traces?query=kind%3Allm', 'LLM 链路'],
+    ['/llm/traces', 'LLM 链路'],
     ['/sessions', '会话'],
     ['/patterns', '话题聚类'],
     ['/quality?tab=evals', '评估'],

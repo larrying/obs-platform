@@ -420,3 +420,35 @@ func (d *DB) EvalSeries(ctx context.Context, fromMs, toMs, stepMs int64) ([]stor
 	}
 	return out, rows.Err()
 }
+
+// ScoresForTraces batches the per-trace scores used by the session timeline.
+func (d *DB) ScoresForTraces(ctx context.Context, traceIDs []string) ([]store.EvalScore, error) {
+	if len(traceIDs) == 0 {
+		return nil, nil
+	}
+	ph := make([]string, len(traceIDs))
+	args := make([]any, len(traceIDs))
+	for i, id := range traceIDs {
+		ph[i] = "?"
+		args[i] = id
+	}
+	q := `SELECT run_id, trace_id, span_id, evaluator, score, label, reasoning, source, ts_ms,
+		COALESCE(NULLIF(threshold,0),0.7), COALESCE(service,''), COALESCE(agent,''),
+		COALESCE(model,''), COALESCE(prompt_version,'')
+		FROM eval_scores WHERE trace_id IN (` + strings.Join(ph, ",") + `) ORDER BY ts_ms DESC LIMIT 2000`
+	rows, err := d.r.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []store.EvalScore
+	for rows.Next() {
+		var s store.EvalScore
+		if err := rows.Scan(&s.RunID, &s.TraceID, &s.SpanID, &s.Evaluator, &s.Score, &s.Label,
+			&s.Reasoning, &s.Source, &s.TsMs, &s.Threshold, &s.Service, &s.Agent, &s.Model, &s.PromptVersion); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}

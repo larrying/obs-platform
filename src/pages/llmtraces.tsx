@@ -1,0 +1,166 @@
+// LLM 链路：LLM Observability 的主视图（不是通用 trace 表加个过滤）
+// 列 = 模型 / Token / 成本 / 工具数 / 评估状态；侧栏 = model / prompt / agent 分面
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { agentApi, type AScore, type ATrace, type SeriesPoint } from '../data/agentApi';
+import { Card, Chart, Empty, ErrorState, Facets, Kpi, PageWrap, Pill, SkeletonRows, Table, TimeRange, TitleRow, ms, nf, toast, usd } from '../ui';
+import { errText } from '../hooks';
+import type { FacetGroup } from '../ui';
+
+const PRESETS: [string, string][] = [
+  ['kind:llm', 'LLM 调用'],
+  ['kind:llm status:error', '失败的 LLM 调用'],
+  ['kind:tool', '工具调用'],
+  ['kind:llm finish_reason:length', '被截断的输出'],
+];
+
+export default function LLMTraces() {
+  const nav = useNavigate();
+  const [sp, setSp] = useSearchParams();
+  const [win, setWin] = useState(sp.get('win') ?? '6h');
+  const [q, setQ] = useState(sp.get('query') ?? 'kind:llm');
+  const [draft, setDraft] = useState(q);
+  const [rows, setRows] = useState<ATrace[]>([]);
+  const [total, setTotal] = useState(0);
+  const [facets, setFacets] = useState<FacetGroup[]>([]);
+  const [facetLoading, setFacetLoading] = useState(true);
+  const [series, setSeries] = useState<SeriesPoint[]>([]);
+  const [scores, setScores] = useState<Record<string, AScore[]>>({});
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState('');
+
+  useEffect(() => {
+    const next = new URLSearchParams(sp);
+    if (win === '6h') next.delete('win'); else next.set('win', win);
+    if (q) next.set('query', q); else next.delete('query');
+    setSp(next, { replace: true });
+    setDraft(q);
+  }, [win, q]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    agentApi.tracesQuery(win, q, 100)
+      .then(t => { if (!alive) return; setRows(t.traces ?? []); setTotal(t.total ?? 0); setErr(''); })
+      .catch(e => alive && setErr(errText(e)))
+      .finally(() => alive && setLoading(false));
+    agentApi.series(win, { query: q }).then(s => alive && setSeries(s.series ?? [])).catch(() => {});
+    setFacetLoading(true);
+    agentApi.facets(win, q).then(f => alive && setFacets((f.facets ?? []).map(g => ({
+      title: g.field,
+      items: g.items.slice(0, 40).map(i => ({ label: i.value, count: i.count, rate: i.rate, outlier: i.outlier })),
+    })))).catch(() => {}).finally(() => alive && setFacetLoading(false));
+    agentApi.scores(win).then(s => {
+      if (!alive) return;
+      const m: Record<string, AScore[]> = {};
+      for (const sc of s.scores ?? []) (m[sc.trace_id] ??= []).push(sc);
+      setScores(m);
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [win, q]);
+
+  const kpis = useMemo(() => {
+    const calls = rows.length;
+    const tokens = rows.reduce((a, r) => a + (r.input_tokens ?? 0) + (r.output_tokens ?? 0), 0);
+    const cost = rows.reduce((a, r) => a + (r.cost_usd ?? 0), 0);
+    const errs = rows.reduce((a, r) => a + (r.error_count ?? 0), 0);
+    const lat = calls ? rows.reduce((a, r) => a + r.duration_ms, 0) / calls : 0;
+    const models = new Set(rows.flatMap(r => r.models ?? []));
+    return { calls, tokens, cost, errs, lat, models: models.size };
+  }, [rows]);
+
+  // 每条链路取“最差一条评分”，用于表格里的评估列
+  const worst = (id: string) => {
+    const list = scores[id];
+    if (!list || !list.length) return null;
+    return list.reduce((a, b) => (b.score < a.score ? b : a));
+  };
+
+  const failedTurns = rows.filter(r => (r.error_count ?? 0) > 0 || (worst(r.trace_id)?.score ?? 1) < 0.7).length;
+
+  return (
+    <PageWrap>
+      <TitleRow title={<span className="row" style={{ gap: 8 }}>LLM 链路<span className="dim" style={{ fontSize: 12, fontWeight: 400 }}>按模型 / Prompt / Token 看调用</span></span>}
+        actions={<span className="dim" style={{ fontSize: 12 }}>{nf(total)} 条链路</span>} />
+
+      <div className="queryrow" style={{ flexWrap: 'wrap', rowGap: 6 }}>
+        <div className="q-input" style={{ flex: '0 1 380px' }}>
+          <input className="input" value={draft} onChange={e => setDraft(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter') { setQ(draft.trim()); } }}
+            placeholder="kind:llm status:error（Enter 运行）" />
+        </div>
+        <button className="btn" style={{ height: 26 }} onClick={() => setQ(draft.trim())}>运行</button>
+        <div className="seg">
+          {PRESETS.map(([k, label]) => (
+            <button key={k} className={q === k ? 'on' : ''} onClick={() => { setQ(k); setDraft(k); }}>{label}</button>
+          ))}
+        </div>
+        <span className="spacer" />
+        <TimeRange value={win} onChange={setWin} />
+      </div>
+
+      <div className="pad" style={{ paddingTop: 10 }}>
+        <div className="kpis" style={{ marginBottom: 10 }}>
+          <Kpi label="调用" value={nf(total)} foot={`列表显示前 ${rows.length} 条`} actions={false} />
+          <Kpi label="平均延迟" value={ms(kpis.lat)} foot="按展示样本" actions={false} />
+          <Kpi label="Token" value={nf(kpis.tokens)} foot="样本合计" actions={false} />
+          <Kpi label="成本" value={usd(kpis.cost)} foot={`样本合计 · ${kpis.models} 个模型`} actions={false} />
+          <Kpi label="异常/低分" value={String(failedTurns)} tone={failedTurns ? 'warn' : 'neutral'} foot="错误或评估不通过" actions={false} />
+        </div>
+        {series.length > 1 && (
+          <Card title="调用量 · 错误" sub={`${win}`} >
+            <Chart height={150} series={[
+              { name: '调用', points: series.map(p => ({ ts: p.ts_ms, value: p.count })) },
+              { name: '错误', points: series.map(p => ({ ts: p.ts_ms, value: p.errors })) },
+            ]} />
+          </Card>
+        )}
+      </div>
+
+      <div className="split" style={{ display: 'flex', gap: 10, padding: '0 12px 12px', alignItems: 'flex-start' }}>
+        {facetLoading && facets.length === 0 ? (
+          <aside className="facets"><div className="facet-group"><h5>分面</h5><div className="facet-row dim">加载中…</div></div></aside>
+        ) : (
+          <Facets groups={facets} unit="个 span" note="跟随查询收敛"
+            onToggle={(f, v) => setQ(`${q} ${f}:${v}`.trim())} />
+        )}
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <Card title="LLM 调用" sub="点一行看瀑布与评估">
+            {err ? <ErrorState msg={err} onRetry={() => setQ(q)} /> : loading ? <SkeletonRows n={8} /> : rows.length === 0 ? (
+              <Empty main="没有 LLM 调用" why="换个窗口或去掉过滤条件" />
+            ) : (
+              <Table<ATrace> dense
+                rowTone={r => (r.error_count ? 'bad' : (worst(r.trace_id)?.score ?? 1) < 0.7 ? 'warn' : 'ok')}
+                cols={[
+                  { key: 'start_ms', label: '时间', render: r => <span className="mono">{new Date(r.start_ms).toLocaleTimeString('zh-CN', { hour12: false })}</span> },
+                  { key: 'agent', label: 'Agent' },
+                  { key: 'models', label: '模型', render: r => <span className="mono">{(r.models ?? []).join(', ') || '—'}</span> },
+                  { key: 'input_tokens', label: 'Token 入/出', right: true, sortable: true, render: r => `${nf(r.input_tokens ?? 0)} / ${nf(r.output_tokens ?? 0)}` },
+                  { key: 'duration_ms', label: '耗时', right: true, sortable: true, render: r => ms(r.duration_ms) },
+                  { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => usd(r.cost_usd ?? 0) },
+                  { key: 'tools', label: '工具', render: r => <span className="dim">{(r.tools ?? []).length} 个</span> },
+                  { key: 'eval', label: '评估', render: r => {
+                    const list = scores[r.trace_id] ?? [];
+                    if (!list.length) return <span className="dim">未评估</span>;
+                    const passed = list.filter(x => x.score >= (x.threshold ?? 0.7)).length;
+                    const allPass = passed === list.length;
+                    const w = worst(r.trace_id)!;
+                    const title = list.map(x => `${x.evaluator}=${x.score.toFixed(2)}`).join(' ');
+                    return <span title={title}><Pill state={allPass ? 'ok' : 'bad'}>{passed}/{list.length}{allPass ? '' : ' · ' + w.evaluator}</Pill></span>;
+                  } },
+                  { key: 'status', label: '状态', render: r => (r.error_count ? <Pill state="bad">{r.error_count} 错误</Pill> : <Pill state="ok">正常</Pill>) },
+                ]}
+                rows={rows}
+                onRow={r => nav('/trace/' + r.trace_id)} />
+            )}
+          </Card>
+          <div className="row" style={{ gap: 8, marginTop: 8 }}>
+            <button className="btn btn-ghost" onClick={() => nav(`/traces?query=${encodeURIComponent(q)}&win=${win}`)}>在链路探索中打开</button>
+            <button className="btn btn-ghost" onClick={() => nav('/quality?tab=evals')}>去评估中心</button>
+            <button className="btn btn-ghost" onClick={() => toast('示例：保存为 LLM 视图')}>保存视图</button>
+          </div>
+        </div>
+      </div>
+    </PageWrap>
+  );
+}

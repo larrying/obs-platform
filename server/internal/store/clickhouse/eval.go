@@ -200,7 +200,7 @@ func (d *DB) SpansByTraceIDs(ctx context.Context, ids []string) ([]*model.Span, 
 			ParentID: rawString(row, "parent_id"), SessionID: rawString(row, "session_id"),
 			UserID: rawString(row, "user_id"), Service: rawString(row, "service"),
 			Agent: rawString(row, "agent"), Name: rawString(row, "name"),
-			Kind: model.SpanKind(rawString(row, "kind")),
+			Kind:    model.SpanKind(rawString(row, "kind")),
 			StartMs: rawInt(row, "start_ms"), EndMs: rawInt(row, "end_ms"),
 			DurationMs: rawInt(row, "duration_ms"), Status: model.Status(rawString(row, "status")),
 			GenAISystem: rawString(row, "gen_ai_system"), Model: rawString(row, "model"),
@@ -292,4 +292,18 @@ func (d *DB) EvalSeries(ctx context.Context, fromMs, toMs, stepMs int64) ([]stor
 		return nil
 	})
 	return out, err
+}
+
+// ScoresForTraces is a best-effort batch read on ClickHouse.
+func (d *DB) ScoresForTraces(ctx context.Context, traceIDs []string) ([]store.EvalScore, error) {
+	if len(traceIDs) == 0 {
+		return nil, nil
+	}
+	var out []store.EvalScore
+	for _, id := range traceIDs {
+		if sc, err := d.ScoresForTrace(ctx, id); err == nil {
+			out = append(out, sc...)
+		}
+	}
+	return out, nil
 }

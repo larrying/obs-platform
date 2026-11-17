@@ -233,23 +233,23 @@ type AIInvestigation struct {
 // Problem is an automatically detected issue (Datadog "Insights",
 // Dynatrace "Problems").
 type Problem struct {
-	ID         string  `json:"id"`
-	Tenant     string  `json:"tenant"`
-	Service    string  `json:"service"`
-	Title      string  `json:"title"`
-	Severity   string  `json:"severity"` // info|warning|critical
-	Status     string  `json:"status"`   // open|ack|ignored|closed
-	IgnoreUntilMs int64 `json:"ignore_until_ms"`
-	IgnoreReason  string `json:"ignore_reason"`
-	RootCause  string  `json:"root_cause"`
-	Impact     string  `json:"impact"`
-	Evidence   string  `json:"evidence"` // JSON
-	Suggestion string  `json:"suggestion"`
-	FirstMs    int64   `json:"first_ms"`
-	LastMs     int64   `json:"last_ms"`
-	Count      int64   `json:"count"`
-	CostImpact float64 `json:"cost_impact"`
-	Assignee   string  `json:"assignee"`
+	ID            string  `json:"id"`
+	Tenant        string  `json:"tenant"`
+	Service       string  `json:"service"`
+	Title         string  `json:"title"`
+	Severity      string  `json:"severity"` // info|warning|critical
+	Status        string  `json:"status"`   // open|ack|ignored|closed
+	IgnoreUntilMs int64   `json:"ignore_until_ms"`
+	IgnoreReason  string  `json:"ignore_reason"`
+	RootCause     string  `json:"root_cause"`
+	Impact        string  `json:"impact"`
+	Evidence      string  `json:"evidence"` // JSON
+	Suggestion    string  `json:"suggestion"`
+	FirstMs       int64   `json:"first_ms"`
+	LastMs        int64   `json:"last_ms"`
+	Count         int64   `json:"count"`
+	CostImpact    float64 `json:"cost_impact"`
+	Assignee      string  `json:"assignee"`
 
 	// Dynatrace-style problem classification and impact model.
 	Category   string `json:"category"`    // errors|slowdowns|resource|availability|quality
@@ -376,6 +376,8 @@ type Store interface {
 	// rollups, optionally VACUUMs, and reports what it did. It never touches the
 	// control plane (alerts/problems/SLOs/dashboards/prompts live elsewhere).
 	PruneKeep(ctx context.Context, keepMs int64, vacuum, dryRun bool) (PruneReport, error)
+	// ScoresForTraces loads evaluation scores for a set of traces (session view).
+	ScoresForTraces(ctx context.Context, traceIDs []string) ([]EvalScore, error)
 	// Pre-aggregation maintenance (SQLite implements; ClickHouse no-ops).
 	Rollup(ctx context.Context, fromMs, toMs int64) error
 	RepairGaps(ctx context.Context)

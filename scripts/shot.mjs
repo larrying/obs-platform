@@ -11,7 +11,7 @@ ws.onmessage = e => { const m = JSON.parse(e.data); if (m.id && p.has(m.id)) { p
 const send = (method, params = {}) => new Promise(res => { const i = ++id; p.set(i, res); ws.send(JSON.stringify({ id: i, method, params })); });
 await send('Page.enable');
 await send('Emulation.setDeviceMetricsOverride', { width: +w, height: +h, deviceScaleFactor: 1, mobile: false });
-await sleep(3500);
+await sleep(Number(process.env.SHOT_WAIT||5000));
 const shot = await send('Page.captureScreenshot', { format: 'png' });
 const buf = Buffer.from(shot.result.data, 'base64');
 const fs = await import('node:fs');

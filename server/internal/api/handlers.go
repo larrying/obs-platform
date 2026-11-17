@@ -352,7 +352,28 @@ func (s *Server) handleSessionDetail(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"session_id": id, "traces": traces})
+	// 每轮的评估分数：LLMObs 的会话视图要能看出“哪一轮被评估器判失败”，
+	// 而不是只给一条链路列表。
+	scores := map[string][]store.EvalScore{}
+	if ids := traceIDs(traces, 200); len(ids) > 0 {
+		if rows, err := s.st.ScoresForTraces(r.Context(), ids); err == nil {
+			for _, sc := range rows {
+				scores[sc.TraceID] = append(scores[sc.TraceID], sc)
+			}
+		}
+	}
+	writeJSON(w, 200, map[string]any{"session_id": id, "traces": traces, "scores": scores})
+}
+
+func traceIDs(traces []model.TraceSummary, limit int) []string {
+	if len(traces) > limit {
+		traces = traces[:limit]
+	}
+	out := make([]string, 0, len(traces))
+	for _, t := range traces {
+		out = append(out, t.TraceID)
+	}
+	return out
 }
 
 // Pattern is a clustered group of interactions (Datadog "Patterns").
