@@ -1,8 +1,8 @@
 import { errText, useUrlState } from '../hooks';
 import { useEffect, useState } from 'react';
-import { agentApi, type AAlert, type AAlertRule, type AChannel, type ADelivery, type ASilence } from '../data/agentApi';
+import { agentApi, type AAlert, type AAlertRule, type AChannel, type ADelivery } from '../data/agentApi';
 import { useNavigate } from 'react-router-dom';
-import { Card, Chart, Empty, ErrorState, Field, Input, Modal, nf, PageWrap, Pill, Select, SeverityPill, SkeletonRows, StatusPill, Table, TabRow, TimeRange, TitleRow, toast, ts } from '../ui';
+import { Card, Chart, Empty, ErrorState, Field, Input, Modal, nf, PageWrap, Pill, Select, SeverityPill, SkeletonRows, StatusPill, Table, TabRow, TimeRange, TitleRow, toast } from '../ui';
 
 
 
@@ -20,7 +20,6 @@ export default function Alerts() {
     if (t) setTab(t);
   }, []);
   const [rules, setRules] = useState<AAlertRule[]>([]);
-  const [silences, setSilences] = useState<ASilence[]>([]);
   const [channels, setChannels] = useState<AChannel[]>([]);
   const [wh, setWh] = useState<{ enabled: boolean; url: string; secret_set: boolean } | null>(null);
   const [whEdit, setWhEdit] = useState(false);
@@ -52,7 +51,7 @@ export default function Alerts() {
     Promise.all([agentApi.alerts(win), agentApi.alertRules(), agentApi.silences(), agentApi.channels()])
       .then(([a, r, si, ch]) => {
         if (!alive) return;
-        setRows(a.alerts ?? []); setRules(r.rules ?? []); setSilences(si.silences ?? []); setChannels(ch.channels ?? []);
+        setRows(a.alerts ?? []); setRules(r.rules ?? []); setChannels(ch.channels ?? []);
         setErr('');
       })
       .catch(e => { if (alive) setErr(errText(e)); })
@@ -153,23 +152,6 @@ export default function Alerts() {
                   toast('已删除'); setRules((await agentApi.alertRules()).rules ?? []);
                 }}>删除</button>
               </>} />
-          </Card>
-        )}
-        {tab === 'silences' && (
-          <Card title="静默" sub="抑制窗口内的重复通知">
-            {silences.length === 0 ? <Empty main="没有静默规则" why="点上方「+ 新建静默」按匹配条件静默一小时" /> : (
-              <Table<ASilence> dense cols={[
-                { key: 'id', label: 'ID', render: r => <span className="mono">{String(r.id).slice(0, 16)}</span> },
-                { key: 'matchers', label: '匹配范围', render: r => <span className="mono">{Object.entries(r.matchers ?? {}).map(([k, v]) => `${k}=${v}`).join(', ') || '（全部）'}</span> },
-                { key: 'comment', label: '原因' },
-                { key: 'end_ms', label: '截止', render: r => (r.end_ms ? ts(r.end_ms) : '—') },
-              ]} rows={silences}
-                rowActions={r => <button onClick={async () => {
-                  const res = await fetch('/api/v1/silences/' + r.id, { method: 'DELETE' });
-                  if (!res.ok) { toast('取消失败'); return; }
-                  toast('已取消静默'); setSilences((await agentApi.silences()).silences ?? []);
-                }}>取消</button>} />
-            )}
           </Card>
         )}
         {tab === 'channels' && (
@@ -362,45 +344,7 @@ export default function Alerts() {
         </Modal>
       )}
 
-      {dlg === 'channel' && (
-        <Modal title="新建通知渠道" onClose={() => setDlg('')} footer={<>
-          <button className="btn" onClick={() => { setDlg(''); setEditId(''); }}>取消</button>
-          <button className="btn btn-primary" onClick={async () => {
-            if (!form.chName.trim() || !form.chUrl.trim()) { setErr('名称与地址必填'); return; }
-            try {
-              await agentApi.createChannel(form.chName.trim(), form.chType, { url: form.chUrl.trim() });
-              toast('渠道已创建'); setChannels((await agentApi.channels()).channels ?? []); setDlg('');
-            } catch (e) { setErr(String(e)); }
-          }}>创建</button>
-        </>}>
-          <Field label="名称"><Input value={form.chName} onChange={v => setForm({ ...form, chName: v })} placeholder="值班群机器人" /></Field>
-          <Field label="类型"><Select value={form.chType} onChange={v => setForm({ ...form, chType: v })} options={[['webhook', 'Webhook（通用）'], ['wecom', '企业微信机器人']]} /></Field>
-          <Field label="地址" hint="webhook URL 或邮箱"><Input value={form.chUrl} onChange={v => setForm({ ...form, chUrl: v })} placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..." /></Field>
-          {err && <div className="field-error">{err}</div>}
-        </Modal>
-      )}
 
-      {dlg === 'silence' && (
-        <Modal title="新建静默" onClose={() => setDlg('')} footer={<>
-          <button className="btn" onClick={() => { setDlg(''); setEditId(''); }}>取消</button>
-          <button className="btn btn-primary" onClick={async () => {
-            if (!form.matchValue.trim()) { setErr('请填写匹配值'); return; }
-            try {
-              const res = await fetch('/api/v1/silences', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ matchers: { [form.matchKey]: form.matchValue.trim() }, comment: form.comment || '手工静默', end_ms: Date.now() + 3600_000 }) });
-              if (!res.ok) throw new Error(await res.text());
-              toast('已静默 1 小时'); setSilences((await agentApi.silences()).silences ?? []); setDlg('');
-            } catch (e) { setErr(String(e)); }
-          }}>静默 1 小时</button>
-        </>}>
-          <div className="grid2">
-            <Field label="匹配字段"><Select value={form.matchKey} onChange={v => setForm({ ...form, matchKey: v })} options={[['service', '服务'], ['agent', 'Agent'], ['env', '环境']]} /></Field>
-            <Field label="匹配值"><Input value={form.matchValue} onChange={v => setForm({ ...form, matchValue: v })} placeholder="cs-agent" /></Field>
-          </div>
-          <Field label="备注" hint="可留空"><Input value={form.comment} onChange={v => setForm({ ...form, comment: v })} placeholder="如：发布窗口" /></Field>
-          {err && <div className="field-error">{err}</div>}
-        </Modal>
-      )}
     </PageWrap>
   );
 }

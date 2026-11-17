@@ -370,8 +370,9 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
     await nav(p, '#/alerts/' + alertId, 3000);
     const thr = await waitFor(p, `document.body.innerText.includes('指标趋势') && document.querySelectorAll('canvas').length > 0`, 6000);
     check('告警详情有指标趋势图', thr === true);
-    const sil = await waitFor(p, `[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='静音')`, 3000);
-    check('告警详情有静音入口', sil === true);
+    // 抑制已交给内部告警平台：详情页应提示投递去向，而不是本地静音按钮
+    const hint = await waitFor(p, `document.body.innerText.includes('内部告警平台') || document.body.innerText.includes('投递')`, 3000);
+    check('告警详情指向内部告警平台（无本地静音）', hint === true);
   } else { check('告警详情（无告警可测）', true, 'skip'); }
 
   // 29) 实验详情（无数据时先用 API 建一个，保证这条链路能被点开）

@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { agentApi, type AAlert, type AAlertContext, type AAlertRule, type ATrace } from '../data/agentApi';
-import { Card, Chart, Empty, Field, Kpi, Modal, ms, nf, PageWrap, Pill, SEVERITY_TEXT, SkeletonRows, StatusPill, Table, TitleRow, toast, ts } from '../ui';
+import { Card, Chart, Empty, Kpi, ms, nf, PageWrap, Pill, SEVERITY_TEXT, SkeletonRows, StatusPill, Table, TitleRow, toast, ts } from '../ui';
 
 type MetricRow = { ts_ms: number; count: number; errors: number; p95: number; p99: number; tokens: number; cost_usd: number };
 
@@ -45,7 +45,6 @@ export default function AlertPage() {
   const [rule, setRule] = useState<AAlertRule | null>(null);
   const [full, setFull] = useState<AAlertContext | null>(null);
   const [series, setSeries] = useState<{ ts_ms: number; count: number; errors: number; p95_ms?: number }[]>([]);
-  const [silence, setSilence] = useState<{ open: boolean; minutes: number; reason: string }>({ open: false, minutes: 60, reason: '' });
   const [related, setRelated] = useState<{ id: string; title: string; status: string }[]>([]);
 
   useEffect(() => {
@@ -93,7 +92,6 @@ export default function AlertPage() {
           {a.status !== 'ack' && a.status !== 'closed' && <button className="btn" disabled={busy} onClick={() => act('ack')}>确认</button>}
           {a.status !== 'closed' && <button className="btn btn-primary" disabled={busy} onClick={() => act('close')}>关闭</button>}
           {a.status === 'closed' && <button className="btn" disabled={busy} onClick={() => act('reopen')}>重新打开</button>}
-          <button className="btn" onClick={() => setSilence({ open: true, minutes: 60, reason: '' })}>静音</button>
         </>}
       />
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
@@ -162,7 +160,7 @@ export default function AlertPage() {
                 <span>当前值 <b>{a.value != null ? nf(a.value) : '—'}</b></span>
                 <span>阈值 <b>{a.threshold != null ? nf(a.threshold) : rule ? nf(rule.threshold) : '—'}</b></span>
                 <span>通知 {a.notified ? <Pill state="ok">已发送</Pill> : <Pill state="plain">未发送</Pill>}</span>
-                {a.silenced && <Pill state="warn">静音中</Pill>}
+                <span className="dim">抑制 / 升级 / 值班由内部告警平台负责；本页只读事件与投递记录</span>
               </div>
             </Card>
             <div style={{ height: 10 }} />
@@ -196,24 +194,7 @@ export default function AlertPage() {
             </Card>
           </>
         )}
-        {silence.open && <Modal title="静音告警" onClose={() => setSilence(x => ({ ...x, open: false }))}
-          footer={<>
-            <button className="btn" onClick={() => setSilence(x => ({ ...x, open: false }))}>取消</button>
-            <button className="btn btn-primary" onClick={async () => {
-              try {
-                const matchers: Record<string, string> = {};
-                if (a?.rule_id) matchers.rule_id = a.rule_id;
-                else if (a?.severity) matchers.severity = a.severity;
-                await agentApi.createSilence(matchers, silence.reason || '手动静音', silence.minutes);
-                toast(`已静音 ${silence.minutes} 分钟`);
-                setSilence({ open: false, minutes: 60, reason: '' });
-                setA(x => (x ? { ...x, silenced: true } : x));
-              } catch (e) { toast('静音失败：' + String((e as Error).message)); }
-            }}>静音</button>
-          </>}>
-          <Field label="时长（分钟）"><input className="input" type="number" value={silence.minutes} onChange={e => setSilence(x => ({ ...x, minutes: Number(e.target.value) || 60 }))} /></Field>
-          <Field label="原因（写入审计）"><input className="input" value={silence.reason} onChange={e => setSilence(x => ({ ...x, reason: e.target.value }))} placeholder="例如：已知问题，正在修复" /></Field>
-        </Modal>}
+        
       </div>
     </PageWrap>
   );
