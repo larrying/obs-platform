@@ -654,9 +654,22 @@ func (d *DB) ListTraces(ctx context.Context, f store.Filter) ([]model.TraceSumma
 	if f.DescSet && !f.Desc {
 		dir = "ASC"
 	}
+	// 预览列（可选）：取这条链路里最后一个 llm span 的输入/输出。
+	// 默认不查：两个相关子查询会让“宽窗口 + 无索引过滤”的调用慢一个数量级。
+	preview := ""
+	if f.Preview {
+		preview = `,
+		COALESCE((SELECT substr(s.input_preview,1,160) FROM spans s
+			WHERE s.trace_id = traces.trace_id AND s.kind = 'llm'
+			ORDER BY s.start_ms DESC LIMIT 1), ''),
+		COALESCE((SELECT substr(s.output_preview,1,160) FROM spans s
+			WHERE s.trace_id = traces.trace_id AND s.kind = 'llm'
+			ORDER BY s.start_ms DESC LIMIT 1), '')`
+	}
 	q := fmt.Sprintf(`SELECT tenant, env, trace_id, service, agent, name, session_id, user_id,
 		start_ms, end_ms, duration_ms, span_count, error_count, input_tokens, output_tokens,
-		cost_usd, status, models, tools FROM traces WHERE %s ORDER BY %s %s LIMIT ? OFFSET ?`,
+		cost_usd, status, models, tools%s
+		FROM traces WHERE %s ORDER BY %s %s LIMIT ? OFFSET ?`, preview,
 		w, f.OrderBy, dir)
 	rows, err := d.r.QueryContext(ctx, q, append(args, f.Limit, f.Offset)...)
 	if err != nil {
@@ -667,10 +680,14 @@ func (d *DB) ListTraces(ctx context.Context, f store.Filter) ([]model.TraceSumma
 	for rows.Next() {
 		var t model.TraceSummary
 		var models, tools string
-		if err := rows.Scan(&t.Tenant, &t.Env, &t.TraceID, &t.Service, &t.Agent, &t.Name,
+		dest := []any{&t.Tenant, &t.Env, &t.TraceID, &t.Service, &t.Agent, &t.Name,
 			&t.SessionID, &t.UserID, &t.StartMs, &t.EndMs, &t.DurationMs, &t.SpanCount,
 			&t.ErrorCount, &t.InputTokens, &t.OutputTokens, &t.CostUSD, &t.Status,
-			&models, &tools); err != nil {
+			&models, &tools}
+		if f.Preview {
+			dest = append(dest, &t.PreviewIn, &t.PreviewOut)
+		}
+		if err := rows.Scan(dest...); err != nil {
 			return nil, 0, err
 		}
 		t.Models = splitNonEmpty(models)

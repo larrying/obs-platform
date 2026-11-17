@@ -59,17 +59,17 @@ type Span struct {
 	EndMs      int64 `json:"end_ms"`
 	DurationMs int64 `json:"duration_ms"`
 
-	Status   Status `json:"status"`
+	Status    Status `json:"status"`
 	ErrorType string `json:"error_type"`
 	ErrorMsg  string `json:"error_msg"`
 
 	// LLM specifics.
-	GenAISystem  string `json:"gen_ai_system"`
-	Model        string `json:"model"`
-	InputTokens  int64  `json:"input_tokens"`
-	OutputTokens int64  `json:"output_tokens"`
+	GenAISystem  string  `json:"gen_ai_system"`
+	Model        string  `json:"model"`
+	InputTokens  int64   `json:"input_tokens"`
+	OutputTokens int64   `json:"output_tokens"`
 	CostUSD      float64 `json:"cost_usd"`
-	FinishReason string `json:"finish_reason"`
+	FinishReason string  `json:"finish_reason"`
 
 	// Tool / prompt specifics.
 	ToolName      string `json:"tool_name"`
@@ -145,6 +145,10 @@ type TraceSummary struct {
 	Status       Status   `json:"status"`
 	Models       []string `json:"models"`
 	Tools        []string `json:"tools"`
+	// PreviewIn/PreviewOut 是这条链路里“最相关的一个 llm span”的输入/输出摘要。
+	// LLM 观测的列表页如果没有这两列，看一句 prompt 就得进瀑布，等于没有列表。
+	PreviewIn  string `json:"preview_in,omitempty"`
+	PreviewOut string `json:"preview_out,omitempty"`
 }
 
 // TraceDetail contains the full waterfall plus derived aggregates.
@@ -162,18 +166,18 @@ type TraceDetail struct {
 
 // Session aggregates multi-turn interaction for business analysis.
 type Session struct {
-	Tenant     string  `json:"tenant"`
-	SessionID  string  `json:"session_id"`
-	UserID     string  `json:"user_id"`
-	Agent      string  `json:"agent"`
-	StartMs    int64   `json:"start_ms"`
-	EndMs      int64   `json:"end_ms"`
-	Turns      int64   `json:"turns"`
-	Traces     int64   `json:"traces"`
-	ErrorCount int64   `json:"error_count"`
-	InputTokens  int64 `json:"input_tokens"`
-	OutputTokens int64 `json:"output_tokens"`
-	CostUSD    float64 `json:"cost_usd"`
+	Tenant       string  `json:"tenant"`
+	SessionID    string  `json:"session_id"`
+	UserID       string  `json:"user_id"`
+	Agent        string  `json:"agent"`
+	StartMs      int64   `json:"start_ms"`
+	EndMs        int64   `json:"end_ms"`
+	Turns        int64   `json:"turns"`
+	Traces       int64   `json:"traces"`
+	ErrorCount   int64   `json:"error_count"`
+	InputTokens  int64   `json:"input_tokens"`
+	OutputTokens int64   `json:"output_tokens"`
+	CostUSD      float64 `json:"cost_usd"`
 	// Satisfaction is derived from eval scores when available (-1 = unknown).
 	Satisfaction float64 `json:"satisfaction"`
 }
@@ -192,11 +196,11 @@ type TimePoint struct {
 
 // Overview is the landing dashboard payload.
 type Overview struct {
-	FromMs      int64   `json:"from_ms"`
-	ToMs        int64   `json:"to_ms"`
-	Traces      int64   `json:"traces"`
-	Spans       int64   `json:"spans"`
-	Sessions    int64   `json:"sessions"`
+	FromMs   int64 `json:"from_ms"`
+	ToMs     int64 `json:"to_ms"`
+	Traces   int64 `json:"traces"`
+	Spans    int64 `json:"spans"`
+	Sessions int64 `json:"sessions"`
 	// Errors = failed traces (trace level); SpanErrors = failed spans. Mixing
 	// them produced a 77% "error rate" on a 22% incident.
 	Errors      int64   `json:"errors"`
@@ -217,24 +221,24 @@ type Overview struct {
 
 // BreakdownRow is a generic group-by result (service, model, tool, ...).
 type BreakdownRow struct {
-	Key      string  `json:"key"`
-	Count    int64   `json:"count"`
-	Errors   int64   `json:"errors"`
-	AvgMs    float64 `json:"avg_ms"`
-	P95      float64 `json:"p95"`
-	Tokens   int64   `json:"tokens"`
-	CostUSD  float64 `json:"cost_usd"`
-	Share    float64 `json:"share"`
-	Extra    string  `json:"extra,omitempty"`
+	Key     string  `json:"key"`
+	Count   int64   `json:"count"`
+	Errors  int64   `json:"errors"`
+	AvgMs   float64 `json:"avg_ms"`
+	P95     float64 `json:"p95"`
+	Tokens  int64   `json:"tokens"`
+	CostUSD float64 `json:"cost_usd"`
+	Share   float64 `json:"share"`
+	Extra   string  `json:"extra,omitempty"`
 }
 
 // SLOStatus is the error-budget view of an availability objective.
 type SLOStatus struct {
-	Target        float64 `json:"target"`         // e.g. 99.0
+	Target        float64 `json:"target"` // e.g. 99.0
 	WindowMs      int64   `json:"window_ms"`
 	Requests      int64   `json:"requests"`
 	Errors        int64   `json:"errors"`
-	Availability  float64 `json:"availability"`   // %
+	Availability  float64 `json:"availability"` // %
 	BadEvents     int64   `json:"bad_events"`
 	AllowedBad    int64   `json:"allowed_bad"`
 	BudgetLeftPct float64 `json:"budget_left_pct"` // 100 = untouched, <0 = breached
@@ -245,13 +249,13 @@ type SLOStatus struct {
 
 // PipelineStats describes the ingest pipeline health (platform view).
 type PipelineStats struct {
-	AcceptedSpans   int64   `json:"accepted_spans"`
-	RejectedSpans   int64   `json:"rejected_spans"`
-	QueueDepth      int64   `json:"queue_depth"`
-	DroppedSpans    int64   `json:"dropped_spans"`
-	FlushLatencyMs  float64 `json:"flush_latency_ms"`
-	IngestQPS       float64 `json:"ingest_qps"`
-	RateLimited     int64   `json:"rate_limited"`
-	SpoolBytes      int64   `json:"spool_bytes"`
-	UptimeSeconds   int64   `json:"uptime_seconds"`
+	AcceptedSpans  int64   `json:"accepted_spans"`
+	RejectedSpans  int64   `json:"rejected_spans"`
+	QueueDepth     int64   `json:"queue_depth"`
+	DroppedSpans   int64   `json:"dropped_spans"`
+	FlushLatencyMs float64 `json:"flush_latency_ms"`
+	IngestQPS      float64 `json:"ingest_qps"`
+	RateLimited    int64   `json:"rate_limited"`
+	SpoolBytes     int64   `json:"spool_bytes"`
+	UptimeSeconds  int64   `json:"uptime_seconds"`
 }

@@ -7,17 +7,18 @@ import { IcCommand } from './icons';
 
 const GROUPS: { title: string; items: [string, string, string?][] }[] = [
   { title: '概览', items: [['/', '概览']] },
-  { title: 'LLM 可观测', items: [
+  { title: 'AI 可观测', items: [
     ['/llm/traces', 'LLM 链路'],
     ['/sessions', '会话'],
     ['/patterns', '话题聚类'],
     ['/quality?tab=evals', '评估'],
-    ['/quality?tab=prompts', 'Prompt'],
+    ['/quality?tab=prompts', 'Prompt 管理'],
     ['/quality?tab=experiments', '实验'],
     ['/annotations', '标注队列'],
+    ['/usage', '成本'],
   ] },
   { title: 'APM', items: [
-    ['/traces', '链路探索'],
+    ['/traces', '链路'],
     ['/apps', '服务'],
     ['/topology', '服务地图'],
     ['/problems', '错误追踪'],
@@ -68,21 +69,30 @@ export default function Shell() {
 
   const cmds: Cmd[] = [
     { group: '页面', label: '概览', hint: '/', run: () => nav('/') },
-    { group: '页面', label: '应用', hint: '/apps', run: () => nav('/apps') },
-    { group: '页面', label: '链路浏览', hint: '/traces', run: () => nav('/traces') },
+    { group: '页面', label: 'LLM 链路', hint: '/llm/traces', run: () => nav('/llm/traces') },
     { group: '页面', label: '会话', hint: '/sessions', run: () => nav('/sessions') },
-    { group: '页面', label: '话题', hint: '/patterns', run: () => nav('/patterns') },
-    { group: '页面', label: '日志', hint: '/logs', run: () => nav('/logs') },
-    { group: '页面', label: '中间件', hint: '/middleware', run: () => nav('/middleware') },
-    { group: '页面', label: '数据库', hint: '/db', run: () => nav('/db') },
-    { group: '页面', label: '主机', hint: '/hosts', run: () => nav('/hosts') },
-    { group: '页面', label: 'Agent 可观测', hint: '/agent', run: () => nav('/agent') },
-    { group: '页面', label: '问题', hint: '/problems', run: () => nav('/problems') },
-    { group: '页面', label: '告警', hint: '/alerts', run: () => nav('/alerts') },
-    { group: '页面', label: '质量', hint: '/quality', run: () => nav('/quality') },
-    { group: '页面', label: 'SLO', hint: '/slo', run: () => nav('/slo') },
+    { group: '页面', label: '话题聚类', hint: '/patterns', run: () => nav('/patterns') },
+    { group: '页面', label: '评估', hint: '/quality?tab=evals', run: () => nav('/quality?tab=evals') },
+    { group: '页面', label: 'Prompt 管理', hint: '/quality?tab=prompts', run: () => nav('/quality?tab=prompts') },
+    { group: '页面', label: '实验', hint: '/quality?tab=experiments', run: () => nav('/quality?tab=experiments') },
+    { group: '页面', label: '标注队列', hint: '/annotations', run: () => nav('/annotations') },
+    { group: '页面', label: '成本', hint: '/usage', run: () => nav('/usage') },
+    { group: '页面', label: '链路', hint: '/traces', run: () => nav('/traces') },
+    { group: '页面', label: '服务', hint: '/apps', run: () => nav('/apps') },
     { group: '页面', label: '服务地图', hint: '/topology', run: () => nav('/topology') },
+    { group: '页面', label: '错误追踪', hint: '/problems', run: () => nav('/problems') },
+    { group: '页面', label: '日志探索', hint: '/logs', run: () => nav('/logs') },
+    { group: '页面', label: '日志模式', hint: '/logs/patterns', run: () => nav('/logs/patterns') },
+    { group: '页面', label: '日志管道', hint: '/logs/pipelines', run: () => nav('/logs/pipelines') },
+    { group: '页面', label: '指标探索', hint: '/metric', run: () => nav('/metric') },
+    { group: '页面', label: '主机', hint: '/hosts', run: () => nav('/hosts') },
+    { group: '页面', label: '容器', hint: '/containers', run: () => nav('/containers') },
+    { group: '页面', label: '监控器', hint: '/alerts', run: () => nav('/alerts') },
+    { group: '页面', label: '事件', hint: '/events', run: () => nav('/events') },
+    { group: '页面', label: 'SLO', hint: '/slo', run: () => nav('/slo') },
+    { group: '页面', label: '值班', hint: '/oncall', run: () => nav('/oncall') },
     { group: '页面', label: '看板', hint: '/dashboards', run: () => nav('/dashboards') },
+    { group: '页面', label: '数据源', hint: '/datasources', run: () => nav('/datasources') },
     { group: '页面', label: '平台', hint: '/platform', run: () => nav('/platform') },
   ];
 
@@ -111,7 +121,16 @@ export default function Shell() {
             <div className="rail-group" key={g.title}>
               <h4>{g.title}</h4>
               {g.items.map(([to, label, soon]) => (
-                <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => 'rail-item' + (isActive ? ' on' : '')}>
+                <NavLink key={to} to={to} end={to === '/'}
+                  className={({ isActive }) => {
+                    if (!isActive) return 'rail-item';
+                    // 同一 path 的多个 tab（评估/Prompt/实验、静默/通知渠道）不能同时高亮
+                    const want = to.split('?')[1] ?? '';
+                    const have = location.hash.split('?')[1] ?? '';
+                    const wantTab = new URLSearchParams(want).get('tab') ?? '';
+                    const haveTab = new URLSearchParams(have).get('tab') ?? '';
+                    return 'rail-item' + (wantTab === haveTab ? ' on' : '');
+                  }}>
                   <span>{label}</span>
                   {to === '/problems' && badge.problems > 0 && <span className="rail-badge">{badge.problems}</span>}
                   {to === '/alerts' && badge.alerts > 0 && <span className="rail-badge bad">{badge.alerts}</span>}

@@ -662,6 +662,9 @@ func (s *Server) filter(r *http.Request) (store.Filter, error) {
 	if v := r.URL.Query().Get("tenant"); v != "" {
 		f.Tenant = v
 	}
+	// Only the LLM list asks for prompt/completion excerpts (2 correlated
+	// subqueries per row); everything else stays on the cheap path.
+	f.Preview = r.URL.Query().Get("preview") == "1"
 	// Convenience params so scripts/clients don't have to build query strings.
 	for _, kv := range []struct {
 		name string

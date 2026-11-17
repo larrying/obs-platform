@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { agentApi, type AScore, type ATrace, type SeriesPoint } from '../data/agentApi';
-import { Card, Chart, Empty, ErrorState, Facets, Kpi, PageWrap, Pill, SkeletonRows, Table, TimeRange, TitleRow, ms, nf, toast, usd } from '../ui';
+import { Card, Chart, Empty, ErrorState, Facets, Field, Kpi, Modal, PageWrap, Pill, Select, SkeletonRows, Table, TimeRange, TitleRow, ms, nf, toast, usd } from '../ui';
 import { errText } from '../hooks';
 import type { FacetGroup } from '../ui';
 
@@ -28,6 +28,10 @@ export default function LLMTraces() {
   const [scores, setScores] = useState<Record<string, AScore[]>>({});
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
+  const [page, setPage] = useState(0);
+  const [queueFor, setQueueFor] = useState<ATrace | null>(null);
+  const [queueName, setQueueName] = useState('q_refund');
+  const pageSize = 50;
 
   useEffect(() => {
     const next = new URLSearchParams(sp);
@@ -35,12 +39,12 @@ export default function LLMTraces() {
     if (q) next.set('query', q); else next.delete('query');
     setSp(next, { replace: true });
     setDraft(q);
-  }, [win, q]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [win, q, page]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     let alive = true;
     setLoading(true);
-    agentApi.tracesQuery(win, q, 100)
+    agentApi.tracesQuery(win, q, pageSize, page * pageSize, null, null, true)
       .then(t => { if (!alive) return; setRows(t.traces ?? []); setTotal(t.total ?? 0); setErr(''); })
       .catch(e => alive && setErr(errText(e)))
       .finally(() => alive && setLoading(false));
@@ -122,7 +126,13 @@ export default function LLMTraces() {
           <aside className="facets"><div className="facet-group"><h5>分面</h5><div className="facet-row dim">加载中…</div></div></aside>
         ) : (
           <Facets groups={facets} unit="个 span" note="跟随查询收敛"
-            onToggle={(f, v) => setQ(`${q} ${f}:${v}`.trim())} />
+            onToggle={(f, v) => {
+              const term = `${f}:${v}`;
+              setPage(0);
+              if (q.includes(term)) setQ(q.replace(term, '').replace(/\s+/g, ' ').trim());
+              else setQ(`${q} ${term}`.trim());
+            }}
+            onExclude={(f, v) => { setPage(0); setQ(`${q} -${f}:${v}`.trim()); }} />
         )}
         <div style={{ flex: 1, minWidth: 0 }}>
           <Card title="LLM 调用" sub="点一行看瀑布与评估">
@@ -134,11 +144,26 @@ export default function LLMTraces() {
                 cols={[
                   { key: 'start_ms', label: '时间', render: r => <span className="mono">{new Date(r.start_ms).toLocaleTimeString('zh-CN', { hour12: false })}</span> },
                   { key: 'agent', label: 'Agent' },
+                  { key: 'session_id', label: '会话', render: r => (r.session_id
+                    ? <a className="mono" onClick={e => { e.stopPropagation(); nav('/sessions/' + r.session_id); }}>{r.session_id.slice(-8)}</a>
+                    : <span className="dim">—</span>) },
+                  { key: 'preview_in', label: '输入', render: r => <span className="clamp1 mono dim" style={{ maxWidth: 240 }} title={r.preview_in}>{r.preview_in || '—'}</span> },
+                  { key: 'preview_out', label: '输出', render: r => <span className="clamp1 dim" style={{ maxWidth: 240 }} title={r.preview_out}>{r.preview_out || '—'}</span> },
                   { key: 'models', label: '模型', render: r => <span className="mono">{(r.models ?? []).join(', ') || '—'}</span> },
                   { key: 'input_tokens', label: 'Token 入/出', right: true, sortable: true, render: r => `${nf(r.input_tokens ?? 0)} / ${nf(r.output_tokens ?? 0)}` },
                   { key: 'duration_ms', label: '耗时', right: true, sortable: true, render: r => ms(r.duration_ms) },
                   { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => usd(r.cost_usd ?? 0) },
-                  { key: 'tools', label: '工具', render: r => <span className="dim">{(r.tools ?? []).length} 个</span> },
+                  { key: 'tools', label: '工具', render: r => (
+                    (r.tools ?? []).length === 0 ? <span className="dim">—</span> : (
+                      <span className="row" style={{ gap: 4 }} title={(r.tools ?? []).join(', ')}>
+                        {(r.tools ?? []).slice(0, 2).map(t => (
+                          <a key={t} className="mono" style={{ fontSize: 11 }}
+                            onClick={e => { e.stopPropagation(); setQ(`kind:tool tool:${t}`); setPage(0); }}>{t}</a>
+                        ))}
+                        {(r.tools ?? []).length > 2 && <span className="dim" style={{ fontSize: 11 }}>+{(r.tools ?? []).length - 2}</span>}
+                      </span>
+                    )
+                  ) },
                   { key: 'eval', label: '评估', render: r => {
                     const list = scores[r.trace_id] ?? [];
                     if (!list.length) return <span className="dim">未评估</span>;
@@ -151,16 +176,40 @@ export default function LLMTraces() {
                   { key: 'status', label: '状态', render: r => (r.error_count ? <Pill state="bad">{r.error_count} 错误</Pill> : <Pill state="ok">正常</Pill>) },
                 ]}
                 rows={rows}
-                onRow={r => nav('/trace/' + r.trace_id)} />
+                onRow={r => nav('/trace/' + r.trace_id)}
+                rowActions={r => (<>
+                  <button onClick={e => { e.stopPropagation(); setQueueFor(r); }}>加入标注队列</button>
+                  <button onClick={e => { e.stopPropagation(); navigator.clipboard?.writeText(r.trace_id); toast('已复制 trace_id'); }}>复制 ID</button>
+                </>)} />
             )}
           </Card>
           <div className="row" style={{ gap: 8, marginTop: 8 }}>
+            <span className="dim" style={{ fontSize: 12 }}>第 {page + 1} / {Math.max(1, Math.ceil(total / pageSize))} 页</span>
+            <button className="btn btn-ghost" disabled={page === 0} onClick={() => setPage(p => Math.max(0, p - 1))}>上一页</button>
+            <button className="btn btn-ghost" disabled={(page + 1) * pageSize >= total} onClick={() => setPage(p => p + 1)}>下一页</button>
+            <span className="spacer" />
             <button className="btn btn-ghost" onClick={() => nav(`/traces?query=${encodeURIComponent(q)}&win=${win}`)}>在链路探索中打开</button>
             <button className="btn btn-ghost" onClick={() => nav('/quality?tab=evals')}>去评估中心</button>
             <button className="btn btn-ghost" onClick={() => toast('示例：保存为 LLM 视图')}>保存视图</button>
           </div>
         </div>
       </div>
+      {queueFor && (
+        <Modal title="加入标注队列" onClose={() => setQueueFor(null)} footer={<>
+          <button className="btn" onClick={() => setQueueFor(null)}>取消</button>
+          <button className="btn btn-primary" onClick={() => {
+            toast(`已加入 ${queueName}（示例：尚未接标注后端）`);
+            setQueueFor(null);
+          }}>加入</button>
+        </>}>
+          <Field label="链路"><span className="mono">{queueFor.trace_id}</span></Field>
+          <Field label="队列">
+            <Select value={queueName} onChange={setQueueName}
+              options={[['q_refund', '退款回答复核'], ['q_pii', 'PII 泄漏复核'], ['q_toolerr', '工具失败归因']]} />
+          </Field>
+          <div className="dim" style={{ fontSize: 12 }}>人工复核后会以 human 来源的评分写回链路；队列页在 LLM 可观测 → 标注队列。</div>
+        </Modal>
+      )}
     </PageWrap>
   );
 }

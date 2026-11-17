@@ -12,6 +12,7 @@ export default function SessionPage() {
   const [loading, setLoading] = useState(true);
   const [scores, setScores] = useState<Record<string, { evaluator: string; score: number; label: string; threshold?: number }[]>>({});
   const [onlyBad, setOnlyBad] = useState(false);
+  const [showTranscript, setShowTranscript] = useState(true);
 
   useEffect(() => {
     let alive = true; setLoading(true);
@@ -57,6 +58,7 @@ export default function SessionPage() {
       />
       <div className="pad" style={{ padding: '6px 16px', borderBottom: '1px solid var(--line)' }}>
         <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
+          <button className={'btn' + (showTranscript ? ' btn-primary' : '')} style={{ height: 24 }} onClick={() => setShowTranscript(v => !v)}>对话视图</button>
           <button className={'btn' + (onlyBad ? ' btn-primary' : '')} style={{ height: 24 }} onClick={() => setOnlyBad(v => !v)}>
             只看异常轮次（{allTurns.filter(t => t.error_count > 0 || (worstOf(t.trace_id)?.score ?? 1) < 0.7).length}）
           </button>
@@ -73,6 +75,7 @@ export default function SessionPage() {
           <>
             <div className="kpis" style={{ marginBottom: 10 }}>
               <Kpi label="轮次" value={turns.length} foot={s ? `共 ${s.traces} 条链路` : ''} actions={false} />
+              <Kpi label="评估覆盖" value={`${Object.keys(scores).length}/${allTurns.length}`} foot="有评分的轮次" actions={false} />
               <Kpi label="总成本" value={`${usd(turns.reduce((a, t) => a + (t.cost_usd ?? 0), 0))}`} actions={false} />
               <Kpi label="Token" value={nf(turns.reduce((a, t) => a + t.input_tokens + t.output_tokens, 0))} actions={false} />
               <Kpi label="错误" value={turns.reduce((a, t) => a + t.error_count, 0)} tone={turns.some(t => t.error_count) ? 'warn' : 'neutral'} actions={false} />
@@ -102,7 +105,14 @@ export default function SessionPage() {
                     onClick={() => nav('/trace/' + t.trace_id)}>
                     <span className="dim mono" style={{ width: 28 }}>#{i + 1}</span>
                     <span className="dim" style={{ width: 66, fontSize: 12 }}>{ts(t.start_ms)}</span>
-                    <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.name}</span>
+                    <span style={{ flex: 1, minWidth: 0 }}>
+                      {showTranscript && (t.preview_in || t.preview_out) ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                          <span className="clamp1" style={{ fontSize: 12.5 }}><span className="dim">问 </span>{t.preview_in || '—'}</span>
+                          <span className="clamp1 dim" style={{ fontSize: 11.5 }}><span className="dim">答 </span>{t.preview_out || '—'}</span>
+                        </div>
+                      ) : <span className="clamp1">{t.name}</span>}
+                    </span>
                     {/* 每轮的评估徽标：LLMObs 会话视图必须能一眼看出哪一轮被判失败 */}
                     {(() => {
                       const w = worstOf(t.trace_id);

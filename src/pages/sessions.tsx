@@ -13,6 +13,7 @@ export default function Sessions() {
   const [rows, setRows] = useState<ASession[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [q, setQ] = useState('');
   const [err, setErr] = useState('');
   useEffect(() => {
     let alive = true; setLoading(true);
@@ -22,7 +23,12 @@ export default function Sessions() {
   return (
     <PageWrap>
       <TitleRow title="会话" actions={<span className="dim" style={{ fontSize: 12 }}>{nf(total)} 个会话</span>} />
-      <div className="queryrow"><TimeRange value={win} onChange={setWin} /></div>
+      <div className="queryrow">
+        <TimeRange value={win} onChange={setWin} />
+        <input className="input" style={{ maxWidth: 260 }} value={q} onChange={e => setQ(e.target.value)} placeholder="搜索 会话 ID / 用户 / Agent…" />
+        <span className="spacer" />
+        <span className="dim" style={{ fontSize: 11.5 }}>{rows.length} 个会话</span>
+      </div>
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
         <Card title="多轮会话" sub={`${win} · 成本与错误按会话聚合`}>
           {err ? <ErrorState msg={err} onRetry={() => setWin(win)} /> : loading ? <SkeletonRows n={8} /> : rows.length === 0 ? <Empty main="没有会话" why="换一个时间范围" /> : (
@@ -39,7 +45,7 @@ export default function Sessions() {
                 { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => `${usd((r.cost_usd ?? 0))}` },
                 { key: 'start_ms', label: '开始', render: r => ts(r.start_ms) },
               ]}
-              rows={rows}
+              rows={rows.filter(r => !q || (r.session_id + ' ' + (r.user_id ?? '') + ' ' + (r.agent ?? '')).toLowerCase().includes(q.toLowerCase()))}
               onRow={r => nav('/sessions/' + r.session_id)}
             />
           )}

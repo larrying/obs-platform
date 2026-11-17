@@ -36,6 +36,10 @@ type Filter struct {
 	// took 4.5s, this is a single index lookup.
 	TraceIDs []string
 
+	// Preview asks ListTraces to also fill input/output excerpts (two correlated
+	// subqueries per row). Off by default: pages that don't show prompts must not
+	// pay for it.
+	Preview bool
 	// Text is a case-insensitive substring match over name and previews.
 	Text string
 	// ExcludeText removes rows containing any of these substrings.
