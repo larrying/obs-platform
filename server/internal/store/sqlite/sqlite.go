@@ -352,8 +352,9 @@ func (d *DB) InsertSpans(ctx context.Context, spans []*model.Span) error {
 			if s.EndMs > sa.endMs {
 				sa.endMs = s.EndMs
 			}
-			// One turn == one root agent invocation (not every nested LLM call).
-			if s.IsRoot() && s.Kind == model.KindAgent {
+			// 一次 turn = 一个根 span（agent / chain / 单次 llm 调用都算一轮）。
+			// 之前只认 KindAgent，纯 LLM 应用或先落 chain 的链路轮次会一直是 0。
+			if s.IsRoot() {
 				sa.turns++
 			}
 			if s.IsRoot() {

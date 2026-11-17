@@ -15,11 +15,16 @@ export default function Sessions() {
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState('');
   const [err, setErr] = useState('');
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setTick(v => v + 1), 10_000);
+    return () => clearInterval(t);
+  }, []);
   useEffect(() => {
     let alive = true; setLoading(true);
     agentApi.sessions(win, 100).then(r => { if (!alive) return; setRows(r.sessions ?? []); setTotal(r.total ?? 0); setErr(''); }).catch(e => alive && setErr(errText(e))).finally(() => alive && setLoading(false));
     return () => { alive = false; };
-  }, [win]);
+  }, [win, tick]);
   return (
     <PageWrap>
       <TitleRow title="会话" actions={<span className="dim" style={{ fontSize: 12 }}>{nf(total)} 个会话</span>} />

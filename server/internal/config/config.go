@@ -217,7 +217,7 @@ func Default() *Config {
 	c.Ingest.Shards = 8
 	c.Ingest.QueueSize = 20000
 	c.Ingest.BatchRows = 2000
-	c.Ingest.BatchInterval = time.Second
+	c.Ingest.BatchInterval = 500 * time.Millisecond
 	c.Ingest.MaxSpansPerRequest = 20000
 	c.Ingest.RateLimitPerSecond = 0
 	c.Ingest.SpoolDir = "./data/spool"
@@ -250,9 +250,9 @@ func Default() *Config {
 	c.Retention.ContentDays = 7
 
 	c.Eval.Enabled = true
-	c.Eval.Interval = 60 * time.Second
-	c.Eval.Lookback = 15 * time.Minute
-	c.Eval.BatchSize = 10
+	c.Eval.Interval = 30 * time.Second
+	c.Eval.Lookback = 6 * time.Hour
+	c.Eval.BatchSize = 50
 	c.Eval.MaxPerDay = 500
 	c.Eval.SlowThresholdMs = 8000
 	c.Eval.Judge.SessionID = "obs-eval"

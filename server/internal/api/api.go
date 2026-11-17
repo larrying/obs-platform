@@ -119,6 +119,18 @@ func New(cfg *config.Config, st store.Store, pipe *ingest.Pipeline, costs *cost.
 				s.webhookCfg = wc
 			}
 		}
+		// 首次启动种一个「LLM 应用总览」看板：新装打开看板页不该是空白
+		if list, err := ctl.ListDashboards(context.Background()); err == nil && len(list) == 0 {
+			_, _ = ctl.SaveDashboard(context.Background(), control.Dashboard{
+				Name: "LLM 应用总览", Description: "调用量 / 错误 / 延迟 / 成本 / 模型分布",
+				Widgets: []byte(`[
+				 {"id":"w1","type":"timeseries","title":"调用量","metric":"traces"},
+				 {"id":"w2","type":"query_value","title":"错误数","metric":"errors"},
+				 {"id":"w3","type":"timeseries","title":"P95 延迟","metric":"p95"},
+				 {"id":"w4","type":"toplist","title":"成本最高的模型","metric":"cost","group_by":"model"}
+				]`),
+			})
+		}
 		// 载入持久化的评估器开关与阈值：重启后 UI 与 worker 的判定保持一致
 		if confs, err := ctl.EvaluatorConfigs(context.Background()); err == nil && len(confs) > 0 {
 			entries := make([]eval.CatalogEntry, 0, len(confs))

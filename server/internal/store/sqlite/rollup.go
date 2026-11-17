@@ -382,12 +382,11 @@ func (d *DB) computeCoverage(ctx context.Context, from, to int64) bool {
 	if err != nil || wm <= 0 {
 		return false
 	}
-	lo := floorMinute(from)
 	hi := floorMinute(to)
-	if wm < hi {
-		hi = wm
-	}
-	return hi > lo
+	// 必须覆盖到窗口末尾（允许最后一分钟未完成）：只要 wm>lo 就算“可用”时，
+	// 刚入库的几分钟会让 6h 窗口的 KPI/曲线只统计最后两分钟 —— 表现为
+	// “链路有数据，概览却是 0”。覆盖不足宁可回退 raw（小数据量下毫秒级）。
+	return wm >= hi-60_000
 }
 
 // fillGaps rolls up at most maxMinutes missing minutes. Used by the request

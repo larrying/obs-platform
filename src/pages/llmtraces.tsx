@@ -29,6 +29,12 @@ export default function LLMTraces() {
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
   const [page, setPage] = useState(0);
+  // 每 10s 自动刷新：新数据到了要自己出现，不能靠人手刷
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setTick(v => v + 1), 10_000);
+    return () => clearInterval(t);
+  }, []);
   const [queueFor, setQueueFor] = useState<ATrace | null>(null);
   const [queueName, setQueueName] = useState('q_refund');
   const pageSize = 50;
@@ -39,7 +45,7 @@ export default function LLMTraces() {
     if (q) next.set('query', q); else next.delete('query');
     setSp(next, { replace: true });
     setDraft(q);
-  }, [win, q, page]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [win, q, page, tick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     let alive = true;

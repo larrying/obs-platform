@@ -34,15 +34,30 @@ type rawSpan struct {
 }
 
 // buildSpan turns the neutral representation into the stored model.
+// agentName 从 span 属性取 agent（真实 SDK 通常放 span 上），再退回 resource。
+func agentName(spanAttrs, res map[string]any) string {
+	for _, k := range []string{"gen_ai.agent.name", "agent.name", "ai.agent.name", "openinference.span.agent"} {
+		if v := attrStr(spanAttrs, k); v != "" {
+			return v
+		}
+	}
+	for _, k := range []string{"gen_ai.agent.name", "agent.name"} {
+		if v := str(res, k, ""); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
 func buildSpan(sp rawSpan, res map[string]any, tenant, env string, now time.Time) *model.Span {
 	s := &model.Span{
 		Tenant:     str(res, "obs.tenant", tenant),
-		Env:        str(res, "deployment.environment", str(res, "obs.env", env)),
+		Env:        firstNonEmpty(str(res, "deployment.environment.name", ""), str(res, "deployment.environment", str(res, "obs.env", env))),
 		TraceID:    sp.TraceID,
 		SpanID:     sp.SpanID,
 		ParentID:   sp.ParentID,
 		Service:    str(res, "service.name", "unknown"),
-		Agent:      str(res, "agent.name", str(res, "gen_ai.agent.name", "")),
+		Agent:      agentName(sp.Attrs, res),
 		Name:       sp.Name,
 		StartMs:    int64(sp.StartNs / 1_000_000),
 		EndMs:      int64(sp.EndNs / 1_000_000),
@@ -75,7 +90,24 @@ func buildSpan(sp rawSpan, res map[string]any, tenant, env string, now time.Time
 		s.ErrorType = t
 		s.Status = model.StatusError
 	}
+	// 真实 SDK 常把失败写在 span event（exception.type/message），而 status 仍是 unset。
 	s.Events = append(s.Events, sp.Events...)
+	for _, ev := range s.Events {
+		if strings.EqualFold(ev.Name, "exception") || strings.Contains(strings.ToLower(ev.Name), "exception") {
+			t := attrAny(ev.Attributes, "exception.type")
+			if t == "" {
+				t = attrAny(ev.Attributes, "error.type")
+			}
+			if s.ErrorType == "" {
+				s.ErrorType = t
+			}
+			if s.ErrorMsg == "" {
+				s.ErrorMsg = attrAny(ev.Attributes, "exception.message")
+			}
+			s.Status = model.StatusError
+			break
+		}
+	}
 	s.Normalize(now)
 	return s
 }
@@ -95,6 +127,19 @@ func applyGenAIAttrs(s *model.Span) {
 					return strconv.FormatInt(t, 10)
 				case float64:
 					return strconv.FormatFloat(t, 'f', -1, 64)
+				case []any:
+					// finish_reasons 是数组（OTel 语义约定），取第一个非空元素
+					for _, it := range t {
+						if str, ok := it.(string); ok && str != "" {
+							return str
+						}
+					}
+				case []string:
+					for _, str := range t {
+						if str != "" {
+							return str
+						}
+					}
 				}
 			}
 		}
@@ -123,11 +168,13 @@ func applyGenAIAttrs(s *model.Span) {
 	// of the GenAI conventions (gen_ai.system, gen_ai.usage.prompt_tokens),
 	// OpenLLMetry (llm.*) and Datadog/OpenAI (usage.prompt_tokens).
 	s.GenAISystem = get(semconv.GenAIProviderNameKey, aGenAISystemLegacy, aLLMProvider)
-	s.Model = get(semconv.GenAIRequestModelKey, semconv.GenAIResponseModelKey, aLLMModel)
-	s.InputTokens = getInt(semconv.GenAIUsageInputTokensKey, aGenAIUsagePromptTokens, aLLMUsagePromptTokens, aUsagePromptTokens)
-	s.OutputTokens = getInt(semconv.GenAIUsageOutputTokensKey, aGenAIUsageCompletionTokens, aLLMUsageCompletionTokens, aUsageCompletionTokens)
+	s.Model = get(semconv.GenAIRequestModelKey, semconv.GenAIResponseModelKey, aLLMModel, aLLMModelName, aAIModelID)
+	s.InputTokens = getInt(semconv.GenAIUsageInputTokensKey, aGenAIUsagePromptTokens, aLLMUsagePromptTokens,
+		aUsagePromptTokens, aLLMTokenPrompt, aAIUsageInput)
+	s.OutputTokens = getInt(semconv.GenAIUsageOutputTokensKey, aGenAIUsageCompletionTokens, aLLMUsageCompletionTokens,
+		aUsageCompletionTokens, aLLMTokenCompletion, aAIUsageOutput)
 	s.FinishReason = get(semconv.GenAIResponseFinishReasonsKey, aGenAIResponseFinishReason, aLLMFinishReason)
-	s.ToolName = get(semconv.GenAIToolNameKey, aToolName, aToolNameLegacy)
+	s.ToolName = get(semconv.GenAIToolNameKey, aToolName, aToolNameLegacy, aAIToolName)
 	s.PromptName = get(semconv.GenAIPromptNameKey, aPromptName, aPromptNameLegacy)
 	s.PromptVersion = get(aGenAIPromptVersion, aPromptVersion)
 	s.SessionID = get(semconv.GenAIConversationIDKey, aSessionID, aConversationID, aMLAppSessionID)
@@ -203,21 +250,70 @@ const (
 	aOutputValue                = attribute.Key("output.value")
 	aInput                      = attribute.Key("input")
 	aOutput                     = attribute.Key("output")
-	aObsCostUSD            = attribute.Key("obs.cost_usd")
+	aObsCostUSD                 = attribute.Key("obs.cost_usd")
 	aLLMCost                    = attribute.Key("llm.cost")
 	aGenAIUsageCachedTokens     = attribute.Key("gen_ai.usage.cached_tokens")
 	aCacheReadInputTokens       = attribute.Key("cache_read.input_tokens")
-	aObsSpanKind           = attribute.Key("obs.span_kind")
+	aObsSpanKind                = attribute.Key("obs.span_kind")
+	// OpenInference（Python/TS 生态常见）与 Vercel AI SDK 的方言
+	aLLMModelName          = attribute.Key("llm.model_name")
+	aLLMTokenPrompt        = attribute.Key("llm.token_count.prompt")
+	aLLMTokenCompletion    = attribute.Key("llm.token_count.completion")
+	aOpenInferenceSpanKind = attribute.Key("openinference.span.kind")
+	aAIModelID             = attribute.Key("ai.model.id")
+	aAIUsageInput          = attribute.Key("ai.usage.inputTokens")
+	aAIUsageOutput         = attribute.Key("ai.usage.outputTokens")
+	aAIOperationID         = attribute.Key("ai.operationId")
+	aAIToolName            = attribute.Key("ai.toolCall.name")
+	aSystemInstructions    = attribute.Key("gen_ai.system_instructions")
+	aCacheCreationTokens   = attribute.Key("cache_creation.input_tokens")
 )
 
 func inferKind(s *model.Span, get func(...string) string) model.SpanKind {
 	if s.ToolName != "" || strings.HasPrefix(strings.ToLower(s.Name), "tool") || strings.HasPrefix(strings.ToLower(s.Name), "execute_tool") {
 		return model.KindTool
 	}
+	// gen_ai.operation.name 决定 span 类型：invoke_agent / execute_tool / chat…
+	// 之前所有带该属性的 span 都判成 LLM，导致 agent 根 span 不是 Agent，
+	// 会话轮次永远为 0、服务类型判定也跟着错。
+	switch strings.ToLower(get("openinference.span.kind")) {
+	case "agent":
+		return model.KindAgent
+	case "tool":
+		return model.KindTool
+	case "llm":
+		return model.KindLLM
+	case "chain":
+		return model.KindChain
+	case "retriever":
+		return model.KindRetriever
+	case "embedding":
+		return model.KindEmbedding
+	}
+	switch strings.ToLower(get("ai.operationId")) {
+	case "ai.generate-text", "ai.stream-text", "ai.generate-object", "ai.stream-object":
+		return model.KindLLM
+	case "ai.generate-text.tool", "ai.tool-call":
+		return model.KindTool
+	}
+	if op := strings.ToLower(get("gen_ai.operation.name")); op != "" {
+		switch {
+		case strings.Contains(op, "agent"):
+			return model.KindAgent
+		case strings.Contains(op, "tool"):
+			return model.KindTool
+		case strings.Contains(op, "embed"):
+			return model.KindEmbedding
+		case strings.Contains(op, "retriev"):
+			return model.KindRetriever
+		case strings.Contains(op, "chat"), strings.Contains(op, "completion"),
+			strings.Contains(op, "generate"), strings.Contains(op, "llm"):
+			return model.KindLLM
+		}
+	}
 	if s.Model != "" || s.InputTokens > 0 || s.OutputTokens > 0 ||
-		get("gen_ai.operation.name", "llm.request.type") != "" {
-		op := strings.ToLower(get("gen_ai.operation.name", "llm.request.type"))
-		if strings.Contains(op, "embed") {
+		get("llm.request.type") != "" {
+		if strings.Contains(strings.ToLower(get("llm.request.type")), "embed") {
 			return model.KindEmbedding
 		}
 		return model.KindLLM
@@ -263,7 +359,7 @@ func ParseSpansJSON(body []byte, tenant, env string, now time.Time) ([]*model.Sp
 			// Native clients may only send attributes; fill the first-class
 			// columns without clobbering values they already set.
 			s.ToolName = firstNonEmpty(s.ToolName, attrStr(s.Attrs, "gen_ai.tool.name"), attrStr(s.Attrs, "tool.name"))
-			s.Model = firstNonEmpty(s.Model, attrStr(s.Attrs, "gen_ai.request.model"))
+			s.Model = firstNonEmpty(s.Model, attrStr(s.Attrs, "gen_ai.request.model"), attrStr(s.Attrs, "gen_ai.response.model"))
 			s.PromptName = firstNonEmpty(s.PromptName, attrStr(s.Attrs, "gen_ai.prompt.name"))
 			s.InputPreview = firstNonEmpty(s.InputPreview, attrStr(s.Attrs, "input"), attrStr(s.Attrs, "gen_ai.input.messages"))
 			s.OutputPreview = firstNonEmpty(s.OutputPreview, attrStr(s.Attrs, "output"), attrStr(s.Attrs, "gen_ai.output.messages"))
@@ -287,6 +383,22 @@ func ParseSpansJSON(body []byte, tenant, env string, now time.Time) ([]*model.Sp
 	return batch, nil
 }
 
+// attrAny 从 map 里取字符串（事件属性可能被解成 string/int）。
+func attrAny(m map[string]any, k string) string {
+	if m == nil {
+		return ""
+	}
+	switch v := m[k].(type) {
+	case string:
+		return v
+	case int64:
+		return strconv.FormatInt(v, 10)
+	case float64:
+		return strconv.FormatFloat(v, 'f', -1, 64)
+	}
+	return ""
+}
+
 func attrStr(m map[string]any, k string) string {
 	if m == nil {
 		return ""
@@ -298,6 +410,20 @@ func attrStr(m map[string]any, k string) string {
 		return strconv.FormatInt(v, 10)
 	case float64:
 		return strconv.FormatFloat(v, 'f', -1, 64)
+	case []any:
+		// OTel 的 finish_reasons 是数组；取第一个，否则会存成 "['length']"，
+		// 后续截断评估器判不出来（FinishReason=="length" 永远不成立）。
+		for _, it := range v {
+			if str, ok := it.(string); ok && str != "" {
+				return str
+			}
+		}
+	case []string:
+		for _, str := range v {
+			if str != "" {
+				return str
+			}
+		}
 	}
 	return ""
 }

@@ -113,7 +113,8 @@ func RuleEvaluators(slowMs int64) []Evaluator {
 	return []Evaluator{
 		ruleFn{"truncated", func(t *model.TraceDetail) (float64, string, string, bool) {
 			for _, s := range llmSpans(t) {
-				if s.FinishReason == "length" {
+				// Anthropic 用 max_tokens，OpenAI 用 length；两者都是“被截断”
+				if s.FinishReason == "length" || s.FinishReason == "max_tokens" {
 					return 0.15, "truncated", "模型输出被 max_tokens 截断（finish_reason=length），回答不完整", true
 				}
 			}

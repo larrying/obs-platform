@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { agentApi, type ATraceDetail } from '../data/agentApi';
-import { Card, Empty, JsonTree, KIND_COLOR, ms, nf, PageWrap, Pill, serviceColor, SkeletonRows, Table, TabRow, TagChip, TitleRow, toast, ts, tsFull, Waterfall } from '../ui';
+import { Card, Empty, JsonTree, KIND_COLOR, ms, nf, PageWrap, Pill, serviceColor, SkeletonRows, Table, TabRow, TagChip, TitleRow, toast, ts, tsFull, usd, Waterfall } from '../ui';
 import type { Span } from '../types';
 
 const KIND_OK = ['llm', 'tool', 'agent', 'chain', 'db', 'cache', 'mq', 'rpc', 'entry'];
@@ -148,7 +148,18 @@ export default function TracePage() {
       <div className="pad" style={{ padding: '6px 16px', borderBottom: '1px solid var(--line)' }}>
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
           {rootCause.size > 0 && <Pill state="bad">根因 span 已高亮</Pill>}
-          {sm && <><TagChip k="agent" v={sm.agent || '—'} /><TagChip k="service" v={sm.service} /><TagChip k="span" v={String(sm.span_count)} /><TagChip k="开始" v={tsFull(sm.start_ms)} /></>}
+          {sm && <>
+            <TagChip k="agent" v={sm.agent || '—'} />
+            <TagChip k="service" v={sm.service} />
+            <TagChip k="span" v={String(sm.span_count)} />
+            {/* LLM 链路最关心的三个数：模型、Token、成本，直接放头部，不用先点 span */}
+            {(sm.models ?? []).length > 0 && <TagChip k="model" v={(sm.models ?? []).join(', ')} />}
+            {((sm.input_tokens ?? 0) + (sm.output_tokens ?? 0)) > 0 && (
+              <TagChip k="token" v={`${nf(sm.input_tokens ?? 0)} 入 / ${nf(sm.output_tokens ?? 0)} 出`} />
+            )}
+            {(sm.cost_usd ?? 0) > 0 && <TagChip k="cost" v={usd(sm.cost_usd ?? 0)} />}
+            <TagChip k="开始" v={tsFull(sm.start_ms)} />
+          </>}
         </div>
       </div>
 
@@ -253,7 +264,7 @@ export default function TracePage() {
                           <table className="tbl dense">
                             <thead><tr><th>时间</th><th>事件</th><th>属性</th></tr></thead>
                             <tbody>{evs.map((e, i) => (
-                              <tr key={i}><td className="mono">{ts(e.ts_ms)}</td><td>{e.name}</td><td className="mono">{e.attrs ? JSON.stringify(e.attrs) : '—'}</td></tr>
+                              <tr key={i}><td className="mono">{ts(e.ts_ms)}</td><td>{e.name}</td><td className="mono">{(() => { const a = (e as unknown as { attributes?: Record<string, unknown> }).attributes; return a && Object.keys(a).length ? JSON.stringify(a) : '—'; })()}</td></tr>
                             ))}</tbody>
                           </table>
                         );

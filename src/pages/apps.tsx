@@ -26,6 +26,11 @@ export default function Apps() {
     setSp(next, { replace: true });
   };
 
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setTick(v => v + 1), 10_000);
+    return () => clearInterval(t);
+  }, []);
   useEffect(() => {
     let alive = true;
     setLoading(true);
@@ -49,7 +54,7 @@ export default function Apps() {
       })
       .catch(() => {});
     return () => { alive = false; };
-  }, [win]);
+  }, [win, tick]);
 
   const base = showTest ? rows : rows.filter(r => !/^selftest-/.test(r.key));
   const llmRows = base.filter(r => llmSvcs.has(r.key));

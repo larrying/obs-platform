@@ -28,6 +28,12 @@ func (d *DB) Analytics(ctx context.Context, f store.Filter, dims []string, metri
 		}
 		cols = append(cols, c)
 	}
+	// 刚入库的前几秒 rollup 还没跟上：直接扫原始 span，别让“刚发完数据分组是空的”。
+	if !d.hasRollup(ctx, f.FromMs, f.ToMs) {
+		if rows, err := d.analyticsRaw(ctx, f, dims, metric); err == nil {
+			return rows, nil
+		}
+	}
 	w, args, ok := rollupWhereFull(f, rollupColumns)
 	if !ok {
 		// 表达式无法翻译成 rollup 维度（例如按 duration 过滤）：退化成基础维度过滤，
@@ -187,4 +193,69 @@ func (d *DB) SLO(ctx context.Context, f store.Filter, target float64) (*model.SL
 		}
 	}
 	return st, nil
+}
+
+// analyticsRaw is the fallback used before the 1-minute rollup covers the
+// window (fresh installs, just-ingested traces). Same output shape as the
+// rollup path so callers cannot tell which one served the request.
+func (d *DB) analyticsRaw(ctx context.Context, f store.Filter, dims []string, metric string) ([]model.BreakdownRow, error) {
+	cols := make([]string, 0, len(dims))
+	for _, d0 := range dims {
+		c, ok := spanLeafCols[strings.ToLower(d0)]
+		if !ok || c == "" {
+			return nil, fmt.Errorf("unsupported group_by %q", d0)
+		}
+		cols = append(cols, c)
+	}
+	w, args := whereSpans(f)
+	sel := make([]string, len(cols))
+	groupExpr := make([]string, len(cols))
+	for i, c := range cols {
+		sel[i] = fmt.Sprintf("COALESCE(NULLIF(%s,''),'(unknown)')", c)
+		groupExpr[i] = "1"
+	}
+	q := fmt.Sprintf(`SELECT %s, COUNT(*), SUM(CASE WHEN status='error' THEN 1 ELSE 0 END),
+		SUM(duration_ms), SUM(input_tokens+output_tokens), SUM(cost_usd)
+		FROM spans WHERE %s GROUP BY %s ORDER BY 2 DESC LIMIT 200`,
+		strings.Join(sel, ","), w, strings.Join(sel, ","))
+	rows, err := d.r.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]model.BreakdownRow, 0, 32)
+	var total int64
+	type acc struct {
+		key            string
+		cnt, errs      int64
+		sumDur, tokens int64
+		cost           float64
+	}
+	tmp := []acc{}
+	for rows.Next() {
+		keys := make([]string, len(cols))
+		dest := make([]any, 0, len(cols)+5)
+		for i := range keys {
+			dest = append(dest, &keys[i])
+		}
+		var a acc
+		dest = append(dest, &a.cnt, &a.errs, &a.sumDur, &a.tokens, &a.cost)
+		if err := rows.Scan(dest...); err != nil {
+			return nil, err
+		}
+		a.key = strings.Join(keys, " · ")
+		tmp = append(tmp, a)
+		total += a.cnt
+	}
+	for _, a := range tmp {
+		r := model.BreakdownRow{Key: a.key, Count: a.cnt, Errors: a.errs, Tokens: a.tokens, CostUSD: a.cost}
+		if a.cnt > 0 {
+			r.AvgMs = float64(a.sumDur) / float64(a.cnt)
+		}
+		if total > 0 {
+			r.Share = float64(a.cnt) / float64(total) * 100
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
