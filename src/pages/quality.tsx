@@ -1,4 +1,4 @@
-import { useUrlState } from '../hooks';
+import { useUrlState, useHashTab } from '../hooks';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agentApi, type AEvaluator, type AExperiment, type APrompt, type APromptVersion, type AScore } from '../data/agentApi';
@@ -11,13 +11,10 @@ export default function Quality() {
   const [winObj, setWinObj] = useUrlState({ win: '24h' });
   const win = winObj.win;
   const setWin = (v: string) => setWinObj({ win: v });
-  const [tab, setTab] = useState(() => new URLSearchParams(location.hash.split('?')[1] ?? '').get('tab') || 'evals');
-  useEffect(() => {
-    const t = new URLSearchParams(location.hash.split('?')[1] ?? '').get('tab');
-    if (t) setTab(t);
-  }, []);
+  const [tab, setTab] = useHashTab('evals');
   const [evs, setEvs] = useState<AEvaluator[]>([]);
   const [scores, setScores] = useState<AScore[]>([]);
+  const [scoresTotal, setScoresTotal] = useState(0);
   const [prompts, setPrompts] = useState<APrompt[]>([]);
   const [agentFilter, setAgentFilter] = useState('');
   const [exps, setExps] = useState<AExperiment[]>([]);
@@ -42,7 +39,7 @@ export default function Quality() {
       .then(([e, s, p, x, ds]) => {
         if (!alive) return;
         const ev: { stats?: typeof stats; series?: typeof trend; judge?: { mode?: string } } = e as never;
-        setEvs(e.evaluators ?? []); setScores(s.scores ?? []); setPrompts(p.prompts ?? []); setExps(x.experiments ?? []); setDatasets(ds.datasets ?? []);
+        setEvs(e.evaluators ?? []); setScores(s.scores ?? []); setScoresTotal(s.total ?? (s.scores ?? []).length); setPrompts(p.prompts ?? []); setExps(x.experiments ?? []); setDatasets(ds.datasets ?? []);
         setStats(ev.stats ?? []); setTrend(ev.series ?? []); setJudgeMode(ev.judge?.mode ?? '');
       })
       .catch(e => { if (alive) setErr(String((e as Error).message ?? e).replace(/^\d{3}\s*/, '')); })
@@ -58,7 +55,7 @@ export default function Quality() {
           if (!name) return;
           try { await agentApi.evalRun(name, win); toast('已提交评估任务'); setScores((await agentApi.scores(win)).scores ?? []); } catch (e) { toast('提交失败：' + String(e)); }
         }}>运行评估</button>
-        <span className="dim" style={{ fontSize: 12, marginLeft: 8 }}>{nf(scores.length)} 条评分</span>
+        <span className="dim" style={{ fontSize: 12, marginLeft: 8 }}>{nf(scoresTotal || scores.length)} 条评分{(scoresTotal || 0) > scores.length ? `（显示最近 ${scores.length} 条）` : ''}</span>
       </>} />
       <div className="queryrow"><TimeRange value={win} onChange={setWin} /></div>
       <TabRow tabs={[['evals', '评估器', evs.length], ['scores', '评分记录', scores.length], ['prompts', 'Prompt 版本', prompts.length], ['experiments', '实验', exps.length]]} value={tab} onChange={setTab} />

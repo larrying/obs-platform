@@ -321,6 +321,9 @@ type Store interface {
 	// metrics must not be diluted by child spans.
 	TracesBreakdown(ctx context.Context, f Filter, field string, limit int) ([]model.BreakdownRow, error)
 	Facets(ctx context.Context, f Filter) ([]Facet, error)
+	// TracesFacets counts traces per facet value (the trace explorer lists
+	// traces, so facet counts must match the rows the user will see).
+	TracesFacets(ctx context.Context, f Filter) ([]Facet, error)
 	// TraceDistribution buckets trace durations (log scale) for the latency
 	// histogram in the trace explorer.
 	TraceDistribution(ctx context.Context, f Filter) ([]HistBucket, error)
@@ -344,7 +347,10 @@ type Store interface {
 	// EvalSeries buckets evaluation scores over time (pass rate trend).
 	EvalSeries(ctx context.Context, fromMs, toMs, stepMs int64) ([]EvalPoint, error)
 	// EvalScores lists scores for one evaluator (failedOnly = score < threshold).
-	EvalScores(ctx context.Context, evaluator string, failedOnly bool, limit int) ([]EvalScore, error)
+	EvalScores(ctx context.Context, evaluator string, failedOnly bool, fromMs int64, limit int) ([]EvalScore, error)
+	// EvalScoresCount counts scores in a window (so the page can say "120 条"
+	// instead of silently showing the first 100).
+	EvalScoresCount(ctx context.Context, fromMs int64) (int64, error)
 	ScoresForTrace(ctx context.Context, traceID string) ([]EvalScore, error)
 	EvalStats(ctx context.Context, fromMs int64) ([]EvalEvaluatorStat, error)
 	RecentScores(ctx context.Context, limit int) ([]EvalScore, error)

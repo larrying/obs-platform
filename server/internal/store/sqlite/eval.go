@@ -385,23 +385,27 @@ func (d *DB) edgesRollup(ctx context.Context, f store.Filter) ([]store.Edge, err
 }
 
 // EvalScores lists scores for one evaluator (failedOnly = score < 0.7).
-func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, limit int) ([]store.EvalScore, error) {
+func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, fromMs int64, limit int) ([]store.EvalScore, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
 	q := `SELECT run_id, trace_id, span_id, evaluator, score, label, reasoning, source, ts_ms,
 		COALESCE(NULLIF(threshold,0),0.7), COALESCE(service,''), COALESCE(agent,''),
 		COALESCE(model,''), COALESCE(prompt_version,'')
-		FROM eval_scores`
+		FROM eval_scores WHERE 1=1`
 	args := []any{}
+	// 时间窗必须生效：之前忽略 from，页面显示的是“全库最新 100 条”，
+	// 和页面上选的时间窗对不上（用户看到 100 条，实际窗口内 120 条）。
+	if fromMs > 0 {
+		q += " AND ts_ms >= ?"
+		args = append(args, fromMs)
+	}
 	if evaluator != "" {
-		q += " WHERE evaluator = ?"
+		q += " AND evaluator = ?"
 		args = append(args, evaluator)
-		if failedOnly {
-			q += " AND score < COALESCE(NULLIF(threshold,0),0.7)"
-		}
-	} else if failedOnly {
-		q += " WHERE score < COALESCE(NULLIF(threshold,0),0.7)"
+	}
+	if failedOnly {
+		q += " AND score < COALESCE(NULLIF(threshold,0),0.7)"
 	}
 	q += " ORDER BY ts_ms DESC LIMIT ?"
 	args = append(args, limit)
@@ -419,6 +423,20 @@ func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, 
 		}
 	}
 	return out, rows.Err()
+}
+
+// EvalScoresCount 返回窗口内的评分条数（页面要能说“窗口内 120 条”，
+// 而不是把默认 limit 100 当成总数）。
+func (d *DB) EvalScoresCount(ctx context.Context, fromMs int64) (int64, error) {
+	q := "SELECT COUNT(*) FROM eval_scores"
+	args := []any{}
+	if fromMs > 0 {
+		q += " WHERE ts_ms >= ?"
+		args = append(args, fromMs)
+	}
+	var n int64
+	err := d.r.QueryRowContext(ctx, q, args...).Scan(&n)
+	return n, err
 }
 
 // EvalSeries buckets evaluation scores into fixed-width time buckets so the

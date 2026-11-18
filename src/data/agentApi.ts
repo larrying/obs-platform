@@ -238,7 +238,8 @@ export const agentApi = {
   evaluators: (from: string) => get<{ evaluators: AEvaluator[]; stats: { evaluator: string; count: number; passed: number; avg_score: number }[] }>('/evaluations', { from }),
   setEvaluatorConfig: (name: string, enabled: boolean, threshold: number) =>
     post<{ evaluators: AEvaluator[] }>('/evaluator-configs', { name, enabled, threshold }),
-  scores: (from: string) => get<{ scores: AScore[] }>('/evaluations/scores', { from }),
+  // limit=500（后端上限）：窗口内超过 100 条时不能只显示前 100 还不说
+  scores: (from: string) => get<{ scores: AScore[]; total?: number }>('/evaluations/scores', { from, limit: 500 }),
   prompts: () => get<{ prompts: APrompt[] }>('/prompts'),
   cost: (from: string) => get<ACost>('/platform/cost', { from }),
   rollupVerify: () => post<{ repaired: number }>('/platform/rollup/verify', {}),
@@ -248,7 +249,9 @@ export const agentApi = {
   serviceMap: (from: string) => get<AMap>('/servicemap', { from }),
   tracesDistribution: (from: string) => get<{ buckets: { from_ms: number; to_ms: number; count: number; errors: number }[] }>('/traces/distribution', { from }),
   experiment: (id: string) => get<{ experiment: Record<string, unknown> }>(`/experiments/${id}`),
-  facets: (from: string, query = '') => get<{ facets: AFacet[] }>('/facets', query ? { from, query } : { from }),
+  // scope=trace：链路列表的分面按“链路”计数，数字与列表行数一致
+  facets: (from: string, query = '', scope: 'span' | 'trace' = 'span') =>
+    get<{ facets: AFacet[] }>('/facets', { from, ...(query ? { query } : {}), ...(scope === 'trace' ? { scope: 'trace' } : {}) }),
   tracesQuery: (from: string, query: string, limit = 60, offset = 0, range?: { from: number; to: number } | null, sort?: { key: string; dir: 'asc' | 'desc' } | null, preview = false) => get<{ total: number; traces: ATrace[] }>('/traces', { ...(query ? { query } : {}), ...(range ? { from: Math.round(range.from), to: Math.round(range.to) } : { from }), limit, offset, ...(sort ? { order: sort.key, desc: sort.dir === 'desc' ? 1 : 0 } : {}), ...(preview ? { preview: 1 } : {}) }) as Promise<{ total: number; traces: ATrace[] }>,
   session: (id: string, from = '168h') => get<{ session_id: string; traces: ATrace[] }>(`/sessions/${id}`, { from }),
   pipeline: () => get<APipeline>('/platform/pipeline'),

@@ -339,35 +339,49 @@ func (d *DB) InsertSpans(ctx context.Context, spans []*model.Span) error {
 			a.status = "error"
 		}
 
-		if s.SessionID != "" {
-			sa := sessions[s.Tenant+"|"+s.SessionID]
-			if sa == nil {
-				sa = &sessionAgg{tenant: s.Tenant, sessionID: s.SessionID, userID: s.UserID,
-					agent: s.Agent, startMs: s.StartMs, endMs: s.EndMs}
-				sessions[s.Tenant+"|"+s.SessionID] = sa
-			}
-			if s.StartMs < sa.startMs {
-				sa.startMs = s.StartMs
-			}
-			if s.EndMs > sa.endMs {
-				sa.endMs = s.EndMs
-			}
-			// 一次 turn = 一个根 span（agent / chain / 单次 llm 调用都算一轮）。
-			// 之前只认 KindAgent，纯 LLM 应用或先落 chain 的链路轮次会一直是 0。
-			if s.IsRoot() {
-				sa.turns++
-			}
-			if s.IsRoot() {
-				sa.traces++
-				if s.Status == model.StatusError {
-					sa.errors++
-				}
-				sa.userID, sa.agent = s.UserID, s.Agent
-			}
-			sa.inTok += s.InputTokens
-			sa.outTok += s.OutputTokens
-			sa.cost += s.CostUSD
+	}
+
+	// 会话归属按“链路”决定：SDK 通常只把 gen_ai.conversation.id 放在根 span
+	// 或 resource 上，子 span 没有会话 id。之前每个 span 各自判断 session，
+	// 结果会话的 token/成本永远是 0（llm span 没带 session id 就被丢掉）。
+	traceSession := make(map[string]string, len(traces))
+	for _, s := range spans {
+		if s.SessionID != "" && (traceSession[s.TraceID] == "" || s.IsRoot()) {
+			traceSession[s.TraceID] = s.SessionID
 		}
+	}
+	for _, s := range spans {
+		sid := s.SessionID
+		if sid == "" {
+			sid = traceSession[s.TraceID]
+		}
+		if sid == "" {
+			continue
+		}
+		sa := sessions[s.Tenant+"|"+sid]
+		if sa == nil {
+			sa = &sessionAgg{tenant: s.Tenant, sessionID: sid, userID: s.UserID,
+				agent: s.Agent, startMs: s.StartMs, endMs: s.EndMs}
+			sessions[s.Tenant+"|"+sid] = sa
+		}
+		if s.StartMs < sa.startMs {
+			sa.startMs = s.StartMs
+		}
+		if s.EndMs > sa.endMs {
+			sa.endMs = s.EndMs
+		}
+		if s.IsRoot() {
+			// 一次 turn = 一个根 span（链路的第一个 span）。
+			sa.turns++
+			sa.traces++
+			if s.Status == model.StatusError {
+				sa.errors++
+			}
+			sa.userID, sa.agent = s.UserID, s.Agent
+		}
+		sa.inTok += s.InputTokens
+		sa.outTok += s.OutputTokens
+		sa.cost += s.CostUSD
 	}
 
 	ut, err := tx.PrepareContext(ctx, upsertTraceSQL)
@@ -938,9 +952,9 @@ func (d *DB) percentiles(ctx context.Context, w string, args []any) (float64, fl
 	q := `WITH x AS (
 		SELECT duration_ms AS v, ROW_NUMBER() OVER (ORDER BY duration_ms) rn, COUNT(*) OVER () n
 		FROM traces WHERE ` + w + `
-	) SELECT COALESCE(MAX(CASE WHEN rn <= n*0.50 THEN v END),0),
-	         COALESCE(MAX(CASE WHEN rn <= n*0.95 THEN v END),0),
-	         COALESCE(MAX(CASE WHEN rn <= n*0.99 THEN v END),0) FROM x`
+	) SELECT COALESCE(MAX(CASE WHEN rn <= (n*50+99)/100 THEN v END),0),
+	         COALESCE(MAX(CASE WHEN rn <= (n*95+99)/100 THEN v END),0),
+	         COALESCE(MAX(CASE WHEN rn <= (n*99+99)/100 THEN v END),0) FROM x`
 	var p50, p95, p99 float64
 	err := d.r.QueryRowContext(ctx, q, args...).Scan(&p50, &p95, &p99)
 	return p50, p95, p99, err

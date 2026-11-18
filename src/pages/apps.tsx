@@ -2,7 +2,7 @@ import { errText, useUrlState } from '../hooks';
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { agentApi, type Row } from '../data/agentApi';
-import { Card, ErrorState, ms, nf, pct, Pill, SkeletonRows, Table, TabRow, TimeRange, TitleRow, usd } from '../ui';
+import { Card, ErrorState, Kpi, ms, nf, pct, Pill, SkeletonRows, Table, TabRow, TimeRange, TitleRow, usd } from '../ui';
 
 
 export default function Apps() {
@@ -79,6 +79,23 @@ export default function Apps() {
         <span className="dim" style={{ fontSize: 11.5 }}>按窗口内是否有模型调用区分</span>
       </div>
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
+        {/* 应用页也要有 KPI：和链路/会话页一致，一眼看到规模与健康度 */}
+        {!loading && shown.length > 0 && (() => {
+          const reqs = shown.reduce((a, r) => a + r.count, 0);
+          const errs = shown.reduce((a, r) => a + r.errors, 0);
+          const cost = shown.reduce((a, r) => a + r.cost_usd, 0);
+          const worst = shown.slice().sort((a, b) => (b.errors / Math.max(1, b.count)) - (a.errors / Math.max(1, a.count)))[0];
+          return (
+            <div className="kpis" style={{ marginBottom: 10 }}>
+              <Kpi label={type === 'llm' ? 'LLM 应用' : '服务'} value={String(shown.length)} foot={`${win} 窗口`} actions={false} />
+              <Kpi label="请求" value={nf(reqs)} foot="trace 口径" actions={false} />
+              <Kpi label="错误率" value={pct(errs / Math.max(1, reqs))} foot={`${nf(errs)} 条失败`}
+                tone={errs / Math.max(1, reqs) > 0.1 ? 'bad' : 'neutral'} actions={false} />
+              <Kpi label="成本" value={usd(cost)} foot="按模型价目估算" actions={false} />
+              <Kpi label="最差应用" value={worst?.key ?? '—'} foot={worst ? pct(worst.errors / Math.max(1, worst.count)) + ' 错误率' : ''} actions={false} />
+            </div>
+          );
+        })()}
         <Card title={type === 'llm' ? 'LLM 应用' : type === 'standard' ? '普通应用' : '服务'}
           sub={`${win} · 按请求统计（trace 级，不被子 span 稀释）· 最多显示前 200 个`}>
           {err ? <ErrorState msg={err} onRetry={() => { setErr(''); setWin(win); }} /> : loading ? <SkeletonRows n={6} /> : shown.length === 0 ? (

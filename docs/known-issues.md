@@ -51,3 +51,21 @@ SQLite 版实测：**spans ≤ 70 万、库 ≤ 500MB** 时全部接口亚秒；
 | 评分记录页慢 | 已修 | `eval_scores` 补 `(ts_ms)`、`(evaluator, ts_ms)` 索引（14.7 万行：0.77s → 0.22s） |
 | 超宽查询 500 | 已修 | `/traces` 命中 25s 超时时返回 503 + 可照做的提示，而不是 Internal Server Error |
 | `uitest` 偶发失败 | 已知 | 跑在持续写入的演示实例上，重查询断言有 4–6s 上限：3 次连跑 94/94、93/94、91/94、94/94；`e2e-llm` 43/43 稳定 |
+
+## 2026-11-18 · AI 可观测三轮验收（确定性数据 + Playwright）
+
+用 `scripts/gt-dataset.py`（20 条链路 / 60 span，数字可手算）+ `scripts/gt-check.py`（43 条断言）
++ `scripts/ui-llm.mjs`（22 条 UI 断言）做回归。修掉的口径/交互问题：
+
+| 问题 | 现象 | 修复 |
+|---|---|---|
+| model/agent/tool 维度重复计数 | 8 次调用显示成 16（agent 根 span 也带 model）；多了 `(unknown)` 行 | 维度按“承载该属性的 span”统计（`kindForField`），空值不再出行 |
+| p95 来自 16 桶直方图插值 | 12 条链路真实 p95=2.1s，页面显示 1.56s / 3.12s（超过真实最大值） | ≤24h 用窗口函数算最近秩精确值；`rn <= ceil(p·n)` 统一口径 |
+| 链路分面是 span 口径 | 服务分面 36，点进去只有 12 行 | 新增 `/facets?scope=trace`，链路/LLM 链路页改用它 |
+| 会话成本/token 恒为 0 | 子 span 没有 conversation.id 就被丢弃 | 会话归属按链路（根 span）决定，子 span 的 token/成本并入 |
+| 评分记录忽略时间窗 | 选 1 小时仍显示全库最新 100 条 | `from` 生效 + 返回 `total`；页面显示“120 条评分” |
+| 话题聚类混入根 span | 20 条调用显示 40 span、50% 未分类 | 只聚 `kind=llm` 且有待分类文本的 span |
+| 侧栏切 tab 不生效 | 在 `?tab=prompts` 点「实验」仍显示 Prompt | `useHashTab()`：tab 是 URL 的投影（评估/平台/告警三页统一） |
+| Prompt 版本计数与列表不一致 | tab 显示 1，列表“还没有保存的 Prompt” | 未注册版本也列出（带使用量），usage 保留版本号 |
+| 话题抽屉 trace_id 不可点 | 文案写“点开下钻”，实际只是文本 | trace_id 渲染为链接并直达详情 |
+| LLM 应用页缺 KPI | 与链路/会话页不一致 | 补应用数/请求/错误率/成本/最差应用 |

@@ -151,7 +151,7 @@ export default function Traces() {
     agentApi.series(win, { ...(q ? { query: q } : {}), ...(range ? { to: range.to } : {}) })
       .then(sv => { if (alive) setPts(sv.series ?? []); })
       .catch(() => { if (alive) setPts([]); });
-    agentApi.facets(range ? `${Math.max(1, Math.round((range.to - range.from) / 3600_000))}h` : win, q)
+    agentApi.facets(range ? `${Math.max(1, Math.round((range.to - range.from) / 3600_000))}h` : win, q, 'trace')
       .then(f => {
         if (!alive) return;
         setFacets((f.facets ?? []).map(g => ({

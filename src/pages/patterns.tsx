@@ -144,7 +144,11 @@ export default function Patterns() {
             </div>
             <Card title="样例链路" sub={`${detail.trace_ids?.length ?? 0} 条，点开下钻`}>
               <Table<{ id: string }> dense
-                cols={[{ key: 'id', label: 'trace_id', render: r => <span className="mono">{r.id.slice(0, 20)}</span> }]}
+                cols={[{ key: 'id', label: 'trace_id', render: r => (
+                  // 可点的东西要看起来可点：原来只是一段 mono 文本，
+                  // “点开下钻”全靠猜。加下划线，并保留完整 id 的 title。
+                  <a className="link mono" title={r.id} onClick={e => { e.stopPropagation(); nav('/trace/' + r.id); }}>{r.id.slice(0, 20)}</a>
+                ) }]}
                 rows={(detail.trace_ids ?? []).slice(0, 20).map(id => ({ id }))}
                 onRow={r => nav('/trace/' + r.id)} />
             </Card>

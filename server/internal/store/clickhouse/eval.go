@@ -2,6 +2,7 @@ package clickhouse
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -269,13 +270,17 @@ func (d *DB) Edges(ctx context.Context, f store.Filter) ([]store.Edge, error) {
 }
 
 // EvalScores lists scores for one evaluator (ClickHouse).
-func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, limit int) ([]store.EvalScore, error) {
+func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, fromMs int64, limit int) ([]store.EvalScore, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
 	b := &q{}
-	b.write("SELECT run_id, trace_id, span_id, evaluator, score, label, reasoning, source, ts_ms FROM obs.eval_scores")
+	b.write("SELECT run_id, trace_id, span_id, evaluator, score, label, reasoning, source, ts_ms," +
+		" threshold, service, agent, model, prompt_version FROM obs.eval_scores")
 	var where []string
+	if fromMs > 0 {
+		where = append(where, "ts_ms >= "+b.i(fromMs))
+	}
 	if evaluator != "" {
 		where = append(where, "evaluator = "+b.s(evaluator))
 	}
@@ -321,4 +326,18 @@ func (d *DB) ScoresForTraces(ctx context.Context, traceIDs []string) ([]store.Ev
 		}
 	}
 	return out, nil
+}
+
+// EvalScoresCount counts scores in a window (ClickHouse).
+func (d *DB) EvalScoresCount(ctx context.Context, fromMs int64) (int64, error) {
+	q := "SELECT count() AS c FROM obs.eval_scores"
+	if fromMs > 0 {
+		q += fmt.Sprintf(" WHERE ts_ms >= %d", fromMs)
+	}
+	var n int64
+	err := d.queryJSON(ctx, q, nil, func(row map[string]jsonRaw) error {
+		n = rawInt(row, "c")
+		return nil
+	})
+	return n, err
 }

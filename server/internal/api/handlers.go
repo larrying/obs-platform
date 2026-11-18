@@ -330,6 +330,17 @@ func (s *Server) handleFacets(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
+	if r.URL.Query().Get("scope") == "trace" {
+		// 链路列表一行 = 一条链路：分面数字必须是“点进去能看到多少行”。
+		// span 口径会把一次调用数 3 遍（agent/llm/tool 各一个 span）。
+		fs, err := s.st.TracesFacets(r.Context(), f)
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		writeJSON(w, 200, map[string]any{"facets": fs, "scope": "trace"})
+		return
+	}
 	// Each facet is computed with its own dimension unfiltered, otherwise a
 	// query like `status:error` would collapse the status facet to one value.
 	m := newFacetMatrix(r.Context(), s.st, f)
@@ -425,12 +436,14 @@ func (s *Server) handlePatterns(w http.ResponseWriter, r *http.Request) {
 	groups := map[[2]string]*agg{}
 	var total int64
 	for _, sp := range spans {
-		if sp.Kind != model.KindLLM && sp.Kind != model.KindAgent {
+		// 只聚 LLM 调用：根 span 没有 prompt，混进来会凭空多出
+		// 一个 50% 的“其他/未分类”话题（一次调用还被算两遍）。
+		if sp.Kind != model.KindLLM {
 			continue
 		}
 		text := sp.InputPreview
 		if text == "" {
-			text = sp.Name
+			continue
 		}
 		topic, sub := classify(text)
 		k := [2]string{topic, sub}

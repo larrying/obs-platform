@@ -1,4 +1,5 @@
 // 平台：成本 / 存储 / 管道 / 目录 / 审计 / 密钥（对齐 agentobs 原 Platform 视角）
+import { useHashTab } from '../hooks';
 import { useEffect, useState } from 'react';
 import { agentApi, type AAudit, type ACost, type APipeline, type AStorage, type Row } from '../data/agentApi';
 import { Card, Chart, Empty, Kpi, nf, PageWrap, pct, Pill, SkeletonRows, Table, TabRow, TitleRow, toast, ts, usd } from '../ui';
@@ -6,11 +7,7 @@ import { Card, Chart, Empty, Kpi, nf, PageWrap, pct, Pill, SkeletonRows, Table, 
 const TABS: [string, string][] = [['cost', '成本'], ['pipeline', '管道'], ['onboard', '接入自检'], ['storage', '存储'], ['catalog', '目录'], ['audit', '审计'], ['keys', '密钥']];
 
 export default function Platform() {
-  const [tab, setTab] = useState(() => new URLSearchParams(location.hash.split('?')[1] ?? '').get('tab') || 'cost');
-  useEffect(() => {
-    const t = new URLSearchParams(location.hash.split('?')[1] ?? '').get('tab');
-    if (t) setTab(t);
-  }, []);
+  const [tab, setTab] = useHashTab('cost');
   const [cost, setCost] = useState<Row[]>([]);
   const [costFull, setCostFull] = useState<ACost | null>(null);
   const [costTab, setCostTab] = useState<'Agent' | '模型' | '团队' | '租户'>('Agent');

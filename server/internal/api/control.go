@@ -47,13 +47,13 @@ func (s *Server) handlePrompts(w http.ResponseWriter, r *http.Request) {
 	usage, _ := s.st.PromptUsage(r.Context(), f)
 	// Group versions by prompt name for the table.
 	type agg struct {
-		Name     string              `json:"name"`
-		Versions []control.Prompt    `json:"versions"`
-		Count    int64               `json:"count"`
-		Errors   int64               `json:"errors"`
-		AvgMs    float64             `json:"avg_ms"`
-		CostUSD  float64             `json:"cost_usd"`
-		Unused   bool                `json:"unused"`
+		Name     string           `json:"name"`
+		Versions []control.Prompt `json:"versions"`
+		Count    int64            `json:"count"`
+		Errors   int64            `json:"errors"`
+		AvgMs    float64          `json:"avg_ms"`
+		CostUSD  float64          `json:"cost_usd"`
+		Unused   bool             `json:"unused"`
 	}
 	byName := map[string]*agg{}
 	for _, p := range list {
@@ -69,6 +69,21 @@ func (s *Server) handlePrompts(w http.ResponseWriter, r *http.Request) {
 		if a == nil {
 			a = &agg{Name: u.Name}
 			byName[u.Name] = a
+		}
+		// 统计到使用量但没保存正文的版本也要列出来（标「未注册」），
+		// 否则 tab 显示“Prompt 版本 1”而列表是空的。
+		known := false
+		for _, v := range a.Versions {
+			if v.Version == u.Version {
+				known = true
+				break
+			}
+		}
+		if !known {
+			a.Versions = append(a.Versions, control.Prompt{
+				Name: u.Name, Version: u.Version,
+				Notes: "未注册：只统计到使用量，正文未保存",
+			})
 		}
 		a.Count += u.Count
 		a.Errors += u.Errors
@@ -109,12 +124,12 @@ func (s *Server) handleDatasets(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodPost {
 		var body struct {
-			Name    string `json:"name"`
-			Query   string `json:"query"`
-			FromMs  int64  `json:"from_ms"`
-			ToMs    int64  `json:"to_ms"`
-			Limit   int    `json:"limit"`
-			ErrorsOnly bool `json:"errors_only"`
+			Name       string `json:"name"`
+			Query      string `json:"query"`
+			FromMs     int64  `json:"from_ms"`
+			ToMs       int64  `json:"to_ms"`
+			Limit      int    `json:"limit"`
+			ErrorsOnly bool   `json:"errors_only"`
 		}
 		if err := decodeJSON(r, &body); err != nil {
 			writeErr(w, 400, err.Error())
@@ -286,13 +301,13 @@ func (s *Server) runExperiment(id, datasetID string, wanted []string) {
 		}
 	}
 	type evAgg struct {
-		Name    string         `json:"name"`
-		Count   int            `json:"count"`
-		Passed  int            `json:"passed"`
-		Sum     float64        `json:"-"`
-		Mean    float64        `json:"mean"`
-		Rate    float64        `json:"pass_rate"`
-		Labels  map[string]int `json:"-"`
+		Name    string           `json:"name"`
+		Count   int              `json:"count"`
+		Passed  int              `json:"passed"`
+		Sum     float64          `json:"-"`
+		Mean    float64          `json:"mean"`
+		Rate    float64          `json:"pass_rate"`
+		Labels  map[string]int   `json:"-"`
 		TopFail []map[string]any `json:"top_fail"`
 	}
 	aggs := map[string]*evAgg{}

@@ -1,3 +1,4 @@
+import { useHashTab } from '../hooks';
 import { errText, useUrlState } from '../hooks';
 import { useEffect, useState } from 'react';
 import { agentApi, type AAlert, type AAlertRule, type AChannel, type ADelivery } from '../data/agentApi';
@@ -13,12 +14,8 @@ export default function Alerts() {
   const setWin = (v: string) => setWinObj({ win: v });
   const [rows, setRows] = useState<AAlert[]>([]);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<string>(() => new URLSearchParams(location.hash.split('?')[1] ?? '').get('tab') || 'alerts');
-  // 导航里的「告警投递」直接落到对应 tab
-  useEffect(() => {
-    const t = new URLSearchParams(location.hash.split('?')[1] ?? '').get('tab');
-    if (t) setTab(t);
-  }, []);
+  // 导航里的「告警投递」直接落到对应 tab；tab 以 URL 为准，切路由一定生效
+  const [tab, setTab] = useHashTab('alerts');
   const [rules, setRules] = useState<AAlertRule[]>([]);
   const [channels, setChannels] = useState<AChannel[]>([]);
   const [wh, setWh] = useState<{ enabled: boolean; url: string; secret_set: boolean } | null>(null);

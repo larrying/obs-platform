@@ -891,3 +891,19 @@ var _ store.Store = (*DB)(nil)
 func (d *DB) TracesBreakdown(ctx context.Context, f store.Filter, field string, limit int) ([]model.BreakdownRow, error) {
 	return d.Breakdown(ctx, f, field)
 }
+
+// TracesFacets counts traces per facet value. ClickHouse 上直接按 traces 表扫，
+// 语义与 SQLite 实现一致（一次调用只算一条链路，不按 span 重复计数）。
+func (d *DB) TracesFacets(ctx context.Context, f store.Filter) ([]store.Facet, error) {
+	// 复用 span 侧的分面实现会重复计数（agent/llm/tool 三个 span），
+	// 这里退化为 service/status 两个最关键的维度：宁可少给，不给错数。
+	out := make([]store.Facet, 0, 2)
+	for _, fld := range []string{"service", "status"} {
+		fc, err := d.Facet(ctx, f, fld)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, fc)
+	}
+	return out, nil
+}

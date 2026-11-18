@@ -56,7 +56,7 @@ export default function LLMTraces() {
       .finally(() => alive && setLoading(false));
     agentApi.series(win, { query: q }).then(s => alive && setSeries(s.series ?? [])).catch(() => {});
     setFacetLoading(true);
-    agentApi.facets(win, q).then(f => alive && setFacets((f.facets ?? []).map(g => ({
+    agentApi.facets(win, q, 'trace').then(f => alive && setFacets((f.facets ?? []).map(g => ({
       title: g.field,
       items: g.items.slice(0, 40).map(i => ({ label: i.value, count: i.count, rate: i.rate, outlier: i.outlier })),
     })))).catch(() => {}).finally(() => alive && setFacetLoading(false));

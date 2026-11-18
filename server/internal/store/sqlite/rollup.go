@@ -701,7 +701,15 @@ func (d *DB) Overview(ctx context.Context, f store.Filter) (*model.Overview, err
 	d.ensureRollup(ctx, f.ToMs)
 	if canRollup(f) && d.hasRollup(ctx, f.FromMs, f.ToMs) {
 		if o, err := d.overviewRollup(ctx, f); err == nil {
-			return d.appendRollupTail(ctx, o, f)
+			o, _ = d.appendRollupTail(ctx, o, f)
+			// 概览的 p95 是链路级，直方图插值会偏大；窗口不大时用精确值覆盖。
+			if f.ToMs-f.FromMs <= 24*3600_000 {
+				tw, targs := whereTraces(clampRaw(f, 24*3600_000))
+				if p50, p95, p99, err := d.percentiles(ctx, tw, targs); err == nil && p95 > 0 {
+					o.P50, o.P95, o.P99 = p50, p95, p99
+				}
+			}
+			return o, nil
 		}
 	}
 	return d.overviewRaw(ctx, clampRaw(f, 31*86400_000))
@@ -709,12 +717,71 @@ func (d *DB) Overview(ctx context.Context, f store.Filter) (*model.Overview, err
 
 func (d *DB) Breakdown(ctx context.Context, f store.Filter, field string) ([]model.BreakdownRow, error) {
 	d.ensureRollup(ctx, f.ToMs)
+	var rows []model.BreakdownRow
+	var err error
 	if canRollup(f) && d.hasRollup(ctx, f.FromMs, f.ToMs) {
-		if rows, ok := d.breakdownRollup(ctx, f, field); ok {
-			return rows, nil
+		if r, ok := d.breakdownRollup(ctx, f, field); ok {
+			rows = r
 		}
 	}
-	return d.breakdownRaw(ctx, clampRaw(f, 6*3600_000), field)
+	if rows == nil {
+		rows, err = d.breakdownRaw(ctx, clampRaw(f, 6*3600_000), field)
+		if err != nil {
+			return nil, err
+		}
+	}
+	// 直方图阈值只能给近似值：16 个桶在 2.5s~5s 这一档里插值会算出 3086ms，
+	// 而真实最大值才 2900ms。窗口不大时直接用窗口函数算精确值。
+	if f.ToMs-f.FromMs <= 24*3600_000 {
+		if exact, e := d.exactP95(ctx, clampRaw(f, 24*3600_000), field); e == nil {
+			for i := range rows {
+				if v, ok := exact[rows[i].Key]; ok {
+					rows[i].P95 = v
+				}
+			}
+		}
+	}
+	return rows, nil
+}
+
+// exactP95 用窗口函数算每个取值的 95 分位（最近秩），比直方图插值准确。
+// 只按 key 分组，不排序：SQLite 上 30 万行约 0.3–0.6s，页面本来就有 5s 缓存。
+func (d *DB) exactP95(ctx context.Context, f store.Filter, field string) (map[string]float64, error) {
+	col, ok := store.BreakdownFields[field]
+	if !ok || col == "" {
+		return nil, fmt.Errorf("unsupported breakdown field %q", field)
+	}
+	w, args := whereSpans(f)
+	if cond, cargs := fieldCond(field, ""); cond != "" {
+		w += cond
+		args = append(args, cargs...)
+	}
+	if dropIfNotApplicable(field) {
+		w += " AND " + col + " <> ''"
+	}
+	q := fmt.Sprintf(`WITH x AS (
+		SELECT COALESCE(NULLIF(%s,''),'(unknown)') k, duration_ms v,
+		       ROW_NUMBER() OVER (PARTITION BY %s ORDER BY duration_ms) rn,
+		       COUNT(*) OVER (PARTITION BY %s) n
+		FROM spans WHERE %s
+	) SELECT k, MAX(CASE WHEN rn <= (n*95+99)/100 THEN v END) FROM x GROUP BY k`, col, col, col, w)
+	rows, err := d.r.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]float64{}
+	for rows.Next() {
+		var k string
+		var v *float64
+		if err := rows.Scan(&k, &v); err != nil {
+			return nil, err
+		}
+		if v != nil {
+			out[k] = *v
+		}
+	}
+	return out, rows.Err()
 }
 
 func (d *DB) Facets(ctx context.Context, f store.Filter) ([]store.Facet, error) {
@@ -1020,6 +1087,13 @@ func (d *DB) breakdownRollup(ctx context.Context, f store.Filter, field string) 
 		return nil, false
 	}
 	w, args := rollupWhere(f)
+	if cond, cargs := fieldCond(field, ""); cond != "" {
+		w += cond
+		args = append(args, cargs...)
+	}
+	if dropIfNotApplicable(field) {
+		w += " AND " + col + " <> ''"
+	}
 	q := fmt.Sprintf(`SELECT COALESCE(NULLIF(%s,''),'(unknown)') k, SUM(cnt), SUM(errors),
 		SUM(sum_dur), SUM(sum_in+sum_out), SUM(cost), %s
 		FROM metrics_1m WHERE %s GROUP BY k ORDER BY 2 DESC LIMIT 50`, col, sumCols(""), w)
@@ -1098,6 +1172,13 @@ func (d *DB) facetsRollup(ctx context.Context, f store.Filter, only ...string) (
 		w, args, okw := rollupWhereFor(f, fld.table, rollupColumns)
 		if !okw {
 			continue // 该表无法表达当前过滤条件，跳过而不是失真计数
+		}
+		if cond, cargs := fieldCond(fld.name, ""); cond != "" {
+			w += cond
+			args = append(args, cargs...)
+		}
+		if dropIfNotApplicable(fld.name) {
+			w += " AND " + fld.col + " <> ''"
 		}
 		q := fmt.Sprintf(`SELECT COALESCE(NULLIF(%s,''),'(none)') v, SUM(cnt) c, SUM(errors) e
 			FROM %s WHERE %s GROUP BY v ORDER BY c DESC LIMIT 12`, fld.col, fld.table, w)
@@ -1258,35 +1339,9 @@ func bucketTo(i int) float64 {
 
 // PromptUsage groups span traffic by prompt name (rollup) with a raw fallback.
 func (d *DB) PromptUsage(ctx context.Context, f store.Filter) ([]store.PromptUsageRow, error) {
-	d.ensureRollup(ctx, f.ToMs)
-	if canRollup(f) && d.hasRollup(ctx, f.FromMs, f.ToMs) {
-		q := `SELECT prompt, COALESCE(SUM(cnt),0), COALESCE(SUM(errors),0),
-			COALESCE(SUM(sum_dur),0), COALESCE(SUM(cost),0), COALESCE(SUM(sum_in+sum_out),0)
-			FROM metrics_1m WHERE prompt <> '' AND bucket_ms >= ? AND bucket_ms < ?`
-		args := []any{floorMinute(f.FromMs), floorMinute(f.ToMs)}
-		if f.Service != "" {
-			q += " AND service = ?"
-			args = append(args, f.Service)
-		}
-		q += " GROUP BY prompt ORDER BY 2 DESC LIMIT 200"
-		rows, err := d.r.QueryContext(ctx, q, args...)
-		if err != nil {
-			return nil, err
-		}
-		defer rows.Close()
-		var out []store.PromptUsageRow
-		for rows.Next() {
-			var r store.PromptUsageRow
-			var sumDur int64
-			if err := rows.Scan(&r.Name, &r.Count, &r.Errors, &sumDur, &r.CostUSD, &r.Tokens); err == nil {
-				if r.Count > 0 {
-					r.AvgMs = float64(sumDur) / float64(r.Count)
-				}
-				out = append(out, r)
-			}
-		}
-		return out, rows.Err()
-	}
+	// 版本号只在明细里：rollup 按 prompt 名聚合，用它会丢掉 v1/v2，
+	// 页面上就变成“Prompt 版本有 1 个，但列表里没有任何版本”。
+	f = clampRaw(f, 24*3600_000)
 	q := `SELECT prompt_name, prompt_version, COUNT(*),
 		SUM(CASE WHEN status='error' THEN 1 ELSE 0 END),
 		AVG(duration_ms), SUM(cost_usd), SUM(input_tokens+output_tokens)
@@ -1420,4 +1475,150 @@ func (d *DB) appendRollupTail(ctx context.Context, o *model.Overview, f store.Fi
 		o.ErrorRate = float64(o.Errors) / float64(o.Traces) * 100
 	}
 	return o, nil
+}
+
+// kindForField 返回“这个维度只在某类 span 上有意义”的 kind。
+//
+// 没有它就会出现典型的口径错误：agent 根 span 也带 gen_ai.request.model，
+// 于是 model 分面把同一次调用数了两遍（8 次调用显示成 16），
+// tool/agent 同理。维度是属性时，统计口径应当是“承载该属性的 span”。
+func kindForField(field string) string {
+	switch field {
+	case "model", "prompt", "provider":
+		return "llm"
+	case "tool":
+		return "tool"
+	case "agent":
+		return "agent"
+	}
+	return ""
+}
+
+// dropIfNotApplicable 表示该维度为空时不该出现 (none) 这类噪声行：
+// 没有 model 的 span 不是“未知模型的调用”，它根本没有模型。
+func dropIfNotApplicable(field string) bool {
+	switch field {
+	case "model", "prompt", "provider", "tool", "agent":
+		return true
+	}
+	return false
+}
+
+// fieldCond 返回附加到 WHERE 上的 kind 条件（空维度返回空串）。
+func fieldCond(field string, alias string) (string, []any) {
+	k := kindForField(field)
+	if k == "" {
+		return "", nil
+	}
+	p := ""
+	if alias != "" {
+		p = alias + "."
+	}
+	return " AND " + p + "kind = ?", []any{k}
+}
+
+// TracesFacets counts *traces* per facet value, not spans.
+//
+// 链路列表里一行就是一条链路，分面数字必须是“点了这个过滤能看到多少行”。
+// 用 span 口径会出现“服务 llm-bot 36”但列表只有 12 行的对不上号
+// （3 个 span/链路），这正是用户报的“计算不准确”。
+func (d *DB) TracesFacets(ctx context.Context, f store.Filter) ([]store.Facet, error) {
+	w, args := whereTraces(f)
+	q := `SELECT service, agent, env, status, models, tools FROM traces WHERE ` + w + ` LIMIT 200000`
+	rows, err := d.r.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	type item struct{ count, errors int64 }
+	dims := []string{"service", "agent", "env", "status", "model", "tool"}
+	acc := make(map[string]map[string]*item, len(dims))
+	for _, d0 := range dims {
+		acc[d0] = map[string]*item{}
+	}
+	add := func(field, value string, isErr bool) {
+		if value == "" {
+			return
+		}
+		m := acc[field]
+		it := m[value]
+		if it == nil {
+			it = &item{}
+			m[value] = it
+		}
+		it.count++
+		if isErr {
+			it.errors++
+		}
+	}
+	for rows.Next() {
+		var svc, agent, env, status, models, tools string
+		if err := rows.Scan(&svc, &agent, &env, &status, &models, &tools); err != nil {
+			return nil, err
+		}
+		isErr := status == "error"
+		add("service", svc, isErr)
+		add("agent", agent, isErr)
+		add("env", env, isErr)
+		add("status", status, isErr)
+		for _, m := range splitNonEmpty(models) {
+			add("model", m, isErr)
+		}
+		for _, t := range splitNonEmpty(tools) {
+			add("tool", t, isErr)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := make([]store.Facet, 0, len(dims))
+	for _, d0 := range dims {
+		fc := store.Facet{Field: d0}
+		for v, it := range acc[d0] {
+			fc.Items = append(fc.Items, store.FacetItem{Value: v, Count: it.count, Errors: it.errors})
+		}
+		sort.Slice(fc.Items, func(i, j int) bool { return fc.Items[i].Count > fc.Items[j].Count })
+		if len(fc.Items) > 12 {
+			fc.Items = fc.Items[:12]
+		}
+		if len(fc.Items) > 0 {
+			out = append(out, fc)
+		}
+	}
+	markOutliers(out)
+	return out, nil
+}
+
+// exactP95Traces 按 traces 明细算 95 分位（最近秩），用于 trace 口径的 breakdown。
+// trace_1m 只有直方图桶，插值会落在桶内任意位置（可能超过真实最大值）。
+func (d *DB) exactP95Traces(ctx context.Context, f store.Filter, field string) (map[string]float64, error) {
+	col, ok := map[string]string{"service": "service", "env": "env", "status": "status", "tenant": "tenant"}[field]
+	if !ok {
+		return nil, fmt.Errorf("unsupported trace breakdown field %q", field)
+	}
+	w, args := whereTraces(f)
+	q := fmt.Sprintf(`WITH x AS (
+		SELECT COALESCE(NULLIF(%s,''),'(unknown)') k, duration_ms v,
+		       ROW_NUMBER() OVER (PARTITION BY %s ORDER BY duration_ms) rn,
+		       COUNT(*) OVER (PARTITION BY %s) n
+		FROM traces WHERE %s
+	) SELECT k, MAX(CASE WHEN rn <= (n*95+99)/100 THEN v END) FROM x GROUP BY k`, col, col, col, w)
+	rows, err := d.r.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]float64{}
+	for rows.Next() {
+		var k string
+		var v *float64
+		if err := rows.Scan(&k, &v); err != nil {
+			return nil, err
+		}
+		if v != nil {
+			out[k] = *v
+		}
+	}
+	return out, rows.Err()
 }

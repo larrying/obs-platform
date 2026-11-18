@@ -47,6 +47,16 @@ func (d *DB) Analytics(ctx context.Context, f store.Filter, dims []string, metri
 	for i, c := range cols {
 		sel[i] = fmt.Sprintf("COALESCE(NULLIF(%s,''),'(unknown)')", c)
 	}
+	// 维度是 span 属性时（model/prompt/provider/tool/agent），口径必须是
+	// “承载该属性的 span”。否则 service×model 会把 agent 根 span 也算一遍，
+	// 8 次调用显示成 16 次、还多出一堆 (unknown)。
+	for _, d0 := range dims {
+		if cond, cargs := fieldCond(strings.ToLower(d0), ""); cond != "" {
+			w += cond
+			args = append(args, cargs...)
+			break
+		}
+	}
 	q := fmt.Sprintf(`SELECT %s, SUM(cnt), SUM(errors), SUM(sum_dur), SUM(sum_in+sum_out), SUM(cost), %s
 		FROM metrics_1m WHERE %s GROUP BY %s ORDER BY 2 DESC LIMIT 200`,
 		strings.Join(sel, ","), sumCols(""), w, strings.Join(sel, ","))
@@ -144,7 +154,19 @@ func (d *DB) TracesBreakdown(ctx context.Context, f store.Filter, field string, 
 	q := fmt.Sprintf(`SELECT COALESCE(NULLIF(%s,''),'(unknown)') k, SUM(cnt), SUM(errors),
 		0, SUM(sum_in+sum_out), SUM(cost), %s
 		FROM trace_1m WHERE %s GROUP BY k ORDER BY 2 DESC LIMIT %d`, col, histCols, w, limit)
-	return d.scanBreakdown(ctx, q, args), nil
+	rows := d.scanBreakdown(ctx, q, args)
+	// trace_1m 只有直方图桶：12 条链路插值出 1.56s，真实 95 分位是 2.1s。
+	// 应用页的 p95 直接决定用户判断，窗口不大时按明细算精确值。
+	if f.ToMs-f.FromMs <= 24*3600_000 {
+		if exact, err := d.exactP95Traces(ctx, clampRaw(f, 24*3600_000), field); err == nil {
+			for i := range rows {
+				if v, ok := exact[rows[i].Key]; ok {
+					rows[i].P95 = v
+				}
+			}
+		}
+	}
+	return rows, nil
 }
 
 func (d *DB) SLO(ctx context.Context, f store.Filter, target float64) (*model.SLOStatus, error) {
@@ -227,6 +249,13 @@ func (d *DB) analyticsRaw(ctx context.Context, f store.Filter, dims []string, me
 		cols = append(cols, c)
 	}
 	w, args := whereSpans(f)
+	for _, d0 := range dims {
+		if cond, cargs := fieldCond(strings.ToLower(d0), ""); cond != "" {
+			w += cond
+			args = append(args, cargs...)
+			break
+		}
+	}
 	sel := make([]string, len(cols))
 	groupExpr := make([]string, len(cols))
 	for i, c := range cols {
