@@ -64,7 +64,7 @@ export default function Apps() {
   return (
     <div className="page">
       <TitleRow
-        title={type === 'llm' ? 'LLM 应用' : type === 'standard' ? '普通应用' : '全部服务'}
+        title={type === 'llm' ? 'LLM 应用' : type === 'standard' ? '普通应用' : '服务'}
         actions={<span className="dim" style={{ fontSize: 12 }}>
           {type === 'llm' ? `${llmRows.length} 个 LLM 应用` : type === 'standard' ? `${stdRows.length} 个普通应用` : `${rows.length} 个服务`}
           {rows.length >= 200 ? '（已截断）' : ''}
@@ -89,10 +89,10 @@ export default function Apps() {
             <div className="kpis" style={{ marginBottom: 10 }}>
               <Kpi label={type === 'llm' ? 'LLM 应用' : '服务'} value={String(shown.length)} foot={`${win} 窗口`} actions={false} />
               <Kpi label="请求" value={nf(reqs)} foot="trace 口径" actions={false} />
-              <Kpi label="错误率" value={pct(errs / Math.max(1, reqs))} foot={`${nf(errs)} 条失败`}
+              <Kpi label="错误率" value={pct((errs / Math.max(1, reqs)) * 100)} foot={`${nf(errs)} 条失败`}
                 tone={errs / Math.max(1, reqs) > 0.1 ? 'bad' : 'neutral'} actions={false} />
               <Kpi label="成本" value={usd(cost)} foot="按模型价目估算" actions={false} />
-              <Kpi label="最差应用" value={worst?.key ?? '—'} foot={worst ? pct(worst.errors / Math.max(1, worst.count)) + ' 错误率' : ''} actions={false} />
+              <Kpi label="最差应用" value={worst?.key ?? '—'} foot={worst ? pct((worst.errors / Math.max(1, worst.count)) * 100) + ' 错误率' : ''} actions={false} />
             </div>
           );
         })()}
@@ -137,7 +137,15 @@ export default function Apps() {
           )}
         </Card>
       </div>
-        <NextSteps items={[['打开 LLM 链路', () => nav('/llm/traces')], ['看低分评估', () => nav('/quality?tab=scores')]]} />
+        {/* 下一步必须跟当前视角一致：普通/全部服务不该被引到 LLM 链路 */}
+        <NextSteps items={type === 'llm' ? [
+          ['打开 LLM 链路', () => nav('/llm/traces')],
+          ['看低分评估', () => nav('/quality?tab=scores')],
+        ] : [
+          ['看服务地图', () => nav('/topology')],
+          ['看依赖（数据库/中间件）', () => nav('/apps/' + (shown[0]?.key ?? '') + '?type=standard')],
+          ['看错误追踪', () => nav('/problems')],
+        ]} />
     </div>
   );
 }

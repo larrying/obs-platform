@@ -183,7 +183,7 @@ export default function AlertPage() {
                 <Table<ATrace> dense
                   rowTone={r => (r.error_count ? 'bad' : 'ok')}
                   cols={[
-                    { key: 'trace_id', label: '链路 ID', render: r => <span className="mono">{r.trace_id.slice(0, 16)}</span> },
+                    { key: 'trace_id', label: '链路 ID', render: r => <span className="mono" title={r.trace_id}>…{r.trace_id.slice(-12)}</span> },
                     { key: 'service', label: '服务' },
                     { key: 'duration_ms', label: '耗时', right: true, sortable: true, render: r => ms(r.duration_ms) },
                     { key: 'error_count', label: '错误', right: true, render: r => (r.error_count ? <span style={{ color: 'var(--bad)' }}>{r.error_count}</span> : '0') },

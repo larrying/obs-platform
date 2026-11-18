@@ -25,8 +25,9 @@ const GROUPS: { title: string; icon: 'grid' | 'layers' | 'search' | 'gear'; item
     ['/agent', 'Agent 概览'],
   ] },
   { title: 'APM', icon: 'layers', items: [
+    // 「服务」= 全部服务（页内可切 LLM/普通）；LLM 专属视图在 AI 可观测下
+    ['/apps', '服务'],
     ['/traces', '链路'],
-    ['/apps?type=standard', '普通应用'],
     ['/topology', '服务地图'],
     ['/problems', '错误追踪'],
   ] },
@@ -172,7 +173,9 @@ export default function Shell() {
         let ok = true;
         for (const [k, v] of want.entries()) if ((q.get(k) ?? '') !== v) ok = false;
         if (!ok) continue;
-        if ([...want.keys()].length === 0 && (q.get('tab') || q.get('type'))) continue;
+        // 不带参数的入口（如 /apps）也能命中它的子集：?type=standard 仍属「服务」，
+        // 只有 ?type=llm 归 AI 可观测（那一条自己带参数，会先命中）。
+        if ([...want.keys()].length === 0 && (q.get('tab') || (q.get('type') && q.get('type') !== 'standard'))) continue;
         return to;
       }
     }
@@ -241,7 +244,8 @@ export default function Shell() {
                             if ((have.get(k) ?? '') !== v) return 'rail-item';
                           }
                           // 目标链接没带参数（如 /apps 全部）时，只有当前也没有对应参数才算命中
-                          if ([...want.keys()].length === 0 && (have.get('tab') || have.get('type'))) return 'rail-item';
+                          // 与 activeTo 一致：?type=standard 属于「服务」这个入口
+                          if ([...want.keys()].length === 0 && (have.get('tab') || (have.get('type') && have.get('type') !== 'standard'))) return 'rail-item';
                           return 'rail-item on';
                         }}>
                         <span>{label}</span>

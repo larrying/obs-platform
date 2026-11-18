@@ -2,7 +2,7 @@ import { errText, useUrlState } from '../hooks';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agentApi, type AProblem } from '../data/agentApi';
-import { Card, Drawer, Empty, ErrorState, nf, PageWrap, SeverityPill, SkeletonRows, StatusPill, Table, TimeRange, TitleRow, toast, ts } from '../ui';
+import { Card, Empty, ErrorState, nf, PageWrap, SeverityPill, SkeletonRows, StatusPill, Table, TimeRange, TitleRow, toast, ts } from '../ui';
 
 
 
@@ -14,11 +14,10 @@ export default function Problems() {
   const [rows, setRows] = useState<AProblem[]>([]);
   const showClosed = winObj.all === '1';
   const setShowClosed = (fn: (v: boolean) => boolean) => setWinObj({ all: fn(showClosed) ? '1' : '' });
-  const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
-  const [sel, setSel] = useState<AProblem | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
+  const [tick, setTick] = useState(0);
   const q = winObj.q;
   const sev = winObj.sev;
   const cat = winObj.cat;
@@ -41,7 +40,7 @@ export default function Problems() {
     let alive = true; setLoading(true);
     agentApi.problems(win).then(r => { if (alive) { setRows(r.problems ?? []); setErr(''); } }).catch(e => alive && setErr(errText(e))).finally(() => alive && setLoading(false));
     return () => { alive = false; };
-  }, [win]);
+  }, [win, tick]);
   return (
     <PageWrap>
       <TitleRow title="错误追踪" actions={<><button className="btn btn-ghost" onClick={() => setShowClosed(v => !v)}>{showClosed ? '只看活跃' : '含已恢复/已忽略'}</button><span className="dim" style={{ fontSize: 12 }}>{rows.filter(r => r.status !== 'closed').length} 个活跃</span></>} />
@@ -68,9 +67,18 @@ export default function Problems() {
       </div>
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
         <Card title="自动诊断" sub="规则引擎 + 根因分析">
-          {err ? <ErrorState msg={err} onRetry={() => { setErr(''); setWin(win); }} /> : loading ? <SkeletonRows n={6} /> : view.length === 0 ? (
+          {err ? <ErrorState msg={err} onRetry={() => { setErr(''); setTick(t => t + 1); }} /> : loading ? <SkeletonRows n={6} /> : view.length === 0 ? (
             <Empty main={showClosed ? '没有匹配的问题' : '没有活跃问题'}
-              why={!showClosed && rows.length > 0 ? `${rows.length} 条已恢复 · 点右上「含已恢复」查看` : '当前窗口内未触发规则'} />
+              why={!showClosed && rows.length > 0
+                ? `${rows.length} 条已恢复 · 打开「含已恢复」查看`
+                : '当前窗口内未达到问题检测阈值（连续错误率 > 5% 且持续 2 分钟）。想先看原始错误？'}
+              action={<div className="row" style={{ gap: 8, marginTop: 4 }}>
+                {!showClosed && rows.length > 0 && (
+                  <button className="btn btn-primary" onClick={() => setShowClosed(() => true)}>查看已恢复（{rows.length}）</button>
+                )}
+                <button className="btn" onClick={() => nav('/traces?query=' + encodeURIComponent('status:error'))}>看错误链路</button>
+                <button className="btn btn-ghost" onClick={() => nav('/topology')}>看服务地图</button>
+              </div>} />
           ) : (
             <Table<AProblem>
               rowTone={r => (r.severity === 'critical' ? 'bad' : r.severity === 'warning' ? 'warn' : undefined)}
@@ -86,43 +94,35 @@ export default function Problems() {
                 { key: 'last_ms', label: '最近', right: true, render: r => (r.last_ms ? ts(r.last_ms) : '—') },
               ]}
               rows={view}
+              rowActions={r => (
+                <span className="row" style={{ gap: 6 }}>
+                  <button className="btn btn-ghost" style={{ height: 22, fontSize: 11 }}
+                    disabled={busy || r.status !== 'open'}
+                    title={r.status !== 'open' ? '只有 open 状态可以确认' : '确认后从活跃列表移除'}
+                    onClick={async e => {
+                      e.stopPropagation();
+                      setBusy(true);
+                      try { await agentApi.ackProblem(r.id); toast('已确认'); setTick(t => t + 1); }
+                      catch (err) { toast('确认失败：' + errText(err)); }
+                      finally { setBusy(false); }
+                    }}>确认</button>
+                  <button className="btn btn-ghost" style={{ height: 22, fontSize: 11 }}
+                    disabled={busy || r.status === 'closed'}
+                    title={r.status === 'closed' ? '已经关闭' : '关闭后进入已恢复列表'}
+                    onClick={async e => {
+                      e.stopPropagation();
+                      setBusy(true);
+                      try { await agentApi.closeProblem(r.id); toast('已关闭'); setTick(t => t + 1); }
+                      catch (err) { toast('关闭失败：' + errText(err)); }
+                      finally { setBusy(false); }
+                    }}>关闭</button>
+                </span>
+              )}
               onRow={r => (multi ? setPicked(p => { const n = new Set(p); n.has(r.id) ? n.delete(r.id) : n.add(r.id); return n; }) : nav('/problems/' + r.id))}
             />
           )}
         </Card>
       </div>
-      {sel && (
-        <Drawer title={sel.title} onClose={() => setSel(null)}>
-          <div className="pad" style={{ paddingTop: 12 }}>
-            <div className="row" style={{ gap: 8, marginBottom: 10 }}>
-              <SeverityPill severity={sel.severity} />
-              <StatusPill status={sel.status} />
-            </div>
-            <div className="row" style={{ gap: 8, marginBottom: 12 }}>
-              <button className="btn" disabled={busy} onClick={async () => { setBusy(true); try { await agentApi.ackProblem(sel.id); toast('已确认'); } finally { setBusy(false); } }}>确认</button>
-              <button className="btn" disabled={busy} onClick={async () => { setBusy(true); try { await agentApi.closeProblem(sel.id); toast('已关闭'); setSel(null); } finally { setBusy(false); } }}>关闭</button>
-            </div>
-            <dl className="kv" style={{ padding: 0 }}>
-              <dt>服务</dt><dd>{sel.service}</dd>
-              <dt>影响</dt><dd>{sel.impact ?? '—'}</dd>
-              <dt>根因</dt><dd>{sel.root_cause ?? '—'}</dd>
-              <dt>证据</dt><dd className="mono" style={{ whiteSpace: 'pre-wrap' }}>{sel.evidence ?? '—'}</dd>
-            </dl>
-            <div style={{ marginTop: 12 }}>
-              <div className="dim" style={{ fontSize: 12, marginBottom: 6 }}>备注</div>
-              <div className="row" style={{ gap: 8 }}>
-                <input className="btn" style={{ flex: 1, textAlign: 'left' }} value={comment} onChange={e => setComment(e.target.value)} placeholder="记录处理结论…" />
-                <button className="btn btn-primary" disabled={!comment.trim() || busy} onClick={async () => {
-                  setBusy(true);
-                  try { await agentApi.commentProblem(sel.id, comment.trim()); toast('已提交'); setComment(''); }
-                  catch (e) { toast('提交失败：' + String((e as Error).message)); }
-                  finally { setBusy(false); }
-                }}>提交</button>
-              </div>
-            </div>
-          </div>
-        </Drawer>
-      )}
     </PageWrap>
   );
 }

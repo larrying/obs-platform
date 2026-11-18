@@ -131,6 +131,8 @@ chk("会话链路合计 = 20", sum(x["traces"] for x in ss["sessions"]) == 20,
 chk("每个会话 token = 4×150（子 span 归到链路会话）",
     all(x["input_tokens"] == 400 and x["output_tokens"] == 200 for x in ss["sessions"]),
     [(x["session_id"], x["input_tokens"], x["output_tokens"]) for x in ss["sessions"]])
+chk("会话错误数 = 3（子 span 报错也算）", sum(x["error_count"] for x in ss["sessions"]) == 3,
+    [(x["session_id"], x["error_count"]) for x in ss["sessions"]])
 chk("会话成本合计 = 概览成本",
     abs(sum(x["cost_usd"] for x in ss["sessions"]) - ov["cost_usd"]) < 1e-6,
     (sum(x["cost_usd"] for x in ss["sessions"]), ov["cost_usd"]))

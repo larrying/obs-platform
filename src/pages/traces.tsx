@@ -524,7 +524,7 @@ export default function Traces() {
               rowTone={r => (r.error_count ? 'bad' : 'ok')}
               onRow={r => setExpanded(expanded === r.trace_id ? '' : r.trace_id)}
               cols={([
-                { key: 'trace_id', label: '链路 ID', render: (r: ATrace) => <span className="mono">{r.trace_id.slice(0, 16)}</span> },
+                { key: 'trace_id', label: '链路 ID', render: (r: ATrace) => <span className="mono" title={r.trace_id}>…{r.trace_id.slice(-12)}</span> },
                 { key: 'service', label: '服务' },
                 { key: 'agent', label: 'Agent' },
                 { key: 'name', label: '入口' },

@@ -374,9 +374,6 @@ func (d *DB) InsertSpans(ctx context.Context, spans []*model.Span) error {
 			// 一次 turn = 一个根 span（链路的第一个 span）。
 			sa.turns++
 			sa.traces++
-			if s.Status == model.StatusError {
-				sa.errors++
-			}
 			sa.userID, sa.agent = s.UserID, s.Agent
 		}
 		sa.inTok += s.InputTokens
@@ -411,6 +408,18 @@ func (d *DB) InsertSpans(ctx context.Context, spans []*model.Span) error {
 		return err
 	}
 	defer us.Close()
+	// 会话错误数 = 该会话里有 error span 的链路数（会话 map 已在上一步填好）。
+	// 原来只在根 span 上判断错误，LLM/工具子 span 报错时会话永远 0 错误。
+	for id, a := range traces {
+		if a.errors == 0 {
+			continue
+		}
+		if sid := traceSession[id]; sid != "" {
+			if sa := sessions[a.tenant+"|"+sid]; sa != nil {
+				sa.errors++
+			}
+		}
+	}
 	for _, s := range sessions {
 		if s.traces == 0 {
 			s.traces = 1
