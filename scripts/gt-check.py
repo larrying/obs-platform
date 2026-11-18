@@ -56,6 +56,13 @@ chk("分面 service 计数与链路数一致", fac.get("service", {}).get("llm-b
 chk("分面 model 计数正确", fac.get("model", {}).get("gpt-4o") == 8, fac.get("model"))
 
 # ---------- 分组表 ----------
+an_model = get("/analytics?from=1h&group_by=model&query=kind:llm")["rows"]
+mp = {r["key"]: r for r in an_model}
+chk("分组表 model 计数 = 8/7/5（只算 LLM 调用）",
+    all(mp.get(k, {}).get("count") == v for k, v in exp_mdl.items()),
+    {k: mp.get(k, {}).get("count") for k in exp_mdl})
+chk("分组表 p95 精确（gpt-4o = 1500ms）", mp.get("gpt-4o", {}).get("p95") == 1500, mp.get("gpt-4o", {}).get("p95"))
+
 an = get("/analytics?from=1h&group_by=service,model")["rows"]
 tot = sum(r["count"] for r in an)
 chk("分组表 service×model 计数合计 = 20", tot == 20, tot)

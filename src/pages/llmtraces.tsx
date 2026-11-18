@@ -2,10 +2,12 @@
 // 列 = 模型 / Token / 成本 / 工具数 / 评估状态；侧栏 = model / prompt / agent 分面
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { agentApi, type AScore, type ATrace, type SeriesPoint } from '../data/agentApi';
-import { Card, Chart, Empty, ErrorState, Facets, Field, Kpi, Modal, NextSteps, PageWrap, Pill, Select, SkeletonRows, Table, TimeRange, TitleRow, ms, nf, toast, usd } from '../ui';
+import { agentApi, type AScore, type ATrace, type Row, type SeriesPoint } from '../data/agentApi';
+import { Card, Chart, Empty, ErrorState, Facets, Field, Kpi, Modal, NextSteps, PageWrap, Pill, Select, SkeletonRows, Table, TimeRange, TitleRow, ms, nf, p95Text, toast, usd } from '../ui';
 import { errText } from '../hooks';
 import type { FacetGroup } from '../ui';
+
+const GROUP_LABEL: Record<string, string> = { model: '模型', prompt: 'Prompt', agent: 'Agent', service: '服务' };
 
 const PRESETS: [string, string][] = [
   ['kind:llm', 'LLM 调用'],
@@ -35,6 +37,10 @@ export default function LLMTraces() {
     const t = setInterval(() => setTick(v => v + 1), 10_000);
     return () => clearInterval(t);
   }, []);
+  // 分组就地渲染（不再跳到链路探索）：选了维度就在下面出一张分组表
+  const [group, setGroup] = useState<string>(() => new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('group') ?? '');
+  const [groupRows, setGroupRows] = useState<Row[]>([]);
+  const [groupErr, setGroupErr] = useState('');
   const [queueFor, setQueueFor] = useState<ATrace | null>(null);
   const [queueName, setQueueName] = useState('q_refund');
   const pageSize = 50;
@@ -43,9 +49,10 @@ export default function LLMTraces() {
     const next = new URLSearchParams(sp);
     if (win === '6h') next.delete('win'); else next.set('win', win);
     if (q) next.set('query', q); else next.delete('query');
+    if (group) next.set('group', group); else next.delete('group');
     setSp(next, { replace: true });
     setDraft(q);
-  }, [win, q, page]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [win, q, page, group]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     let alive = true;
@@ -55,6 +62,11 @@ export default function LLMTraces() {
       .catch(e => alive && setErr(errText(e)))
       .finally(() => alive && setLoading(false));
     agentApi.series(win, { query: q }).then(s => alive && setSeries(s.series ?? [])).catch(() => {});
+    if (group) {
+      agentApi.analytics(win, group, q)
+        .then(r => { if (alive) { setGroupRows((r.rows ?? []) as Row[]); setGroupErr(''); } })
+        .catch(e => { if (alive) { setGroupRows([]); setGroupErr(errText(e)); } });
+    } else { setGroupRows([]); setGroupErr(''); }
     setFacetLoading(true);
     agentApi.facets(win, q, 'trace').then(f => alive && setFacets((f.facets ?? []).map(g => ({
       title: g.field,
@@ -67,7 +79,7 @@ export default function LLMTraces() {
       setScores(m);
     }).catch(() => {});
     return () => { alive = false; };
-  }, [win, q, page, tick]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [win, q, page, group, tick]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const kpis = useMemo(() => {
     const calls = rows.length;
@@ -106,14 +118,9 @@ export default function LLMTraces() {
           ))}
         </div>
         <span className="spacer" />
-        <select className="btn" style={{ height: 26, fontSize: 12 }} value=""
-          onChange={e => {
-            const g = e.target.value;
-            if (!g) return;
-            // 分组分析在链路探索里（支持多维度 + 保存视图），这里直接带参数过去
-            nav(`/traces?query=${encodeURIComponent(q || 'kind:llm')}&win=${encodeURIComponent(win)}&group=${g}`);
-          }}>
-          <option value="">按维度分组…</option>
+        <select className="btn" style={{ height: 26, fontSize: 12 }} value={group}
+          onChange={e => setGroup(e.target.value)}>
+          <option value="">不分组</option>
           <option value="model">按模型</option>
           <option value="prompt">按 Prompt</option>
           <option value="agent">按 Agent</option>
@@ -139,6 +146,30 @@ export default function LLMTraces() {
           </Card>
         )}
       </div>
+
+      {group && (
+        <div style={{ padding: '0 12px 12px' }}>
+          <Card title={`分组 · ${GROUP_LABEL[group] ?? group}`}
+            sub="同一维度下的调用量/错误率/成本；点一行把取值加进查询">
+            {groupErr ? <ErrorState msg={groupErr} onRetry={() => setGroup('')} /> : groupRows.length === 0 ? (
+              <Empty main="该维度没有数据" why="换个时间窗，或先去掉部分过滤条件" />
+            ) : (
+              <Table<Row> dense
+                onRow={r => { setPage(0); setQ(`${q} ${group}:${r.key}`.trim()); }}
+                cols={[
+                  { key: 'key', label: GROUP_LABEL[group] ?? group, render: r => <b className="mono">{r.key}</b> },
+                  { key: 'count', label: '调用', right: true, sortable: true },
+                  { key: 'errors', label: '错误', right: true, render: r => (r.errors ? <span style={{ color: 'var(--bad)' }}>{r.errors}</span> : '0') },
+                  { key: 'share', label: '占比', right: true, render: r => `${(r.share ?? 0).toFixed(1)}%` },
+                  { key: 'p95', label: 'p95', right: true, render: r => p95Text(r.p95, win) },
+                  { key: 'tokens', label: 'Token', right: true },
+                  { key: 'cost_usd', label: '成本', right: true, render: r => usd(r.cost_usd) },
+                ]}
+                rows={groupRows} />
+            )}
+          </Card>
+        </div>
+      )}
 
       <div className="split" style={{ display: 'flex', gap: 10, padding: '0 12px 12px', alignItems: 'flex-start' }}>
         {facetLoading && facets.length === 0 ? (

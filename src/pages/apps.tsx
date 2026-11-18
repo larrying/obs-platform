@@ -2,7 +2,7 @@ import { errText, useUrlState } from '../hooks';
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { agentApi, type Row } from '../data/agentApi';
-import { Card, ErrorState, Kpi, NextSteps, Pill, SkeletonRows, Table, TabRow, TimeRange, TitleRow, ms, nf, pct, usd } from '../ui';
+import { Card, ErrorState, Kpi, NextSteps, Pill, SkeletonRows, Table, TabRow, TimeRange, TitleRow, nf, pct, usd, p95Text, p95Approx } from '../ui';
 
 
 export default function Apps() {
@@ -120,7 +120,9 @@ export default function Apps() {
                 ) },
                 { key: 'count', label: '请求', right: true, sortable: true, render: r => nf(r.count) },
                 { key: 'errors', label: '错误率', right: true, sortable: true, render: r => pct((r.errors / Math.max(1, r.count)) * 100, 2) },
-                { key: 'p95', label: 'p95', right: true, sortable: true, render: r => ms(r.p95) },
+                { key: 'p95', label: 'p95', right: true, sortable: true, render: r => (
+                  <span title={p95Approx(win) ? '>24h 窗口用 1 分钟直方图估算，非精确分位' : '按明细精确计算'}>{p95Text(r.p95, win)}</span>
+                ) },
                 { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => `${usd(r.cost_usd)}` },
                 { key: 'share', label: '占比', right: true, render: r => (
                   <span className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>

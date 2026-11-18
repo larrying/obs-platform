@@ -75,21 +75,6 @@ export default function Shell() {
   const [cmdk, setCmdk] = useState(false);
   const [help, setHelp] = useState(false);
   // 记住手动展开/收起的组合（默认只展开当前路由所在组）
-  // 版本戳：服务端 ui_build 与我加载的 __BUILD_ID__ 不一致说明 tab 是旧的
-  const [stale, setStale] = useState<string>('');
-  useEffect(() => {
-    let alive = true;
-    const check = () => fetch('/api/v1/meta').then(r => r.json()).then(m => {
-      if (!alive) return;
-      const serverBuild = String(m.ui_build ?? '');
-      const mine = typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : '';
-      if (serverBuild && mine && serverBuild !== mine) setStale(serverBuild);
-    }).catch(() => {});
-    check();
-    const t = setInterval(check, 60_000);
-    return () => { alive = false; clearInterval(t); };
-  }, []);
-
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
     try { return JSON.parse(localStorage.getItem('obs:navOpen') ?? '{}') as Record<string, boolean>; } catch { return {}; }
   });
@@ -207,12 +192,6 @@ export default function Shell() {
           <span className="dim" style={{ fontSize: 12, padding: "0 6px" }}>admin</span>
         </div>
       </header>
-      {stale && (
-        <div className="stale-bar">
-          <span>界面已更新（服务端 build {stale}），当前标签页还是旧版本。</span>
-          <button className="btn btn-primary" style={{ height: 24 }} onClick={() => location.reload()}>刷新</button>
-        </div>
-      )}
       <div className="body">
         <aside className="rail">
           {GROUPS.map(g => {

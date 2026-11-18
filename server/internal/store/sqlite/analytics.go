@@ -104,8 +104,97 @@ func (d *DB) Analytics(ctx context.Context, f store.Filter, dims []string, metri
 			out[i].Share = float64(out[i].Count) / float64(total) * 100
 		}
 	}
+	// 分组表的 p95 之前只有直方图插值（12 条链路会算出 1.56s，真实 2.1s）。
+	// 窗口不大时按明细算精确值——分组表就是拿来判断“哪个模型慢”的。
+	if f.ToMs-f.FromMs <= 24*3600_000 {
+		if exact, err := d.exactP95Dims(ctx, clampRaw(f, 24*3600_000), dims); err == nil {
+			for i := range out {
+				if v, ok := exact[out[i].Key]; ok {
+					out[i].P95 = v
+				}
+			}
+		}
+	}
 	sortRowsByMetric(out, metric)
 	return out, nil
+}
+
+// exactP95Dims 按一到两个维度算精确 p95（最近秩），key 与 Analytics 的拼接规则一致。
+func (d *DB) exactP95Dims(ctx context.Context, f store.Filter, dims []string) (map[string]float64, error) {
+	cols := make([]string, 0, len(dims))
+	for _, d0 := range dims {
+		c, ok := spanLeafCols[strings.ToLower(d0)]
+		if !ok || c == "" {
+			return nil, fmt.Errorf("unsupported group_by %q", d0)
+		}
+		cols = append(cols, c)
+	}
+	w, args := whereSpans(f)
+	for _, d0 := range dims {
+		if cond, cargs := fieldCond(strings.ToLower(d0), ""); cond != "" {
+			w += cond
+			args = append(args, cargs...)
+			break
+		}
+	}
+	part := strings.Join(cols, ", ")
+	sel := make([]string, len(cols))
+	for i, c := range cols {
+		sel[i] = "COALESCE(NULLIF(" + c + ",''),'(unknown)')"
+	}
+	q := fmt.Sprintf(`WITH x AS (
+		SELECT %s AS k1%s, duration_ms v,
+		       ROW_NUMBER() OVER (PARTITION BY %s ORDER BY duration_ms) rn,
+		       COUNT(*) OVER (PARTITION BY %s) n
+		FROM spans WHERE %s
+	) SELECT k1%s, MAX(CASE WHEN rn <= (n*95+99)/100 THEN v END) FROM x GROUP BY k1%s`,
+		sel[0], func() string {
+			if len(sel) > 1 {
+				return ", " + sel[1] + " AS k2"
+			}
+			return ""
+		}(), part, part, w,
+		func() string {
+			if len(sel) > 1 {
+				return ", k2"
+			}
+			return ""
+		}(),
+		func() string {
+			if len(sel) > 1 {
+				return ", k2"
+			}
+			return ""
+		}())
+	rows, err := d.r.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]float64{}
+	for rows.Next() {
+		var k1 string
+		var k2 *string
+		var v *float64
+		var dest []any
+		dest = append(dest, &k1)
+		if len(cols) > 1 {
+			dest = append(dest, &k2)
+		}
+		dest = append(dest, &v)
+		if err := rows.Scan(dest...); err != nil {
+			return nil, err
+		}
+		if v == nil {
+			continue
+		}
+		key := k1
+		if k2 != nil {
+			key += " · " + *k2
+		}
+		out[key] = *v
+	}
+	return out, rows.Err()
 }
 
 func sortRowsByMetric(rows []model.BreakdownRow, metric string) {

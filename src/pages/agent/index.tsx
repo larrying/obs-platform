@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agentApi, type ATrace, type ATraceDetail, type AOverview, type AProblem, type ASession } from '../../data/agentApi';
-import { Card, Drawer, Empty, Kpi, ms, nf, PageWrap, pct, Pill, SkeletonRows, Table, TabRow, TagChip, TimeRange, TitleRow, ts, tsFull, usd, Waterfall, NextSteps } from '../../ui';
+import { Card, Drawer, Empty, Kpi, ms, nf, PageWrap, pct, Pill, SkeletonRows, Table, TabRow, TagChip, TimeRange, TitleRow, ts, tsFull, usd, Waterfall, NextSteps, p95Text, p95Approx } from '../../ui';
 import type { Span } from '../../types';
 
 
@@ -68,7 +68,7 @@ export default function AgentPage() {
           <Kpi label="链路数" value={o ? nf(o.traces) : '—'} foot={win} actions={false} />
           <Kpi label="Span 数" value={o ? nf(o.spans) : '—'} foot="含子 span" actions={false} />
           <Kpi label="链路错误率" value={o ? pct(o.error_rate) : '—'} tone={o && o.error_rate > 10 ? 'bad' : 'warn'} foot={o ? `${nf(o.errors)} 条失败` : ''} actions={false} />
-          <Kpi label="p95 延迟" value={o ? ms(o.p95) : '—'} foot="端到端" actions={false} />
+          <Kpi label="p95 延迟" value={o ? p95Text(o.p95, win) : '—'} foot="端到端" actions={false} />
           <Kpi label="成本" value={o ? `${usd(o.cost_usd)}` : '—'} foot="按模型价目表" actions={false} />
           <Kpi label="Token" value={o ? nf(o.tokens) : '—'} foot="输入 + 输出" actions={false} />
         </div>
@@ -158,7 +158,7 @@ export default function AgentPage() {
                   cols={[
                     { key: 'key', label: '模型' },
                     { key: 'count', label: '调用', right: true, sortable: true, render: r => nf(r.count) },
-                    { key: 'p95', label: 'p95', right: true, render: r => ms(r.p95) },
+                    { key: 'p95', label: 'p95', right: true, render: r => <span title={p95Approx(win) ? '>24h 窗口用直方图估算' : '精确分位'}>{p95Text(r.p95, win)}</span> },
                     { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => `${usd(r.cost_usd)}` },
                     { key: 'share', label: '占比', right: true, render: r => pct(r.share) },
                   ]}
@@ -172,7 +172,7 @@ export default function AgentPage() {
                     { key: 'key', label: '工具' },
                     { key: 'count', label: '调用', right: true, sortable: true, render: r => nf(r.count) },
                     { key: 'errors', label: '错误', right: true, render: r => (r.errors ? <span style={{ color: 'var(--bad)' }}>{r.errors}</span> : '0') },
-                    { key: 'p95', label: 'p95', right: true, render: r => ms(r.p95) },
+                    { key: 'p95', label: 'p95', right: true, render: r => <span title={p95Approx(win) ? '>24h 窗口用直方图估算' : '精确分位'}>{p95Text(r.p95, win)}</span> },
                     { key: 'share', label: '占比', right: true, render: r => pct(r.share) },
                   ]}
                   rows={ov.data?.by_tool ?? []}

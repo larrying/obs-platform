@@ -111,6 +111,19 @@ export function normWin(w: string) {
   return w;
 }
 
+/**
+ * p95 是否只是估算：> 24h 的窗口走 1 分钟直方图插值（不做明细扫描），
+ * 页面必须标「≈」并说明口径，别让估算值看起来和精确值一样可信。
+ */
+export function p95Approx(w: string) {
+  return winMs(w) > 24 * 3600_000;
+}
+/** 统一的 p95 文本：近似时加 ≈ 与 tooltip。 */
+export function p95Text(ms: number, w: string) {
+  const v = ms >= 1000 ? `${(ms / 1000).toFixed(2)}s` : `${Math.round(ms)}ms`;
+  return p95Approx(w) ? `≈${v}` : v;
+}
+
 /** 窗口 → 毫秒（前端本地计算吞吐/刷新间隔用）。 */
 export function winMs(w: string) {
   const abs = absRange(w);
@@ -168,7 +181,17 @@ export function CustomRange({ from, to, onApply, onClose }: {
     const t = Math.ceil(tt / 60_000) * 60_000;
     onApply(f, t);
   };
-  const quick = (label: string, ms: number) => { setErr(''); apply(Date.now() - ms, Date.now()); void label; };
+  // 快捷区间：先把输入框同步成要查的区间，再应用，避免“点了近 1 小时却提示结束时间过早”。
+  // 之前「近 1 小时」误传了 0，from/to 都等于 now → 必然触发 tt <= ff 的校验。
+  const quick = (ms: number) => {
+    // 结束时间向下对齐：否则 apply() 的向上取整会把“近 1 小时”变成 61 分钟
+    const nowMs = Math.floor(Date.now() / 60_000) * 60_000;
+    const fromMs = nowMs - ms;
+    setErr('');
+    setF(toLocalInput(fromMs));
+    setT(toLocalInput(nowMs));
+    apply(fromMs, nowMs);
+  };
   return (
     <>
       <div style={{ position: 'fixed', inset: 0, zIndex: 60 }} onClick={onClose} />
@@ -180,9 +203,9 @@ export function CustomRange({ from, to, onApply, onClose }: {
         <input className="input" type="datetime-local" step={1} value={t} onChange={e => { setT(e.target.value); setErr(''); }} />
         {err && <div style={{ color: 'var(--bad)', fontSize: 11.5, marginTop: 6 }}>{err}</div>}
         <div className="row" style={{ gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
-          <button className="btn btn-ghost" style={{ height: 24, fontSize: 11.5 }} onClick={() => quick('今天', 0)}>近 1 小时</button>
-          <button className="btn btn-ghost" style={{ height: 24, fontSize: 11.5 }} onClick={() => quick('24h', 86400_000)}>近 24 小时</button>
-          <button className="btn btn-ghost" style={{ height: 24, fontSize: 11.5 }} onClick={() => quick('7d', 7 * 86400_000)}>近 7 天</button>
+          <button className="btn btn-ghost" style={{ height: 24, fontSize: 11.5 }} onClick={() => quick(3600_000)}>近 1 小时</button>
+          <button className="btn btn-ghost" style={{ height: 24, fontSize: 11.5 }} onClick={() => quick(24 * 3600_000)}>近 24 小时</button>
+          <button className="btn btn-ghost" style={{ height: 24, fontSize: 11.5 }} onClick={() => quick(7 * 86400_000)}>近 7 天</button>
           <button className="btn btn-ghost" style={{ height: 24, fontSize: 11.5 }} onClick={() => {
             const d = new Date(); const start = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
             setF(toLocalInput(start)); setT(toLocalInput(start + 86400_000 - 1000)); setErr('');

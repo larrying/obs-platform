@@ -23,12 +23,14 @@ await b.ev(`(()=>{const s=[...document.querySelectorAll('select')].find(x=>[...x
   if(!s)return 0; const set=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set; set.call(s,'model'); s.dispatchEvent(new Event('change',{bubbles:true})); return 1})()`);
 await sleep(2200);
 const gh = await b.ev('location.hash');
-chk('分组跳到链路探索并带 group=model', /#\/traces.*group=model/.test(gh), gh);
-const grouped = await b.ev(`document.body.innerText.includes('分组') || document.querySelectorAll('.tbl tbody tr').length>0`);
-chk('分组视图有内容', grouped===true, String(grouped));
+// 分组改为就地渲染：留在 LLM 链路页，只是 URL 带上 group，方便分享
+chk('分组就地渲染并写进 URL', /#\/llm\/traces.*group=model/.test(gh), gh);
+const grouped = await b.ev(`(()=>{const t=[...document.querySelectorAll('.card-title')].find(x=>x.textContent.includes('分组'));if(!t)return -1;return t.closest('.card')?.querySelectorAll('.tbl tbody tr').length||0})()`);
+chk('分组表有数据行', grouped > 0, String(grouped));
 // 行 → 详情
 await b.nav(B+'/#/llm/traces'); await sleep(2200);
-r = await b.ev(`(()=>{const tr=document.querySelector('.tbl tbody tr');if(!tr)return 'no-row';tr.click();return 'ok'})()`);
+// 只在「LLM 调用」表里点：页面上还有分组表，不能点到别的表的第一行
+r = await b.ev(`(()=>{const t=[...document.querySelectorAll('.card-title')].find(x=>x.textContent.includes('LLM 调用'));const card=t?.closest('.card');const tr=card?.querySelector('.tbl tbody tr');if(!tr)return 'no-row';tr.click();return 'ok'})()`);
 await sleep(1800);
 const th = await b.ev('location.hash');
 chk('LLM 链路点行进入链路详情', r==='ok' && th.startsWith('#/trace/') && th.includes('type=llm'), th);
