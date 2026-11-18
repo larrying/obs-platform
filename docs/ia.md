@@ -80,3 +80,32 @@
 - 默认隐藏 `selftest-*` 一次性服务，可勾「含自检流量」；
 - **分类判定暂用启发式**（是否存在模型调用），后端 `service.type` 字段留到下一轮再做；
 - 当前环境只接入了 LLM 应用，「普通应用」会显示明确空态（说明要接 SkyWalking / 普通 OTel），不假装有数据。
+
+## 2026-11-18 · 指标与基础设施拆分（按 Datadog 的两条轴）
+
+原来的 L1「指标与基础设施」把**查询工具**（指标探索）和**资源清单**（主机/容器）拼在一起，
+名字里出现"和"就是 IA 混轴的信号。Datadog 的做法是两条独立 L1：
+
+- `Metrics`：Custom Metrics / **Explorer** / **Catalog** / Derived Metrics / Units
+- `Infrastructure`：**Host List** / **Container Monitoring** / Processes / Serverless / Network / Storage
+- `Database Monitoring` 是**独立产品线**（query samples/plans/schemas，且能和链路对上）
+- 中间件（Kafka/Redis/Nginx）**没有独立页面**，靠集成仪表盘 + 指标维度（Kafka 另有 Data Streams Monitoring）
+
+我们的落地（保持 5 类数据源约束，不引入 DBM 采样）：
+
+```
+指标
+  └ 指标探索
+基础设施
+  ├ 主机      /hosts        (+ /hosts/:name 详情)
+  ├ 容器      /containers   (+ /containers/:name 详情)
+  ├ 数据库    /databases     ← 之前代码已写好但无路由
+  └ 中间件    /middleware    ← 同上
+```
+
+配套约束：
+
+1. **KPI 与实例表同源**：每个 KPI 声明 `col`（对应实例列）与可选 `where`（如 `engine=mysql`），
+   KPI = 适用实例该列的均值，并在 foot 标注「N 个实例均值」；图表按实例合计生成且末点锚定到合计值。
+2. **统一资源命名**：主机名 = `node-prod-01..03`，容器按 node 归档，主机详情能列出该机容器。
+3. **交叉链路**：容器节点 → 主机详情；容器详情 → 日志探索（带容器名）；服务详情「依赖」tab → 数据库/中间件页。

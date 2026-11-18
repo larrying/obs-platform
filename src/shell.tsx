@@ -31,10 +31,14 @@ const GROUPS: { title: string; icon: 'grid' | 'layers' | 'search' | 'gear'; item
     ['/problems', '错误追踪'],
   ] },
   { title: '日志', icon: 'search', items: [['/logs', '日志探索'], ['/logs/patterns', '模式'], ['/logs/pipelines', '管道']] },
-  { title: '指标与基础设施', icon: 'search', items: [
-    ['/metrics', '指标探索'],
+  // 指标 = 查询工具；基础设施 = 资源清单（Datadog 也是两条独立 L1，
+  // 用"和"把两者拼在一条会让用户说不清这个分组是干嘛的）
+  { title: '指标', icon: 'search', items: [['/metrics', '指标探索']] },
+  { title: '基础设施', icon: 'layers', items: [
     ['/hosts', '主机'],
     ['/containers', '容器'],
+    ['/databases', '数据库'],
+    ['/middleware', '中间件'],
   ] },
   { title: '告警', icon: 'gear', items: [
     ['/alerts', '监控器'],
@@ -64,7 +68,7 @@ function detailGroupFor(path: string, q: URLSearchParams): string {
   if (/^\/problems\//.test(path)) return 'APM';
   if (/^\/sessions\//.test(path) || /^\/experiments\//.test(path)) return 'AI 可观测';
   if (/^\/alerts\//.test(path)) return '告警';
-  if (/^\/containers\//.test(path)) return '指标与基础设施';
+  if (/^\/containers\//.test(path) || /^\/hosts\//.test(path)) return '基础设施';
   if (/^\/dashboards\//.test(path)) return '看板';
   return '';
 }

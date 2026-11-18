@@ -7,7 +7,7 @@ const routes=[
   ['/quality?tab=evals','AI 可观测'], ['/quality?tab=prompts','AI 可观测'], ['/quality?tab=experiments','AI 可观测'],
   ['/annotations','AI 可观测'], ['/agent','AI 可观测'],
   ['/traces','APM'], ['/problems','APM'], ['/topology','APM'],
-  ['/logs','日志'], ['/metrics','指标与基础设施'], ['/containers','指标与基础设施'],
+  ['/logs','日志'], ['/metrics','指标'], ['/containers','基础设施'], ['/databases','基础设施'], ['/middleware','基础设施'], ['/hosts/node-prod-01','基础设施'],
   ['/alerts','告警'], ['/slo','告警'], ['/dashboards','看板'],
   ['/datasources','平台'], ['/usage','平台'], ['/platform?tab=cost','平台'],
 ];
@@ -37,7 +37,7 @@ if (g2!=='AI 可观测') fails.push([trHash,'AI 可观测',g2]);
 const details = [
   ['/sessions/sess-A','AI 可观测'], ['/experiments/x','AI 可观测'],
   ['/problems/error_rate:all','APM'], ['/alerts/al_x/context','告警'],
-  ['/dashboards/1','看板'], ['/containers/api-1','指标与基础设施'],
+  ['/dashboards/1','看板'], ['/containers/api-1','基础设施'],
 ];
 for (const [r, want] of details) {
   await b.nav(B+'/#'+r); await sleep(1400);

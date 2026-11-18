@@ -4,15 +4,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { series } from '../data/mock';
 import { Card, Chart, Facets, Kpi, PageWrap, Pill, Table, TabRow, TimeRange, TitleRow, nf, pct } from '../ui';
 
-interface Ctr { name: string; image: string; node: string; cpu: number; mem: number; restarts: number; status: 'running' | 'crash' | 'pending' }
-
-const CTRS: Ctr[] = [
-  { name: 'cs-agent-7d9f', image: 'obs/cs-agent:v1.42', node: 'node-3', cpu: 62, mem: 71, restarts: 0, status: 'running' },
-  { name: 'dev-assistant-2b1c', image: 'obs/dev-assistant:v0.9', node: 'node-1', cpu: 38, mem: 55, restarts: 2, status: 'running' },
-  { name: 'sales-copilot-88ae', image: 'obs/sales-copilot:v2.0', node: 'node-2', cpu: 84, mem: 78, restarts: 0, status: 'running' },
-  { name: 'judge-worker-4f0d', image: 'obs/judge:v1.1', node: 'node-2', cpu: 12, mem: 34, restarts: 5, status: 'crash' },
-  { name: 'doris-fe-0', image: 'apache/doris:2.1', node: 'node-4', cpu: 55, mem: 66, restarts: 1, status: 'running' },
-];
+import { CTRS, type Ctr } from '../data/mock';
 
 export default function Containers() {
   const { name } = useParams();
@@ -30,12 +22,14 @@ export default function Containers() {
     const mem = series('ctr_' + c.name + '_mem', win, c.mem, 8, [0, 100], '%');
     return (
       <PageWrap>
-        <TitleRow crumb={<button className="btn btn-ghost" onClick={() => nav('/containers')}>基础设施 ›</button>}
+        <TitleRow crumb={<button className="btn btn-ghost" onClick={() => nav('/containers')}>容器 ›</button>}
           title={<span className="row" style={{ gap: 8 }}><span className="mono">{c.name}</span><Pill state={c.status === 'crash' ? 'bad' : 'ok'}>{c.status}</Pill></span>}
           actions={<TimeRange value={win} onChange={setWin} />} />
         <div className="queryrow">
           <TabRow tabs={[['overview', '概览'], ['cpu', 'CPU'], ['mem', '内存'], ['proc', '进程'], ['logs', '日志']]} value={tab} onChange={setTab} />
-          <span className="spacer" /><span className="dim" style={{ fontSize: 11.5 }}>示例数据（待接 cAdvisor / Prometheus）</span>
+          <span className="spacer" />
+          <a className="mono" onClick={() => nav('/hosts/' + encodeURIComponent(c.node))}>所在主机 {c.node} →</a>
+          <span className="dim" style={{ fontSize: 11.5 }}>示例数据（待接 cAdvisor / Prometheus）</span>
         </div>
         <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
           {tab === 'overview' && (
@@ -60,7 +54,12 @@ export default function Containers() {
           {tab === 'mem' && <Card title="内存使用率"><Chart height={240} series={[{ name: '内存 %', color: '#006cc2', points: mem.map(p => ({ ts: p.ts, value: p.value })) }]} /></Card>}
           {tab === 'proc' && <Card title="进程"><Table dense cols={[{ key: 'pid', label: 'PID' }, { key: 'cmd', label: '命令' }, { key: 'cpu', label: 'CPU', right: true }, { key: 'mem', label: '内存', right: true }]}
             rows={[{ pid: 1, cmd: 'node server.js', cpu: '62%', mem: '71%' }, { pid: 27, cmd: 'otel-collector', cpu: '4%', mem: '6%' }]} /></Card>}
-          {tab === 'logs' && <Card title="容器日志"><div className="dim">示例：接入 Doris 后显示该容器的最近日志</div></Card>}
+          {tab === 'logs' && (
+            <Card title="容器日志" sub="示例数据：接入 Doris/ES 后按容器名过滤真实日志">
+              <div className="dim" style={{ marginBottom: 8 }}>当前数据源未接入，下面是该容器在日志探索里的入口。</div>
+              <button className="btn" onClick={() => nav('/logs?q=' + encodeURIComponent(c.name))}>在日志探索里搜 {c.name}</button>
+            </Card>
+          )}
         </div>
       </PageWrap>
     );
@@ -94,7 +93,10 @@ export default function Containers() {
             cols={[
               { key: 'name', label: '容器', render: r => <span className="mono">{r.name}</span> },
               { key: 'image', label: '镜像', render: r => <span className="mono dim">{r.image}</span> },
-              { key: 'node', label: '节点' },
+              { key: 'node', label: '节点', render: r => (
+                // 节点名与主机页统一（node-prod-0x），可直接跳主机详情
+                <a className="mono" onClick={e => { e.stopPropagation(); nav('/hosts/' + encodeURIComponent(r.node)); }}>{r.node}</a>
+              ) },
               { key: 'cpu', label: 'CPU', right: true, sortable: true, render: r => pct(r.cpu, 0) },
               { key: 'mem', label: '内存', right: true, sortable: true, render: r => pct(r.mem, 0) },
               { key: 'restarts', label: '重启', right: true, render: r => (r.restarts ? <span style={{ color: 'var(--warn)' }}>{r.restarts}</span> : '0') },

@@ -49,70 +49,104 @@ export const peak = (p: Pt[]) => (p.length ? Math.max(...p.map(x => x.value)) : 
 
 export interface DomainSpec {
   id: string; label: string; icon: string;
-  kpis: { key: string; label: string; unit: string; base: number; amp: number; bad?: number; cap?: [number, number] }[];
-  charts: { key: string; label: string; unit: string; base: number; amp: number; cap?: [number, number] }[];
+  // col：该 KPI 对应实例表里的哪一列。KPI = 该列在“适用实例”上的均值，
+  // 这样 KPI 与实例表永远对得上（没有 col 的指标不参与聚合）。
+  kpis: { key: string; label: string; unit: string; base: number; amp: number; bad?: number; cap?: [number, number]; col?: string; where?: [string, string] }[];
+  charts: { key: string; label: string; unit: string; base: number; amp: number; cap?: [number, number]; col?: string; where?: [string, string] }[];
   rows: Row[];
   cols: { key: string; label: string; right?: boolean }[];
 }
+
+/**
+ * 主机名是全站唯一的资源标识：容器、数据库实例都按 node 归档。
+ * 之前主机页叫 node-prod-01、容器页叫 node-1，两套命名导致无法互跳。
+ */
+export const NODES = ['node-prod-01', 'node-prod-02', 'node-prod-03'];
+
+/** 容器清单：容器页与"主机详情 → 该机上的容器"共用同一份数据。 */
+export interface Ctr { name: string; image: string; node: string; cpu: number; mem: number; restarts: number; status: 'running' | 'crash' | 'pending' }
+export const CTRS: Ctr[] = [
+  { name: 'cs-agent-7d9f', image: 'obs/cs-agent:v1.42', node: 'node-prod-01', cpu: 62, mem: 71, restarts: 0, status: 'running' },
+  { name: 'dev-assistant-2b1c', image: 'obs/dev-assistant:v0.9', node: 'node-prod-02', cpu: 38, mem: 55, restarts: 2, status: 'running' },
+  { name: 'sales-copilot-88ae', image: 'obs/sales-copilot:v2.0', node: 'node-prod-01', cpu: 84, mem: 78, restarts: 0, status: 'running' },
+  { name: 'judge-worker-4f0d', image: 'obs/judge:v1.1', node: 'node-prod-02', cpu: 12, mem: 34, restarts: 5, status: 'crash' },
+  { name: 'doris-fe-0', image: 'apache/doris:2.1', node: 'node-prod-03', cpu: 55, mem: 66, restarts: 1, status: 'running' },
+];
 
 export const DOMAINS: Record<string, DomainSpec> = {
   middleware: {
     id: 'middleware', label: '中间件', icon: 'layers',
     kpis: [
-      { key: 'kafka_lag', label: 'Kafka 积压', unit: '条', base: 12400, amp: 900, bad: 20000 },
-      { key: 'es_reject', label: 'ES 线程池拒绝', unit: '次/min', base: 6, amp: 3, bad: 20 },
-      { key: 'nginx_5xx', label: 'Nginx 5xx', unit: '%', base: 0.8, amp: 0.3, bad: 1.5, cap: [0, 100] },
-      { key: 'redis_hit', label: 'Redis 命中率', unit: '%', base: 96.2, amp: 1.2, cap: [85, 100] },
+      { key: 'kafka_lag', label: 'Kafka 积压', unit: '条', base: 12400, amp: 900, bad: 20000, col: 'lag' },
+      { key: 'es_reject', label: 'ES 线程池拒绝', unit: '次/min', base: 6, amp: 3, bad: 20, col: 'reject' },
+      { key: 'nginx_5xx', label: 'Nginx 5xx', unit: '%', base: 0.8, amp: 0.3, bad: 1.5, cap: [0, 100], col: 'err5xx' },
+      { key: 'redis_hit', label: 'Redis 命中率', unit: '%', base: 96.2, amp: 1.2, cap: [85, 100], col: 'hit' },
     ],
     charts: [
-      { key: 'kafka_lag', label: 'Kafka 积压', unit: '条', base: 12400, amp: 900 },
-      { key: 'es_reject', label: 'ES 拒绝', unit: '次/min', base: 6, amp: 3 },
-      { key: 'nginx_5xx', label: 'Nginx 5xx %', unit: '%', base: 0.8, amp: 0.3, cap: [0, 100] },
+      { key: 'kafka_lag', label: 'Kafka 积压', unit: '条', base: 12400, amp: 900, col: 'lag' },
+      { key: 'nginx_5xx', label: 'Nginx 5xx %', unit: '%', base: 0.8, amp: 0.3, cap: [0, 100], col: 'err5xx' },
     ],
-    cols: [{ key: 'name', label: '实例' }, { key: 'role', label: '角色' }, { key: 'qps', label: '吞吐', right: true }, { key: 'p95', label: 'p95', right: true }, { key: 'state', label: '状态' }],
+    cols: [
+      { key: 'name', label: '实例' }, { key: 'kind', label: '类型' }, { key: 'role', label: '角色' },
+      { key: 'qps', label: '吞吐', right: true }, { key: 'lag', label: '积压', right: true },
+      { key: 'reject', label: '拒绝', right: true }, { key: 'err5xx', label: '5xx %', right: true },
+      { key: 'hit', label: '命中率 %', right: true }, { key: 'state', label: '状态' },
+    ],
+    // 每个实例只带自己适用的指标；KPI 只统计有该列的实例
     rows: [
-      { name: 'kafka-broker-01', role: 'broker', qps: 8200, p95: '12ms', state: 'ok' },
-      { name: 'kafka-broker-02', role: 'broker', qps: 7900, p95: '14ms', state: 'ok' },
-      { name: 'es-data-03', role: 'data', qps: 1400, p95: '180ms', state: 'warn' },
-      { name: 'nginx-gw-03', role: 'gateway', qps: 2100, p95: '210ms', state: 'warn' },
+      { name: 'kafka-broker-01', kind: 'kafka', role: 'broker', qps: 8200, lag: 11800, state: 'ok' },
+      { name: 'kafka-broker-02', kind: 'kafka', role: 'broker', qps: 7900, lag: 15200, state: 'warn' },
+      { name: 'es-data-03', kind: 'es', role: 'data', qps: 1400, reject: 6, state: 'warn' },
+      { name: 'nginx-gw-03', kind: 'nginx', role: 'gateway', qps: 2100, err5xx: 1.2, state: 'warn' },
+      { name: 'redis-cache-02', kind: 'redis', role: 'replica', qps: 26000, hit: 96.4, state: 'ok' },
     ],
   },
   db: {
     id: 'db', label: '数据库', icon: 'db',
     kpis: [
-      { key: 'mysql_qps', label: 'MySQL QPS', unit: 'q/s', base: 3200, amp: 260 },
-      { key: 'mysql_slow', label: '慢查询', unit: '次/min', base: 37, amp: 9, bad: 50 },
-      { key: 'mysql_lag', label: '主从延迟', unit: 's', base: 1.8, amp: 0.6, bad: 3 },
-      { key: 'redis_mem', label: 'Redis 内存', unit: '%', base: 68, amp: 4, bad: 80, cap: [0, 100] },
+      { key: 'mysql_qps', label: 'MySQL QPS', unit: 'q/s', base: 3200, amp: 260, col: 'qps', where: ['engine', 'mysql'] },
+      { key: 'mysql_slow', label: '慢查询', unit: '次/min', base: 37, amp: 9, bad: 50, col: 'slow', where: ['engine', 'mysql'] },
+      { key: 'mysql_lag', label: '主从延迟', unit: 's', base: 1.8, amp: 0.6, bad: 3, col: 'lag', where: ['engine', 'mysql'] },
+      { key: 'redis_mem', label: 'Redis 内存', unit: '%', base: 68, amp: 4, bad: 80, cap: [0, 100], col: 'mem' },
     ],
     charts: [
-      { key: 'mysql_qps', label: 'MySQL QPS', unit: 'q/s', base: 3200, amp: 260 },
-      { key: 'mysql_slow', label: '慢查询', unit: '次/min', base: 37, amp: 9 },
+      { key: 'mysql_qps', label: 'MySQL QPS', unit: 'q/s', base: 3200, amp: 260, col: 'qps', where: ['engine', 'mysql'] },
+      { key: 'mysql_slow', label: '慢查询', unit: '次/min', base: 37, amp: 9, col: 'slow', where: ['engine', 'mysql'] },
     ],
-    cols: [{ key: 'name', label: '实例' }, { key: 'role', label: '角色' }, { key: 'qps', label: 'QPS', right: true }, { key: 'slow', label: '慢查询', right: true }, { key: 'state', label: '状态' }],
+    cols: [
+      { key: 'name', label: '实例' }, { key: 'engine', label: '引擎' }, { key: 'role', label: '角色' },
+      { key: 'qps', label: 'QPS', right: true }, { key: 'slow', label: '慢查询', right: true },
+      { key: 'lag', label: '延迟 s', right: true }, { key: 'mem', label: '内存 %', right: true },
+      { key: 'state', label: '状态' },
+    ],
     rows: [
-      { name: 'mysql-order-01', role: 'master', qps: 3200, slow: 37, state: 'warn' },
-      { name: 'mysql-order-02', role: 'replica', qps: 1180, slow: 4, state: 'ok' },
-      { name: 'redis-cache-01', role: 'master', qps: 38000, slow: 0, state: 'ok' },
+      { name: 'mysql-order-01', engine: 'mysql', role: 'master', qps: 3200, slow: 37, lag: 0.4, state: 'warn' },
+      { name: 'mysql-order-02', engine: 'mysql', role: 'replica', qps: 1180, slow: 4, lag: 1.8, state: 'ok' },
+      { name: 'redis-cache-01', engine: 'redis', role: 'master', qps: 38000, mem: 83, state: 'warn' },
     ],
   },
   host: {
     id: 'host', label: '主机', icon: 'host',
     kpis: [
-      { key: 'cpu', label: 'CPU 使用', unit: '%', base: 41, amp: 6, cap: [0, 100] },
-      { key: 'mem', label: '内存使用', unit: '%', base: 63, amp: 5, cap: [0, 100] },
-      { key: 'disk', label: '磁盘使用', unit: '%', base: 71, amp: 2, bad: 85, cap: [0, 100] },
-      { key: 'load', label: 'Load1', unit: '', base: 2.4, amp: 0.8 },
+      { key: 'cpu', label: 'CPU 使用', unit: '%', base: 41, amp: 6, cap: [0, 100], col: 'cpu' },
+      { key: 'mem', label: '内存使用', unit: '%', base: 63, amp: 5, cap: [0, 100], col: 'mem' },
+      { key: 'disk', label: '磁盘使用', unit: '%', base: 71, amp: 2, bad: 85, cap: [0, 100], col: 'disk' },
+      { key: 'load', label: 'Load1', unit: '', base: 2.4, amp: 0.8, col: 'load' },
     ],
     charts: [
-      { key: 'cpu', label: 'CPU %', unit: '%', base: 41, amp: 6, cap: [0, 100] },
-      { key: 'mem', label: '内存 %', unit: '%', base: 63, amp: 5, cap: [0, 100] },
+      { key: 'cpu', label: 'CPU %', unit: '%', base: 41, amp: 6, cap: [0, 100], col: 'cpu' },
+      { key: 'mem', label: '内存 %', unit: '%', base: 63, amp: 5, cap: [0, 100], col: 'mem' },
     ],
-    cols: [{ key: 'host', label: '主机' }, { key: 'zone', label: '可用区' }, { key: 'cpu', label: 'CPU %', right: true }, { key: 'mem', label: '内存 %', right: true }, { key: 'state', label: '状态' }],
+    cols: [
+      { key: 'host', label: '主机' }, { key: 'zone', label: '可用区' },
+      { key: 'cpu', label: 'CPU %', right: true }, { key: 'mem', label: '内存 %', right: true },
+      { key: 'disk', label: '磁盘 %', right: true }, { key: 'load', label: 'Load1', right: true },
+      { key: 'state', label: '状态' },
+    ],
     rows: [
-      { host: 'node-prod-01', zone: 'cn-north-a', cpu: 41, mem: 63, state: 'ok' },
-      { host: 'node-prod-02', zone: 'cn-north-a', cpu: 68, mem: 81, state: 'bad' },
-      { host: 'node-prod-03', zone: 'cn-north-b', cpu: 22, mem: 44, state: 'ok' },
+      { host: 'node-prod-01', zone: 'cn-north-a', cpu: 41, mem: 63, disk: 64, load: 1.8, state: 'ok' },
+      { host: 'node-prod-02', zone: 'cn-north-a', cpu: 68, mem: 81, disk: 88, load: 6.1, state: 'bad' },
+      { host: 'node-prod-03', zone: 'cn-north-b', cpu: 22, mem: 44, disk: 51, load: 0.9, state: 'ok' },
     ],
   },
 };
@@ -166,3 +200,26 @@ export function logHistogram(rows: LogRow[]): { ts: number; value: number; error
   }
   return [...m.entries()].sort((a, b) => a[0] - b[0]).map(([ts, v]) => ({ ts, ...v }));
 }
+
+/**
+ * 服务 → 外部依赖（数据库/中间件实例）。
+ * 真实环境由链路 span 的 db.system / peer.service / net.peer.name 推导；
+ * 这里先给一份示例，保证 APM 服务详情能跳到基础设施。
+ */
+export const SERVICE_DEPS: Record<string, { kind: 'db' | 'middleware'; instance: string; type: string; ops: number; p95: string; errors: number }[]> = {
+  'cs-agent': [
+    { kind: 'db', instance: 'mysql-order-01', type: 'MySQL', ops: 1820, p95: '18ms', errors: 0.2 },
+    { kind: 'middleware', instance: 'redis-cache-01', type: 'Redis', ops: 9600, p95: '2ms', errors: 0 },
+  ],
+  'sales-copilot': [
+    { kind: 'db', instance: 'mysql-order-01', type: 'MySQL', ops: 640, p95: '24ms', errors: 0.1 },
+    { kind: 'middleware', instance: 'kafka-broker-01', type: 'Kafka', ops: 320, p95: '12ms', errors: 0.4 },
+  ],
+  'dev-assistant': [
+    { kind: 'db', instance: 'mysql-order-02', type: 'MySQL', ops: 210, p95: '9ms', errors: 0 },
+    { kind: 'middleware', instance: 'redis-cache-02', type: 'Redis', ops: 2400, p95: '1ms', errors: 0 },
+  ],
+  'support-agent': [
+    { kind: 'db', instance: 'mysql-order-01', type: 'MySQL', ops: 96, p95: '21ms', errors: 0 },
+  ],
+};

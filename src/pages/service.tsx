@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useHashTab } from '../hooks';
+import { SERVICE_DEPS } from '../data/mock';
 import { agentApi, type AMap, type ATrace, type Row, type SeriesPoint } from '../data/agentApi';
 import { Card, Chart, Empty, Kpi, ms, nf, PageWrap, pct, Pill, SkeletonRows, Table, TabRow, TimeRange, TitleRow, ts, usd } from '../ui';
 
@@ -10,7 +12,7 @@ export default function ServicePage() {
   const [sp] = useSearchParams();
   const type = sp.get('type') === 'llm' ? 'llm' : sp.get('type') === 'standard' ? 'standard' : '';
   const [win, setWin] = useState('6h');
-  const [tab, setTab] = useState('traces');
+  const [tab, setTab] = useHashTab('traces');
   const [row, setRow] = useState<Row | null>(null);
   const [series, setSeries] = useState<SeriesPoint[]>([]);
   const [traces, setTraces] = useState<ATrace[]>([]);
@@ -123,6 +125,25 @@ export default function ServicePage() {
             </Card>
           )}
           {tab === 'deps' && (
+            <>
+            <Card title="外部依赖 · 数据库/中间件" sub="示例数据（真实环境由链路 span 的 db.system / peer.service 推导）">
+              {(SERVICE_DEPS[name] ?? []).length === 0 ? (
+                <Empty main="没有外部依赖" why="该服务窗口内没有 DB / 缓存 / 消息队列调用" />
+              ) : (
+                <Table<{ kind: 'db' | 'middleware'; instance: string; type: string; ops: number; p95: string; errors: number }> dense
+                  onRow={r => nav(r.kind === 'db' ? '/databases' : '/middleware')}
+                  cols={[
+                    { key: 'instance', label: '实例', render: r => <span className="mono">{r.instance}</span> },
+                    { key: 'type', label: '类型' },
+                    { key: 'ops', label: '调用/分钟', right: true },
+                    { key: 'p95', label: 'p95', right: true },
+                    { key: 'errors', label: '错误率', right: true, render: r => `${r.errors}%` },
+                    { key: 'kind', label: '入口', render: r => <span className="dim">{r.kind === 'db' ? '基础设施 › 数据库' : '基础设施 › 中间件'} →</span> },
+                  ]}
+                  rows={SERVICE_DEPS[name] ?? []} />
+              )}
+            </Card>
+            <div style={{ height: 10 }} />
             <Card title="上下游依赖" sub="来自服务地图的调用边（同一时间窗）">
               {deps.length === 0 ? <Empty main="没有依赖数据" why="窗口内没有跨服务调用" /> : (
                 <Table<{ dir: string; peer: string; count: number; errors: number; rate: number }> dense
@@ -138,6 +159,7 @@ export default function ServicePage() {
                   onRow={r => nav('/apps/' + r.peer)} />
               )}
             </Card>
+            </>
           )}
           {tab === 'errors' && (
             <Card title="失败链路" sub={`最近 ${traces.filter(t => t.error_count > 0).length} 条`}>
