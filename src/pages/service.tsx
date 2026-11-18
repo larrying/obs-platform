@@ -117,7 +117,7 @@ export default function ServicePage() {
                     { key: 'start_ms', label: '开始', render: r => ts(r.start_ms) },
                   ]}
                   rows={traces}
-                  onRow={r => nav('/trace/' + r.trace_id)}
+                  onRow={r => nav('/trace/' + r.trace_id + (type === 'llm' ? '?type=llm' : ''))}
                 />
               )}
             </Card>
@@ -151,7 +151,7 @@ export default function ServicePage() {
                   { key: 'start_ms', label: '开始', render: r => ts(r.start_ms) },
                 ]}
                 rows={traces.filter(t => t.error_count > 0)}
-                onRow={r => nav('/trace/' + r.trace_id)}
+                onRow={r => nav('/trace/' + r.trace_id + (type === 'llm' ? '?type=llm' : ''))}
               />
             </Card>
           )}

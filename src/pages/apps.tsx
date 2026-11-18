@@ -2,7 +2,7 @@ import { errText, useUrlState } from '../hooks';
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { agentApi, type Row } from '../data/agentApi';
-import { Card, ErrorState, Kpi, ms, nf, pct, Pill, SkeletonRows, Table, TabRow, TimeRange, TitleRow, usd } from '../ui';
+import { Card, ErrorState, Kpi, NextSteps, Pill, SkeletonRows, Table, TabRow, TimeRange, TitleRow, ms, nf, pct, usd } from '../ui';
 
 
 export default function Apps() {
@@ -135,6 +135,7 @@ export default function Apps() {
           )}
         </Card>
       </div>
+        <NextSteps items={[['打开 LLM 链路', () => nav('/llm/traces')], ['看低分评估', () => nav('/quality?tab=scores')]]} />
     </div>
   );
 }

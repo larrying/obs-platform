@@ -1,6 +1,7 @@
 // 标注队列：LLM 评估的人工复核入口（Datadog Annotation Queues 的等价物）
 import { useMemo, useState } from 'react';
-import { Card, Empty, Kpi, PageWrap, Pill, Table, TimeRange, TitleRow, nf, pct, toast } from '../ui';
+import { useNavigate } from 'react-router-dom';
+import { Card, Empty, Kpi, NextSteps, PageWrap, Pill, Table, TimeRange, TitleRow, nf, pct, toast } from '../ui';
 
 interface Queue { id: string; name: string; evaluator: string; owner: string; total: number; done: number; lowScore: number }
 interface Sample { id: string; trace: string; service: string; question: string; answer: string; score: number; reason: string }
@@ -19,6 +20,7 @@ const SAMPLES: Sample[] = [
 ];
 
 export default function Annotations() {
+  const nav = useNavigate();
   const [win, setWin] = useState('24h');
   const [queue, setQueue] = useState(QUEUES[0].id);
   const q = QUEUES.find(x => x.id === queue)!;
@@ -36,7 +38,8 @@ export default function Annotations() {
       </div>
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
         <div className="kpis" style={{ marginBottom: 10 }}>
-          <Kpi label="队列" value={String(QUEUES.length)} foot={`${nf(QUEUES.reduce((a, x) => a + x.total, 0))} 个待复核样本`} actions={false} />
+          <Kpi label="队列" value={String(QUEUES.length)}
+            foot={`${nf(QUEUES.reduce((a, x) => a + (x.total - x.done), 0))} 个待复核 / 共 ${nf(QUEUES.reduce((a, x) => a + x.total, 0))}`} actions={false} />
           <Kpi label="已完成" value={pct((QUEUES.reduce((a, x) => a + x.done, 0) / QUEUES.reduce((a, x) => a + x.total, 0)) * 100, 1)} foot="人工复核占比" actions={false} />
           <Kpi label="低分样本" value={nf(QUEUES.reduce((a, x) => a + x.lowScore, 0))} tone="warn" foot="score < 阈值" actions={false} />
           <Kpi label="平均处理时长" value="4m12s" foot="每个样本" actions={false} />
@@ -55,7 +58,8 @@ export default function Annotations() {
         </Card>
 
         <div style={{ height: 10 }} />
-        <Card title={`待复核样本 · ${q.name}`} sub="左：问题；右：模型回答与评估理由">
+        <Card title={`待复核样本 · ${q.name}`}
+          sub={`左：问题；右：模型回答与评估理由 · 示例数据（本队列共 ${q.lowScore} 条低分，这里展示 ${rows.length} 条）`}>
           {rows.length === 0 ? <Empty main="队列已清空" why="所有样本都复核完了" /> : (
             <Table<Sample> dense
               cols={[
@@ -76,6 +80,7 @@ export default function Annotations() {
           </div>
         </Card>
       </div>
+        <NextSteps items={[['去评估中心挑低分样本', () => nav('/quality?tab=scores')], ['看 Prompt 版本', () => nav('/quality?tab=prompts')]]} />
     </PageWrap>
   );
 }

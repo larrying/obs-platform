@@ -730,6 +730,9 @@ func (d *DB) Breakdown(ctx context.Context, f store.Filter, field string) ([]mod
 			return nil, err
 		}
 	}
+	if rows == nil {
+		rows = []model.BreakdownRow{}
+	}
 	// 直方图阈值只能给近似值：16 个桶在 2.5s~5s 这一档里插值会算出 3086ms，
 	// 而真实最大值才 2900ms。窗口不大时直接用窗口函数算精确值。
 	if f.ToMs-f.FromMs <= 24*3600_000 {

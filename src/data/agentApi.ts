@@ -151,8 +151,27 @@ async function del<T>(path: string, params: Record<string, string | number> = {}
   return (await res.json().catch(() => ({}))) as T;
 }
 
+/**
+ * 时间窗参数归一：页面里统一传 win（'1h' / '24h' / '<fromMs>~<toMs>'）。
+ * 绝对范围要拆成后端认识的 from + to 两个参数，否则后端会当成相对窗口。
+ */
+export function winParams(win: string): Record<string, string> {
+  if (typeof win === 'string' && win.includes('~')) {
+    const [f, t] = win.split('~');
+    if (Number(f) > 0 && Number(t) > Number(f)) return { from: f, to: t };
+  }
+  return { from: win };
+}
+
 async function get<T>(path: string, params: Record<string, string | number> = {}): Promise<T> {
-  const qs = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]));
+  let merged: Record<string, string | number> = params;
+  const fv = params.from;
+  if (typeof fv === 'string' && fv.includes('~')) {
+    const { from: _drop, ...rest } = params;
+    void _drop;
+    merged = { ...rest, ...winParams(fv) };
+  }
+  const qs = new URLSearchParams(Object.entries(merged).map(([k, v]) => [k, String(v)]));
   // no-store：自动刷新必须真的走网络。之前命中了浏览器的启发式缓存，
   // 页面每 10s 打一次“假请求”，KPI 永远是旧的。
   const res = await fetch(`${BASE}${path}?${qs}`, { headers: { Accept: 'application/json' }, cache: 'no-store' });

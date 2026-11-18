@@ -2,7 +2,7 @@ import { useUrlState, useHashTab } from '../hooks';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agentApi, type AEvaluator, type AExperiment, type APrompt, type APromptVersion, type AScore } from '../data/agentApi';
-import { Chart, ErrorState, TimeRange, usd, winMs } from '../ui';
+import { Chart, ErrorState, TimeRange, usd, winMs, NextSteps } from '../ui';
 import { Card, Drawer, Empty, Field, Input, Kpi, Modal, PageWrap, Pill, Select, SkeletonRows, Table, TabRow, TitleRow, nf, pct, toast } from '../ui';
 
 
@@ -49,7 +49,7 @@ export default function Quality() {
 
   return (
     <PageWrap>
-      <TitleRow title="评估中心" actions={<>
+      <TitleRow title={tab === 'prompts' ? 'Prompt 管理' : tab === 'experiments' ? '实验' : '评估中心'} actions={<>
         <button className="btn" onClick={async () => {
           const name = prompt('评估器名称', 'quality')?.trim();
           if (!name) return;
@@ -60,7 +60,15 @@ export default function Quality() {
       <div className="queryrow"><TimeRange value={win} onChange={setWin} /></div>
       <TabRow tabs={[['evals', '评估器', evs.length], ['scores', '评分记录', scores.length], ['prompts', 'Prompt 版本', prompts.length], ['experiments', '实验', exps.length]]} value={tab} onChange={setTab} />
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
-        {stats.length > 0 && (
+        <NextSteps items={tab === 'evals' ? [
+          ['看评分记录（含理由）', () => setTab('scores')],
+          ['回 LLM 链路看调用', () => nav('/llm/traces')],
+          ['按 Prompt 版本对比', () => setTab('prompts')],
+        ] : [
+          ['看评分记录', () => setTab('scores')],
+          ['回 LLM 链路', () => nav('/llm/traces')],
+        ]} />
+        {tab === 'evals' && stats.length > 0 && (
           <div className="kpis" style={{ marginBottom: 10 }}>
             {stats.slice(0, 4).map(st => (
               <Kpi key={st.evaluator} label={st.evaluator}
@@ -156,7 +164,9 @@ export default function Quality() {
         )}
         {tab === 'experiments' && (<>
           <Card title="数据集" sub={`${datasets.length} 个 · 新建时按当前窗口快照`}>
-            {datasets.length === 0 ? <Empty main="还没有数据集" why="点右上「+ 新建数据集」按当前窗口采样一份" /> : (
+            {datasets.length === 0 ? <Empty main="还没有数据集"
+              why="数据集是回归测试的固定样本：按当前时间窗采样一次，之后改 Prompt 也能用同一批样本对比"
+              action={<button className="btn btn-primary" onClick={() => { setFormErr(''); setDlg('dataset'); }}>+ 新建数据集</button>} /> : (
               <Table dense cols={[
                 { key: 'id', label: 'ID', render: r => <span className="mono">{String(r.id).slice(0, 16)}</span> },
                 { key: 'name', label: '名称', render: r => String(r.name ?? '—') },
@@ -173,7 +183,9 @@ export default function Quality() {
               <button className="btn btn-ghost" onClick={() => { setFormErr(''); setDlg('exp'); }}>+ 新建实验</button>
             </span>
           }>
-            {loading ? <SkeletonRows n={4} /> : exps.length === 0 ? <Empty main="还没有实验" why="选一个数据集与两个 Prompt 版本即可跑一次对比" /> : (
+            {loading ? <SkeletonRows n={4} /> : exps.length === 0 ? <Empty main="还没有实验"
+              why="选一个数据集 × 两个 Prompt 版本，就能跑一次离线对比（改 Prompt 前后谁更好）"
+              action={<button className="btn btn-primary" onClick={() => { setFormErr(''); setDlg('exp'); }}>+ 新建实验</button>} /> : (
               <Table<AExperiment> dense cols={[
                 { key: 'id', label: '实验' },
                 { key: 'name', label: '名称', render: r => r.name || '—' },

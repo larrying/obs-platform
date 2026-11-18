@@ -270,7 +270,7 @@ func (d *DB) Edges(ctx context.Context, f store.Filter) ([]store.Edge, error) {
 }
 
 // EvalScores lists scores for one evaluator (ClickHouse).
-func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, fromMs int64, limit int) ([]store.EvalScore, error) {
+func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, fromMs, toMs int64, limit int) ([]store.EvalScore, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
@@ -280,6 +280,9 @@ func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, 
 	var where []string
 	if fromMs > 0 {
 		where = append(where, "ts_ms >= "+b.i(fromMs))
+	}
+	if toMs > fromMs {
+		where = append(where, "ts_ms < "+b.i(toMs))
 	}
 	if evaluator != "" {
 		where = append(where, "evaluator = "+b.s(evaluator))
@@ -329,10 +332,13 @@ func (d *DB) ScoresForTraces(ctx context.Context, traceIDs []string) ([]store.Ev
 }
 
 // EvalScoresCount counts scores in a window (ClickHouse).
-func (d *DB) EvalScoresCount(ctx context.Context, fromMs int64) (int64, error) {
-	q := "SELECT count() AS c FROM obs.eval_scores"
+func (d *DB) EvalScoresCount(ctx context.Context, fromMs, toMs int64) (int64, error) {
+	q := "SELECT count() AS c FROM obs.eval_scores WHERE 1=1"
 	if fromMs > 0 {
-		q += fmt.Sprintf(" WHERE ts_ms >= %d", fromMs)
+		q += fmt.Sprintf(" AND ts_ms >= %d", fromMs)
+	}
+	if toMs > fromMs {
+		q += fmt.Sprintf(" AND ts_ms < %d", toMs)
 	}
 	var n int64
 	err := d.queryJSON(ctx, q, nil, func(row map[string]jsonRaw) error {

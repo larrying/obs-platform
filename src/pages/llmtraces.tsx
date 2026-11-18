@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { agentApi, type AScore, type ATrace, type SeriesPoint } from '../data/agentApi';
-import { Card, Chart, Empty, ErrorState, Facets, Field, Kpi, Modal, PageWrap, Pill, Select, SkeletonRows, Table, TimeRange, TitleRow, ms, nf, toast, usd } from '../ui';
+import { Card, Chart, Empty, ErrorState, Facets, Field, Kpi, Modal, NextSteps, PageWrap, Pill, Select, SkeletonRows, Table, TimeRange, TitleRow, ms, nf, toast, usd } from '../ui';
 import { errText } from '../hooks';
 import type { FacetGroup } from '../ui';
 
@@ -106,6 +106,19 @@ export default function LLMTraces() {
           ))}
         </div>
         <span className="spacer" />
+        <select className="btn" style={{ height: 26, fontSize: 12 }} value=""
+          onChange={e => {
+            const g = e.target.value;
+            if (!g) return;
+            // 分组分析在链路探索里（支持多维度 + 保存视图），这里直接带参数过去
+            nav(`/traces?query=${encodeURIComponent(q || 'kind:llm')}&win=${encodeURIComponent(win)}&group=${g}`);
+          }}>
+          <option value="">按维度分组…</option>
+          <option value="model">按模型</option>
+          <option value="prompt">按 Prompt</option>
+          <option value="agent">按 Agent</option>
+          <option value="service">按服务</option>
+        </select>
         <TimeRange value={win} onChange={setWin} />
       </div>
 
@@ -182,7 +195,7 @@ export default function LLMTraces() {
                   { key: 'status', label: '状态', render: r => (r.error_count ? <Pill state="bad">{r.error_count} 错误</Pill> : <Pill state="ok">正常</Pill>) },
                 ]}
                 rows={rows}
-                onRow={r => nav('/trace/' + r.trace_id)}
+                onRow={r => nav('/trace/' + r.trace_id + '?type=llm')}
                 rowActions={r => (<>
                   <button onClick={e => { e.stopPropagation(); setQueueFor(r); }}>加入标注队列</button>
                   <button onClick={e => { e.stopPropagation(); navigator.clipboard?.writeText(r.trace_id); toast('已复制 trace_id'); }}>复制 ID</button>
@@ -216,6 +229,7 @@ export default function LLMTraces() {
           <div className="dim" style={{ fontSize: 12 }}>人工复核后会以 human 来源的评分写回链路；队列页在 LLM 可观测 → 标注队列。</div>
         </Modal>
       )}
+        <NextSteps items={[['看低分/失败样本', () => nav('/quality?tab=scores')], ['按会话看多轮对话', () => nav('/sessions')]]} />
     </PageWrap>
   );
 }

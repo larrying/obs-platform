@@ -74,6 +74,36 @@ export const RANGE_OPTS: [string, string][] = [
   ['24h', '过去 24 小时'], ['7d', '过去 7 天'],
 ];
 
+/**
+ * 绝对时间范围用一个字符串编码：`<fromMs>~<toMs>`。
+ * 页面其它地方只把 win 当字符串传，后端 parseRange 认 from/to 两个参数，
+ * 由 agentApi 的 winParams() 拆开（这样“精确时间”不需要改每个页面的取数签名）。
+ */
+export const ABS_SEP = '~';
+export function isAbsWin(w: string) {
+  return typeof w === 'string' && w.includes(ABS_SEP);
+}
+export function absRange(w: string): { from: number; to: number } | null {
+  if (!isAbsWin(w)) return null;
+  const [a, b] = w.split(ABS_SEP);
+  const from = Number(a), to = Number(b);
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) return null;
+  return { from, to };
+}
+export function makeAbsWin(from: number, to: number) {
+  return `${Math.round(from)}${ABS_SEP}${Math.round(to)}`;
+}
+/** 绝对范围的可读标签："11-18 09:00 → 11-18 10:30"。 */
+export function absLabel(w: string) {
+  const r = absRange(w);
+  if (!r) return w;
+  const f = new Date(r.from), t = new Date(r.to);
+  const day = (d: Date) => `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const hm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const sameDay = day(f) === day(t);
+  return sameDay ? `${day(f)} ${hm(f)} → ${hm(t)}` : `${day(f)} ${hm(f)} → ${day(t)} ${hm(t)}`;
+}
+
 /** 把历史写法归一：168h/7d、720h/30d 都落到统一档位。 */
 export function normWin(w: string) {
   if (w === '168h') return '7d';
@@ -83,6 +113,8 @@ export function normWin(w: string) {
 
 /** 窗口 → 毫秒（前端本地计算吞吐/刷新间隔用）。 */
 export function winMs(w: string) {
+  const abs = absRange(w);
+  if (abs) return abs.to - abs.from;
   const m = /^(\d+)(m|h|d)$/.exec(normWin(w));
   if (!m) return 3600_000;
   const n = Number(m[1]);
@@ -92,21 +124,100 @@ export function winMs(w: string) {
 /** TimeRange：列表页统一的时间窗切换（同一套档位、同一套样式）。 */
 export function TimeRange({ value, onChange, extra }: { value: string; onChange: (v: string) => void; extra?: ReactNode }) {
   const v = normWin(value);
+  const abs = absRange(value);
+  const [open, setOpen] = useState(false);
   return (
-    <div className="seg" role="group" aria-label="时间范围">
-      {RANGE_OPTS.map(([k, label]) => (
-        <button key={k} className={k === v ? 'on' : ''} onClick={() => onChange(k)} aria-pressed={k === v}>{label}</button>
-      ))}
+    <div className="row" style={{ gap: 6, position: 'relative' }}>
+      <div className="seg" role="group" aria-label="时间范围">
+        {RANGE_OPTS.map(([k, label]) => (
+          <button key={k} className={k === v ? 'on' : ''} onClick={() => onChange(k)} aria-pressed={k === v}>{label}</button>
+        ))}
+        <button className={abs ? 'on' : ''} onClick={() => setOpen(o => !o)} aria-pressed={!!abs}>
+          {abs ? absLabel(value) : '自定义'}
+        </button>
+      </div>
       {extra}
+      {open && (
+        <CustomRange from={abs?.from} to={abs?.to}
+          onClose={() => setOpen(false)}
+          onApply={(f, t) => { onChange(makeAbsWin(f, t)); setOpen(false); }} />
+      )}
     </div>
   );
+}
+
+/**
+ * 精确时间范围选择（Datadog 的 "from … to …"）。
+ * 之前只有 15m/1h/6h/24h/7d 五个档位，排查事故时“昨天 22:13 到 22:41”根本选不出来。
+ */
+export function CustomRange({ from, to, onApply, onClose }: {
+  from?: number; to?: number; onApply: (from: number, to: number) => void; onClose: () => void;
+}) {
+  const now = Date.now();
+  const [f, setF] = useState(toLocalInput(from ?? now - 3600_000));
+  const [t, setT] = useState(toLocalInput(to ?? now));
+  const [err, setErr] = useState('');
+  const fMs = fromLocalInput(f), tMs = fromLocalInput(t);
+  const apply = (ff = fMs, tt = tMs) => {
+    if (!Number.isFinite(ff) || !Number.isFinite(tt)) { setErr('请填写完整时间'); return; }
+    if (tt <= ff) { setErr('结束时间必须晚于开始时间'); return; }
+    if (tt - ff > 31 * 86400_000) { setErr('单次最多查询 31 天'); return; }
+    // 对齐到整分钟：后端 rollup 是 1 分钟桶，带秒的窗口会让
+    // 「链路 5 条 / 分组 4 条」对不上。结束时间向上取整，最后一秒不丢。
+    const f = Math.floor(ff / 60_000) * 60_000;
+    const t = Math.ceil(tt / 60_000) * 60_000;
+    onApply(f, t);
+  };
+  const quick = (label: string, ms: number) => { setErr(''); apply(Date.now() - ms, Date.now()); void label; };
+  return (
+    <>
+      <div style={{ position: 'fixed', inset: 0, zIndex: 60 }} onClick={onClose} />
+      <div className="menu" style={{ position: 'absolute', top: 34, left: 0, zIndex: 61, width: 320, padding: 10 }}>
+        <div className="menu-label" style={{ padding: '2px 4px 6px' }}>精确时间范围</div>
+        <label className="dim" style={{ fontSize: 11.5 }}>开始</label>
+        <input className="input" type="datetime-local" step={1} value={f} onChange={e => { setF(e.target.value); setErr(''); }} />
+        <label className="dim" style={{ fontSize: 11.5, marginTop: 6, display: 'block' }}>结束</label>
+        <input className="input" type="datetime-local" step={1} value={t} onChange={e => { setT(e.target.value); setErr(''); }} />
+        {err && <div style={{ color: 'var(--bad)', fontSize: 11.5, marginTop: 6 }}>{err}</div>}
+        <div className="row" style={{ gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+          <button className="btn btn-ghost" style={{ height: 24, fontSize: 11.5 }} onClick={() => quick('今天', 0)}>近 1 小时</button>
+          <button className="btn btn-ghost" style={{ height: 24, fontSize: 11.5 }} onClick={() => quick('24h', 86400_000)}>近 24 小时</button>
+          <button className="btn btn-ghost" style={{ height: 24, fontSize: 11.5 }} onClick={() => quick('7d', 7 * 86400_000)}>近 7 天</button>
+          <button className="btn btn-ghost" style={{ height: 24, fontSize: 11.5 }} onClick={() => {
+            const d = new Date(); const start = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+            setF(toLocalInput(start)); setT(toLocalInput(start + 86400_000 - 1000)); setErr('');
+          }}>今天</button>
+        </div>
+        <div className="row" style={{ gap: 8, marginTop: 10, justifyContent: 'flex-end' }}>
+          <button className="btn btn-ghost" onClick={onClose}>取消</button>
+          <button className="btn btn-primary" onClick={() => apply()}>应用</button>
+        </div>
+        <div className="dim" style={{ fontSize: 11, marginTop: 8, lineHeight: 1.5 }}>
+          绝对范围会写进 URL（from/to 毫秒），分享链接能还原同一段时间。
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** Date → datetime-local 的 value（本地时区，精确到秒）。 */
+export function toLocalInput(ms: number) {
+  const d = new Date(ms);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+/** datetime-local 的 value → epoch ms（空/非法返回 NaN）。 */
+export function fromLocalInput(v: string) {
+  const ms = new Date(v).getTime();
+  return Number.isFinite(ms) ? ms : NaN;
 }
 
 export function TimePicker({ value, compare = 'off', onChange, onCompare }: {
   value: string; compare?: Range['compare']; onChange: (v: string) => void; onCompare?: (c: Range['compare']) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const label = RANGE_OPTS.find(r => r[0] === value)?.[1] ?? value;
+  const [custom, setCustom] = useState(false);
+  const label = isAbsWin(value) ? absLabel(value) : (RANGE_OPTS.find(r => r[0] === value)?.[1] ?? value);
   const cmpLabel = { off: '不对比', prev: '对比上一时段', yesterday: '对比昨日同期', week: '对比上周同期' }[compare];
   return (
     <div style={{ position: 'relative' }}>
@@ -122,6 +233,8 @@ export function TimePicker({ value, compare = 'off', onChange, onCompare }: {
               <button key={k} className={'menu-item' + (k === value ? ' on' : '')} onClick={() => { onChange(k); setOpen(false); }}>{l}</button>
             ))}
             <div className="menu-sep" />
+            <button className="menu-item" onClick={() => { setCustom(true); setOpen(false); }}>自定义时间范围…</button>
+            <div className="menu-sep" />
             <div className="menu-label">Compare to（对比基线）</div>
             {([['off', '不对比'], ['prev', '对比上一时段'], ['yesterday', '对比昨日同期'], ['week', '对比上周同期']] as [Range['compare'], string][]).map(([k, l]) => (
               <button key={k} className={'menu-item' + (k === compare ? ' on' : '')} onClick={() => { onCompare?.(k); setOpen(false); }}>{l}</button>
@@ -129,6 +242,11 @@ export function TimePicker({ value, compare = 'off', onChange, onCompare }: {
             <div className="menu-foot">{cmpLabel} · 开启后图中出现灰色虚线基线</div>
           </div>
         </>
+      )}
+      {custom && (
+        <CustomRange from={absRange(value)?.from} to={absRange(value)?.to}
+          onClose={() => setCustom(false)}
+          onApply={(f, t) => { onChange(makeAbsWin(f, t)); setCustom(false); }} />
       )}
     </div>
   );
@@ -757,6 +875,10 @@ export function StatusPill({ status }: { status: string }) {
 // 轻量提示：右下角 2s 自动消失
 export function toast(msg: string) {
   const el = document.createElement('div');
+  // 有 class + role=status：自动化能断言、读屏软件能播报（原来是个裸 div）
+  el.className = 'toast';
+  el.setAttribute('role', 'status');
+  el.setAttribute('aria-live', 'polite');
   el.textContent = msg;
   el.style.cssText = 'position:fixed;right:20px;bottom:20px;z-index:90;background:#1a2932;color:#fff;font-size:13px;padding:8px 14px;border-radius:6px;box-shadow:0 8px 24px rgba(0,0,0,.2)';
   document.body.appendChild(el);
@@ -827,6 +949,22 @@ export function ColumnChooser({ all, hidden, onToggle, storageKey }: { all: ColD
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+/**
+ * 页面底部的「下一步」提示：每个观测页面都该回答“看完了然后呢”。
+ * 用轻量按钮条而不是弹窗，避免打断浏览。
+ */
+export function NextSteps({ items, title = '下一步' }: { items: [string, () => void][]; title?: string }) {
+  if (!items.length) return null;
+  return (
+    <div className="row" style={{ gap: 8, flexWrap: 'wrap', padding: '10px 2px 2px', alignItems: 'center' }}>
+      <span className="dim" style={{ fontSize: 11.5 }}>{title}</span>
+      {items.map(([label, go]) => (
+        <button key={label} className="btn btn-ghost" style={{ height: 24, fontSize: 11.5 }} onClick={go}>{label} →</button>
+      ))}
     </div>
   );
 }

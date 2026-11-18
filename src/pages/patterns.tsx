@@ -3,7 +3,7 @@ import { errText, useUrlState } from '../hooks';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agentApi, type APattern } from '../data/agentApi';
-import { Card, Drawer, Empty, ErrorState, Kpi, ms, nf, PageWrap, pct, SkeletonRows, Table, TimeRange, TitleRow, usd } from '../ui';
+import { Card, Drawer, Empty, ErrorState, Kpi, NextSteps, PageWrap, SkeletonRows, Table, TimeRange, TitleRow, ms, nf, pct, usd } from '../ui';
 
 
 interface Node {
@@ -147,10 +147,10 @@ export default function Patterns() {
                 cols={[{ key: 'id', label: 'trace_id', render: r => (
                   // 可点的东西要看起来可点：原来只是一段 mono 文本，
                   // “点开下钻”全靠猜。加下划线，并保留完整 id 的 title。
-                  <a className="link mono" title={r.id} onClick={e => { e.stopPropagation(); nav('/trace/' + r.id); }}>{r.id.slice(0, 20)}</a>
+                  <a className="link mono" title={r.id} onClick={e => { e.stopPropagation(); nav('/trace/' + r.id + '?type=llm'); }}>{r.id.slice(0, 20)}</a>
                 ) }]}
                 rows={(detail.trace_ids ?? []).slice(0, 20).map(id => ({ id }))}
-                onRow={r => nav('/trace/' + r.id)} />
+                onRow={r => nav('/trace/' + r.id + '?type=llm')} />
             </Card>
             {detail.sample && (
               <>
@@ -168,6 +168,7 @@ export default function Patterns() {
           </div>
         </Drawer>
       )}
+        <NextSteps items={[['在链路探索里按话题看', () => nav('/traces')], ['看低分评估', () => nav('/quality?tab=scores')]]} />
     </PageWrap>
   );
 }

@@ -451,7 +451,9 @@ func whereSpans(f store.Filter) (string, []any) {
 	var c []string
 	var a []any
 	add := func(expr string, v any) { c = append(c, expr); a = append(a, v) }
-	c = append(c, "start_ms >= ? AND start_ms <= ?")
+	// 会话是跨时间的对象：只要和窗口有交集就应出现（end_ms >= from AND start_ms <= to）。
+	// 之前只按 start_ms 过滤，窗口开始时已经在进行的会话会被整条漏掉。
+	c = append(c, "end_ms >= ? AND start_ms <= ?")
 	a = append(a, f.FromMs, f.ToMs)
 	if f.Tenant != "" {
 		add("tenant = ?", f.Tenant)
@@ -576,7 +578,9 @@ func whereTraces(f store.Filter) (string, []any) {
 	var c []string
 	var a []any
 	add := func(expr string, v any) { c = append(c, expr); a = append(a, v) }
-	c = append(c, "start_ms >= ? AND start_ms <= ?")
+	// 会话是跨时间的对象：只要和窗口有交集就应出现（end_ms >= from AND start_ms <= to）。
+	// 之前只按 start_ms 过滤，窗口开始时已经在进行的会话会被整条漏掉。
+	c = append(c, "end_ms >= ? AND start_ms <= ?")
 	a = append(a, f.FromMs, f.ToMs)
 	if f.Tenant != "" {
 		add("tenant = ?", f.Tenant)
@@ -1087,7 +1091,9 @@ func (d *DB) ListSessions(ctx context.Context, f store.Filter) ([]model.Session,
 	f.Normalize()
 	var c []string
 	var a []any
-	c = append(c, "start_ms >= ? AND start_ms <= ?")
+	// 会话是跨时间的对象：只要和窗口有交集就应出现（end_ms >= from AND start_ms <= to）。
+	// 之前只按 start_ms 过滤，窗口开始时已经在进行的会话会被整条漏掉。
+	c = append(c, "end_ms >= ? AND start_ms <= ?")
 	a = append(a, f.FromMs, f.ToMs)
 	if f.Tenant != "" {
 		c = append(c, "tenant = ?")

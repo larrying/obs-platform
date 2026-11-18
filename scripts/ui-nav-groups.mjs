@@ -1,0 +1,50 @@
+import { start } from '/tmp/pwlib.mjs';
+const b=await start(); const B='http://127.0.0.1:18700';
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const routes=[
+  ['/','概览'], ['/apps?type=llm','AI 可观测'], ['/apps?type=standard','APM'],
+  ['/llm/traces','AI 可观测'], ['/sessions','AI 可观测'], ['/patterns','AI 可观测'],
+  ['/quality?tab=evals','AI 可观测'], ['/quality?tab=prompts','AI 可观测'], ['/quality?tab=experiments','AI 可观测'],
+  ['/annotations','AI 可观测'], ['/agent','AI 可观测'],
+  ['/traces','APM'], ['/problems','APM'], ['/topology','APM'],
+  ['/logs','日志'], ['/metrics','指标与基础设施'], ['/containers','指标与基础设施'],
+  ['/alerts','告警'], ['/slo','告警'], ['/dashboards','看板'],
+  ['/datasources','平台'], ['/usage','平台'], ['/platform?tab=cost','平台'],
+];
+const fails=[];
+for (const [r, want] of routes) {
+  await b.nav(B+'/#'+r); await sleep(1500);
+  const g = await b.ev(`(()=>{const el=document.querySelector('.rail-group.active .rail-l1-label');return el?el.textContent.trim():'(none)'})()`);
+  const ok = g === want;
+  if (!ok) fails.push([r, want, g]);
+  console.log((ok?'PASS  ':'FAIL  ') + r.padEnd(28) + ' → ' + g + (ok?'':'  期望 '+want));
+}
+// 详情页（从 LLM 应用点进去）
+await b.nav(B+'/#/apps?type=llm'); await sleep(2200);
+await b.ev(`(()=>{const a=document.querySelector('.tbl tbody tr a');a&&a.click();return 1})()`);
+await sleep(2000);
+const svcHash = await b.ev('location.hash');
+const g1 = await b.ev(`document.querySelector('.rail-group.active .rail-l1-label')?.textContent.trim()`);
+console.log((g1==='AI 可观测'?'PASS  ':'FAIL  ')+'LLM 应用 → 应用详情 '+svcHash+' → '+g1);
+if (g1!=='AI 可观测') fails.push([svcHash,'AI 可观测',g1]);
+await b.ev(`(()=>{const tr=document.querySelector('.tbl tbody tr');tr&&tr.click();return 1})()`);
+await sleep(1800);
+const trHash = await b.ev('location.hash');
+const g2 = await b.ev(`document.querySelector('.rail-group.active .rail-l1-label')?.textContent.trim()`);
+console.log((g2==='AI 可观测'?'PASS  ':'FAIL  ')+'LLM 应用 → 链路详情 '+trHash+' → '+g2);
+if (g2!=='AI 可观测') fails.push([trHash,'AI 可观测',g2]);
+// 详情页归属（直接打开）
+const details = [
+  ['/sessions/sess-A','AI 可观测'], ['/experiments/x','AI 可观测'],
+  ['/problems/error_rate:all','APM'], ['/alerts/al_x/context','告警'],
+  ['/dashboards/1','看板'], ['/containers/api-1','指标与基础设施'],
+];
+for (const [r, want] of details) {
+  await b.nav(B+'/#'+r); await sleep(1400);
+  const g = await b.ev(`document.querySelector('.rail-group.active .rail-l1-label')?.textContent.trim() || '(none)'`);
+  const ok = g === want;
+  if (!ok) fails.push([r, want, g]);
+  console.log((ok?'PASS  ':'FAIL  ')+'详情 '+r.padEnd(28)+' → '+g+(ok?'':'  期望 '+want));
+}
+console.log('\n失败:', fails.length ? JSON.stringify(fails) : '无');
+b.close(); process.exit(fails.length?1:0);

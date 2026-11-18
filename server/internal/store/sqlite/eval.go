@@ -385,7 +385,7 @@ func (d *DB) edgesRollup(ctx context.Context, f store.Filter) ([]store.Edge, err
 }
 
 // EvalScores lists scores for one evaluator (failedOnly = score < 0.7).
-func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, fromMs int64, limit int) ([]store.EvalScore, error) {
+func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, fromMs, toMs int64, limit int) ([]store.EvalScore, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
@@ -399,6 +399,11 @@ func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, 
 	if fromMs > 0 {
 		q += " AND ts_ms >= ?"
 		args = append(args, fromMs)
+	}
+	// 上界也要生效：只看 from 时，选“3 天前的 10 分钟”仍会返回现在的评分。
+	if toMs > fromMs {
+		q += " AND ts_ms < ?"
+		args = append(args, toMs)
 	}
 	if evaluator != "" {
 		q += " AND evaluator = ?"
@@ -427,12 +432,16 @@ func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, 
 
 // EvalScoresCount 返回窗口内的评分条数（页面要能说“窗口内 120 条”，
 // 而不是把默认 limit 100 当成总数）。
-func (d *DB) EvalScoresCount(ctx context.Context, fromMs int64) (int64, error) {
-	q := "SELECT COUNT(*) FROM eval_scores"
+func (d *DB) EvalScoresCount(ctx context.Context, fromMs, toMs int64) (int64, error) {
+	q := "SELECT COUNT(*) FROM eval_scores WHERE 1=1"
 	args := []any{}
 	if fromMs > 0 {
-		q += " WHERE ts_ms >= ?"
+		q += " AND ts_ms >= ?"
 		args = append(args, fromMs)
+	}
+	if toMs > fromMs {
+		q += " AND ts_ms < ?"
+		args = append(args, toMs)
 	}
 	var n int64
 	err := d.r.QueryRowContext(ctx, q, args...).Scan(&n)

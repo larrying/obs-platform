@@ -69,3 +69,20 @@ SQLite 版实测：**spans ≤ 70 万、库 ≤ 500MB** 时全部接口亚秒；
 | Prompt 版本计数与列表不一致 | tab 显示 1，列表“还没有保存的 Prompt” | 未注册版本也列出（带使用量），usage 保留版本号 |
 | 话题抽屉 trace_id 不可点 | 文案写“点开下钻”，实际只是文本 | trace_id 渲染为链接并直达详情 |
 | LLM 应用页缺 KPI | 与链路/会话页不一致 | 补应用数/请求/错误率/成本/最差应用 |
+
+## 2026-11-18 · AI 可观测三轮 UI 验收（Playwright MCP）
+
+回归套件：`scripts/{gt-check.py, ui-llm.mjs, ui-nav.mjs, ui-nav-groups.mjs, ui-time.mjs, ui-flows.mjs, ui-flows2.mjs}`
+
+| 轮次 | 问题 | 修复 |
+|---|---|---|
+| R1 | 评估/Prompt/实验 三页标题都是「评估中心」，KPI 也都是评估器 → 用户不知道自己在哪 | 标题随 tab；KPI 只在评估 tab |
+| R1 | 实验页空态写「点右上 + 新建数据集」，右上根本没有该按钮 | 空态自带主按钮（数据集/实验各一个），文案说明用途 |
+| R1 | 每个 AI 页看完没有“下一步” | 新增 `NextSteps` 组件，9 个页面统一底部指引 |
+| R1 | favicon 404 让 console 每次都有 1 条错误 | 内嵌 SVG favicon |
+| R1 | 标注队列 KPI「254 个待复核」= 总数而非待复核数 | 改为「待复核 / 共 N」，样本卡注明“示例数据 · 本队列共 N 条低分” |
+| R2 | LLM 链路没有分组入口（Datadog 有 Group by） | 加「按维度分组…」，跳链路探索并带 `group=`；traces 页 `group` 进 URL 可分享 |
+| R2 | LLM 应用 → 链路详情仍高亮 APM | 跳转带 `?type=llm`，`detailGroupFor` 按 type 归属（应用详情里的链路也带） |
+| R2 | 评分列表只认下界，选“3 天前的 10 分钟”仍返回现在的分数 | `to` 生效（store 接口改动，sqlite/clickhouse 同步） |
+| R2 | toast 是裸 div，无 class/role，自动化与读屏都拿不到 | 加 `.toast` + `role=status` + `aria-live=polite` |
+| R3 | 分组/详情/时间范围 全量回归 | 43+22+30+32+12+11+16 全绿 |

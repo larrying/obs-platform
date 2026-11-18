@@ -1,7 +1,7 @@
 // 链路浏览：查询语言 + facet 面板 + 直方图 + 可展开表格 + 保存视图（对标 Datadog Trace Explorer）
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { agentApi, type ATrace, type SeriesPoint } from '../data/agentApi';
+import { agentApi, winParams, type ATrace, type SeriesPoint } from '../data/agentApi';
 import { Card, Chart, ColumnChooser, Drawer, Empty, Facets, ms, nf, PageWrap, Pill, SkeletonRows, Table, TagChip, TimeRange, TitleRow, toast, ts, usd } from '../ui';
 import type { FacetGroup } from '../ui';
 
@@ -33,7 +33,8 @@ export default function Traces() {
   const [pts, setPts] = useState<SeriesPoint[]>([]);
   const [facets, setFacets] = useState<FacetGroup[]>([]);
   // 分组视图（Datadog Trace Groups）：按一个维度聚合，看 requests/errors/p95
-  const [groupBy, setGroupBy] = useState<string>('');
+  // group 放进 URL：从 LLM 链路跳“按模型分组”时能直接带上，链接也可分享
+  const [groupBy, setGroupBy] = useState<string>(() => new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('group') || '');
   const [groups, setGroups] = useState<{ key: string; count: number; errors: number; p95: number; cost_usd: number; share: number }[]>([]);
   const [groupErr, setGroupErr] = useState('');
   // 分面的分母是 span 数，表格是链路数；两者都要显示，避免“共 N”被误读
@@ -128,12 +129,13 @@ export default function Traces() {
     if (q) next.set('query', q); else next.delete('query');
     if (range) { next.set('from', String(range.from)); next.set('to', String(range.to)); }
     else { next.delete('from'); next.delete('to'); }
+    if (groupBy) next.set('group', groupBy); else next.delete('group');
     const sig = next.toString();
     if (sig !== sp.toString()) {
       writtenRef.current = [...writtenRef.current.slice(-4), sig];
     }
     setSp(next, { replace: true });
-  }, [win, q, range, setSp]);
+  }, [win, q, range, groupBy, setSp]);
 
   // 三段数据各自成败：查询出错只影响表格，曲线/分面坏了不连坐（Datadog 也是各自降级）
   useEffect(() => {
@@ -203,7 +205,7 @@ export default function Traces() {
       agentApi.tracesDistribution(win).then(j => setDist(j.buckets ?? [])).catch(() => {});
     }
     if (panel === 'exceptions' && exc.length === 0) {
-      fetch('/api/v1/exceptions?from=' + win).then(r => r.json()).then(j => setExc(j.clusters ?? [])).catch(() => {});
+      fetch('/api/v1/exceptions?' + new URLSearchParams(winParams(win) as Record<string, string>)).then(r => r.json()).then(j => setExc(j.clusters ?? [])).catch(() => {});
     }
   }, [panel]); // eslint-disable-line react-hooks/exhaustive-deps
 

@@ -1,7 +1,8 @@
 // Agent 域：数据来自本平台自己的后端 /api/v1（OTLP 接入 + 本地存储）
 import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { agentApi, type ATrace, type ATraceDetail, type AOverview, type AProblem, type ASession } from '../../data/agentApi';
-import { Card, Drawer, Empty, Kpi, ms, nf, PageWrap, pct, Pill, SkeletonRows, Table, TabRow, TagChip, TimeRange, TitleRow, ts, tsFull, usd, Waterfall } from '../../ui';
+import { Card, Drawer, Empty, Kpi, ms, nf, PageWrap, pct, Pill, SkeletonRows, Table, TabRow, TagChip, TimeRange, TitleRow, ts, tsFull, usd, Waterfall, NextSteps } from '../../ui';
 import type { Span } from '../../types';
 
 
@@ -21,6 +22,7 @@ function useApi<T>(fn: () => Promise<T>, deps: unknown[]): State<T> & { reload: 
 }
 
 export default function AgentPage() {
+  const nav = useNavigate();
   const [win, setWin] = useState('24h');
   const [tab, setTab] = useState('traces');
   const [sel, setSel] = useState<ATrace | null>(null);
@@ -86,7 +88,10 @@ export default function AgentPage() {
                   dense
                   rowTone={r => (r.error_count > 0 ? 'bad' : 'ok')}
                   cols={[
-                    { key: 'trace_id', label: 'trace_id', render: r => <span className="mono">{r.trace_id.slice(0, 16)}</span> },
+                    { key: 'trace_id', label: 'trace_id', render: r => (
+                      // 可点的链路要能点：原来只是一段只读 mono 文本
+                      <a className="link mono" title={r.trace_id} onClick={e => { e.stopPropagation(); nav('/trace/' + r.trace_id + '?type=llm'); }}>{r.trace_id.slice(0, 16)}</a>
+                    ) },
                     { key: 'agent', label: 'agent' },
                     { key: 'name', label: '入口 span' },
                     { key: 'duration_ms', label: '耗时', right: true, sortable: true, render: r => ms(r.duration_ms) },
@@ -198,6 +203,10 @@ export default function AgentPage() {
           {detail?.bottleneck && <div className="pad dim" style={{ fontSize: 12 }}>瓶颈：{detail.bottleneck}</div>}
         </Drawer>
       )}
+      <NextSteps items={[
+        ['看话题聚类', () => nav('/patterns')],
+        ['看低分评估', () => nav('/quality?tab=scores')],
+      ]} />
     </PageWrap>
   );
 }

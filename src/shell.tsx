@@ -58,7 +58,10 @@ const GROUPS: { title: string; icon: 'grid' | 'layers' | 'search' | 'gear'; item
 // 由跳转时带上的 ?type= 决定；否则点开 cs-agent 会被硬塞进 APM。
 function detailGroupFor(path: string, q: URLSearchParams): string {
   if (/^\/apps\//.test(path)) return q.get('type') === 'llm' ? 'AI 可观测' : 'APM';
-  if (/^\/trace\//.test(path) || /^\/problems\//.test(path)) return 'APM';
+  // 链路详情既可能来自 APM 也可能来自 AI 可观测：由跳转方带上的 ?type= 决定，
+  // 否则从“LLM 应用 → 链路”打开时会错误地高亮 APM。
+  if (/^\/trace\//.test(path)) return q.get('type') === 'llm' ? 'AI 可观测' : 'APM';
+  if (/^\/problems\//.test(path)) return 'APM';
   if (/^\/sessions\//.test(path) || /^\/experiments\//.test(path)) return 'AI 可观测';
   if (/^\/alerts\//.test(path)) return '告警';
   if (/^\/containers\//.test(path)) return '指标与基础设施';

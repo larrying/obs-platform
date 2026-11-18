@@ -444,6 +444,12 @@ func (g *gzipWriter) Write(b []byte) (int, error) { return g.w.Write(b) }
 
 func (s *Server) routes() {
 	// health & metrics
+	// favicon：不提供时浏览器每次都会打一条 404，验收时容易被误判成真错误。
+	s.mux.HandleFunc("GET /favicon.ico", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/svg+xml")
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		_, _ = w.Write([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#5b3fd6"/><circle cx="16" cy="16" r="6.5" fill="#fff"/></svg>`))
+	})
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"ok": true, "version": s.version, "ui": "v5"})
 	})
@@ -655,6 +661,15 @@ func parseRange(r *http.Request) (int64, int64, error) {
 			from = to - d
 		} else if t, err := time.Parse(time.RFC3339, fromStr); err == nil {
 			from = t.UnixMilli()
+		}
+	}
+	// 显式 from/to 对齐到整分钟：rollup 是 1 分钟桶，窗口带秒时
+	// “明细 5 条 / 分组 4 条”会打脸（边界那一桶被截掉一半）。
+	// 向上取整结束时间，保证用户选的最后一秒一定被包含。
+	if fromStr != "" || toStr != "" {
+		from = from / 60_000 * 60_000
+		if to%60_000 != 0 {
+			to = to/60_000*60_000 + 60_000
 		}
 	}
 	if from >= to {

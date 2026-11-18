@@ -155,6 +155,9 @@ func (d *DB) TracesBreakdown(ctx context.Context, f store.Filter, field string, 
 		0, SUM(sum_in+sum_out), SUM(cost), %s
 		FROM trace_1m WHERE %s GROUP BY k ORDER BY 2 DESC LIMIT %d`, col, histCols, w, limit)
 	rows := d.scanBreakdown(ctx, q, args)
+	if rows == nil {
+		rows = []model.BreakdownRow{}
+	}
 	// trace_1m 只有直方图桶：12 条链路插值出 1.56s，真实 95 分位是 2.1s。
 	// 应用页的 p95 直接决定用户判断，窗口不大时按明细算精确值。
 	if f.ToMs-f.FromMs <= 24*3600_000 {

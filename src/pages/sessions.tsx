@@ -2,7 +2,7 @@ import { errText, useUrlState } from '../hooks';
 import { useEffect, useState } from 'react';
 import { agentApi, type ASession } from '../data/agentApi';
 import { useNavigate } from 'react-router-dom';
-import { Card, Empty, ErrorState, nf, PageWrap, SkeletonRows, Table, TimeRange, TitleRow, ts, usd } from '../ui';
+import { Card, Empty, ErrorState, Kpi, NextSteps, PageWrap, SkeletonRows, Table, TimeRange, TitleRow, nf, pct, ts, usd } from '../ui';
 
 
 export default function Sessions() {
@@ -35,6 +35,22 @@ export default function Sessions() {
         <span className="dim" style={{ fontSize: 11.5 }}>{rows.length} 个会话</span>
       </div>
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
+        {/* 会话页也补 KPI：和链路/应用页一致，时间窗一改就能看出规模变化 */}
+        {!loading && rows.length > 0 && (() => {
+          const traces = rows.reduce((a, r) => a + r.traces, 0);
+          const errs = rows.reduce((a, r) => a + r.error_count, 0);
+          const cost = rows.reduce((a, r) => a + r.cost_usd, 0);
+          const turns = rows.reduce((a, r) => a + r.turns, 0);
+          return (
+            <div className="kpis" style={{ marginBottom: 10 }}>
+              <Kpi label="会话" value={nf(total)} foot={`窗口内 ${win}`} actions={false} />
+              <Kpi label="链路" value={nf(traces)} foot={`平均 ${(turns / Math.max(1, rows.length)).toFixed(1)} 轮/会话`} actions={false} />
+              <Kpi label="错误率" value={pct(errs / Math.max(1, traces))} foot={`${nf(errs)} 条失败`}
+                tone={errs / Math.max(1, traces) > 0.1 ? 'bad' : 'neutral'} actions={false} />
+              <Kpi label="成本" value={usd(cost)} foot="按模型价目估算" actions={false} />
+            </div>
+          );
+        })()}
         <Card title="多轮会话" sub={`${win} · 成本与错误按会话聚合`}>
           {err ? <ErrorState msg={err} onRetry={() => setWin(win)} /> : loading ? <SkeletonRows n={8} /> : rows.length === 0 ? <Empty main="没有会话" why="换一个时间范围" /> : (
             <Table<ASession>
@@ -56,6 +72,7 @@ export default function Sessions() {
           )}
         </Card>
       </div>
+        <NextSteps items={[['看这个话题聚类', () => nav('/patterns')], ['看低分评估', () => nav('/quality?tab=scores')]]} />
     </PageWrap>
   );
 }

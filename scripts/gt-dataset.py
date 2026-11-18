@@ -30,14 +30,17 @@ def anyv(v):
         return {"kvlistValue": {"values": [{"key": str(k), "value": anyv(x)} for k, x in v.items()]}}
     return s(str(v))
 
-def hexid(n): return format(n, "032x")[-32:] if n >= 0 else ""
+# 每次运行用不同的 id 前缀：重复运行不会因为 upsert 保留旧的 start_ms
+# （traces 表对同一 trace_id 取 MIN(start_ms)/MAX(end_ms)，重发同一批会停在旧时间）。
+import random
+NONCE = random.randrange(0x1000, 0xF000) << 16
 
 ids = []
 for k in range(20):
-    trace = "%032x" % (0xA00000 + k)
-    root = "%016x" % (0xB00000 + k * 10 + 1)
-    llm  = "%016x" % (0xB00000 + k * 10 + 2)
-    tool = "%016x" % (0xB00000 + k * 10 + 3)
+    trace = "%032x" % (NONCE + 0xA00000 + k)
+    root = "%016x" % (NONCE // 16 + 0xB00000 + k * 10 + 1)
+    llm  = "%016x" % (NONCE // 16 + 0xB00000 + k * 10 + 2)
+    tool = "%016x" % (NONCE // 16 + 0xB00000 + k * 10 + 3)
     dur = 1000 + k * 100
     start = BASE_MS + k * 60_000
     sess = "sess-" + "ABCDE"[k // 4]
