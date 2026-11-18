@@ -116,6 +116,21 @@ func (d *DB) EvalStats(ctx context.Context, fromMs int64) ([]store.EvalEvaluator
 }
 
 func (d *DB) TracesForEval(ctx context.Context, evaluator string, fromMs int64, limit int) ([]model.TraceSummary, error) {
+	return d.tracesForEval(ctx, evaluator, fromMs, limit, "DESC")
+}
+
+// TracesForEvalFresh 在 ClickHouse 上退化为“最新优先”（没有 Join 计数排序，
+// 排序代价比 SQLite 高）。积压由 TracesForEvalOldest 负责，仍不会饿死。
+func (d *DB) TracesForEvalFresh(ctx context.Context, evaluator string, fromMs int64, limit int) ([]model.TraceSummary, error) {
+	return d.tracesForEval(ctx, evaluator, fromMs, limit, "DESC")
+}
+
+// TracesForEvalOldest 取最久未评分的链路，用于清积压（见 store 接口注释）。
+func (d *DB) TracesForEvalOldest(ctx context.Context, evaluator string, fromMs int64, limit int) ([]model.TraceSummary, error) {
+	return d.tracesForEval(ctx, evaluator, fromMs, limit, "ASC")
+}
+
+func (d *DB) tracesForEval(ctx context.Context, evaluator string, fromMs int64, limit int, dir string) ([]model.TraceSummary, error) {
 	if limit <= 0 {
 		limit = 20
 	}
@@ -128,7 +143,7 @@ func (d *DB) TracesForEval(ctx context.Context, evaluator string, fromMs int64, 
 		" sum(output_tokens) AS out_tok, sum(cost_usd) AS cost, groupUniqArray(model) AS models," +
 		" groupUniqArray(tool_name) AS tools FROM spans WHERE start_ms >= " + b.i(fromMs) +
 		" AND trace_id NOT IN (SELECT trace_id FROM eval_scores WHERE evaluator = " + b.s(evaluator) + ")" +
-		" GROUP BY trace_id ORDER BY first_ms DESC LIMIT " + b.i(int64(limit)))
+		" GROUP BY trace_id ORDER BY first_ms " + dir + " LIMIT " + b.i(int64(limit)))
 	var out []model.TraceSummary
 	if err := d.queryJSON(ctx, b.String(), b.argsList(), func(row map[string]jsonRaw) error {
 		t := model.TraceSummary{

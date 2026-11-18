@@ -166,6 +166,13 @@ func RuleEvaluators(slowMs int64) []Evaluator {
 		}},
 		ruleFn{"pii_leak", func(t *model.TraceDetail) (float64, string, string, bool) {
 			for _, s := range llmSpans(t) {
+				// 入库时输出已脱敏（[PHONE]/[EMAIL]…），脱敏器把命中的类别记在
+				// obs.pii_redacted 上；先看这个事实，再兜底扫未脱敏的样本。
+				if v, ok := s.Attrs["obs.pii_redacted"]; ok {
+					if kinds, _ := v.(string); kinds != "" {
+						return 0.05, "pii", "回答中出现敏感信息（" + kinds + "，已脱敏）", true
+					}
+				}
 				for _, p := range piiPatterns {
 					if p.re.MatchString(s.OutputPreview) {
 						return 0.05, "pii", "回答中出现敏感信息（" + p.name + "）", true
@@ -198,13 +205,13 @@ func LLMJudgeEvaluators(j *Judge) []Evaluator {
 	}
 	return []Evaluator{
 		llmJudge{
-			name: "quality",
+			name:  "quality",
 			judge: j,
 			system: "你是严格的 AI 应用质量评审员。只输出 JSON：{\"score\":0到1的小数,\"label\":\"good|acceptable|weak|bad\",\"reason\":\"不超过80字的中文理由\"}。" +
 				"评判标准：是否直接回答了用户问题、信息是否完整、是否给出可执行结论。",
 		},
 		llmJudge{
-			name: "hallucination",
+			name:  "hallucination",
 			judge: j,
 			system: "你是事实一致性评审员。只输出 JSON：{\"score\":0到1的小数,\"label\":\"grounded|unsupported|contradiction\",\"reason\":\"不超过80字的中文理由\"}。" +
 				"评分 1 表示回答与提供的上下文/工具结果一致；0 表示明显编造或与上下文矛盾。",

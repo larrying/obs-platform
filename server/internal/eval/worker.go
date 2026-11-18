@@ -146,21 +146,49 @@ func (w *Worker) run(ctx context.Context, batch int) Summary {
 		}
 		// Pull a wider set and keep traces that actually have an LLM call —
 		// evaluating health-check traces yields no signal.
-		traces, err := w.st.TracesForEval(ctx, ev.Name(), from, batch*4)
+		// 一半取最新（新数据立刻有结论），一半取最久未评分（清积压）。
+		// 只取最新时，高吞吐会把旧链路永久挤出窗口；只取最旧时，刚发的一条要等很久。
+		// 新数据：只处理最近 3 分钟，最新的先评（datadog 同样先保证“刚发生的”有结论）。
+		// 3 分钟以外没轮到的属于抽样丢弃 —— 有界、可解释，且不会无限积压。
+		recent := time.Now().Add(-3 * time.Minute).UnixMilli()
+		if recent < from {
+			recent = from
+		}
+		freshLimit := batch * 4
+		if freshLimit < 1 {
+			freshLimit = 1
+		}
+		fresh, err := w.st.TracesForEvalFresh(ctx, ev.Name(), recent, freshLimit)
 		if err != nil {
 			sum.Errors = append(sum.Errors, ev.Name()+": "+err.Error())
 			continue
 		}
-		kept := traces[:0]
-		for _, tr := range traces {
-			if len(tr.Models) > 0 {
-				kept = append(kept, tr)
-			}
-			if len(kept) >= batch {
-				break
+		// 积压：窗口里最久未评分的，每 tick 清一批（与“新数据”互不遮挡）。
+		oldest, err := w.st.TracesForEvalOldest(ctx, ev.Name(), from, batch/2+1)
+		if err != nil {
+			sum.Errors = append(sum.Errors, ev.Name()+": "+err.Error())
+			continue
+		}
+		seen := make(map[string]bool, len(fresh)+len(oldest))
+		traces := make([]model.TraceSummary, 0, freshLimit)
+		taken := 0
+		addPick := func(list []model.TraceSummary, want int) {
+			n := 0
+			for _, tr := range list {
+				if n >= want || taken >= batch*4 {
+					return
+				}
+				if len(tr.Models) == 0 || seen[tr.TraceID] {
+					continue
+				}
+				seen[tr.TraceID] = true
+				traces = append(traces, tr)
+				n++
+				taken++
 			}
 		}
-		traces = kept
+		addPick(fresh, freshLimit)
+		addPick(oldest, batch)
 		if len(traces) == 0 {
 			continue
 		}

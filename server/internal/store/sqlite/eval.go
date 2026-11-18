@@ -147,6 +147,21 @@ func (d *DB) RecentScores(ctx context.Context, limit int) ([]store.EvalScore, er
 }
 
 func (d *DB) TracesForEval(ctx context.Context, evaluator string, fromMs int64, limit int) ([]model.TraceSummary, error) {
+	return d.tracesForEval(ctx, evaluator, fromMs, limit, "DESC")
+}
+
+// TracesForEvalOldest 取最久未评分的链路，用于清积压。
+func (d *DB) TracesForEvalOldest(ctx context.Context, evaluator string, fromMs int64, limit int) ([]model.TraceSummary, error) {
+	return d.tracesForEval(ctx, evaluator, fromMs, limit, "ASC")
+}
+
+// TracesForEvalFresh 负责“刚发进来的数据”：窗口内的链路按时间倒序取。
+// 与积压（TracesForEvalOldest，升序）配合，两头都不会饿死。
+func (d *DB) TracesForEvalFresh(ctx context.Context, evaluator string, fromMs int64, limit int) ([]model.TraceSummary, error) {
+	return d.tracesForEval(ctx, evaluator, fromMs, limit, "DESC")
+}
+
+func (d *DB) tracesForEval(ctx context.Context, evaluator string, fromMs int64, limit int, dir string) ([]model.TraceSummary, error) {
 	if limit <= 0 {
 		limit = 20
 	}
@@ -156,11 +171,19 @@ func (d *DB) TracesForEval(ctx context.Context, evaluator string, fromMs int64, 
 		FROM traces t
 		LEFT JOIN eval_scores s ON s.trace_id = t.trace_id AND s.evaluator = ?
 		WHERE t.start_ms >= ? AND s.id IS NULL
-		ORDER BY t.start_ms DESC LIMIT ?`, evaluator, fromMs, limit)
+		ORDER BY t.start_ms `+dir+` LIMIT ?`, evaluator, fromMs, limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
+	return scanEvalTraces(rows)
+}
+
+func scanEvalTraces(rows interface {
+	Next() bool
+	Scan(dest ...any) error
+	Err() error
+}) ([]model.TraceSummary, error) {
 	var out []model.TraceSummary
 	for rows.Next() {
 		var t model.TraceSummary

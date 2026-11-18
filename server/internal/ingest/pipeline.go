@@ -261,8 +261,17 @@ func (p *Pipeline) enrich(s *model.Span) {
 	}
 	if p.redactor != nil {
 		s.InputPreview = p.redactor.Apply(s.InputPreview)
-		s.OutputPreview = p.redactor.Apply(s.OutputPreview)
+		var kinds []string
+		s.OutputPreview, kinds = p.redactor.ApplyKinds(s.OutputPreview)
 		s.ErrorMsg = p.redactor.Apply(s.ErrorMsg)
+		// 预览已经脱敏，pii_leak 评估器再去正则只会永远 ok。
+		// 把“命中了哪几类”记在 span 上，评估时直接读这个事实。
+		if len(kinds) > 0 {
+			if s.Attrs == nil {
+				s.Attrs = map[string]any{}
+			}
+			s.Attrs["obs.pii_redacted"] = strings.Join(kinds, ",")
+		}
 	}
 }
 
@@ -453,13 +462,24 @@ var defaultRules = []redactRule{
 func NewRedactor() *Redactor { return &Redactor{rules: defaultRules} }
 
 func (r *Redactor) Apply(s string) string {
+	out, _ := r.ApplyKinds(s)
+	return out
+}
+
+// ApplyKinds redacts and reports which rule kinds matched, so downstream
+// (the pii_leak evaluator) can still tell that the original text carried PII.
+func (r *Redactor) ApplyKinds(s string) (string, []string) {
 	if s == "" || r == nil {
-		return s
+		return s, nil
 	}
+	var kinds []string
 	for _, rule := range r.rules {
-		s = rule.re.ReplaceAllString(s, rule.repl)
+		if rule.re.MatchString(s) {
+			kinds = append(kinds, rule.name)
+			s = rule.re.ReplaceAllString(s, rule.repl)
+		}
 	}
-	return s
+	return s, kinds
 }
 
 // ApplyToAttrs redacts every string value in the attribute map (mutates).

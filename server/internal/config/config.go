@@ -261,7 +261,7 @@ func Default() *Config {
 	c.Retention.ContentDays = 7
 
 	c.Eval.Enabled = true
-	c.Eval.Interval = 30 * time.Second
+	c.Eval.Interval = 15 * time.Second
 	c.Eval.Lookback = 6 * time.Hour
 	c.Eval.BatchSize = 50
 	c.Eval.MaxPerDay = 500

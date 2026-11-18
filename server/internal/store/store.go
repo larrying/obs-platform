@@ -356,6 +356,12 @@ type Store interface {
 	TopErrors(ctx context.Context, f Filter, limit int) ([]ErrorGroup, error)
 	// TracesForEval returns traces without a score for the given evaluator.
 	TracesForEval(ctx context.Context, evaluator string, fromMs int64, limit int) ([]model.TraceSummary, error)
+	// TracesForEvalOldest drains the backlog: high ingest rates otherwise push
+	// older unscored traces out of the newest-N window forever (starvation).
+	TracesForEvalOldest(ctx context.Context, evaluator string, fromMs int64, limit int) ([]model.TraceSummary, error)
+	// TracesForEvalFresh covers the recent window, putting traces that have no
+	// score at all first: a trace you just sent must not wait behind a backlog.
+	TracesForEvalFresh(ctx context.Context, evaluator string, fromMs int64, limit int) ([]model.TraceSummary, error)
 
 	// Alerting.
 	AlertRules(ctx context.Context, tenant string) ([]AlertRule, error)
