@@ -223,3 +223,12 @@ export const SERVICE_DEPS: Record<string, { kind: 'db' | 'middleware'; instance:
     { kind: 'db', instance: 'mysql-order-01', type: 'MySQL', ops: 96, p95: '21ms', errors: 0 },
   ],
 };
+
+/**
+ * 日志模板归一：长 hex（trace/pod id）→ <id>，所有数字（含 640ms、u_10032）→ <n>。
+ * 之前只替换"独立数字"，640ms 里的 640 不被替换，导致同一条日志裂成多个"模式"。
+ */
+export const templateOf = (body: string) =>
+  String(body)
+    .replace(/\b[0-9a-f]{8,}\b/gi, '<id>')
+    .replace(/\d+(\.\d+)?/g, '<n>');

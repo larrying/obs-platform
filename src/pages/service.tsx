@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useHashTab } from '../hooks';
-import { SERVICE_DEPS } from '../data/mock';
+import { SERVICE_DEPS, logs as mockLogs } from '../data/mock';
 import { agentApi, type AMap, type ATrace, type Row, type SeriesPoint } from '../data/agentApi';
 import { Card, Chart, Empty, Kpi, ms, nf, PageWrap, pct, Pill, SkeletonRows, Table, TabRow, TimeRange, TitleRow, ts, usd } from '../ui';
 
@@ -13,6 +13,11 @@ export default function ServicePage() {
   const type = sp.get('type') === 'llm' ? 'llm' : sp.get('type') === 'standard' ? 'standard' : '';
   const [win, setWin] = useState('6h');
   const [tab, setTab] = useHashTab('traces');
+  // 服务维度的示例日志（mock）：真实环境按 service 字段过滤 Doris/ES
+  const svcLogs = useMemo(
+    () => mockLogs(win).filter(r => r.service === name).slice(0, 20)
+      .map(r => ({ id: r.id, ts: r.ts, level: r.level, body: r.body })),
+    [name, win]);
   const [row, setRow] = useState<Row | null>(null);
   const [series, setSeries] = useState<SeriesPoint[]>([]);
   const [traces, setTraces] = useState<ATrace[]>([]);
@@ -101,7 +106,12 @@ export default function ServicePage() {
           </Card>
         </div>
 
-        <TabRow tabs={[['traces', '链路', nf(total)], ['errors', '失败链路', String(traces.filter(t => t.error_count > 0).length)], ['deps', '依赖', String(deps.length)]]} value={tab} onChange={setTab} />
+        <TabRow tabs={[
+          ['traces', '链路', nf(total)],
+          ['errors', '失败链路', String(traces.filter(t => t.error_count > 0).length)],
+          ['deps', '依赖', String(deps.length)],
+          ['logs', '日志', String(svcLogs.length)],
+        ]} value={tab} onChange={setTab} />
         <div style={{ paddingTop: 10 }}>
           {tab === 'traces' && (
             <Card title="最近链路" sub={`${nf(total)} 条 · 点击查看瀑布`}>
@@ -160,6 +170,25 @@ export default function ServicePage() {
               )}
             </Card>
             </>
+          )}
+          {tab === 'logs' && (
+            <Card title="该服务最近日志" sub="示例数据：接入 Doris/ES 后显示真实日志"
+              right={<button className="btn btn-ghost" onClick={() => nav('/logs?q=' + encodeURIComponent(name))}>在日志探索里打开 →</button>}>
+              {svcLogs.length === 0 ? (
+                <Empty main="没有日志" why="该服务在当前数据源里没有日志；接入 Doris/ES 后自动关联"
+                  action={<button className="btn btn-primary" onClick={() => nav('/logs')}>去日志探索</button>} />
+              ) : (
+                <Table<{ id: string; ts: number; level: string; body: string }> dense
+                  rowTone={r => (r.level === 'ERROR' ? 'bad' : r.level === 'WARN' ? 'warn' : 'ok')}
+                  onRow={r => nav('/logs?q=' + encodeURIComponent(r.body.slice(0, 24)))}
+                  cols={[
+                    { key: 'ts', label: '时间', render: r => <span className="mono">{ts(r.ts)}</span> },
+                    { key: 'level', label: '级别', render: r => <Pill state={r.level === 'ERROR' ? 'bad' : r.level === 'WARN' ? 'warn' : 'ok'}>{r.level}</Pill> },
+                    { key: 'body', label: '内容', render: r => <span className="clamp1 mono" style={{ maxWidth: 620 }}>{r.body}</span> },
+                  ]}
+                  rows={svcLogs} />
+              )}
+            </Card>
           )}
           {tab === 'errors' && (
             <Card title="失败链路" sub={`最近 ${traces.filter(t => t.error_count > 0).length} 条`}>

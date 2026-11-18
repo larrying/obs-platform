@@ -2,7 +2,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Card, Chart, Empty, Kpi, PageWrap, Pill, Table, TimeRange, TitleRow, nf, pct } from '../ui';
-import { logHistogram, logs } from '../data/mock';
+import { logHistogram, logs, templateOf } from '../data/mock';
 
 interface Pattern { id: string; template: string; count: number; errors: number; services: string; sample: string }
 
@@ -14,7 +14,7 @@ export default function LogPatterns() {
     const bucket = new Map<string, { count: number; errors: number; svcs: Set<string>; sample: string }>();
     for (const r of all) {
       // 用「把数字/ID 换成占位符」的最朴素模板化，接近 Datadog 的模式聚合
-      const tpl = String(r.body ?? '').replace(/\b\d+\b/g, '<n>').replace(/[0-9a-f]{8,}/gi, '<id>');
+      const tpl = templateOf(String(r.body ?? ''));
       const b = bucket.get(tpl) ?? { count: 0, errors: 0, svcs: new Set<string>(), sample: String(r.body ?? '') };
       b.count++; if (r.level === 'ERROR') b.errors++;
       if (r.service) b.svcs.add(r.service);
@@ -60,7 +60,7 @@ export default function LogPatterns() {
                 { key: 'services', label: '服务', render: r => <span className="dim">{r.services}</span> },
                 { key: 'sample', label: '示例', render: r => <span className="dim clamp1" style={{ maxWidth: 260 }}>{r.sample}</span> },
               ]}
-              rows={rows.slice(0, 40)} onRow={r => nav('/logs?q=' + encodeURIComponent(r.template.replace(/<n>|<id>/g, '').trim().slice(0, 30)))} />
+              rows={rows.slice(0, 40)} onRow={r => nav('/logs?pattern=' + encodeURIComponent(r.template))} />
           )}
         </Card>
       </div>

@@ -1,17 +1,26 @@
 import { useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { logs as mockLogs, logHistogram, type LogRow } from '../data/mock';
+import { logs as mockLogs, logHistogram, templateOf, type LogRow } from '../data/mock';
+import { useUrlState } from '../hooks';
 import { Card, Drawer, Empty, Facets, Histogram, PageWrap, Pill, ResultsHeader, Table, TagChip, TimeRange, TitleRow, ts, tsFull } from '../ui';
 import type { FacetGroup } from '../ui';
 
 const IDX: [string, string][] = [['all', '全部'], ['doris', 'Doris'], ['es', 'ES']];
 
 export default function Logs() {
-  const [win, setWin] = useState('1h');
-  const [sp] = useSearchParams();
-  const [q, setQ] = useState(sp.get('q') ?? '');
-  const [idx, setIdx] = useState<'all' | 'doris' | 'es'>('all');
-  const [group, setGroup] = useState('fields');
+  // 筛选全部进 URL：刷新不丢、可分享、可后退（之前只在 useState 里）
+  const [u, setU] = useUrlState({ win: '1h', q: '', group: 'fields', idx: 'all', pattern: '', trace: '' });
+  const win = u.win;
+  const q = u.q;
+  const group = u.group;
+  const idx = (u.idx as 'all' | 'doris' | 'es') || 'all';
+  const pattern = u.pattern;
+  const trace = u.trace;
+  const setWin = (v: string) => setU({ win: v });
+  const setQ = (v: string) => setU({ q: v });
+  const setGroup = (v: string) => setU({ group: v });
+  const setIdx = (v: 'all' | 'doris' | 'es') => setU({ idx: v });
+  const setPattern = (v: string) => setU({ pattern: v });
+  const setTrace = (v: string) => setU({ trace: v });
   const [sel, setSel] = useState<LogRow | null>(null);
   const [facet, setFacet] = useState<Record<string, string[]>>({});
   const [range, setRange] = useState<{ from: number; to: number } | null>(null);
@@ -20,11 +29,14 @@ export default function Logs() {
   const rows = useMemo(() => {
     const all = mockLogs(win)
       .filter(r => !range || (r.ts >= range.from && r.ts <= range.to))
-      .filter(r => !q || (r.body + r.service + r.level).toLowerCase().includes(q.toLowerCase()));
+      .filter(r => !q || (r.body + r.service + r.level).toLowerCase().includes(q.toLowerCase()))
+      // 模式过滤用与"模式"页同一个模板函数，保证点进来一定有结果
+      .filter(r => !pattern || templateOf(r.body) === pattern)
+      .filter(r => !trace || r.traceId === trace);
     return all
       .filter(r => idx === 'all' || r.source === idx)
       .filter(r => Object.entries(facet).every(([g, vs]) => !vs.length || (g === '级别' ? vs.includes(r.level) : g === '服务' ? vs.includes(r.service) : g === '来源' ? vs.includes(r.source) : true)));
-  }, [win, q, idx, facet, range]);
+  }, [win, q, idx, facet, range, pattern, trace]);
   const hist = useMemo(() => logHistogram(rows), [rows]);
 
   const facets: FacetGroup[] = [
@@ -51,6 +63,13 @@ export default function Logs() {
           <span className="ctrl-hint">{group === 'fields' ? '按字段分组' : group === 'patterns' ? '变量段替换为 <*>' : '按链路聚合'}</span>
         </div>
       </div>
+      {(pattern || trace) && (
+        <div className="viewsbar" style={{ padding: '4px 12px' }}>
+          <Pill state="plain">{pattern ? '模式' : '链路'}：{pattern || trace}</Pill>
+          <button className="btn btn-ghost" style={{ height: 22 }} onClick={() => { setPattern(''); setTrace(''); }}>清除分组过滤</button>
+          <span className="dim" style={{ fontSize: 11 }}>从分组表点一行会收窄到这里</span>
+        </div>
+      )}
       {range && (
         <div className="viewsbar" style={{ padding: '4px 12px' }}>
           <Pill state="plain">已选时段 {new Date(range.from).toLocaleTimeString('zh-CN', { hour12: false })}–{new Date(range.to).toLocaleTimeString('zh-CN', { hour12: false })}</Pill>
@@ -78,16 +97,14 @@ export default function Logs() {
                 rows={(() => {
                   const m = new Map<string, { count: number; errors: number; sample: string }>();
                   for (const r of rows) {
-                    const k = group === 'patterns'
-                      ? r.body.replace(/\b\d+\b/g, '<n>').replace(/[0-9a-f]{8,}/gi, '<id>')
-                      : (r.traceId || '(无链路)');
+                    const k = group === 'patterns' ? templateOf(r.body) : (r.traceId || '(无链路)');
                     const cur = m.get(k) ?? { count: 0, errors: 0, sample: r.body };
                     cur.count++; if (r.level === 'ERROR') cur.errors++;
                     m.set(k, cur);
                   }
                   return [...m.entries()].map(([key, v]) => ({ key, ...v })).sort((a, b) => b.count - a.count).slice(0, 30);
                 })()}
-                onRow={r => { setQ(group === 'patterns' ? '' : r.key); if (group === 'transactions') setQ(''); }} />
+                onRow={r => { if (group === 'patterns') setPattern(r.key); else setTrace(r.key); }} />
             </Card>
           )}
           <ResultsHeader label={`${rows.length} 条`} right={<><button className="btn btn-ghost" disabled title="接入真实数据源后开放">下载 CSV</button><div className="row" style={{ gap: 4 }}>
@@ -101,7 +118,7 @@ export default function Logs() {
           {rows.length === 0 && (
             <div className="pad">
               <Empty main="没有匹配的日志" why="换个关键词，或清空筛选条件"
-                action={<button className="btn" onClick={() => { setQ(''); setFacet({}); setIdx('all'); }}>清空筛选</button>} />
+                action={<button className="btn" onClick={() => { setU({ q: '', idx: 'all', pattern: '', trace: '' }); setFacet({}); }}>清空筛选</button>} />
             </div>
           )}
           {rows.length > 0 && <Table<LogRow>

@@ -53,7 +53,8 @@ export default function Problems() {
         <select className="btn" style={{ height: 26 }} value={cat} onChange={e => setCat(e.target.value)}>
           {cats.map(x => <option key={x} value={x}>{x === '全部' ? '全部类别' : x}</option>)}
         </select>
-        <button className="btn btn-ghost" onClick={() => { setMulti(v => !v); setPicked(new Set()); }}>{multi ? '退出对比' : '对比'}</button>
+        <button className="btn btn-ghost" onClick={() => nav('/problems/compare')} title="把当前窗口与上一周期并排对比">窗口对比</button>
+        <button className="btn btn-ghost" onClick={() => { setMulti(v => !v); setPicked(new Set()); }}>{multi ? '退出对比' : '对比问题'}</button>
         {multi && picked.size >= 2 && <button className="btn btn-primary" onClick={() => nav('/problems/compare?ids=' + Array.from(picked).join(','))}>对比 {picked.size} 个</button>}
         {multi && picked.size > 0 && <button className="btn btn-ghost" onClick={() => setPicked(new Set())}>清空 ({picked.size})</button>}
         <span className="spacer" />

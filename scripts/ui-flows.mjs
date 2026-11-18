@@ -30,9 +30,14 @@ chk('分组表有数据行', grouped > 0, String(grouped));
 // 行 → 详情
 await b.nav(B+'/#/llm/traces'); await sleep(2200);
 // 只在「LLM 调用」表里点：页面上还有分组表，不能点到别的表的第一行
-r = await b.ev(`(()=>{const t=[...document.querySelectorAll('.card-title')].find(x=>x.textContent.includes('LLM 调用'));const card=t?.closest('.card');const tr=card?.querySelector('.tbl tbody tr');if(!tr)return 'no-row';tr.click();return 'ok'})()`);
-await sleep(1800);
-const th = await b.ev('location.hash');
+// 页面每 10s 自动刷新，行会被替换：点一次没跳成就再点（最多 3 次）
+let th='';
+for (let i=0;i<3;i++) {
+  r = await b.ev(`(()=>{const t=[...document.querySelectorAll('.card-title')].find(x=>x.textContent.includes('LLM 调用'));const card=t?.closest('.card');const tr=card?.querySelector('.tbl tbody tr');if(!tr)return 'no-row';tr.click();return 'ok'})()`);
+  await sleep(1500);
+  th = await b.ev('location.hash');
+  if (String(th).startsWith('#/trace/')) break;
+}
 chk('LLM 链路点行进入链路详情', r==='ok' && th.startsWith('#/trace/') && th.includes('type=llm'), th);
 
 // A3 会话 → 详情 → 轮次 → 返回

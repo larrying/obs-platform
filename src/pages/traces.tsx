@@ -32,13 +32,18 @@ export default function Traces() {
   const [total, setTotal] = useState(0);
   const [pts, setPts] = useState<SeriesPoint[]>([]);
   const [facets, setFacets] = useState<FacetGroup[]>([]);
+  // 没有任何 LLM 调用的窗口（纯 SkyWalking / 普通 OTel）：Agent / 模型 / 成本列全空，
+  // 显示出来只会让人以为"数据丢了"，直接按数据裁剪列与分面。
+  const [hasLlm, setHasLlm] = useState(true);
   // 分组视图（Datadog Trace Groups）：按一个维度聚合，看 requests/errors/p95
   // group 放进 URL：从 LLM 链路跳“按模型分组”时能直接带上，链接也可分享
   const [groupBy, setGroupBy] = useState<string>(() => new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('group') || '');
   const [groups, setGroups] = useState<{ key: string; count: number; errors: number; p95: number; cost_usd: number; share: number }[]>([]);
   const [groupErr, setGroupErr] = useState('');
   // 分面的分母是 span 数，表格是链路数；两者都要显示，避免“共 N”被误读
-  const spanTotal = useMemo(() => facets.reduce((a, g) => a + g.items.reduce((x, i) => x + i.count, 0), 0) / Math.max(1, facets.length), [facets]);
+  // 分面已经是 trace 口径（scope=trace），分母就是链路总数；
+  // 之前用"各组求和 / 组数"冒充 span 数，数字没有意义。
+  const facetTotal = total;
   const [loading, setLoading] = useState(true);
   const [qErr, setQErr] = useState('');
   // active 只是 UI 写入历史的镜像；真值是 q（selFromQ）。刷新/分享后两者一致。
@@ -146,6 +151,7 @@ export default function Traces() {
         if (!alive) return;
         setQErr('');
         setRows(t.traces ?? []); setTotal(t.total ?? 0);
+        setHasLlm((t.traces ?? []).some(x => (x.models ?? []).length > 0));
         (t.traces ?? []).forEach(x => picked.current.set(x.trace_id, x));
       })
       .catch(e => { if (alive) setQErr(String((e as Error).message ?? e).replace(/^400\s*/, '')); })
@@ -459,7 +465,7 @@ export default function Traces() {
         </div>
       )}
       <div className="split" style={{ flex: 1, minHeight: 0 }}>
-        <Facets groups={facets} total={spanTotal} unit="个 span" note={`表格 ${nf(total)} 条链路 · 分面按 span 计数`} onToggle={toggle}
+        <Facets groups={facets} total={facetTotal} unit="条链路" note={`与表格同口径（${nf(total)} 条）`} onToggle={toggle}
           onExclude={(g, v) => { setActive(a => a.filter(t => t !== `${g}:${v}`)); setQ(qs => `${qs} -${g}:${v}`.trim()); }} />
         <div className="maincol">
           <div className="groupbar">
@@ -526,12 +532,12 @@ export default function Traces() {
               cols={([
                 { key: 'trace_id', label: '链路 ID', render: (r: ATrace) => <span className="mono" title={r.trace_id}>…{r.trace_id.slice(-12)}</span> },
                 { key: 'service', label: '服务' },
-                { key: 'agent', label: 'Agent' },
+                ...(hasLlm ? [{ key: 'agent', label: 'Agent' }] : []),
                 { key: 'name', label: '入口' },
                 { key: 'duration_ms', label: '耗时', right: true, sortable: true, render: (r: ATrace) => ms(r.duration_ms) },
                 { key: 'span_count', label: 'Span', right: true, sortable: true },
                 { key: 'error_count', label: '错误', right: true, render: (r: ATrace) => (r.error_count ? <span style={{ color: 'var(--bad)', fontWeight: 700 }}>{r.error_count}</span> : '0') },
-                { key: 'cost_usd', label: '成本', right: true, sortable: true, render: (r: ATrace) => (r.cost_usd ? `${usd(r.cost_usd)}` : '—') },
+                ...(hasLlm ? [{ key: 'cost_usd', label: '成本', right: true, sortable: true, render: (r: ATrace) => (r.cost_usd ? `${usd(r.cost_usd)}` : '—') }] : []),
                 { key: 'start_ms', label: '开始', sortable: true, render: (r: ATrace) => ts(r.start_ms) },
               ] as Parameters<typeof Table<ATrace>>[0]['cols']).filter(c => !hidden.has(c.key))}
               rows={rows}

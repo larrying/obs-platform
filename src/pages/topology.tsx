@@ -54,7 +54,7 @@ export default function Topology() {
 
   return (
     <PageWrap>
-      <TitleRow title="服务地图" actions={<span className="dim" style={{ fontSize: 12 }}>{nodes.length} 个节点 · {(map?.edges ?? []).length} 条调用</span>} />
+      <TitleRow title="服务地图" actions={<span className="dim" style={{ fontSize: 12 }}>{nodes.length} 个节点 · {edges.length} 条调用</span>} />
       <div className="queryrow"><TimeRange value={win} onChange={setWin} /></div>
       <div className="queryrow">
         <input className="input" style={{ maxWidth: 220 }} value={q} onChange={e => setQ(e.target.value)} placeholder="搜索节点…" />
@@ -207,6 +207,7 @@ export default function Topology() {
                   { key: 'p95_ms', label: 'p95', right: true, sortable: true, render: r => ms(Number(r.p95_ms)) },
                   { key: 'downstream', label: '下游', right: true },
                 ]}
+                onRow={r => setSelNode(selNode === String((r as { id: string }).id) ? null : String((r as { id: string }).id))}
                 rows={nodes as unknown as Record<string, unknown>[]} />
               {selNode && (() => {
           const n = byId.get(selNode);
