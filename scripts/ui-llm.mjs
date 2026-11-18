@@ -62,12 +62,16 @@ await b.nav(B+'/#/quality?tab=evals'); await sleep(2500);
 const qTxt=await text();
 chk('评估 120 条评分', qTxt.includes('120 条评分'), qTxt.match(/\d+ 条评分/g)?.join());
 
-// 7) Agent 概览
-await b.nav(B+'/#/agent'); await sleep(2500);
-const aTxt=await text();
-chk('Agent 链路数 20', /链路数\s*20/.test(aTxt)||aTxt.includes('20'), '');
-chk('Agent 错误率 15%', aTxt.includes('15.0%'), '');
-chk('Agent p95 2.80s（与概览一致）', aTxt.includes('2.80s')||aTxt.includes('2800'), aTxt.match(/\d\.\d\ds/g));
+// 7) Agent 维度已并入 LLM 链路分组（不再有独立页面）
+await b.nav(B+'/#/llm/traces'); await sleep(2400);
+const gsel = await b.ev(`(()=>{const s=[...document.querySelectorAll('select')].find(x=>[...x.options].some(o=>/按 Agent/.test(o.textContent)));if(!s)return 'none';
+  const set=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set; set.call(s,'agent'); s.dispatchEvent(new Event('change',{bubbles:true})); return 'ok'})()`);
+await sleep(1800);
+const ginfo = await b.ev(`(()=>{const t=[...document.querySelectorAll('.card-title')].find(x=>x.textContent.includes('分组'));
+  const card=t?.closest('.card');
+  return {hash:location.hash, head:[...(card?.querySelectorAll('.tbl thead th')||[])].map(x=>x.innerText.trim()), rows: card?card.querySelectorAll('.tbl tbody tr').length:0}})()`);
+chk('LLM 链路可按 Agent 分组（承接原 Agent 概览）', gsel==='ok' && /group=agent/.test(ginfo.hash) && ginfo.rows>0, JSON.stringify(ginfo).slice(0,160));
+chk('分组表含错误率列（谁最差一眼可见）', (ginfo.head||[]).includes('错误率'), JSON.stringify(ginfo.head));
 
 const bad=res.filter(([,ok])=>!ok);
 console.log(`\n${res.length-bad.length}/${res.length} passed`);

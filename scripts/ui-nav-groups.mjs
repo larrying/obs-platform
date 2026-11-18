@@ -5,11 +5,11 @@ const routes=[
   ['/','概览'], ['/apps?type=llm','AI 可观测'], ['/apps?type=standard','APM'],
   ['/llm/traces','AI 可观测'], ['/sessions','AI 可观测'], ['/patterns','AI 可观测'],
   ['/quality?tab=evals','AI 可观测'], ['/quality?tab=prompts','AI 可观测'], ['/quality?tab=experiments','AI 可观测'],
-  ['/annotations','AI 可观测'], ['/agent','AI 可观测'],
+  ['/annotations','AI 可观测'],
   ['/traces','APM'], ['/problems','APM'], ['/topology','APM'],
   ['/logs','日志'], ['/metrics','指标'], ['/containers','基础设施'], ['/databases','基础设施'], ['/middleware','基础设施'], ['/hosts/node-prod-01','基础设施'],
   ['/alerts','告警'], ['/slo','告警'], ['/dashboards','看板'],
-  ['/datasources','平台'], ['/usage','平台'], ['/platform?tab=cost','平台'],
+  ['/datasources','平台'], ['/cost','平台'], ['/platform/storage','平台'], ['/platform/access','平台'],
 ];
 const fails=[];
 for (const [r, want] of routes) {

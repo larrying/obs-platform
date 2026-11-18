@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { agentApi, type AScore, type ATrace, type Row, type SeriesPoint } from '../data/agentApi';
-import { Card, Chart, Empty, ErrorState, Facets, Field, Kpi, Modal, NextSteps, PageWrap, Pill, Select, SkeletonRows, Table, TimeRange, TitleRow, ms, nf, p95Text, toast, usd } from '../ui';
+import { Card, Chart, Empty, ErrorState, Facets, Field, Kpi, Modal, NextSteps, PageWrap, Pill, Select, SkeletonRows, Table, TimeRange, TitleRow, ms, nf, p95Text, toast, usd, pct } from '../ui';
 import { errText } from '../hooks';
 import type { FacetGroup } from '../ui';
 
@@ -160,6 +160,8 @@ export default function LLMTraces() {
                   { key: 'key', label: GROUP_LABEL[group] ?? group, render: r => <b className="mono">{r.key}</b> },
                   { key: 'count', label: '调用', right: true, sortable: true },
                   { key: 'errors', label: '错误', right: true, render: r => (r.errors ? <span style={{ color: 'var(--bad)' }}>{r.errors}</span> : '0') },
+                  // 谁最差要看错误率，不只是错误条数
+                  { key: 'rate', label: '错误率', right: true, render: r => pct(r.count ? (r.errors / r.count) * 100 : 0) },
                   { key: 'share', label: '占比', right: true, render: r => `${(r.share ?? 0).toFixed(1)}%` },
                   { key: 'p95', label: 'p95', right: true, render: r => p95Text(r.p95, win) },
                   { key: 'tokens', label: 'Token', right: true },

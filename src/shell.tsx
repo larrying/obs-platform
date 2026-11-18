@@ -22,7 +22,6 @@ const GROUPS: { title: string; icon: 'grid' | 'layers' | 'search' | 'gear'; item
     ['/quality?tab=prompts', 'Prompt 管理'],
     ['/quality?tab=experiments', '实验'],
     ['/annotations', '标注队列'],
-    ['/agent', 'Agent 概览'],
   ] },
   { title: 'APM', icon: 'layers', items: [
     // 「服务」= 全部服务（页内可切 LLM/普通）；LLM 专属视图在 AI 可观测下
@@ -48,13 +47,12 @@ const GROUPS: { title: string; icon: 'grid' | 'layers' | 'search' | 'gear'; item
     ['/events', '事件'],
   ] },
   { title: '看板', icon: 'grid', items: [['/dashboards', '看板']] },
+  // 平台：4 个独立页面，一页一件事（原来 7 个 tab 被 6 个菜单项切碎）
   { title: '平台', icon: 'gear', items: [
-    ['/datasources', '数据源'],
-    ['/platform?tab=cost', '成本'],
-    ['/platform?tab=storage', '存储'],
-    ['/platform?tab=keys', '访问与密钥'],
-    ['/platform?tab=audit', '审计'],
-    ['/usage', '用量'],
+    ['/datasources', '接入与数据源'],
+    ['/cost', '成本与用量'],
+    ['/platform/storage', '存储与保留'],
+    ['/platform/access', '访问与审计'],
   ] },
 ];
 
@@ -132,7 +130,7 @@ export default function Shell() {
     { group: '页面', label: 'Prompt 管理', hint: '/quality?tab=prompts', run: () => nav('/quality?tab=prompts') },
     { group: '页面', label: '实验', hint: '/quality?tab=experiments', run: () => nav('/quality?tab=experiments') },
     { group: '页面', label: '标注队列', hint: '/annotations', run: () => nav('/annotations') },
-    { group: '页面', label: '成本', hint: '/usage', run: () => nav('/usage') },
+    { group: '页面', label: '成本与用量', hint: '/cost', run: () => nav('/cost') },
     { group: '页面', label: '链路', hint: '/traces', run: () => nav('/traces') },
     { group: '页面', label: '服务', hint: '/apps', run: () => nav('/apps') },
     { group: '页面', label: '服务地图', hint: '/topology', run: () => nav('/topology') },

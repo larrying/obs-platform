@@ -86,7 +86,7 @@ export interface APrompt {
   count?: number; errors?: number; avg_ms?: number; cost_usd?: number; unused?: boolean;
 }
 export interface AStorage { driver: string; rollup_lag_ms?: number; ungrouped_minutes?: number; retention_keep?: string; warnings?: string[]; total_bytes?: number; retention: { content_days: number; metadata_days: number; archive: boolean }; tables: { name: string; rows: number; bytes: number; oldest_ms: number; newest_ms: number }[] }
-export interface AAudit { id?: number; ts_ms?: number; actor?: string; action?: string; target?: string }
+export interface AAudit { id?: number; ts_ms?: number; user?: string; role?: string; action?: string; target?: string; ip?: string; detail?: string }
 export interface AMapNode { id: string; kind: string; name: string; requests: number; errors: number; error_rate: number; p95_ms: number; cost_usd: number; tier: number; upstream: number; downstream: number }
 export interface AMapEdge { from: string; to: string; kind: string; count: number; errors: number; error_rate: number }
 export interface AMap { from_ms: number; to_ms: number; nodes: AMapNode[]; edges: AMapEdge[]; note?: string }
@@ -98,6 +98,7 @@ export interface AExperiment {
   variants?: { id: string; name: string; pass_rate?: number; count?: number }[];
 }
 export interface ACost {
+  by_service?: Row[];
   total_cost_usd: number;
   by_agent: Row[]; by_model: Row[]; by_team: Row[]; by_tenant: Row[];
   price_table: Record<string, [number, number]>;
@@ -259,7 +260,7 @@ export const agentApi = {
     post<{ evaluators: AEvaluator[] }>('/evaluator-configs', { name, enabled, threshold }),
   // limit=500（后端上限）：窗口内超过 100 条时不能只显示前 100 还不说
   scores: (from: string) => get<{ scores: AScore[]; total?: number }>('/evaluations/scores', { from, limit: 500 }),
-  prompts: () => get<{ prompts: APrompt[] }>('/prompts'),
+  prompts: () => get<{ prompts: APrompt[]; usage?: { name?: string; version?: string; count?: number }[] }>('/prompts'),
   cost: (from: string) => get<ACost>('/platform/cost', { from }),
   rollupVerify: () => post<{ repaired: number }>('/platform/rollup/verify', {}),
   storage: () => get<AStorage>('/platform/storage'),

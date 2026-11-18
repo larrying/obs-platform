@@ -103,7 +103,9 @@ func (s *Server) handleCostBreakdown(w http.ResponseWriter, r *http.Request) {
 	}
 	byTenant, _ := s.st.Breakdown(r.Context(), f, "tenant")
 	byModel, _ := s.st.Breakdown(r.Context(), f, "model")
-	byAgent, _ := s.st.Breakdown(r.Context(), f, "agent")
+	byAgent, _ := s.st.AgentBreakdown(r.Context(), f)
+	// 服务维度的成本：链路汇总里有 service + token + cost，口径与 Agent 一致
+	byService, _ := s.st.TracesBreakdown(r.Context(), f, "service", 50)
 	byTeam, _ := s.st.Breakdown(r.Context(), f, "team")
 	total := 0.0
 	for _, x := range byModel {
@@ -115,6 +117,7 @@ func (s *Server) handleCostBreakdown(w http.ResponseWriter, r *http.Request) {
 		"by_team":        byTeam,
 		"by_model":       byModel,
 		"by_agent":       byAgent,
+		"by_service":     byService,
 		"price_table":    s.costs.Snapshot(),
 	})
 }

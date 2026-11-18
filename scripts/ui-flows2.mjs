@@ -47,12 +47,19 @@ r = await clickText('通过'); await sleep(700);
 const t2 = await b.ev(`document.querySelector('.toast')?.textContent || document.body.innerText.slice(-80)`);
 chk('标注操作有反馈（示例明确）', /示例/.test(String(t2)), String(t2));
 
-// B4 Agent 概览：tab 切换
-await b.nav(B+'/#/agent'); await sleep(2400);
-const tabs = await b.ev(`[...document.querySelectorAll('button.tab')].map(x=>x.textContent)`);
-let switched = '';
-if (tabs.length > 1) { await b.ev(`(()=>{document.querySelectorAll('button.tab')[1].click();return 1})()`); await sleep(1500); switched = await b.ev(`[...document.querySelectorAll('button.tab.on')].map(x=>x.textContent).join('|')`); }
-chk('Agent 概览多个 tab 可切换', tabs.length>1 && String(switched).length>0, `tabs=${JSON.stringify(tabs)} on=${switched}`);
+// B4 平台：成本维度切换 + 访问与审计 tab（原 Agent 概览已并入 LLM 链路分组）
+await b.nav(B+'/#/cost'); await sleep(2400);
+const dims = await b.ev(`[...document.querySelectorAll('.seg button')].map(x=>x.textContent)`);
+await b.ev(`(()=>{const t=[...document.querySelectorAll('.seg button')].find(x=>x.textContent.trim()==='模型');t&&t.click();return 1})()`);
+await sleep(1400);
+const dimOn = await b.ev(`[...document.querySelectorAll('.seg button.on')].map(x=>x.textContent).join('|')`);
+chk('成本页维度可切换', (dims||[]).includes('Agent') && /模型/.test(String(dimOn)), `dims=${JSON.stringify(dims)} on=${dimOn}`);
+await b.nav(B+'/#/platform/access'); await sleep(2200);
+const atabs = await b.ev(`[...document.querySelectorAll('button.tab')].map(x=>x.textContent)`);
+await b.ev(`(()=>{const t=[...document.querySelectorAll('button.tab')].find(x=>x.textContent.includes('密钥'));t&&t.click();return 1})()`);
+await sleep(1000);
+const aOn = await b.ev(`[...document.querySelectorAll('button.tab.on')].map(x=>x.textContent).join('|')`);
+chk('访问与审计：密钥/审计可切换', (atabs||[]).length>=2 && /密钥/.test(String(aOn)), `tabs=${JSON.stringify(atabs)} on=${aOn}`);
 
 // B5 空态：绝对窄窗口（无数据）
 const emptyPages=[['/#/llm/traces','LLM 链路'],['/#/sessions','会话'],['/#/patterns','话题'],['/#/quality?tab=scores','评分记录']];

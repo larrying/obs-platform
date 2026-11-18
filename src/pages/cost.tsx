@@ -1,0 +1,136 @@
+// 成本与用量：LLM 成本（真数据）+ 数据源用量（未接入计量时明确标注）
+// 口径：成本 = Σ(span 的 model 单价 × token)；按 Agent 的成本来自链路归属（不是根 span）。
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { agentApi, type ACost, type Row, type SeriesPoint } from '../data/agentApi';
+import { errText } from '../hooks';
+import { Card, Chart, Empty, ErrorState, Kpi, NextSteps, PageWrap, pct, Pill, SkeletonRows, Table, TimeRange, TitleRow, nf, ts, usd } from '../ui';
+
+type Dim = 'Agent' | '模型' | '服务';
+
+// 数据源用量：Postem 接入计量后才能填真值，现在明确标注「未接入」
+const SOURCE_USAGE = [
+  { key: '链路 Span（OTel/SkyWalking）', unit: '条', note: '按明细表计数' },
+  { key: '日志（Doris / ES）', unit: 'GB', note: '未接入计量' },
+  { key: '指标（Prometheus）', unit: '点', note: '未接入计量' },
+];
+
+export default function Cost() {
+  const nav = useNavigate();
+  const [win, setWin] = useState('24h');
+  const [dim, setDim] = useState<Dim>('Agent');
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState('');
+  const [full, setFull] = useState<ACost | null>(null);
+  const [trend, setTrend] = useState<SeriesPoint[]>([]);
+
+  useEffect(() => {
+    let alive = true;
+    setLoading(true); setErr('');
+    Promise.all([agentApi.cost(win), agentApi.series(win)])
+      .then(([c, sv]) => { if (!alive) return; setFull(c); setTrend(sv.series ?? []); })
+      .catch(e => alive && setErr(errText(e)))
+      .finally(() => alive && setLoading(false));
+    return () => { alive = false; };
+  }, [win]);
+
+  const rows: Row[] = useMemo(() => {
+    if (!full) return [];
+    if (dim === '模型') return full.by_model ?? [];
+    if (dim === '服务') return full.by_service ?? full.by_model ?? [];
+    return full.by_agent ?? [];
+  }, [full, dim]);
+
+  const total = full?.total_cost_usd ?? 0;
+  const calls = rows.reduce((a, r) => a + Number(r.count ?? 0), 0);
+  const tokens = rows.reduce((a, r) => a + Number(r.tokens ?? 0), 0);
+  const top = rows.slice().sort((a, b) => Number(b.cost_usd) - Number(a.cost_usd))[0];
+  const teamMissing = (full?.by_team ?? []).every(t => !t.key || t.key === '(unknown)');
+
+  return (
+    <PageWrap>
+      <TitleRow title="成本与用量" actions={<TimeRange value={win} onChange={setWin} />} />
+      <div className="queryrow">
+        <div className="seg" role="group" aria-label="成本维度">
+          {(['Agent', '模型', '服务'] as Dim[]).map(d => (
+            <button key={d} className={dim === d ? 'on' : ''} onClick={() => setDim(d)} aria-pressed={dim === d}>{d}</button>
+          ))}
+        </div>
+        <span className="spacer" />
+        <span className="dim" style={{ fontSize: 11.5 }}>成本 = Σ(模型单价 × token)，窗口 {win}</span>
+      </div>
+      <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
+        {err && <Card title="加载失败"><ErrorState msg={err} onRetry={() => setWin(win)} /></Card>}
+        <div className="kpis" style={{ marginBottom: 10 }}>
+          <Kpi label="总成本" value={usd(total)} foot={`${win} 窗口 · 价目表计费`} actions={false} />
+          <Kpi label="调用" value={nf(calls)} foot={`按 ${dim} 汇总`} actions={false} />
+          <Kpi label="Token" value={nf(tokens)} foot="输入 + 输出" actions={false} />
+          <Kpi label="最贵" value={top?.key ?? '—'} foot={top ? `${usd(Number(top.cost_usd ?? 0))} · ${pct(Number(top.share ?? 0))}` : ''} actions={false} />
+        </div>
+
+        {trend.length > 1 && (
+          <div style={{ marginBottom: 10 }}>
+            <Card title="成本趋势" sub={`${win} · 每桶 USD`}>
+              <Chart height={160} series={[{ name: '成本 USD', points: trend.map(x => ({ ts: x.ts_ms, value: x.cost_usd ?? 0 })) }]} />
+            </Card>
+          </div>
+        )}
+
+        <div style={{ marginBottom: 10 }}>
+          <Card title={`成本分摊 · 按${dim}`} sub={`${rows.length} 项 · ${win}`}>
+            {loading ? <SkeletonRows n={5} /> : rows.length === 0 ? (
+              <Empty main="没有成本数据" why="当前窗口没有模型调用（LLM 应用才会产生成本）"
+                action={<button className="btn" onClick={() => nav('/llm/traces')}>看 LLM 调用</button>} />
+            ) : (
+              <Table<Row> dense
+                onRow={r => nav(dim === 'Agent' ? '/llm/traces?query=' + encodeURIComponent(`agent:${r.key}`) : '/llm/traces?query=' + encodeURIComponent(`${dim === '模型' ? 'model' : 'service'}:${r.key}`))}
+                cols={[
+                  { key: 'key', label: dim, render: r => <b className="mono">{r.key}</b> },
+                  { key: 'count', label: '调用', right: true, sortable: true, render: r => nf(r.count) },
+                  { key: 'tokens', label: 'Token', right: true, sortable: true, render: r => nf(r.tokens) },
+                  { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => usd(Number(r.cost_usd ?? 0)) },
+                  { key: 'share', label: '占比', right: true, sortable: true, render: r => pct(Number(r.share ?? 0)) },
+                ]} rows={rows} />
+            )}
+          </Card>
+        </div>
+
+        {teamMissing && (
+          <div className="dim" style={{ fontSize: 11.5, marginBottom: 8 }}>
+            上报的 span 还没有 team 属性，所以不展示「团队」维度；补上 team 后会自动出现。
+          </div>
+        )}
+
+        <div className="grid2">
+          <Card title="价目表" sub="每百万 Token（输入 / 输出）">
+            {loading ? <SkeletonRows n={4} /> : (
+              <Table<{ model: string; in: number; out: number }> dense
+                cols={[
+                  { key: 'model', label: '模型', render: r => <span className="mono">{r.model}</span> },
+                  { key: 'in', label: '输入 $/1M', right: true, sortable: true, render: r => `$${r.in}` },
+                  { key: 'out', label: '输出 $/1M', right: true, sortable: true, render: r => `$${r.out}` },
+                ]}
+                rows={Object.entries(full?.price_table ?? {}).map(([model, v]) => ({ model, in: v[0], out: v[1] }))} />
+            )}
+          </Card>
+          <Card title="按数据源用量" sub="接入计量后填真值" right={<Pill state="plain">未接入计量</Pill>}>
+            <Table dense
+              cols={[
+                { key: 'key', label: '数据源' },
+                { key: 'unit', label: '单位' },
+                { key: 'note', label: '说明', render: r => <span className="dim">{String(r.note)}</span> },
+              ]}
+              rows={SOURCE_USAGE} />
+          </Card>
+        </div>
+
+        <NextSteps items={[
+          ['按模型看 LLM 链路', () => nav('/llm/traces')],
+          ['容量与保留', () => nav('/platform/storage')],
+          ['建一个成本监控器', () => nav('/alerts')],
+        ]} />
+        <div className="dim" style={{ fontSize: 11.5, marginTop: 6 }}>最近刷新 {ts(Date.now())}</div>
+      </div>
+    </PageWrap>
+  );
+}

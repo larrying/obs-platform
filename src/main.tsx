@@ -7,7 +7,6 @@ import Overview from './pages/overview';
 import Apps from './pages/apps';
 import ServicePage from './pages/service';
 import TracePage from './pages/trace';
-import AgentPage from './pages/agent';
 import Sessions from './pages/sessions';
 import SessionPage from './pages/session';
 import Traces from './pages/traces';
@@ -18,7 +17,9 @@ import Metrics from './pages/metrics';
 import Problems from './pages/problems';
 import Alerts from './pages/alerts';
 import Quality from './pages/quality';
-import Platform from './pages/platform';
+import Cost from './pages/cost';
+import StoragePage from './pages/storage';
+import Access from './pages/access';
 import Dashboards from './pages/dashboards';
 import Topology from './pages/topology';
 import Slo from './pages/slo';
@@ -31,7 +32,6 @@ import Annotations from './pages/annotations';
 import DataSources from './pages/datasources';
 import Events from './pages/events';
 import Containers from './pages/containers';
-import Usage from './pages/usage';
 import LogPatterns from './pages/logpatterns';
 import LogPipelines from './pages/logpipelines';
 
@@ -51,7 +51,6 @@ const router = createHashRouter([
       { path: 'apps', element: <Apps /> },
       { path: 'apps/:name', element: <ServicePage /> },
       { path: 'trace/:id', element: <TracePage /> },
-      { path: 'agent', element: <AgentPage /> },
       { path: 'sessions', element: <Sessions /> },
       { path: 'sessions/:id', element: <SessionPage /> },
       { path: 'traces', element: <Traces /> },
@@ -65,7 +64,6 @@ const router = createHashRouter([
       { path: 'events', element: <Events /> },
       { path: 'containers', element: <Containers /> },
       { path: 'containers/:name', element: <Containers /> },
-      { path: 'usage', element: <Usage /> },
       { path: 'metrics', element: <Metrics /> },
       { path: 'metric', element: <Metrics /> },
       { path: 'hosts', element: <MetricPage kind="host" /> },
@@ -79,7 +77,9 @@ const router = createHashRouter([
       { path: 'alerts/:id', element: <AlertPage /> },
       { path: 'quality', element: <Quality /> },
       { path: 'experiments/:id', element: <ExperimentPage /> },
-      { path: 'platform', element: <Platform /> },
+      { path: 'cost', element: <Cost /> },
+      { path: 'platform/storage', element: <StoragePage /> },
+      { path: 'platform/access', element: <Access /> },
       { path: 'dashboards', element: <Dashboards /> },
       { path: 'dashboards/:id', element: <Dashboards /> },
       { path: 'topology', element: <Topology /> },

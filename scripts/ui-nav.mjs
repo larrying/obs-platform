@@ -16,7 +16,6 @@ const pages=[
   ['Prompt 管理','#/quality?tab=prompts'],
   ['实验','#/quality?tab=experiments'],
   ['标注队列','#/annotations'],
-  ['Agent 概览','#/agent'],
 ];
 for (const [name, want] of pages) {
   const r = await b.ev(`(()=>{const el=[...document.querySelectorAll('.rail-item')].find(x=>x.textContent.trim().startsWith(${JSON.stringify(name)}));if(!el)return {found:false};el.click();return {found:true};})()`);

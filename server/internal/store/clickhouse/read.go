@@ -907,3 +907,9 @@ func (d *DB) TracesFacets(ctx context.Context, f store.Filter) ([]store.Facet, e
 	}
 	return out, nil
 }
+
+// AgentBreakdown：ClickHouse 侧没有 traces 汇总表，退化为按 agent span 聚合
+// （token/成本可能为 0）。SQLite 是默认驱动，生产用 CH 时需要补 trace 级汇总。
+func (d *DB) AgentBreakdown(ctx context.Context, f store.Filter) ([]model.BreakdownRow, error) {
+	return d.Breakdown(ctx, f, "agent")
+}

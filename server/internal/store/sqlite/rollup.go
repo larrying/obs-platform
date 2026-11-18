@@ -755,7 +755,7 @@ func (d *DB) exactP95(ctx context.Context, f store.Filter, field string) (map[st
 		return nil, fmt.Errorf("unsupported breakdown field %q", field)
 	}
 	w, args := whereSpans(f)
-	if cond, cargs := fieldCond(field, ""); cond != "" {
+	if cond, cargs := kindCond(f, field); cond != "" {
 		w += cond
 		args = append(args, cargs...)
 	}
@@ -1090,7 +1090,7 @@ func (d *DB) breakdownRollup(ctx context.Context, f store.Filter, field string) 
 		return nil, false
 	}
 	w, args := rollupWhere(f)
-	if cond, cargs := fieldCond(field, ""); cond != "" {
+	if cond, cargs := kindCond(f, field); cond != "" {
 		w += cond
 		args = append(args, cargs...)
 	}
@@ -1176,7 +1176,7 @@ func (d *DB) facetsRollup(ctx context.Context, f store.Filter, only ...string) (
 		if !okw {
 			continue // 该表无法表达当前过滤条件，跳过而不是失真计数
 		}
-		if cond, cargs := fieldCond(fld.name, ""); cond != "" {
+		if cond, cargs := kindCond(f, fld.name); cond != "" {
 			w += cond
 			args = append(args, cargs...)
 		}
@@ -1505,6 +1505,15 @@ func dropIfNotApplicable(field string) bool {
 		return true
 	}
 	return false
+}
+
+// kindCond 与 fieldCond 相同，但查询本身已经限定了 kind 时不再叠加：
+// 例如 `kind:llm` 下按 agent 分组，若再加 kind='agent' 就变成互斥条件、结果恒空。
+func kindCond(f store.Filter, field string) (string, []any) {
+	if f.Kind != "" {
+		return "", nil
+	}
+	return fieldCond(field, "")
 }
 
 // fieldCond 返回附加到 WHERE 上的 kind 条件（空维度返回空串）。

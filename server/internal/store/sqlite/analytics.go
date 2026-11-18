@@ -20,6 +20,11 @@ func (d *DB) Analytics(ctx context.Context, f store.Filter, dims []string, metri
 	if len(dims) > 2 {
 		dims = dims[:2]
 	}
+	// agent 维度按链路归属聚合：LLM span 上通常不带 agent 名，
+	// 直接按 span 分组会全落到 (unknown)，token/成本也全为 0。
+	if len(dims) == 1 && strings.ToLower(dims[0]) == "agent" {
+		return d.AgentBreakdown(ctx, f)
+	}
 	cols := make([]string, 0, len(dims))
 	for _, d0 := range dims {
 		c, ok := rollupColumns[strings.ToLower(d0)]
@@ -51,7 +56,7 @@ func (d *DB) Analytics(ctx context.Context, f store.Filter, dims []string, metri
 	// “承载该属性的 span”。否则 service×model 会把 agent 根 span 也算一遍，
 	// 8 次调用显示成 16 次、还多出一堆 (unknown)。
 	for _, d0 := range dims {
-		if cond, cargs := fieldCond(strings.ToLower(d0), ""); cond != "" {
+		if cond, cargs := kindCond(f, strings.ToLower(d0)); cond != "" {
 			w += cond
 			args = append(args, cargs...)
 			break
@@ -131,7 +136,7 @@ func (d *DB) exactP95Dims(ctx context.Context, f store.Filter, dims []string) (m
 	}
 	w, args := whereSpans(f)
 	for _, d0 := range dims {
-		if cond, cargs := fieldCond(strings.ToLower(d0), ""); cond != "" {
+		if cond, cargs := kindCond(f, strings.ToLower(d0)); cond != "" {
 			w += cond
 			args = append(args, cargs...)
 			break
@@ -261,6 +266,46 @@ func (d *DB) TracesBreakdown(ctx context.Context, f store.Filter, field string, 
 	return rows, nil
 }
 
+// AgentBreakdown 按链路归属聚合 agent：token/成本来自整条链路，
+// 而不是 agent 根 span（根 span 上没有 token，之前"按 Agent 成本"全是 0）。
+func (d *DB) AgentBreakdown(ctx context.Context, f store.Filter) ([]model.BreakdownRow, error) {
+	w, args := whereTraces(clampRaw(f, 24*3600_000))
+	q := `SELECT COALESCE(NULLIF(agent,''),'(unknown)') k, COUNT(*),
+		COALESCE(SUM(CASE WHEN error_count>0 THEN 1 ELSE 0 END),0),
+		COALESCE(SUM(duration_ms),0),
+		COALESCE(SUM(input_tokens+output_tokens),0),
+		COALESCE(SUM(cost_usd),0)
+		FROM traces WHERE ` + w + ` GROUP BY k ORDER BY 2 DESC LIMIT 50`
+	rows, err := d.r.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []model.BreakdownRow
+	var total int64
+	for rows.Next() {
+		var r model.BreakdownRow
+		var sumDur int64
+		if err := rows.Scan(&r.Key, &r.Count, &r.Errors, &sumDur, &r.Tokens, &r.CostUSD); err != nil {
+			return nil, err
+		}
+		if r.Count > 0 {
+			r.AvgMs = float64(sumDur) / float64(r.Count)
+		}
+		total += r.Count
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		if total > 0 {
+			out[i].Share = float64(out[i].Count) / float64(total) * 100
+		}
+	}
+	return out, nil
+}
+
 func (d *DB) SLO(ctx context.Context, f store.Filter, target float64) (*model.SLOStatus, error) {
 	d.ensureRollup(ctx, f.ToMs)
 	if target <= 0 || target >= 100 {
@@ -342,7 +387,7 @@ func (d *DB) analyticsRaw(ctx context.Context, f store.Filter, dims []string, me
 	}
 	w, args := whereSpans(f)
 	for _, d0 := range dims {
-		if cond, cargs := fieldCond(strings.ToLower(d0), ""); cond != "" {
+		if cond, cargs := kindCond(f, strings.ToLower(d0)); cond != "" {
 			w += cond
 			args = append(args, cargs...)
 			break

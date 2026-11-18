@@ -142,3 +142,30 @@ APM
 | 服务地图标题 6 条 vs 过滤行 2 条 | 标题统一用过滤后的 `edges.length`；tool/model 节点不再挂「打开服务页」，改为「看该节点的链路」；明细表可点行 |
 | `/problems/compare` 只能靠对比模式进入 | 错误追踪页加「窗口对比」按钮 |
 | 管道启停是 Pill，看着像开关 | 状态列改成真按钮（本地切换 + toast），新建处理器改 disabled + tooltip |
+
+## 2026-11-18 · 删 /agent、平台摊平成 4 页（评审结论落地）
+
+### AI 可观测
+- **删除 `/agent`（Agent 概览）**：4 个 tab / 6 个 KPI 全部来自 `/overview`、`/traces`、`/problems`、`/sessions`，
+  与「概览」「链路」「错误追踪」「会话」逐字重复，且不含任何 agent 维度。
+- Agent 维度改由 **LLM 链路 › 按维度分组 › Agent** 承担：走 `AgentBreakdown`（按链路归属），
+  新增**错误率列**，token/成本不再为 0。
+- 服务详情补 **LLM tab**：模型分布（错误率/p95/token/成本）、工具失败率、Token 效率、Prompt 版本。
+
+### 平台
+```
+平台
+├ 接入与数据源  /datasources        5 类数据源 + 采集管道 + 接入自检（3 个 tab，进 URL）
+├ 成本与用量    /cost              真数据 + 时间范围 + Agent/模型/服务 维度（不再嵌套 tab）
+├ 存储与保留    /platform/storage  保留口径合并为一行；校验聚合有二次确认 + 审计提示
+└ 访问与审计    /platform/access   密钥（状态/权限）+ 审计（操作者/角色/IP/详情，可搜索）
+删除：/usage（并入 /cost）、/platform 的 7-tab 外壳、目录 tab
+```
+
+### 顺带修掉的数字错误
+| 问题 | 原因 | 修法 |
+|---|---|---|
+| 成本「按 Agent」金额与 Token 全 0 | agent 维度按 `kind='agent'` 取根 span，根 span 没有 token | 新增 `AgentBreakdown`：按链路归属聚合（12/8、1800/1200 token、$0.0079/$0.0067） |
+| `kind:llm` 下按 agent 分组为空 | `fieldCond` 又叠了 `kind='agent'`，条件互斥 | `kindCond`：查询已限 kind 时不再叠加 |
+| 审计「操作者」永远是「—」 | 前端读 `actor`，后端返回 `user` | 字段对齐，并补 role / IP / 详情列 |
+| 用量页 $1582.34 vs 真实 $0.0146 | `/usage` 全 mock | 删除该页，用量并入 /cost（数据源用量标「未接入计量」） |

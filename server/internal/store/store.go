@@ -320,6 +320,10 @@ type Store interface {
 	// TracesBreakdown aggregates requests (traces), not spans: service RED
 	// metrics must not be diluted by child spans.
 	TracesBreakdown(ctx context.Context, f Filter, field string, limit int) ([]model.BreakdownRow, error)
+	// AgentBreakdown aggregates traces by agent (tokens/cost attributed to the
+	// whole trace, not to a single span). Span-level agent breakdown reports 0
+	// cost because the agent root span carries no tokens.
+	AgentBreakdown(ctx context.Context, f Filter) ([]model.BreakdownRow, error)
 	Facets(ctx context.Context, f Filter) ([]Facet, error)
 	// TracesFacets counts traces per facet value (the trace explorer lists
 	// traces, so facet counts must match the rows the user will see).

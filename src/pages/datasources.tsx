@@ -3,9 +3,9 @@
 // · 测试连接 = 后端真发一次请求（未配置就直说“未配置”，不给假绿灯）
 // · 看原始数据 = 后端真读一次明细（未接入就说明没有数据，而不是弹个“示例”）
 import { useCallback, useEffect, useState } from 'react';
-import { agentApi, type ADataSource, type ASourceRawRow, type ASourceTest } from '../data/agentApi';
-import { Card, Drawer, Empty, ErrorState, Kpi, PageWrap, Pill, SkeletonRows, Table, TabRow, TitleRow, ts } from '../ui';
-import { errText } from '../hooks';
+import { agentApi, type ADataSource, type APipeline, type ASourceRawRow, type ASourceTest } from '../data/agentApi';
+import { Card, Drawer, Empty, ErrorState, Kpi, PageWrap, Pill, SkeletonRows, Table, TabRow, TitleRow, nf, toast, ts } from '../ui';
+import { errText, useHashTab } from '../hooks';
 
 /** 状态只有四档，且都由事实推出：有数据 > 测通了 > 配了没测 > 没配。 */
 function stateOf(s: ADataSource): { label: string; state: 'ok' | 'warn' | 'bad' | 'plain' } {
@@ -21,8 +21,13 @@ const TAB_LABEL: Record<string, string> = {
   skywalking: 'SkyWalking', doris: 'Doris', elasticsearch: 'Elasticsearch',
 };
 
+const TABS_EXTRA: [string, string][] = [['pipeline', '采集管道'], ['onboard', '接入自检']];
+
 export default function DataSources() {
-  const [tab, setTab] = useState('overview');
+  // tab 进 URL：可深链、刷新不丢
+  const [tab, setTab] = useHashTab('overview');
+  const [pipe, setPipe] = useState<APipeline | null>(null);
+  const [self, setSelf] = useState<{ ok?: number; results?: { protocol: string; target: string; ok: boolean; detail: string }[] } | null>(null);
   const [srcs, setSrcs] = useState<ADataSource[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
@@ -36,6 +41,7 @@ export default function DataSources() {
       .then(r => setSrcs(r.sources ?? []))
       .catch(e => setErr(errText(e)))
       .finally(() => setLoading(false));
+    agentApi.pipeline().then(setPipe).catch(() => {});
   }, []);
   useEffect(load, [load]);
 
@@ -74,11 +80,57 @@ export default function DataSources() {
         <span className="dim" style={{ fontSize: 12 }}>内部系统只用 5 类，不追求 Datadog 的集成数量</span>
       } />
       <TabRow
-        tabs={[['overview', TAB_LABEL.overview], ...srcs.map(s => [s.id, s.name] as [string, string])]}
+        tabs={[['overview', TAB_LABEL.overview], ...srcs.map(s => [s.id, s.name] as [string, string]), ...TABS_EXTRA]}
         value={tab} onChange={setTab} />
 
       {err && <div className="pad"><ErrorState msg={err} onRetry={load} /></div>}
       {loading && !srcs.length && <div className="pad"><SkeletonRows n={5} /></div>}
+
+      {tab === 'pipeline' && (
+        <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
+          <div className="kpis" style={{ marginBottom: 10 }}>
+            <Kpi label="接收 span" value={nf(pipe?.pipeline?.accepted_spans ?? 0)} foot="自启动累计" actions={false} />
+            <Kpi label="拒绝" value={nf(pipe?.pipeline?.rejected_spans ?? 0)} tone={(pipe?.pipeline?.rejected_spans ?? 0) > 0 ? 'warn' : 'neutral'} actions={false} />
+            <Kpi label="队列深度" value={nf(pipe?.pipeline?.queue_depth ?? 0)} foot={`上限 ${nf(Number(pipe?.config.queue_size ?? 0))}`} actions={false} />
+            <Kpi label="丢弃" value={nf(pipe?.pipeline?.dropped_spans ?? 0)} tone={(pipe?.pipeline?.dropped_spans ?? 0) > 0 ? 'bad' : 'neutral'} actions={false} />
+            <Kpi label="入站 QPS" value={nf(pipe?.pipeline?.ingest_qps ?? 0)} actions={false} />
+            <Kpi label="落盘延迟" value={`${(pipe?.pipeline?.flush_latency_ms ?? 0).toFixed(1)}ms`} actions={false} />
+          </div>
+          <Card title="采集配置" sub="生效中的参数（进程级累计计数，重启归零）">
+            <Table dense cols={[{ key: 'k', label: '参数' }, { key: 'v', label: '值' }]}
+              rows={Object.entries(pipe?.config ?? {}).map(([k, v]) => ({ k, v: String(v) }))} />
+          </Card>
+        </div>
+      )}
+
+      {tab === 'onboard' && (
+        <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
+          <Card title="接入自检" sub="走真实 OTLP（HTTP protobuf+JSON+gzip，gRPC）发一条测试链路"
+            right={<button className="btn btn-primary" onClick={async () => {
+              try {
+                const res = await fetch('/api/v1/ingest/selftest', { method: 'POST' });
+                const j = await res.json();
+                setSelf(j);
+                toast(j.ok ? `自检通过 ${j.ok}/${(j.results ?? []).length}` : '自检有失败项');
+              } catch (e) { toast('自检失败：' + errText(e)); }
+            }}>跑一次自检</button>}>
+            {!self ? (
+              <div className="dim" style={{ fontSize: 13, lineHeight: 1.7 }}>
+                1. 选择协议：Go/Node 用 OTLP/HTTP，Python/Java 用 OTLP/gRPC<br />
+                2. 指向本服务：<code className="mono">{(srcs.find(s => s.id === 'otel')?.proto ?? 'OTLP/HTTP :14320')}</code><br />
+                3. 点右上「跑一次自检」，验证解码 / 幂等 / 存储 / 查询全链路
+              </div>
+            ) : (
+              <Table dense cols={[
+                { key: 'protocol', label: '协议' },
+                { key: 'target', label: '目标', render: r => <span className="mono">{String(r.target)}</span> },
+                { key: 'ok', label: '结果', render: r => <Pill state={r.ok ? 'ok' : 'bad'}>{r.ok ? 'PASS' : 'FAIL'}</Pill> },
+                { key: 'detail', label: '详情', render: r => <span className="mono" style={{ fontSize: 11 }}>{String(r.detail ?? '').slice(0, 90)}</span> },
+              ]} rows={(self.results ?? []) as unknown as Record<string, unknown>[]} />
+            )}
+          </Card>
+        </div>
+      )}
 
       {tab === 'overview' && !!srcs.length && (
         <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>

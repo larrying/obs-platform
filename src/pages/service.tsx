@@ -3,7 +3,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useHashTab } from '../hooks';
 import { SERVICE_DEPS, logs as mockLogs } from '../data/mock';
 import { agentApi, type AMap, type ATrace, type Row, type SeriesPoint } from '../data/agentApi';
-import { Card, Chart, Empty, Kpi, ms, nf, PageWrap, pct, Pill, SkeletonRows, Table, TabRow, TimeRange, TitleRow, ts, usd } from '../ui';
+import { Card, Chart, Empty, Kpi, ms, nf, PageWrap, pct, Pill, SkeletonRows, Table, TabRow, TimeRange, TitleRow, ts, usd, p95Text, NextSteps } from '../ui';
 
 
 export default function ServicePage() {
@@ -13,7 +13,21 @@ export default function ServicePage() {
   const type = sp.get('type') === 'llm' ? 'llm' : sp.get('type') === 'standard' ? 'standard' : '';
   const [win, setWin] = useState('6h');
   const [tab, setTab] = useHashTab('traces');
-  // 服务维度的示例日志（mock）：真实环境按 service 字段过滤 Doris/ES
+  // LLM 维度：模型分布 / 工具失败 / token 效率 / prompt 版本（真实接口，窗口一致）
+  const [llmModels, setLlmModels] = useState<Row[]>([]);
+  const [llmTools, setLlmTools] = useState<Row[]>([]);
+  const [llmPrompts, setLlmPrompts] = useState<{ name?: string; version?: string; count: number }[]>([]);
+  useEffect(() => {
+    let alive = true;
+    agentApi.analytics(win, 'model', `service:${name}`).then(r => alive && setLlmModels((r.rows ?? []) as Row[])).catch(() => {});
+    agentApi.analytics(win, 'tool', `service:${name}`).then(r => alive && setLlmTools((r.rows ?? []) as Row[])).catch(() => {});
+    agentApi.prompts().then(p => {
+      if (!alive) return;
+      const rows = (p.usage ?? []).filter((u: { name?: string }) => true).map((u: { name?: string; version?: string; count?: number }) => ({ name: u.name, version: u.version, count: u.count ?? 0 }));
+      setLlmPrompts(rows);
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [win, name]);
   const svcLogs = useMemo(
     () => mockLogs(win).filter(r => r.service === name).slice(0, 20)
       .map(r => ({ id: r.id, ts: r.ts, level: r.level, body: r.body })),
@@ -24,6 +38,10 @@ export default function ServicePage() {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [map, setMap] = useState<AMap | null>(null);
+  // Token 效率：与表格同源（traces + total）
+  const avgTokens = total ? Math.round(traces.reduce((a, t) => a + (t.input_tokens ?? 0) + (t.output_tokens ?? 0), 0) / total) : 0;
+  const avgCost = total ? traces.reduce((a, t) => a + (t.cost_usd ?? 0), 0) / total : 0;
+  const maxCost = traces.reduce((a, t) => Math.max(a, t.cost_usd ?? 0), 0);
 
   useEffect(() => {
     let alive = true;
@@ -111,6 +129,7 @@ export default function ServicePage() {
           ['errors', '失败链路', String(traces.filter(t => t.error_count > 0).length)],
           ['deps', '依赖', String(deps.length)],
           ['logs', '日志', String(svcLogs.length)],
+          ['llm', 'LLM', ''],
         ]} value={tab} onChange={setTab} />
         <div style={{ paddingTop: 10 }}>
           {tab === 'traces' && (
@@ -169,6 +188,57 @@ export default function ServicePage() {
                   onRow={r => nav('/apps/' + r.peer)} />
               )}
             </Card>
+            </>
+          )}
+          {tab === 'llm' && (
+            <>
+              <div className="grid2">
+                <Card title="模型分布" sub="按调用数与成本">
+                  {llmModels.length === 0 ? <Empty main="没有模型调用" why="该服务窗口内没有 LLM span" /> : (
+                    <Table<Row> dense cols={[
+                      { key: 'key', label: '模型', render: r => <span className="mono">{r.key}</span> },
+                      { key: 'count', label: '调用', right: true, sortable: true, render: r => nf(r.count) },
+                      { key: 'errors', label: '错误率', right: true, render: r => pct(r.count ? (r.errors / r.count) * 100 : 0) },
+                      { key: 'p95', label: 'p95', right: true, render: r => p95Text(r.p95, win) },
+                      { key: 'tokens', label: 'Token', right: true, render: r => nf(r.tokens) },
+                      { key: 'cost_usd', label: '成本', right: true, render: r => usd(r.cost_usd) },
+                    ]} rows={llmModels} />
+                  )}
+                </Card>
+                <Card title="工具调用" sub="失败率最高的工具先修">
+                  {llmTools.length === 0 ? <Empty main="没有工具调用" why="该服务没有 tool span" /> : (
+                    <Table<Row> dense cols={[
+                      { key: 'key', label: '工具', render: r => <span className="mono">{r.key}</span> },
+                      { key: 'count', label: '调用', right: true, sortable: true, render: r => nf(r.count) },
+                      { key: 'errors', label: '失败率', right: true, render: r => pct(r.count ? (r.errors / r.count) * 100 : 0) },
+                      { key: 'p95', label: 'p95', right: true, render: r => p95Text(r.p95, win) },
+                    ]} rows={llmTools} />
+                  )}
+                </Card>
+              </div>
+              <div style={{ height: 10 }} />
+              <div className="grid2">
+                <Card title="Token 效率" sub="每条链路平均 token 与成本">
+                  <div className="kpis">
+                    <Kpi label="平均 Token/链路" value={nf(avgTokens)} foot={`${nf(total)} 条链路`} actions={false} />
+                    <Kpi label="平均成本/链路" value={usd(avgCost)} actions={false} />
+                    <Kpi label="最贵链路" value={usd(maxCost)} actions={false} />
+                  </div>
+                </Card>
+                <Card title="Prompt 版本" sub="按使用量">
+                  {llmPrompts.length === 0 ? <Empty main="没有 Prompt 版本信息" why="span 上未带 gen_ai.prompt.name/version" /> : (
+                    <Table<Row> dense cols={[
+                      { key: 'name', label: 'Prompt', render: r => <span className="mono">{String((r as unknown as { name?: string }).name ?? '')}</span> },
+                      { key: 'version', label: '版本', render: r => <Pill state="plain">{String((r as unknown as { version?: string }).version ?? '—')}</Pill> },
+                      { key: 'count', label: '使用', right: true, render: r => nf(r.count) },
+                    ]} rows={llmPrompts as unknown as Row[]} />
+                  )}
+                </Card>
+              </div>
+              <NextSteps items={[
+                ['看该服务的 LLM 链路', () => nav('/llm/traces?query=' + encodeURIComponent(`service:${name}`))],
+                ['看评估通过率', () => nav('/quality?tab=scores')],
+              ]} />
             </>
           )}
           {tab === 'logs' && (
