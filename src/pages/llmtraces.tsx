@@ -6,6 +6,9 @@ import { agentApi, type AScore, type ATrace, type Row, type SeriesPoint } from '
 import { Card, Chart, Empty, ErrorState, Facets, Field, Kpi, Modal, NextSteps, PageWrap, Pill, Select, SkeletonRows, Table, TimeRange, TitleRow, ms, nf, p95Text, toast, usd, pct } from '../ui';
 import { errText } from '../hooks';
 import type { FacetGroup } from '../ui';
+import { SavedViews, type SavedView, SAVED_KEY } from '../components/SavedViews';
+
+const QUEUE_LABEL: Record<string, string> = { q_refund: '退款回答复核', q_pii: 'PII 泄漏复核', q_toolerr: '工具失败归因' };
 
 const GROUP_LABEL: Record<string, string> = { model: '模型', prompt: 'Prompt', agent: 'Agent', service: '服务' };
 
@@ -41,6 +44,11 @@ export default function LLMTraces() {
   const [group, setGroup] = useState<string>(() => new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('group') ?? '');
   const [groupRows, setGroupRows] = useState<Row[]>([]);
   const [groupErr, setGroupErr] = useState('');
+  // 保存视图（与链路探索同一套存储，视图可跨页复用）
+  const [saved, setSaved] = useState<SavedView[]>(() => {
+    try { return JSON.parse(localStorage.getItem(SAVED_KEY) ?? '[]') as SavedView[]; } catch { return []; }
+  });
+  useEffect(() => { try { localStorage.setItem(SAVED_KEY, JSON.stringify(saved)); } catch { /* ignore */ } }, [saved]);
   const [queueFor, setQueueFor] = useState<ATrace | null>(null);
   const [queueName, setQueueName] = useState('q_refund');
   const pageSize = 50;
@@ -242,16 +250,24 @@ export default function LLMTraces() {
             <span className="spacer" />
             <button className="btn btn-ghost" onClick={() => nav(`/traces?query=${encodeURIComponent(q)}&win=${win}`)}>在链路探索中打开</button>
             <button className="btn btn-ghost" onClick={() => nav('/quality?tab=evals')}>去评估中心</button>
-            <button className="btn btn-ghost" onClick={() => toast('示例：保存为 LLM 视图')}>保存视图</button>
+            <SavedViews views={saved} current={{ query: q, win }}
+              onApply={v => { setQ(v.query); setWin(v.win); setPage(0); }}
+              onChange={setSaved} />
           </div>
         </div>
       </div>
       {queueFor && (
         <Modal title="加入标注队列" onClose={() => setQueueFor(null)} footer={<>
           <button className="btn" onClick={() => setQueueFor(null)}>取消</button>
-          <button className="btn btn-primary" onClick={() => {
-            toast(`已加入 ${queueName}（示例：尚未接标注后端）`);
-            setQueueFor(null);
+          <button className="btn btn-primary" onClick={async () => {
+            try {
+              await agentApi.enqueueAnnotation({
+                queue: queueName, trace_id: queueFor.trace_id, service: queueFor.service,
+                score: 0, reason: '人工挑选（来自 LLM 链路）',
+              });
+              toast(`已加入「${QUEUE_LABEL[queueName] ?? queueName}」`);
+              setQueueFor(null);
+            } catch (e) { toast('加入失败：' + errText(e)); }
           }}>加入</button>
         </>}>
           <Field label="链路"><span className="mono">{queueFor.trace_id}</span></Field>
@@ -259,7 +275,10 @@ export default function LLMTraces() {
             <Select value={queueName} onChange={setQueueName}
               options={[['q_refund', '退款回答复核'], ['q_pii', 'PII 泄漏复核'], ['q_toolerr', '工具失败归因']]} />
           </Field>
-          <div className="dim" style={{ fontSize: 12 }}>人工复核后会以 human 来源的评分写回链路；队列页在 LLM 可观测 → 标注队列。</div>
+          <div className="dim" style={{ fontSize: 12 }}>加入后可去「AI 可观测 → 标注队列」逐条复核；复核结论会以 human 来源写回。</div>
+          <div className="row" style={{ gap: 6, marginTop: 6 }}>
+            <button className="btn btn-ghost" style={{ height: 24, fontSize: 11.5 }} onClick={() => nav('/annotations')}>打开标注队列 →</button>
+          </div>
         </Modal>
       )}
         <NextSteps items={[['看低分/失败样本', () => nav('/quality?tab=scores')], ['按会话看多轮对话', () => nav('/sessions')]]} />

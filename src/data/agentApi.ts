@@ -194,6 +194,13 @@ export interface ASourceRawRow {
   model?: string; duration_ms: number; status: string; attributes?: Record<string, unknown>;
 }
 
+export interface AAnnotationItem {
+  id: string; queue: string; trace_id: string; service?: string; evaluator?: string;
+  score: number; reason?: string; status: 'pending' | 'pass' | 'fail';
+  created_ms: number; decided_ms?: number; decided_by?: string; note?: string;
+}
+export interface AAnnotationQueue { queue: string; pending: number; done: number; total: number }
+
 export const agentApi = {
   overview: (from: string) => get<AOverview>('/overview', { from }),
   traces: (from: string, limit = 50) => get<{ total: number; traces: ATrace[] }>('/traces', { from, limit }),
@@ -260,6 +267,13 @@ export const agentApi = {
     post<{ evaluators: AEvaluator[] }>('/evaluator-configs', { name, enabled, threshold }),
   // limit=500（后端上限）：窗口内超过 100 条时不能只显示前 100 还不说
   scores: (from: string) => get<{ scores: AScore[]; total?: number }>('/evaluations/scores', { from, limit: 500 }),
+  annotations: (queue = '', status = '') => get<{ items: AAnnotationItem[]; queues: AAnnotationQueue[] }>('/annotations', {
+    ...(queue ? { queue } : {}), ...(status ? { status } : {}),
+  }),
+  enqueueAnnotation: (x: { queue: string; trace_id: string; service?: string; score?: number; reason?: string }) =>
+    post<{ item: AAnnotationItem }>('/annotations', x),
+  decideAnnotation: (id: string, decision: 'pass' | 'fail' | 'pending', note = '') =>
+    post<{ item: AAnnotationItem }>(`/annotations/${encodeURIComponent(id)}/decide`, { decision, note }),
   prompts: () => get<{ prompts: APrompt[]; usage?: { name?: string; version?: string; count?: number }[] }>('/prompts'),
   cost: (from: string) => get<ACost>('/platform/cost', { from }),
   rollupVerify: () => post<{ repaired: number }>('/platform/rollup/verify', {}),

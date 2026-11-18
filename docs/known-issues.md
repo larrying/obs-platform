@@ -86,3 +86,15 @@ SQLite 版实测：**spans ≤ 70 万、库 ≤ 500MB** 时全部接口亚秒；
 | R2 | 评分列表只认下界，选“3 天前的 10 分钟”仍返回现在的分数 | `to` 生效（store 接口改动，sqlite/clickhouse 同步） |
 | R2 | toast 是裸 div，无 class/role，自动化与读屏都拿不到 | 加 `.toast` + `role=status` + `aria-live=polite` |
 | R3 | 分组/详情/时间范围 全量回归 | 43+22+30+32+12+11+16 全绿 |
+
+## 2026-11-18 · 假按钮清理（第 4 项）
+
+| 位置 | 之前 | 现在 |
+|---|---|---|
+| LLM 链路「保存视图」 | `toast('示例：保存为 LLM 视图')` | 抽出 `app/SavedViews` 组件，与链路探索共用 localStorage 存储（搜索/应用/★默认/更新/删除），视图可跨页复用 |
+| LLM 链路「加入标注队列」 | `toast('已加入…（示例：尚未接标注后端）')` | 真 POST `/api/v1/annotations`，写 control DB（`annotation_items`，唯一键 queue+trace_id） |
+| 标注队列整页 | 3 条写死的 QUEUES + 7 条假 SAMPLES，按钮只弹「示例」 | 真数据：列表/队列统计/状态筛选/判定（pass/fail + 备注），空态给「去 LLM 链路挑样本」 |
+| 队列统计口径 | — | 统计基于**全部状态**（筛「待复核」时不会显示共 0 条） |
+
+新接口：`GET /api/v1/annotations?queue=&status=`（items + queues 统计）、`POST /api/v1/annotations`、
+`POST /api/v1/annotations/{id}/decide`。回归：`scripts/ui-annotations.mjs`（7 条）。

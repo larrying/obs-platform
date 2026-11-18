@@ -37,15 +37,17 @@ await clickText('采样'); await sleep(1800);
 const dsOk = await b.ev(`document.body.innerText.includes('回归样本') || (document.querySelector('.toast')?.textContent||'').includes('已')`);
 chk('数据集创建有结果反馈', dsOk===true, await b.ev(`document.querySelector('.toast')?.textContent||''`));
 
-// B3 标注队列：切队列 + 操作 toast
-await b.nav(B+'/#/annotations'); await sleep(2000);
-await b.ev(`(()=>{const rows=[...document.querySelectorAll('.tbl tbody tr')];rows[2]&&rows[2].click();return 1})()`);
-await sleep(900);
-const qname = await b.ev(`document.querySelectorAll('.card-title')[1]?.textContent || document.body.innerText.match(/待复核样本 · (.+)/)?.[1] || ''`);
-chk('标注队列可切换队列', String(qname).length>0, String(qname));
-r = await clickText('通过'); await sleep(700);
-const t2 = await b.ev(`document.querySelector('.toast')?.textContent || document.body.innerText.slice(-80)`);
-chk('标注操作有反馈（示例明确）', /示例/.test(String(t2)), String(t2));
+// B3 标注队列：真数据（筛选 + 判定）
+await b.nav(B+'/#/annotations'); await sleep(2400);
+const an = await b.ev(`(()=>({rows:document.querySelectorAll('.tbl tbody tr').length, mock:document.body.innerText.includes('示例数据'),
+  hasFilter:[...document.querySelectorAll('select')].length>0, hasDecide:[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='通过')}))()`);
+chk('标注队列使用真实数据（无「示例数据」）', an.mock===false && an.hasFilter===true, JSON.stringify(an));
+if (an.rows>0) {
+  chk('标注样本可判定', an.hasDecide===true, JSON.stringify(an));
+} else {
+  const emptyAction = await b.ev(`[...document.querySelectorAll('.empty button')].some(b=>b.textContent.includes('去 LLM 链路'))`);
+  chk('标注队列空态给出下一步', emptyAction===true, 'empty action missing');
+}
 
 // B4 平台：成本维度切换 + 访问与审计 tab（原 Agent 概览已并入 LLM 链路分组）
 await b.nav(B+'/#/cost'); await sleep(2400);

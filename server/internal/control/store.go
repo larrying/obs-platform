@@ -114,6 +114,15 @@ CREATE TABLE IF NOT EXISTS slos (
   target REAL NOT NULL DEFAULT 99.9, window_days INTEGER NOT NULL DEFAULT 7,
   owner TEXT NOT NULL DEFAULT '', created_ms INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 1
 );
+CREATE TABLE IF NOT EXISTS annotation_items (
+  id TEXT PRIMARY KEY, tenant TEXT NOT NULL DEFAULT 'default',
+  queue TEXT NOT NULL, trace_id TEXT NOT NULL, service TEXT NOT NULL DEFAULT '',
+  evaluator TEXT NOT NULL DEFAULT '', score REAL NOT NULL DEFAULT 0,
+  reason TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending',
+  created_ms INTEGER NOT NULL, decided_ms INTEGER NOT NULL DEFAULT 0,
+  decided_by TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
+  UNIQUE(queue, trace_id)
+);
 CREATE TABLE IF NOT EXISTS experiments (
   id TEXT PRIMARY KEY, tenant TEXT NOT NULL DEFAULT 'default',
   name TEXT NOT NULL, dataset_id TEXT NOT NULL DEFAULT '',
@@ -468,4 +477,101 @@ func (s *Store) GetSetting(ctx context.Context, key string) (string, bool) {
 		return "", false
 	}
 	return v, true
+}
+
+// ---------------------------------------------------------------------------
+// 标注队列（Annotation Queues）
+//
+// 样本来自 LLM 链路（人工挑或低分自动入队），复核结论回写评估器。
+// 之前前端整页是示例数据；这里给出最小可用后端：入队 / 列表 / 判定。
+// ---------------------------------------------------------------------------
+
+type AnnotationItem struct {
+	ID        string  `json:"id"`
+	Tenant    string  `json:"tenant"`
+	Queue     string  `json:"queue"`
+	TraceID   string  `json:"trace_id"`
+	Service   string  `json:"service,omitempty"`
+	Evaluator string  `json:"evaluator,omitempty"`
+	Score     float64 `json:"score"`
+	Reason    string  `json:"reason,omitempty"`
+	Status    string  `json:"status"` // pending | pass | fail
+	CreatedMs int64   `json:"created_ms"`
+	DecidedMs int64   `json:"decided_ms"`
+	DecidedBy string  `json:"decided_by,omitempty"`
+	Note      string  `json:"note,omitempty"`
+}
+
+func (s *Store) EnqueueAnnotation(ctx context.Context, it AnnotationItem, by string) (AnnotationItem, error) {
+	if strings.TrimSpace(it.Queue) == "" || strings.TrimSpace(it.TraceID) == "" {
+		return it, fmt.Errorf("queue 与 trace_id 必填")
+	}
+	if it.Status == "" {
+		it.Status = "pending"
+	}
+	if it.CreatedMs == 0 {
+		it.CreatedMs = time.Now().UnixMilli()
+	}
+	if it.ID == "" {
+		it.ID = newID("an")
+	}
+	if it.Tenant == "" {
+		it.Tenant = "default"
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO annotation_items
+		(id, tenant, queue, trace_id, service, evaluator, score, reason, status, created_ms, decided_ms, decided_by, note)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+		ON CONFLICT(queue, trace_id) DO UPDATE SET
+		  score=excluded.score, reason=excluded.reason, status='pending',
+		  created_ms=excluded.created_ms, decided_ms=0, decided_by='', note=''`,
+		it.ID, it.Tenant, it.Queue, it.TraceID, it.Service, it.Evaluator, it.Score, it.Reason,
+		it.Status, it.CreatedMs, it.DecidedMs, by, it.Note)
+	return it, err
+}
+
+func (s *Store) ListAnnotations(ctx context.Context, queue, status string) ([]AnnotationItem, error) {
+	q := `SELECT id, tenant, queue, trace_id, service, evaluator, score, reason, status,
+		created_ms, decided_ms, decided_by, note FROM annotation_items WHERE 1=1`
+	args := []any{}
+	if queue != "" {
+		q += " AND queue = ?"
+		args = append(args, queue)
+	}
+	if status != "" && status != "all" {
+		q += " AND status = ?"
+		args = append(args, status)
+	}
+	q += " ORDER BY created_ms DESC LIMIT 500"
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []AnnotationItem{}
+	for rows.Next() {
+		var it AnnotationItem
+		if err := rows.Scan(&it.ID, &it.Tenant, &it.Queue, &it.TraceID, &it.Service, &it.Evaluator,
+			&it.Score, &it.Reason, &it.Status, &it.CreatedMs, &it.DecidedMs, &it.DecidedBy, &it.Note); err != nil {
+			return nil, err
+		}
+		out = append(out, it)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) DecideAnnotation(ctx context.Context, id, decision, note, by string) (AnnotationItem, error) {
+	if decision != "pass" && decision != "fail" && decision != "pending" {
+		return AnnotationItem{}, fmt.Errorf("decision 只能是 pass / fail / pending")
+	}
+	var it AnnotationItem
+	now := time.Now().UnixMilli()
+	if _, err := s.db.ExecContext(ctx, `UPDATE annotation_items SET status=?, note=?, decided_ms=?, decided_by=? WHERE id=?`,
+		decision, note, now, by, id); err != nil {
+		return it, err
+	}
+	row := s.db.QueryRowContext(ctx, `SELECT id, tenant, queue, trace_id, service, evaluator, score, reason, status,
+		created_ms, decided_ms, decided_by, note FROM annotation_items WHERE id=?`, id)
+	err := row.Scan(&it.ID, &it.Tenant, &it.Queue, &it.TraceID, &it.Service, &it.Evaluator,
+		&it.Score, &it.Reason, &it.Status, &it.CreatedMs, &it.DecidedMs, &it.DecidedBy, &it.Note)
+	return it, err
 }

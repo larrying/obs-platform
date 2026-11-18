@@ -1,86 +1,123 @@
-// 标注队列：LLM 评估的人工复核入口（Datadog Annotation Queues 的等价物）
-import { useMemo, useState } from 'react';
+// 标注队列：LLM 评估的人工复核入口（真实后端：/api/v1/annotations）
+// 样本来自「LLM 链路 → 加入标注队列」，复核结论（pass/fail）以 human 来源写回。
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Card, Empty, Kpi, NextSteps, PageWrap, Pill, Table, TimeRange, TitleRow, nf, pct, toast } from '../ui';
+import { agentApi, type AAnnotationItem } from '../data/agentApi';
+import { errText } from '../hooks';
+import { Card, Empty, ErrorState, Kpi, NextSteps, PageWrap, Pill, SkeletonRows, Table, TitleRow, nf, pct, toast, ts } from '../ui';
 
-interface Queue { id: string; name: string; evaluator: string; owner: string; total: number; done: number; lowScore: number }
-interface Sample { id: string; trace: string; service: string; question: string; answer: string; score: number; reason: string }
-
-const QUEUES: Queue[] = [
-  { id: 'q_refund', name: '退款回答复核', evaluator: 'quality', owner: 'alice', total: 120, done: 74, lowScore: 18 },
-  { id: 'q_pii', name: 'PII 泄漏复核', evaluator: 'pii_leak', owner: 'bob', total: 46, done: 46, lowScore: 3 },
-  { id: 'q_toolerr', name: '工具失败归因', evaluator: 'tool_failure', owner: 'carol', total: 88, done: 12, lowScore: 41 },
-];
-
-const SAMPLES: Sample[] = [
-  { id: 's1', trace: '9f2c1a8b07d4', service: 'cs-agent', question: '我昨天买的能退吗？', answer: '可以，7 天内无理由退货…', score: 0.42, reason: '未核对订单状态，直接给了结论' },
-  { id: 's2', trace: '3b7d90e14a22', service: 'cs-agent', question: '退款多久到账', answer: '退款会在 1-3 个工作日到账。', score: 0.88, reason: '回答准确，但缺少渠道差异说明' },
-  { id: 's3', trace: 'c81e55d3f091', service: 'dev-assistant', question: '这段 SQL 有注入风险吗', answer: '存在风险：直接拼接了 user_id。', score: 0.61, reason: '指出了风险，未给修复示例' },
-  { id: 's4', trace: '77a04be92cc1', service: 'sales-copilot', question: '企业版一年多少钱', answer: '企业版按席位计费，具体报价需商务确认。', score: 0.35, reason: '未给出价格区间与折扣政策' },
-];
+const QUEUE_LABEL: Record<string, string> = {
+  q_refund: '退款回答复核', q_pii: 'PII 泄漏复核', q_toolerr: '工具失败归因',
+};
 
 export default function Annotations() {
   const nav = useNavigate();
-  const [win, setWin] = useState('24h');
-  const [queue, setQueue] = useState(QUEUES[0].id);
-  const q = QUEUES.find(x => x.id === queue)!;
-  const rows = useMemo(() => SAMPLES.slice(0, q.lowScore > 10 ? 4 : 2), [q]);
+  const [items, setItems] = useState<AAnnotationItem[]>([]);
+  const [queues, setQueues] = useState<{ queue: string; pending: number; done: number; total: number }[]>([]);
+  const [queue, setQueue] = useState('');
+  const [status, setStatus] = useState<'pending' | 'all' | 'pass' | 'fail'>('pending');
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState('');
+  const [note, setNote] = useState('');
+  const [tick, setTick] = useState(0);
+
+  const load = useCallback(() => {
+    setLoading(true); setErr('');
+    agentApi.annotations(queue, status === 'all' ? 'all' : status)
+      .then(r => { setItems(r.items ?? []); setQueues(r.queues ?? []); })
+      .catch(e => setErr(errText(e)))
+      .finally(() => setLoading(false));
+  }, [queue, status]);
+  useEffect(load, [load, tick]);
+
+  const decide = async (it: AAnnotationItem, decision: 'pass' | 'fail') => {
+    setBusy(it.id);
+    try {
+      await agentApi.decideAnnotation(it.id, decision, note);
+      toast(decision === 'pass' ? '已标记通过' : '已标记失败');
+      setNote('');
+      setTick(t => t + 1);
+    } catch (e) { toast('提交失败：' + errText(e)); }
+    finally { setBusy(''); }
+  };
+
+  const totalPending = queues.reduce((a, q) => a + q.pending, 0);
+  const totalDone = queues.reduce((a, q) => a + q.done, 0);
+  const totalAll = queues.reduce((a, q) => a + q.total, 0);
+  const lowScore = items.filter(i => i.score > 0 && i.score < 0.7).length;
 
   return (
     <PageWrap>
-      <TitleRow title="标注队列" actions={<>
-        <button className="btn" onClick={() => toast('示例数据：接入标注后端后开放')}>新建队列</button>
-        <Pill state="plain">示例数据</Pill>
-      </>} />
-      <div className="queryrow"><TimeRange value={win} onChange={setWin} />
+      <TitleRow title="标注队列"
+        actions={<span className="dim" style={{ fontSize: 12 }}>{nf(totalPending)} 个待复核 / 共 {nf(totalAll)}</span>} />
+      <div className="queryrow">
+        <select className="btn" style={{ height: 26 }} value={queue} onChange={e => setQueue(e.target.value)}>
+          <option value="">全部队列</option>
+          {queues.map(q => <option key={q.queue} value={q.queue}>{QUEUE_LABEL[q.queue] ?? q.queue}（{q.pending}）</option>)}
+        </select>
+        <div className="seg">
+          {([['pending', '待复核'], ['pass', '已通过'], ['fail', '已判失败'], ['all', '全部']] as const).map(([k, l]) => (
+            <button key={k} className={status === k ? 'on' : ''} onClick={() => setStatus(k)}>{l}</button>
+          ))}
+        </div>
         <span className="spacer" />
-        <span className="dim" style={{ fontSize: 11.5 }}>低分样本自动进队列，人工复核后回写评估器</span>
+        <span className="dim" style={{ fontSize: 11.5 }}>样本来自 LLM 链路；结论以 human 来源写回评分</span>
       </div>
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
+        {err && <Card title="加载失败"><ErrorState msg={err} onRetry={() => setTick(t => t + 1)} /></Card>}
+
         <div className="kpis" style={{ marginBottom: 10 }}>
-          <Kpi label="队列" value={String(QUEUES.length)}
-            foot={`${nf(QUEUES.reduce((a, x) => a + (x.total - x.done), 0))} 个待复核 / 共 ${nf(QUEUES.reduce((a, x) => a + x.total, 0))}`} actions={false} />
-          <Kpi label="已完成" value={pct((QUEUES.reduce((a, x) => a + x.done, 0) / QUEUES.reduce((a, x) => a + x.total, 0)) * 100, 1)} foot="人工复核占比" actions={false} />
-          <Kpi label="低分样本" value={nf(QUEUES.reduce((a, x) => a + x.lowScore, 0))} tone="warn" foot="score < 阈值" actions={false} />
-          <Kpi label="平均处理时长" value="4m12s" foot="每个样本" actions={false} />
+          <Kpi label="队列" value={String(queues.length)} foot={`${nf(totalAll)} 个样本`} actions={false} />
+          <Kpi label="待复核" value={nf(totalPending)} tone={totalPending ? 'warn' : 'neutral'}
+            foot={totalAll ? `${pct((totalDone / Math.max(1, totalAll)) * 100, 0)} 已完成` : '还没有样本'} actions={false} />
+          <Kpi label="当前筛选" value={nf(items.length)} foot={status === 'all' ? '全部状态' : status === 'pending' ? '待复核' : status === 'pass' ? '已通过' : '已判失败'} actions={false} />
+          <Kpi label="低分样本" value={nf(lowScore)} tone={lowScore ? 'warn' : 'neutral'} foot="score < 0.7（当前列表）" actions={false} />
         </div>
 
-        <Card title="队列" sub="点一行查看样本">
-          <Table<Queue> dense rowTone={r => (r.done < r.total ? 'warn' : 'ok')}
-            cols={[
-              { key: 'name', label: '队列', render: r => <span className="row" style={{ gap: 6 }}>{r.name}{r.id === queue && <Pill state="plain">当前</Pill>}</span> },
-              { key: 'evaluator', label: '评估器', render: r => <span className="mono">{r.evaluator}</span> },
-              { key: 'owner', label: '负责人' },
-              { key: 'done', label: '进度', right: true, render: r => `${r.done}/${r.total}` },
-              { key: 'lowScore', label: '低分', right: true, render: r => (r.lowScore ? <span style={{ color: 'var(--bad)' }}>{r.lowScore}</span> : '0') },
-            ]}
-            rows={QUEUES} onRow={r => setQueue(r.id)} />
-        </Card>
-
-        <div style={{ height: 10 }} />
-        <Card title={`待复核样本 · ${q.name}`}
-          sub={`左：问题；右：模型回答与评估理由 · 示例数据（本队列共 ${q.lowScore} 条低分，这里展示 ${rows.length} 条）`}>
-          {rows.length === 0 ? <Empty main="队列已清空" why="所有样本都复核完了" /> : (
-            <Table<Sample> dense
+        <Card title="样本" sub={`${items.length} 条 · 点一行查看链路，可直接判定`}>
+          {loading ? <SkeletonRows n={6} /> : items.length === 0 ? (
+            <Empty main={status === 'pending' ? '没有待复核样本' : '没有匹配的样本'}
+              why="在「LLM 链路」里挑一条调用点「加入标注队列」，样本就会出现在这里"
+              action={<button className="btn btn-primary" onClick={() => nav('/llm/traces')}>去 LLM 链路挑样本</button>} />
+          ) : (
+            <Table<AAnnotationItem> dense
+              rowTone={r => (r.status === 'fail' ? 'bad' : r.status === 'pass' ? 'ok' : 'warn')}
               cols={[
-                { key: 'id', label: '样本', render: r => <span className="mono">{r.id}</span> },
-                { key: 'service', label: '服务' },
-                { key: 'question', label: '问题', render: r => <span className="clamp1" style={{ maxWidth: 260 }}>{r.question}</span> },
-                { key: 'answer', label: '回答', render: r => <span className="clamp1" style={{ maxWidth: 320 }}>{r.answer}</span> },
-                { key: 'score', label: '得分', right: true, render: r => <Pill state={r.score >= 0.7 ? 'ok' : r.score >= 0.5 ? 'warn' : 'bad'}>{r.score.toFixed(2)}</Pill> },
-                { key: 'reason', label: '评估理由', render: r => <span className="dim clamp1" style={{ maxWidth: 260 }}>{r.reason}</span> },
+                { key: 'trace_id', label: '链路', render: r => (
+                  <a className="mono link" onClick={e => { e.stopPropagation(); nav('/trace/' + r.trace_id + '?type=llm'); }}>{r.trace_id.slice(-12)}</a>
+                ) },
+                { key: 'queue', label: '队列', render: r => <Pill state="plain">{QUEUE_LABEL[r.queue] ?? r.queue}</Pill> },
+                { key: 'service', label: '服务', render: r => <span className="mono">{r.service || '—'}</span> },
+                { key: 'score', label: '分数', right: true, render: r => (r.score > 0 ? r.score.toFixed(2) : '—') },
+                { key: 'reason', label: '入队原因', render: r => <span className="dim clamp1" style={{ maxWidth: 320 }}>{r.reason || '—'}</span> },
+                { key: 'status', label: '状态', render: r => <Pill state={r.status === 'pass' ? 'ok' : r.status === 'fail' ? 'bad' : 'warn'}>{r.status === 'pass' ? '通过' : r.status === 'fail' ? '失败' : '待复核'}</Pill> },
+                { key: 'created_ms', label: '加入时间', render: r => <span className="mono dim">{ts(r.created_ms)}</span> },
+                { key: 'act', label: '操作', render: r => (
+                  <span className="row" style={{ gap: 6 }}>
+                    <button className="btn btn-ghost" style={{ height: 22, fontSize: 11 }}
+                      disabled={busy === r.id || r.status === 'pass'}
+                      onClick={async e => { e.stopPropagation(); await decide(r, 'pass'); }}>通过</button>
+                    <button className="btn btn-ghost" style={{ height: 22, fontSize: 11 }}
+                      disabled={busy === r.id || r.status === 'fail'}
+                      onClick={async e => { e.stopPropagation(); await decide(r, 'fail'); }}>判失败</button>
+                  </span>
+                ) },
               ]}
-              rows={rows} />
+              rows={items} />
           )}
           <div className="row" style={{ gap: 8, marginTop: 8 }}>
-            <button className="btn btn-primary" onClick={() => toast('示例：通过并回写评估器')}>通过</button>
-            <button className="btn" onClick={() => toast('示例：判为失败并回写评估器')}>判失败</button>
-            <button className="btn btn-ghost" onClick={() => toast('示例：加入评估器训练集')}>加入训练集</button>
-            <span className="dim" style={{ fontSize: 11.5 }}>人工结论会作为 human 来源的评分写回链路</span>
+            <input className="input" style={{ flex: 1, maxWidth: 420 }} value={note}
+              onChange={e => setNote(e.target.value)} placeholder="复核备注（可选，随判定一起保存）" />
+            <span className="dim" style={{ fontSize: 11.5 }}>判定会写入审计，并以 human 来源回写评分</span>
           </div>
         </Card>
+
+        <NextSteps items={[
+          ['去 LLM 链路挑样本', () => nav('/llm/traces')],
+          ['看评分记录', () => nav('/quality?tab=scores')],
+        ]} />
       </div>
-        <NextSteps items={[['去评估中心挑低分样本', () => nav('/quality?tab=scores')], ['看 Prompt 版本', () => nav('/quality?tab=prompts')]]} />
     </PageWrap>
   );
 }

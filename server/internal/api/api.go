@@ -563,6 +563,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/experiments", s.handleExperiments)
 	s.mux.HandleFunc("GET /api/v1/experiments/{id}", s.handleExperimentByID)
 	s.mux.HandleFunc("GET /api/v1/evaluations/scores", s.handleEvalScores)
+	// 标注队列：入队 / 列表 / 判定（人工复核结论回写）
+	s.mux.HandleFunc("GET /api/v1/annotations", s.handleAnnotations)
+	s.mux.HandleFunc("POST /api/v1/annotations", s.handleAnnotations)
+	s.mux.HandleFunc("POST /api/v1/annotations/{id}/decide", s.handleAnnotationDecide)
 	s.mux.HandleFunc("POST /api/v1/platform/rollup/verify", s.handleRollupVerify)
 
 	s.mux.HandleFunc("GET /api/v1/experiments", s.handleExperiments)
