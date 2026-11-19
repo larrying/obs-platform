@@ -103,7 +103,7 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
 .queryrow { min-height: var(--h-query); display: flex; align-items: center; gap: 8px; padding: 4px 16px; flex-wrap: wrap; row-gap: 6px; }
 .qbox {
   flex: 1; min-width: 0; height: 44px; display: flex; align-items: center; gap: 8px;
-  border: 1px solid var(--line-2); border-radius: var(--r); padding: 0 10px; background: #fff;
+  border: 1px solid var(--line-2); border-radius: var(--r); padding: 0 10px; background: var(--surface);
 }
 .qbox:focus-within { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
 .qbox input { flex: 1; min-width: 0; border: 0; outline: 0; font-size: 14px; font-family: inherit; color: var(--t1); }
@@ -156,7 +156,7 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
 /* ---------- 控件 ---------- */
 .btn {
   height: 32px; padding: 0 12px; border-radius: var(--r); border: 1px solid var(--line-2);
-  background: #fff; color: var(--t1); font-size: 13px; font-weight: 500; cursor: pointer;
+  background: var(--surface); color: var(--t1); font-size: 13px; font-weight: 500; cursor: pointer;
   display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
 }
 .btn:hover { background: var(--surface-2); }
@@ -166,7 +166,7 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
 .btn[disabled] { opacity: .5; cursor: not-allowed; }
 .seg { display: inline-flex; height: 32px; border: 1px solid var(--line-2); border-radius: var(--r); overflow: hidden; }
 .seg button {
-  white-space: nowrap; border: 0; background: #fff; padding: 0 12px; font-size: 13px; color: var(--t2); cursor: pointer; border-right: 1px solid var(--line); }
+  white-space: nowrap; border: 0; background: var(--surface); padding: 0 12px; font-size: 13px; color: var(--t2); cursor: pointer; border-right: 1px solid var(--line); }
 .seg button:last-child { border-right: 0; }
 .seg button.on { background: var(--primary); color: #fff; }
 .pill { height: 22px; padding: 0 7px; border-radius: 4px; font-size: 11px; font-weight: 700; letter-spacing: .02em; color: #fff; display: inline-flex; align-items: center; }
@@ -250,7 +250,7 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
 /* ---------- Views 行 / 菜单 / 命令面板 / 结果头 / 行动作 ---------- */
 .viewsbar { height: 36px; display: flex; align-items: center; gap: 4px; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--surface); }
 .view-name { font-size: 13px; font-weight: 600; }
-.menu { position: absolute; top: 34px; left: 0; min-width: 220px; background: #fff; border: 1px solid var(--line-2); border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.15); padding: 4px; z-index: 60; }
+.menu { position: absolute; top: 34px; left: 0; min-width: 220px; background: var(--surface); border: 1px solid var(--line-2); border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.15); padding: 4px; z-index: 60; }
 .menu-item { display: block; width: 100%; text-align: left; height: 30px; padding: 0 10px; border: 0; background: none; border-radius: 4px; font-size: 13px; color: var(--t1); cursor: pointer; }
 .menu-item:hover { background: var(--surface-3); }
 .menu-item.on { color: var(--primary); font-weight: 600; background: var(--surface-2); }
@@ -279,7 +279,7 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
 .kpi-actions button:hover { color: var(--primary); }
 
 .cmdk-mask { position: fixed; inset: 0; background: rgba(20,25,35,.35); z-index: 70; display: flex; justify-content: center; padding-top: 110px; }
-.cmdk { width: 640px; max-height: 62vh; background: #fff; border-radius: 8px; box-shadow: 0 16px 48px rgba(0,0,0,.25); overflow: hidden; display: flex; flex-direction: column; }
+.cmdk { width: 640px; max-height: 62vh; background: var(--surface); border-radius: 8px; box-shadow: 0 16px 48px rgba(0,0,0,.25); overflow: hidden; display: flex; flex-direction: column; }
 .cmdk input { height: 48px; border: 0; border-bottom: 1px solid var(--line); padding: 0 16px; font-size: 15px; outline: 0; font-family: inherit; }
 .cmdk-list { overflow-y: auto; padding: 6px 0; }
 .cmdk-group { padding: 6px 14px 2px; font-size: 11px; color: var(--t3); }
@@ -348,7 +348,7 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
 .rail::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 3px; }
 
 /* ---------- 对话框与表单（替代 prompt 链） ---------- */
-.modal { width: 560px; max-width: 94vw; background: #fff; border-radius: 8px; box-shadow: 0 16px 48px rgba(0,0,0,.25); display: flex; flex-direction: column; max-height: 84vh; }
+.modal { width: 560px; max-width: 94vw; background: var(--surface); border-radius: 8px; box-shadow: 0 16px 48px rgba(0,0,0,.25); display: flex; flex-direction: column; max-height: 84vh; }
 .modal-head { height: 52px; flex: 0 0 52px; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; border-bottom: 1px solid var(--line); }
 .modal-title { font-size: 16px; font-weight: 600; }
 .modal-body { padding: 16px; overflow-y: auto; }
@@ -357,12 +357,12 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
 .field-label { font-size: 12px; font-weight: 600; color: var(--t2); margin-bottom: 6px; display: flex; gap: 8px; align-items: baseline; }
 .field-hint { font-weight: 400; color: var(--t3); font-size: 11px; }
 .field-error { margin-top: 4px; font-size: 11px; color: var(--bad); }
-.input { width: 100%; height: 34px; border: 1px solid var(--line-2); border-radius: var(--r); padding: 0 10px; font-size: 13px; font-family: inherit; background: #fff; }
+.input { width: 100%; height: 34px; border: 1px solid var(--line-2); border-radius: var(--r); padding: 0 10px; font-size: 13px; font-family: inherit; background: var(--surface); }
 .input:focus { outline: 0; border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary); }
 textarea.input { height: auto; padding: 8px 10px; min-height: 84px; resize: vertical; }
 
 /* ---------- AI 助手面板 ---------- */
-.copilot { position: fixed; right: 0; top: 48px; bottom: 0; width: 420px; background: #fff; border-left: 1px solid var(--line); box-shadow: -8px 0 24px rgba(0,0,0,.08); z-index: 60; display: flex; flex-direction: column; }
+.copilot { position: fixed; right: 0; top: 48px; bottom: 0; width: 420px; background: var(--surface); border-left: 1px solid var(--line); box-shadow: -8px 0 24px rgba(0,0,0,.08); z-index: 60; display: flex; flex-direction: column; }
 .copilot-head { height: 48px; flex: 0 0 48px; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; border-bottom: 1px solid var(--line); }
 .copilot-body { flex: 1; overflow-y: auto; padding: 10px 12px; }
 .copilot-foot { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); }
@@ -379,7 +379,7 @@ textarea.input { height: auto; padding: 8px 10px; min-height: 84px; resize: vert
 .wf-row { padding-right: 68px; }
 /* 分页器固定在表格底部 */
 .pager { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); background: var(--surface); position: sticky; bottom: 0; }
-.chip { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 4px 0 8px; border: 1px solid var(--line-2); border-radius: 12px; font-size: 12px; background: #fff; }
+.chip { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 4px 0 8px; border: 1px solid var(--line-2); border-radius: 12px; font-size: 12px; background: var(--surface); }
 .chip button { border: 0; background: none; color: var(--t3); cursor: pointer; font-size: 11px; line-height: 1; }
 .hbars { display: flex; flex-direction: column; gap: 3px; }
 .hbar { display: grid; grid-template-columns: 80px 1fr 64px; gap: 8px; align-items: center; font-size: 12px; }
@@ -459,7 +459,7 @@ textarea.input { height: auto; padding: 8px 10px; min-height: 84px; resize: vert
 /* 查询补全 */
 .q-input { position: relative; flex: 1; min-width: 260px; }
 .q-input .input { width: 100%; }
-.q-sugg { position: absolute; z-index: 40; top: 28px; left: 0; right: 0; background: #fff; border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 6px 20px rgba(20,30,50,.14); overflow: hidden; }
+.q-sugg { position: absolute; z-index: 40; top: 28px; left: 0; right: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 6px 20px rgba(20,30,50,.14); overflow: hidden; }
 .q-sugg-item { display: flex; align-items: center; gap: 8px; padding: 5px 10px; font-size: 12.5px; cursor: pointer; }
 .q-sugg-item.on { background: var(--bg3); }
 .q-sugg-kind { width: 34px; font-size: 10.5px; color: var(--t3); }
@@ -494,7 +494,7 @@ textarea.input { height: auto; padding: 8px 10px; min-height: 84px; resize: vert
 
 /* 保存视图下拉（Datadog Saved Views） */
 .sv { position: relative; }
-.sv-panel { position: absolute; right: 0; top: 30px; z-index: 50; width: 330px; background: #fff; border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 10px 30px rgba(20,30,50,.16); overflow: hidden; }
+.sv-panel { position: absolute; right: 0; top: 30px; z-index: 50; width: 330px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 10px 30px rgba(20,30,50,.16); overflow: hidden; }
 .sv-head { padding: 8px; border-bottom: 1px solid var(--line); }
 .sv-head .input { width: 100%; }
 .sv-list { max-height: 300px; overflow: auto; }
@@ -728,3 +728,52 @@ body.tv-mode .dash-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   font-size: 12px; font-weight: 600; cursor: pointer;
 }
 .cp2-runbtn:hover { background: #eef6ff; }
+
+/* ============================================================================
+   深色主题（默认浅色）。只覆盖 token，组件层不写死颜色。
+   ========================================================================== */
+[data-theme="dark"] {
+  --page: #0e1116;
+  --surface: #151a21;
+  --surface-2: #1b222b;
+  --surface-3: #232c37;
+  --bg2: #1b222b;
+  --bg3: #232c37;
+  --line: #2a3341;
+  --line-2: #3a4656;
+  --t1: #e6ebf2;
+  --t2: #b3c0cf;
+  --t3: #8b99a8;
+  --primary: #4da3ff;
+  --brand: #a78bfa;
+  --ok: #3ecf72;
+  --warn: #f5a524;
+  --bad: #ff5d6c;
+  --nodata: #7b8a99;
+  color-scheme: dark;
+}
+[data-theme="dark"] body { background: var(--page); color: var(--t1); }
+[data-theme="dark"] .rail { background: #10151b; border-right-color: var(--line); }
+[data-theme="dark"] .rail-item.on { background: #1e2836; color: #cdd9e6; }
+[data-theme="dark"] .rail-item:hover { background: #19212b; }
+[data-theme="dark"] .header { background: var(--surface); border-bottom-color: var(--line); }
+[data-theme="dark"] .seg button.on { color: #0b1016; }
+[data-theme="dark"] .btn { background: var(--surface); color: var(--t1); }
+[data-theme="dark"] .btn:hover { background: var(--surface-3); }
+[data-theme="dark"] .pill.plain { background: var(--surface-3); color: var(--t2); }
+[data-theme="dark"] .toast { background: #2b3644 !important; }
+[data-theme="dark"] .cp2-msg.user .cp2-text { background: #14304d; border-color: #1d4470; }
+[data-theme="dark"] .cp2-sug:hover { background: #17222f; }
+[data-theme="dark"] .cp2-runbtn { background: transparent; border-color: var(--primary); }
+[data-theme="dark"] .cp2-runbtn:hover { background: #14263a; }
+[data-theme="dark"] .sv-panel, [data-theme="dark"] .menu, [data-theme="dark"] .cmdk,
+[data-theme="dark"] .modal, [data-theme="dark"] .q-sugg, [data-theme="dark"] .drawer { background: var(--surface); }
+[data-theme="dark"] .jt-click:hover { background: #2a2410; }
+[data-theme="dark"] .empty .e-icon { background: var(--surface-2); border-color: var(--line-2); }
+[data-theme="dark"] .banner-warn { background: #2a2116; border-color: #4a3a1f !important; }
+[data-theme="dark"] .stale-bar { background: #33260f; color: #f0c674; border-color: #4a3a1f; }
+[data-theme="dark"] .wf-row:hover { background: #1b222b; }
+[data-theme="dark"] .tbl tbody tr:hover td { background: var(--surface-3); }
+[data-theme="dark"] .dash-grid, [data-theme="dark"] .kpi, [data-theme="dark"] .card { background: var(--surface); }
+[data-theme="dark"] .chart-tip { background: #232c37; color: var(--t1); }
+[data-theme="dark"] .theme-toggle svg { color: var(--t2); }

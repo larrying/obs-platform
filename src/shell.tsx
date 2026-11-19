@@ -3,6 +3,7 @@ import { agentApi } from './data/agentApi';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { CommandPalette, Modal, type Cmd } from './ui';
 import Copilot from './components/Copilot';
+import { setTheme, useTheme } from './ui';
 import { IcCommand, IcChevron, IcGrid, IcLayers, IcSearch, IcGear } from './icons';
 
 // 左栏两级：L1 = 可折叠分组（带图标与计数），L2 = 分组内的页面。
@@ -71,6 +72,7 @@ function detailGroupFor(path: string, q: URLSearchParams): string {
 }
 
 export default function Shell() {
+  const theme = useTheme();
   const nav = useNavigate();
   const loc = useLocation();
   const [cmdk, setCmdk] = useState(false);
@@ -188,6 +190,11 @@ export default function Shell() {
       <header className="topbar">
         <div className="brand" title={`build ${typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : 'dev'}`}><i />Obs Platform</div>
         <div className="topbar-right">
+          <button className="btn btn-ghost theme-toggle" title={theme === 'dark' ? '切到浅色主题' : '切到深色主题'}
+            aria-label={theme === 'dark' ? '切换到浅色主题' : '切换到深色主题'}
+            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
+            {theme === 'dark' ? '☀' : '☾'}
+          </button>
           <Copilot />
           <button className="btn btn-ghost" onClick={() => setCmdk(true)} title="命令面板"><IcCommand size={12} /><span className="kbd" style={{ border: 0 }}>K</span></button>
           <button className="btn btn-ghost" onClick={() => setHelp(true)}>帮助</button>

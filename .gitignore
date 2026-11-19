@@ -11,3 +11,6 @@ web/ui/assets/
 .DS_Store
 bin/
 server/web/ui/assets/
+
+# 本地密钥
+dev-env.sh

@@ -132,7 +132,7 @@ func (s *Server) runAITool(ctx context.Context, pack *aiPack, name string, args 
 			Summary: fmt.Sprintf("%d 条链路（共 %d）", len(rows), total)}, nil
 
 	case "get_trace":
-		id := strArg(args, "trace_id")
+		id := refID(strArg(args, "trace_id"))
 		if id == "" {
 			return aiToolResult{}, fmt.Errorf("trace_id is required")
 		}
@@ -315,6 +315,19 @@ func (s *Server) runAITool(ctx context.Context, pack *aiPack, name string, args 
 		}, nil
 	}
 	return aiToolResult{}, fmt.Errorf("unknown tool %q", name)
+}
+
+// 模型会把 refs 原样当参数传回来（trace:xxx / span:trace:span）。
+// 这里统一剥掉前缀，否则 get_trace 会拿 "trace:xxx" 去查，必然 not found。
+func refID(v string) string {
+	v = strings.TrimSpace(v)
+	for _, p := range []string{"trace:", "problem:", "alert:", "session:", "error:", "span:"} {
+		v = strings.TrimPrefix(v, p)
+	}
+	if i := strings.IndexByte(v, ':'); i > 0 {
+		v = v[:i]
+	}
+	return v
 }
 
 func strArg(args map[string]any, k string) string {

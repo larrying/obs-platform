@@ -148,3 +148,26 @@ SQLite 版实测：**spans ≤ 70 万、库 ≤ 500MB** 时全部接口亚秒；
 
 回归：`scripts/ui-copilot.mjs`（9 条）、`scripts/ui-copilot-entry.mjs`（7 条，逐个内嵌入口）、
 `scripts/ui-ux-audit.mjs`（117 条）。
+
+## 2026-11-19 · 真实模型 + 深色主题（三轮 review）
+
+### AI 助手接真实模型
+- 本地密钥放 `scripts/dev-env.sh`（`.gitignore` 已加），`scripts/rebuild.sh` 启动前 source；
+- provider = `opencode.ai/inference/go/openai/v1`，model = **deepseek-v4.1-flash**（与 pi 配置一致）；
+- `/api/v1/ai/status` 返回 enabled + 模型名，面板头部显示真实模型；
+- 修复真实模型跑工具时的参数污染：模型会把 refs 原样回传（`trace:xxx`），
+  现在 `refID()` 统一剥前缀（`trace:/span:/problem:/alert:`，`span:<trace>:<span>` 取 trace），
+  否则 `get_trace` 永远 `not found`；
+- 引用 chip 扩展：`service:` → 应用页，`span:` → 链路详情并定位 span，过滤 `(unknown)` 引用；
+- 实测：一次问答 8.2s / 480 output tokens / 2 个工具步骤 / 可点引用 / 后续问题。
+
+### 深色主题（默认浅色）
+- 新增 `[data-theme="dark"]` token 覆盖（页面/卡片/分栏/文字/状态色/主色），组件层不写死颜色；
+- `index.html` 首屏内联脚本先应用主题，避免深色用户看到白屏闪烁；
+- 顶栏 ☾/☀ 切换，写 `localStorage['obs:theme']`，刷新保持；
+- 图表（ECharts canvas）颜色改为读 CSS 变量，并在主题切换时重绘（`useTheme`）；
+- 同时修：成本图小额 Y 轴刻度全是 `0.0`（`axf` 在 peak<1 时保留 3 位小数）；
+- 深色下关键文本对比度实测 6.0–15.8（AA 通过）。
+
+回归：`scripts/ui-theme.mjs`（6 条）、`scripts/ui-ai-model.mjs`（8 条），
+其余 11 套 UI 断言 + `gt-check` 全绿。

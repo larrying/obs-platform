@@ -6,6 +6,13 @@
     <title>Obs Platform · 统一可观测</title>
   </head>
   <body>
+    <script>
+      // 主题先于应用脚本应用，避免深色用户看到一帧白屏
+      try {
+        var t = localStorage.getItem('obs:theme');
+        if (t === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+      } catch (e) {}
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

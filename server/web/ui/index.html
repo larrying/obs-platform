@@ -4,10 +4,17 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Obs Platform · 统一可观测</title>
-    <script type="module" crossorigin src="./assets/index-Oa8bo21n.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-GojNnsGx.css">
+    <script type="module" crossorigin src="./assets/index-DHaz4AJi.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-4NFvGWmL.css">
   </head>
   <body>
+    <script>
+      // 主题先于应用脚本应用，避免深色用户看到一帧白屏
+      try {
+        var t = localStorage.getItem('obs:theme');
+        if (t === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+      } catch (e) {}
+    </script>
     <div id="root"></div>
   </body>
 </html>

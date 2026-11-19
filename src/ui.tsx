@@ -14,11 +14,41 @@ export const nf = (v: number) => (v >= 1e9 ? (v / 1e9).toFixed(1) + 'B' : v >= 1
 // 轴刻度专用：同一根轴只用量纲（>=1000 全 k），小数保留一位，避免 3/3/2/2 这种重复刻度
 export const axf = (v: number, peak = 0) => {
   if (peak >= 1000) return v >= 1000 ? (v / 1000).toFixed(v % 1000 === 0 ? 0 : 1) + 'k' : String(Math.round(v));
+  // 小额值（成本图常见 $0.0146 级）：刻度不能全是 0.0
+  if (peak > 0 && peak < 1) return v === 0 ? '0' : v.toFixed(3);
   if (Math.abs(v) < 10 && !Number.isInteger(v)) return v.toFixed(1);
   return String(Math.round(v));
 };
 export const ms = (v: number) => (v < 1000 ? (v < 1 ? v.toFixed(2) : Math.round(v)) + 'ms' : (v / 1000).toFixed(2) + 's');
 export const pct = (v: number, d = 1) => v.toFixed(d) + '%';
+
+// ---------- 主题：浅色默认 / 深色可选 ----------
+export type ThemeName = 'light' | 'dark';
+const themeSubs = new Set<() => void>();
+
+export function currentTheme(): ThemeName {
+  return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+}
+export function setTheme(t: ThemeName) {
+  if (t === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+  else document.documentElement.removeAttribute('data-theme');
+  try { localStorage.setItem('obs:theme', t); } catch { /* ignore */ }
+  themeSubs.forEach(fn => fn());
+}
+export function useTheme(): ThemeName {
+  const [t, setT] = useState<ThemeName>(currentTheme);
+  useEffect(() => {
+    const fn = () => setT(currentTheme());
+    themeSubs.add(fn);
+    return () => { themeSubs.delete(fn); };
+  }, []);
+  return t;
+}
+/** 图表颜色（ECharts 用 canvas，拿不到 CSS 变量，必须显式读）。 */
+function cssVar(name: string, fallback: string) {
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return v || fallback;
+}
 export const ts = (t: number) => new Date(t).toLocaleTimeString('zh-CN', { hour12: false });
 export const tsFull = (t: number) => new Date(t).toLocaleString('zh-CN', { hour12: false });
 
@@ -488,6 +518,7 @@ export function Table<T extends object>({ cols, rows, onRow, dense, logs, rowTon
 const PALETTE = ['#632ca6', '#006cc2', '#40c565', '#f99d00', '#ec354b'];
 
 export function Chart({ series, height = 220, onPick }: { series: MetricSeries[]; height?: number; onPick?: (ts: number) => void }) {
+  const theme = useTheme(); // 深色/浅色切换后图表要重绘（颜色来自 CSS 变量）
   const ref = useRef<HTMLDivElement>(null);
   const inst = useRef<echarts.ECharts | null>(null);
   useEffect(() => {
@@ -510,11 +541,11 @@ export function Chart({ series, height = 220, onPick }: { series: MetricSeries[]
       animation: false,
       grid: { left: 52, right: hasRight ? 56 : 16, top: 10, bottom: series.length > 1 ? 46 : 24 },
       tooltip: { trigger: 'axis', valueFormatter: (v: number) => nf(v) },
-      legend: series.length > 1 ? { bottom: 0, left: 52, icon: 'rect', itemHeight: 12, itemWidth: 12, itemGap: 16, textStyle: { color: '#4a5a66', fontSize: 12 } } : undefined,
-      xAxis: { type: 'time', axisLine: { lineStyle: { color: '#e3e5ed' } }, axisLabel: { color: '#4a5a66', fontSize: 12 }, splitLine: { show: false } },
+      legend: series.length > 1 ? { bottom: 0, left: 52, icon: 'rect', itemHeight: 12, itemWidth: 12, itemGap: 16, textStyle: { color: cssVar('--t2', '#4a5a66'), fontSize: 12 } } : undefined,
+      xAxis: { type: 'time', axisLine: { lineStyle: { color: cssVar('--line', '#e3e5ed') } }, axisLabel: { color: cssVar('--t2', '#4a5a66'), fontSize: 12 }, splitLine: { show: false } },
       yAxis: [
-        { type: 'value', splitNumber: 4, splitLine: { lineStyle: { color: '#f0f2f5' } }, axisLabel: { color: '#4a5a66', fontSize: 12, formatter: (v: number) => axf(v, peakLeft) } },
-        { type: 'value', show: hasRight, splitNumber: 4, splitLine: { show: false }, axisLabel: { color: '#4a5a66', fontSize: 12, formatter: (v: number) => axf(v, peakRight) } },
+        { type: 'value', splitNumber: 4, splitLine: { lineStyle: { color: cssVar('--surface-3', '#f0f2f5') } }, axisLabel: { color: cssVar('--t2', '#4a5a66'), fontSize: 12, formatter: (v: number) => axf(v, peakLeft) } },
+        { type: 'value', show: hasRight, splitNumber: 4, splitLine: { show: false }, axisLabel: { color: cssVar('--t2', '#4a5a66'), fontSize: 12, formatter: (v: number) => axf(v, peakRight) } },
       ],
       series: series.map((s, i) => ({
         name: s.name, type: s.chart === 'bar' ? 'bar' : 'line',
@@ -528,7 +559,7 @@ export function Chart({ series, height = 220, onPick }: { series: MetricSeries[]
         data: s.points.map(p => [p.ts, p.value]),
       })),
     }, true);
-  }, [series]);
+  }, [series, theme]);
   return <div ref={ref} style={{ height, width: '100%' }} />;
 }
 
@@ -553,8 +584,8 @@ export function Histogram({ points, errors, height = 128, onSelect }: { points: 
     inst.current?.setOption({
       animation: false,
       grid: { left: 40, right: 10, top: 8, bottom: 20 },
-      xAxis: { type: 'time', axisLabel: { color: '#4a5a66', fontSize: 12 }, axisLine: { lineStyle: { color: '#e3e5ed' } } },
-      yAxis: { type: 'value', splitNumber: 2, splitLine: { lineStyle: { color: '#f0f2f5' } }, axisLabel: { color: '#4a5a66', fontSize: 12, formatter: (v: number) => nf(v) } },
+      xAxis: { type: 'time', axisLabel: { color: cssVar('--t2', '#4a5a66'), fontSize: 12 }, axisLine: { lineStyle: { color: cssVar('--line', '#e3e5ed') } } },
+      yAxis: { type: 'value', splitNumber: 2, splitLine: { lineStyle: { color: cssVar('--surface-3', '#f0f2f5') } }, axisLabel: { color: cssVar('--t2', '#4a5a66'), fontSize: 12, formatter: (v: number) => nf(v) } },
       tooltip: { trigger: 'axis' },
       series: [
         { name: '全部', type: 'bar', stack: 'h', data: points.map(p => [p.ts, p.value]), itemStyle: { color: '#a78bd8', opacity: 0.55 }, barCategoryGap: '12%' },

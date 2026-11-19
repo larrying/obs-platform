@@ -419,9 +419,16 @@ export default function Copilot() {
   const refLink = (r: string) => {
     const [kind, ...rest] = r.split(':');
     const id = rest.join(':');
+    if (!id || id === '(unknown)' || id === 'unknown') return '';
     if (kind === 'trace') return '/trace/' + id;
     if (kind === 'problem') return '/problems/' + id;
     if (kind === 'alert') return '/alerts/' + id;
+    if (kind === 'service') return '/apps/' + encodeURIComponent(id);
+    // span:<trace>:<span> → 链路详情并定位到该 span
+    if (kind === 'span') {
+      const [trace, span] = id.split(':');
+      return '/trace/' + trace + (span ? '?span=' + span : '');
+    }
     return '';
   };
 
@@ -542,11 +549,11 @@ export default function Copilot() {
               </div>
             )}
 
-            {(msgs[msgs.length - 1]?.refs ?? []).length > 0 && (
+            {(msgs[msgs.length - 1]?.refs ?? []).filter(r => refLink(r) !== '').length > 0 && (
               <div className="cp2-sec cp2-refs">
                 <span className="cp2-sec-t">引用（点击跳转）</span>
                 <div className="cp2-actions">
-                  {(msgs[msgs.length - 1]?.refs ?? []).map(r => {
+                  {(msgs[msgs.length - 1]?.refs ?? []).filter(r => refLink(r) !== '').map(r => {
                     const to = refLink(r);
                     const [kind, ...rest] = r.split(':');
                     return (
