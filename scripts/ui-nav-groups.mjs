@@ -1,4 +1,4 @@
-import { start } from '/tmp/pwlib.mjs';
+import { start } from './pwlib.mjs';
 const b=await start(); const B='http://127.0.0.1:18700';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const routes=[
@@ -8,7 +8,7 @@ const routes=[
   ['/annotations','AI 可观测'],
   ['/traces','APM'], ['/problems','APM'], ['/topology','APM'],
   ['/logs','日志'], ['/metrics','指标'], ['/containers','基础设施'], ['/databases','基础设施'], ['/middleware','基础设施'], ['/hosts/node-prod-01','基础设施'],
-  ['/alerts','告警'], ['/slo','告警'], ['/dashboards','看板'],
+  ['/alerts','告警'], ['/slo','告警'],
   ['/datasources','平台'], ['/cost','平台'], ['/platform/storage','平台'], ['/platform/access','平台'],
 ];
 const fails=[];
@@ -37,7 +37,7 @@ if (g2!=='AI 可观测') fails.push([trHash,'AI 可观测',g2]);
 const details = [
   ['/sessions/sess-A','AI 可观测'], ['/experiments/x','AI 可观测'],
   ['/problems/error_rate:all','APM'], ['/alerts/al_x/context','告警'],
-  ['/dashboards/1','看板'], ['/containers/api-1','基础设施'],
+  ['/containers/api-1','基础设施'],
 ];
 for (const [r, want] of details) {
   await b.nav(B+'/#'+r); await sleep(1400);

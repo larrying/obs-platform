@@ -169,3 +169,19 @@ APM
 | `kind:llm` 下按 agent 分组为空 | `fieldCond` 又叠了 `kind='agent'`，条件互斥 | `kindCond`：查询已限 kind 时不再叠加 |
 | 审计「操作者」永远是「—」 | 前端读 `actor`，后端返回 `user` | 字段对齐，并补 role / IP / 详情列 |
 | 用量页 $1582.34 vs 真实 $0.0146 | `/usage` 全 mock | 删除该页，用量并入 /cost（数据源用量标「未接入计量」） |
+
+## 2026-11-18 · 下线「看板」L1（方案 C）
+
+评审结论：`/dashboards` 的数据源只有链路 6 个指标（`/series` + `/analytics`），
+没有任何日志/指标/主机/中间件 widget；全站 0 处「加到看板」入口；没有只读分享与权限；
+种子看板还只是「LLM 应用总览」。它实质是"可编辑的概览，但信号比概览更少"，
+因此**不再单独占一个一级菜单**。
+
+删除内容：
+- 前端：`src/pages/dashboards.tsx`、`/dashboards` 与 `/dashboards/:id` 路由、L1「看板」、
+  详情页归属、命令面板项、`agentApi.dashboards/saveDashboard/deleteDashboard` 与 ADashboard 类型；
+  顺带删掉 KPI 卡片上那个永远 disabled 的「导出到看板」假按钮。
+- 后端：`/api/v1/dashboards`（GET/POST/DELETE）、`handleDashboards`、control 侧
+  Dashboard 类型与 CRUD 方法、首启种子看板（`dashboards` 建表语句保留，老库不迁移）。
+- 保留能力：**TV 值班视角**由概览承担；种子看板里的「成本最高的模型」并入概览新增的
+  「模型分布」卡片（调用/错误/p95/成本），其余 KPI/曲线/服务分布概览本来就有。

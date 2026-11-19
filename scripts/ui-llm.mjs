@@ -60,7 +60,9 @@ chk('话题未分类 0%', patTxt.includes('0.0%'), '');
 // 6) 评估
 await b.nav(B+'/#/quality?tab=evals'); await sleep(2500);
 const qTxt=await text();
-chk('评估 120 条评分', qTxt.includes('120 条评分'), qTxt.match(/\d+ 条评分/g)?.join());
+// 与接口对齐（库里可能有多批数据，不写死 120）
+const scApi=(await api('/evaluations/scores?from=6h&limit=1'));
+chk('评估条数与接口一致', qTxt.includes(`${scApi.total} 条评分`), `ui=${qTxt.match(/\d+ 条评分/g)?.join()} api=${scApi.total}`);
 
 // 7) Agent 维度已并入 LLM 链路分组（不再有独立页面）
 await b.nav(B+'/#/llm/traces'); await sleep(2400);

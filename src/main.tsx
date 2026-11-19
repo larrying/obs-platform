@@ -20,7 +20,6 @@ import Quality from './pages/quality';
 import Cost from './pages/cost';
 import StoragePage from './pages/storage';
 import Access from './pages/access';
-import Dashboards from './pages/dashboards';
 import Topology from './pages/topology';
 import Slo from './pages/slo';
 import ExperimentPage from './pages/experiment';
@@ -80,8 +79,6 @@ const router = createHashRouter([
       { path: 'cost', element: <Cost /> },
       { path: 'platform/storage', element: <StoragePage /> },
       { path: 'platform/access', element: <Access /> },
-      { path: 'dashboards', element: <Dashboards /> },
-      { path: 'dashboards/:id', element: <Dashboards /> },
       { path: 'topology', element: <Topology /> },
       { path: 'slo', element: <Slo /> },
       { path: '*', element: <Todo name="页面不存在" /> },

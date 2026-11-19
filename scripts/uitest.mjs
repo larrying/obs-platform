@@ -533,27 +533,7 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   const edgeHover = await p.ev(`(()=>{const p=[...document.querySelectorAll('svg path')].find(x=>x.getAttribute('stroke')==='transparent');return !!p})()`);
   check('服务地图边有可交互热区', edgeHover === true);
 
-  // 33d) 看板：真数据 + 变量 + 值班模式 + 停更提示
-  const dbid = await p.ev(`fetch('/api/v1/dashboards').then(r=>r.json()).then(j=>j.dashboards?.[0]?.id||'')`);
-  if (dbid) {
-    await nav(p, '#/dashboards/' + dbid + '?range=6h', 2800);
-    const dashReal = await waitFor(p, `document.querySelectorAll('.dash-w').length > 0 && document.querySelectorAll('canvas').length > 0`, 6000);
-    check('看板小部件用真实数据渲染', dashReal === true);
-    const vars = await waitFor(p, `document.body.innerText.includes('$service')`, 4000);
-    check('看板有模板变量条', vars === true);
-    await p.ev(`(()=>{const s=[...document.querySelectorAll('select')].find(x=>x.textContent.includes('$service'));if(!s)return 0;s.value='cs-agent';s.dispatchEvent(new Event('change',{bubbles:true}));return 1})()`);
-    const varUrl = await waitFor(p, `location.hash.includes('service=cs-agent')`, 4000);
-    check('变量写进 URL（可分享）', varUrl === true);
-    await p.ev(`[...document.querySelectorAll('button')].find(b=>b.textContent.includes('值班模式'))?.click()`);
-    const tv = await waitFor(p, `getComputedStyle(document.querySelector('.rail')).display === 'none'`, 3000);
-    check('值班模式隐藏侧栏', tv === true);
-    await p.ev(`[...document.querySelectorAll('button')].find(b=>b.textContent.includes('退出值班'))?.click()`);
-    await new Promise(r => setTimeout(r, 400));
-    const staleHint = await p.ev(`document.body.innerText.includes('数据停更') || document.body.innerText.includes('数据截至')`);
-    check('看板显示数据新鲜度', staleHint === true);
-    const kinds = await p.ev(`(()=>{const t=[...document.querySelectorAll('.dash-w')].map(x=>x.innerText);return t.some(x=>x.includes('SLO')) && t.some(x=>x.includes('延迟分布'))})()`);
-    check('看板含 SLO 与延迟分布小部件', kinds === true);
-  } else { check('看板（无看板可测）', true, 'skip'); }
+  // 33d) 看板已下线（决策见 docs/ia.md），相关断言移除
 
   // 33e) LLM 可观测：评估器目录=运行时、阈值可改、评分可归因
   await nav(p, '#/quality', 2800);

@@ -11,6 +11,7 @@ export default function Overview() {
   const [pts, setPts] = useState<SeriesPoint[]>([]);
   const [probs, setProbs] = useState<AProblem[]>([]);
   const [svcs, setSvcs] = useState<Row[]>([]);
+  const [models, setModels] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
@@ -24,8 +25,8 @@ export default function Overview() {
   useEffect(() => {
     let alive = true;
     setLoading(true); setErr(null);
-    Promise.all([agentApi.overview(win), agentApi.series(win), agentApi.problems(win), agentApi.breakdown(win, 'service')])
-      .then(([o, s, p, b]) => { if (!alive) return; setOv(o); setPts(s.series ?? []); setProbs(p.problems ?? []); setSvcs(b.rows ?? []); setAt(Date.now()); })
+    Promise.all([agentApi.overview(win), agentApi.series(win), agentApi.problems(win), agentApi.breakdown(win, 'service'), agentApi.breakdown(win, 'model')])
+      .then(([o, s, p, b, m]) => { if (!alive) return; setOv(o); setPts(s.series ?? []); setProbs(p.problems ?? []); setSvcs(b.rows ?? []); setModels((m.rows ?? []).filter(r => r.key && r.key !== '(unknown)')); setAt(Date.now()); })
       .catch(e => alive && setErr(String(e.message ?? e)))
       .finally(() => alive && setLoading(false));
   
@@ -132,6 +133,19 @@ export default function Overview() {
               ]}
               rows={svcs as unknown as Record<string, unknown>[]}
             />
+          </Card>
+          <Card title="模型分布" sub={models.length ? `${models.length} 个模型 · 按 Span 统计` : '当前窗口没有模型调用'}>
+            {models.length === 0 ? <Empty main="没有模型调用" why="窗口内没有带 model 的 span（LLM 应用才会产生）" /> : (
+              <Table<Row> dense
+                cols={[
+                  { key: 'key', label: '模型', render: r => <span className="mono">{r.key}</span> },
+                  { key: 'count', label: '调用', right: true, sortable: true, render: r => nf(r.count) },
+                  { key: 'errors', label: '错误', right: true, render: r => (r.errors ? <span style={{ color: 'var(--bad)' }}>{nf(r.errors)}</span> : '0') },
+                  { key: 'p95', label: 'p95', right: true, render: r => ms(r.p95) },
+                  { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => usd(r.cost_usd) },
+                ]}
+                rows={models.slice(0, 8)} />
+            )}
           </Card>
           <Card title="最近问题" sub={`${active.length} 个活跃`} right={<button className="btn btn-ghost" onClick={() => nav('/problems')}>查看全部</button>}>
             {loading && <SkeletonRows n={4} />}

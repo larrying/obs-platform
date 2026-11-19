@@ -383,7 +383,8 @@ export function Kpi({ label, value, foot, tone = 'neutral', actions = true }: { 
     <div className={'kpi tone-' + tone}>
       <div className="row" style={{ justifyContent: 'space-between' }}>
         <div className="kpi-label">{label}</div>
-        {actions && <span className="kpi-actions"><button title="换图型">⌄</button><button title="导出到看板">↗</button></span>}
+        {/* 看板已下线：这里不再放"导出到看板"的假按钮 */}
+        {actions && <span className="kpi-actions"><button title="换图型">⌄</button></span>}
       </div>
       <div className="kpi-value">{value}</div>
       {foot && <div className="kpi-foot">{foot}</div>}
@@ -834,7 +835,7 @@ export function CommandPalette({ cmds, onClose }: { cmds: Cmd[]; onClose: () => 
   return (
     <div className="cmdk-mask" onClick={onClose}>
       <div className="cmdk" onClick={e => e.stopPropagation()}>
-        <input autoFocus placeholder="搜索页面、服务、看板…（↑↓ 选择，↵ 打开，Esc 关闭）" value={q} onChange={e => { setQ(e.target.value); setIdx(0); }} />
+        <input autoFocus placeholder="搜索页面、服务…（↑↓ 选择，↵ 打开，Esc 关闭）" value={q} onChange={e => { setQ(e.target.value); setIdx(0); }} />
         <div className="cmdk-list">
           {groups.map(g => (
             <div key={g}>

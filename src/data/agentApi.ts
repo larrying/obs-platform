@@ -122,16 +122,6 @@ export interface ASlo {
   burn_1h?: number; burn_6h?: number; burn_1d?: number;
   series?: { ts_ms: number; count: number; errors: number }[];
 }
-export interface ADashboardWidget {
-  id: string; type: 'timeseries' | 'query_value' | 'toplist' | 'table' | 'slo' | 'distribution';
-  title?: string; metric: string; group_by?: string; query?: string;
-}
-export interface ADashboard {
-  id: string; name: string; description?: string; widgets: ADashboardWidget[];
-  /** 模板变量：所有小部件共用（Datadog template variables 的最小可用版） */
-  variables?: { service?: string; env?: string };
-  created_ms?: number; updated_ms?: number;
-}
 export interface ASession {
   session_id: string; user_id: string; agent: string; start_ms: number; end_ms: number; turns: number;
   traces: number; error_count: number; input_tokens: number; output_tokens: number; cost_usd: number; satisfaction: number;
@@ -220,10 +210,6 @@ export const agentApi = {
   analytics: (from: string, groupBy: string, query = '', service = '') => get<{ group_by: string[]; rows: Row[] }>(
     '/analytics', { from, group_by: groupBy, ...(query ? { query } : {}), ...(service ? { service } : {}) }),
   slo: (from: string, target = 99.9) => get<ASlo & { target: number; short_window_ms: number }>('/slo', { from, target }),
-  dashboards: () => get<{ dashboards: ADashboard[] }>('/dashboards'),
-  saveDashboard: (d: { id?: string; name: string; description?: string; widgets: ADashboardWidget[] }) =>
-    post<{ dashboard: ADashboard }>('/dashboards', d),
-  deleteDashboard: (id: string) => del<{ ok: boolean }>('/dashboards', { id }),
   slos: () => get<{ slos: ASlo[] }>('/slos'),
   createSlo: (x: { name: string; service?: string; query?: string; target: number; window_days?: number; owner?: string }) =>
     post<{ slo: ASlo }>('/slos', x),

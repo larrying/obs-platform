@@ -46,7 +46,6 @@ const GROUPS: { title: string; icon: 'grid' | 'layers' | 'search' | 'gear'; item
     ['/alerts?tab=channels', '告警投递'],
     ['/events', '事件'],
   ] },
-  { title: '看板', icon: 'grid', items: [['/dashboards', '看板']] },
   // 平台：4 个独立页面，一页一件事（原来 7 个 tab 被 6 个菜单项切碎）
   { title: '平台', icon: 'gear', items: [
     ['/datasources', '接入与数据源'],
@@ -68,7 +67,6 @@ function detailGroupFor(path: string, q: URLSearchParams): string {
   if (/^\/sessions\//.test(path) || /^\/experiments\//.test(path)) return 'AI 可观测';
   if (/^\/alerts\//.test(path)) return '告警';
   if (/^\/containers\//.test(path) || /^\/hosts\//.test(path)) return '基础设施';
-  if (/^\/dashboards\//.test(path)) return '看板';
   return '';
 }
 
@@ -144,7 +142,6 @@ export default function Shell() {
     { group: '页面', label: '监控器', hint: '/alerts', run: () => nav('/alerts') },
     { group: '页面', label: '事件', hint: '/events', run: () => nav('/events') },
     { group: '页面', label: 'SLO', hint: '/slo', run: () => nav('/slo') },
-    { group: '页面', label: '看板', hint: '/dashboards', run: () => nav('/dashboards') },
     { group: '页面', label: '数据源', hint: '/datasources', run: () => nav('/datasources') },
     { group: '页面', label: '平台', hint: '/platform', run: () => nav('/platform') },
   ];
