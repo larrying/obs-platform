@@ -714,3 +714,17 @@ body.tv-mode .dash-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   outline: 2px solid var(--primary); outline-offset: 1px;
 }
 .empty .e-icon { border-style: dashed; background: var(--surface-2); border-radius: 12px; }
+
+/* 助手上下文事实 / 可直接执行的动�� */
+.cp2-ctx-dim { color: var(--t3); }
+.cp2-ctx-fact {
+  padding: 1px 6px; border-radius: 3px; background: #fff; border: 1px solid var(--line);
+  color: var(--t2); font-variant-numeric: tabular-nums;
+}
+.cp2-runbtn {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 28px; padding: 0 11px; border-radius: 6px;
+  border: 1px solid var(--primary); background: #fff; color: var(--primary);
+  font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.cp2-runbtn:hover { background: #eef6ff; }

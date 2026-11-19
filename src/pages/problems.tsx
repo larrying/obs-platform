@@ -1,6 +1,8 @@
 import { errText, useUrlState } from '../hooks';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { AskAI } from '../components/AskAI';
+import { setCopilotFacts } from '../data/copilot';
 import { agentApi, type AProblem } from '../data/agentApi';
 import { Card, Empty, ErrorState, nf, PageWrap, SeverityPill, SkeletonRows, StatusPill, Table, TimeRange, TitleRow, toast, ts } from '../ui';
 
@@ -36,6 +38,9 @@ export default function Problems() {
     .filter(r => (cat === '全部' ? true : catOf(r) === cat))
     .filter(r => (!q ? true : (r.title + ' ' + (r.service ?? '') + ' ' + (r.root_cause ?? '')).toLowerCase().includes(q.toLowerCase())));
   const cats = ['全部', ...Array.from(new Set(rows.map(catOf)))];
+  useEffect(() => {
+    setCopilotFacts({ chips: [`${view.length} 个活跃问题`, `${win} 窗口`] });
+  }, [view.length, win]);
   useEffect(() => {
     let alive = true; setLoading(true);
     agentApi.problems(win).then(r => { if (alive) { setRows(r.problems ?? []); setErr(''); } }).catch(e => alive && setErr(errText(e))).finally(() => alive && setLoading(false));
@@ -97,6 +102,9 @@ export default function Problems() {
               rows={view}
               rowActions={r => (
                 <span className="row" style={{ gap: 6 }}>
+                  <AskAI compact
+                    prompt={`问题「${r.title}」（${r.service}，${r.severity}）的根因是什么？先做什么能止血？`}
+                    facts={{ chips: [`${view.length} 个活跃问题`, `${win} 窗口`] }} />
                   <button className="btn btn-ghost" style={{ height: 22, fontSize: 11 }}
                     disabled={busy || r.status !== 'open'}
                     title={r.status !== 'open' ? '只有 open 状态可以确认' : '确认后从活跃列表移除'}

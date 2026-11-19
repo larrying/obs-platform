@@ -5,6 +5,7 @@ import { series } from '../data/mock';
 import { Card, Chart, Facets, Kpi, PageWrap, Pill, Table, TabRow, TimeRange, TitleRow, nf, pct } from '../ui';
 
 import { CTRS, type Ctr } from '../data/mock';
+import { AskAI } from '../components/AskAI';
 
 export default function Containers() {
   const { name } = useParams();
@@ -28,6 +29,8 @@ export default function Containers() {
         <div className="queryrow">
           <TabRow tabs={[['overview', '概览'], ['cpu', 'CPU'], ['mem', '内存'], ['proc', '进程'], ['logs', '日志']]} value={tab} onChange={setTab} />
           <span className="spacer" />
+          <AskAI label="问这个容器" prompt={`容器 ${c.name}（镜像 ${c.image}，节点 ${c.node}）CPU ${c.cpu}% 内存 ${c.mem}% 重启 ${c.restarts} 次，状态 ${c.status}。有异常吗？该看什么？`}
+            facts={{ chips: [c.status, `${c.cpu}% CPU`] }} />
           <a className="mono" onClick={() => nav('/hosts/' + encodeURIComponent(c.node))}>所在主机 {c.node} →</a>
           <span className="dim" style={{ fontSize: 11.5 }}>示例数据（待接 cAdvisor / Prometheus）</span>
         </div>

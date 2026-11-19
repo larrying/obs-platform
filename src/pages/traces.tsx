@@ -1,6 +1,8 @@
 // 链路浏览：查询语言 + facet 面板 + 直方图 + 可展开表格 + 保存视图（对标 Datadog Trace Explorer）
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { AskAI } from '../components/AskAI';
+import { setCopilotFacts } from '../data/copilot';
 import { SavedViews, type SavedView, SAVED_KEY } from '../components/SavedViews';
 import { agentApi, winParams, type ATrace, type SeriesPoint } from '../data/agentApi';
 import { Card, Chart, ColumnChooser, Drawer, Empty, Facets, ms, nf, PageWrap, Pill, SkeletonRows, Table, TagChip, TimeRange, TitleRow, toast, ts, usd } from '../ui';
@@ -34,6 +36,10 @@ export default function Traces() {
   // 没有任何 LLM 调用的窗口（纯 SkyWalking / 普通 OTel）：Agent / 模型 / 成本列全空，
   // 显示出来只会让人以为"数据丢了"，直接按数据裁剪列与分面。
   const [hasLlm, setHasLlm] = useState(true);
+  // 把当前视图的事实发布给 AI 助手（面板顶部会显示，问题也带着这些上下文）
+  useEffect(() => {
+    setCopilotFacts({ chips: [`${nf(total)} 条链路`, `${nf(rows.filter(r => r.error_count > 0).length)} 条失败`, `${win} 窗口`] });
+  }, [total, rows, win]);
   // 分组视图（Datadog Trace Groups）：按一个维度聚合，看 requests/errors/p95
   // group 放进 URL：从 LLM 链路跳“按模型分组”时能直接带上，链接也可分享
   const [groupBy, setGroupBy] = useState<string>(() => new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('group') || '');
@@ -540,7 +546,14 @@ export default function Traces() {
                 { key: 'start_ms', label: '开始', sortable: true, render: (r: ATrace) => ts(r.start_ms) },
               ] as Parameters<typeof Table<ATrace>>[0]['cols']).filter(c => !hidden.has(c.key))}
               rows={rows}
-              rowActions={r => <button onClick={() => nav('/trace/' + r.trace_id)}>打开</button>}
+              rowActions={r => (
+                <span className="row" style={{ gap: 6 }}>
+                  <AskAI compact
+                    prompt={`分析链路 ${r.trace_id}（${r.service} ${r.name}，${Math.round(r.duration_ms)}ms，${r.error_count} 个错误）为什么${r.error_count ? '出错' : '慢'}`}
+                    facts={{ chips: [`${nf(total)} 条链路`, `${rows.filter(x => x.error_count > 0).length} 条失败`] }} />
+                  <button onClick={() => nav('/trace/' + r.trace_id)}>打开</button>
+                </span>
+              )}
             />
           )}
           {!loading && total > 0 && (

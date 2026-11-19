@@ -7,6 +7,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { CTRS, DOMAINS, series, type DomainSpec, type Row } from '../data/mock';
+import { AskAI } from '../components/AskAI';
 import { Card, Chart, Empty, Kpi, NextSteps, PageWrap, Pill, Table, TimeRange, TitleRow } from '../ui';
 
 type Kind = 'host' | 'db' | 'middleware';
@@ -209,6 +210,9 @@ function ResourceDrawer({ title, row, metrics, spec, onClose, onOpenTraces, onOp
             </dl>
           </Card>
           <div className="row" style={{ gap: 8, marginTop: 10 }}>
+            <AskAI label="问这个实例" send={false}
+              prompt={`${title}：${Object.entries(row).map(([k, v]) => `${k}=${v}`).join('，')}。当前指标是否异常？该先做什么？`}
+              facts={{ chips: [title] }} />
             <button className="btn" onClick={onOpenTraces}>查这个实例的链路</button>
             <button className="btn btn-ghost" onClick={onOpenLogs}>查相关日志</button>
           </div>

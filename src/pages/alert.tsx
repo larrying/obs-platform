@@ -1,6 +1,7 @@
 // 告警详情：上下文链路 / 触发历史 / 动作（对齐 Datadog Monitor 详情）
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import { AskAI } from '../components/AskAI';
 import { agentApi, type AAlert, type AAlertContext, type AAlertRule, type ATrace } from '../data/agentApi';
 import { Card, Chart, Empty, Kpi, ms, nf, PageWrap, Pill, SEVERITY_TEXT, SkeletonRows, StatusPill, Table, TitleRow, toast, ts } from '../ui';
 
@@ -89,6 +90,9 @@ export default function AlertPage() {
         crumb={<button className="btn btn-ghost" onClick={() => nav('/alerts')}>告警 ›</button>}
         title={<span className="row" style={{ gap: 8 }}>{a ? a.rule_name : '告警详情'}{a && <StatusPill status={a.status} />}</span>}
         actions={a && <>
+          <AskAI label="问这条告警"
+            prompt={`告警「${a.rule_name}：${a.message}」（${a.severity} / ${a.status}）为什么触发？根因是什么？先做什么止血？`}
+            facts={{ chips: [a.severity, a.status, a.service ?? ''] }} />
           {a.status !== 'ack' && a.status !== 'closed' && <button className="btn" disabled={busy} onClick={() => act('ack')}>确认</button>}
           {a.status !== 'closed' && <button className="btn btn-primary" disabled={busy} onClick={() => act('close')}>关闭</button>}
           {a.status === 'closed' && <button className="btn" disabled={busy} onClick={() => act('reopen')}>重新打开</button>}

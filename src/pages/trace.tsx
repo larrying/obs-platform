@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { AskAI } from '../components/AskAI';
 import { agentApi, type ATraceDetail } from '../data/agentApi';
 import { Card, Empty, JsonTree, KIND_COLOR, ms, nf, PageWrap, Pill, serviceColor, SkeletonRows, Table, TabRow, TagChip, TitleRow, toast, ts, tsFull, usd, Waterfall } from '../ui';
 import type { Span } from '../types';
@@ -143,7 +144,9 @@ export default function TracePage() {
           <Pill state={sm?.error_count ? 'bad' : 'ok'}>{sm?.error_count ? 'error' : 'ok'}</Pill>
           <span style={{ fontSize: 15, fontVariantNumeric: 'tabular-nums' }}>{sm ? ms(sm.duration_ms) : '—'}</span>
         </span>}
-        actions={<><button className="btn" onClick={() => nav('/apps/' + (sm?.service ?? ''))}>服务页</button><button className="btn btn-primary" onClick={() => navigator.clipboard?.writeText(location.href)}>复制链接</button></>}
+        actions={<><AskAI label="问这条链路" prompt={`这条链路（${sm?.service ?? ''} ${sm?.name ?? ''}，${Math.round(sm?.duration_ms ?? 0)}ms，${sm?.error_count ?? 0} 个错误）卡在哪一步？根因是什么？`}
+            facts={{ chips: [`${nf(sm?.duration_ms ?? 0)}ms`, `${sm?.span_count ?? 0} span`, `${sm?.error_count ?? 0} 错误`] }} />
+          <button className="btn" onClick={() => nav('/apps/' + (sm?.service ?? ''))}>服务页</button><button className="btn btn-primary" onClick={() => navigator.clipboard?.writeText(location.href)}>复制链接</button></>}
       />
       <div className="pad" style={{ padding: '6px 16px', borderBottom: '1px solid var(--line)' }}>
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>

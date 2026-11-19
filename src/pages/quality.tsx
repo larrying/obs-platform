@@ -1,6 +1,7 @@
 import { useUrlState, useHashTab } from '../hooks';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { AskAI } from '../components/AskAI';
 import { agentApi, type AEvaluator, type AExperiment, type APrompt, type APromptVersion, type AScore } from '../data/agentApi';
 import { Chart, ErrorState, TimeRange, usd, winMs, NextSteps } from '../ui';
 import { Card, Drawer, Empty, Field, Input, Kpi, Modal, PageWrap, Pill, Select, SkeletonRows, Table, TabRow, TitleRow, nf, pct, toast } from '../ui';
@@ -252,7 +253,11 @@ export default function Quality() {
       </div>
 
       {fail && (
-        <Drawer title={`评分 · ${fail.evaluator}`} onClose={() => setFail(null)}>
+        <Drawer title={<span className="row" style={{ gap: 8 }}>评分 · {fail.evaluator}
+          <AskAI label="问这条评分"
+            prompt={`这条链路的「${fail.evaluator}」评估是 ${fail.label}（${fail.score?.toFixed(2) ?? '—'}），理由：${fail.reasoning ?? ''}。为什么没通过？怎么改？`}
+            facts={{ chips: [`${fail.score?.toFixed(2) ?? '—'} 分`, fail.service ?? ''] }} />
+        </span>} onClose={() => setFail(null)}>
           <div className="pad" style={{ paddingTop: 12 }}>
             <div className="row" style={{ gap: 8, marginBottom: 10 }}>
               <Pill state={fail.score >= 0.8 ? 'ok' : fail.score >= 0.5 ? 'warn' : 'bad'}>{fail.label}</Pill>

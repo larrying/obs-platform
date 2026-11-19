@@ -2,9 +2,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agentApi } from '../data/agentApi';
+import { getCopilotFacts, subscribeCopilotFacts } from '../data/copilot';
 
 interface Step { index: number; tool?: string; duration_ms?: number; summary?: string; error?: string }
-interface Msg { role: 'user' | 'assistant'; text: string; refs?: string[]; followups?: string[]; steps?: Step[] }
+interface MsgAction { label: string; to?: string; query?: string }
+interface Msg { role: 'user' | 'assistant'; text: string; refs?: string[]; followups?: string[]; steps?: Step[]; actions?: MsgAction[] }
 
 const SUGGEST: Record<string, string[]> = {
   traces: ['这批错误集中在哪个服务？', '最慢的三个工具是什么？', '错误率和昨天比怎么样？'],
@@ -45,6 +47,10 @@ function useContextPack() {
     kind: seg[0] ?? '',
     id: seg[1] ?? '',
     filter: sp.get('query') ?? '',
+    win: sp.get('win') ?? '',
+    service: sp.get('service') ?? '',
+    tab: sp.get('tab') ?? '',
+    group: sp.get('group') ?? '',
     from: sp.get('from') ?? '',
     to: sp.get('to') ?? '',
   };
@@ -119,17 +125,25 @@ export default function Copilot() {
   const [ctxKey, setCtxKey] = useState(0);
   const boxRef = useRef<HTMLDivElement>(null);
   const esRef = useRef<EventSource | null>(null);
+  const sendRef = useRef<((t: string) => void) | null>(null);
   const [retryQ, setRetryQ] = useState('');
   const [stepsOpen, setStepsOpen] = useState(true);
   const [copied, setCopied] = useState(-1);
 
   const ctx = useMemo(() => useContextPack(), [ctxKey, open]);
+  const [facts, setFacts] = useState<string[]>(() => getCopilotFacts().chips);
+  useEffect(() => subscribeCopilotFacts(() => setFacts(getCopilotFacts().chips)), []);
 
   useEffect(() => {
     const onOpen = (e: Event) => {
-      const detail = (e as CustomEvent<{ prompt?: string }>).detail;
+      const detail = (e as CustomEvent<{ prompt?: string; send?: boolean }>).detail;
       setOpen(true);
-      if (detail?.prompt) { setInput(detail.prompt); }
+      setCtxKey(k => k + 1);
+      if (detail?.prompt) {
+        // 内嵌「问 AI」直接发问；否则只预填，让用户还能改
+        if (detail.send) setTimeout(() => sendRef.current?.(detail.prompt!), 60);
+        else setInput(detail.prompt);
+      }
     };
     window.addEventListener('copilot:open', onOpen);
     const onHash = () => setCtxKey(k => k + 1);
@@ -177,6 +191,7 @@ export default function Copilot() {
     let text = '';
     let refs: string[] = [];
     let followups: string[] = [];
+    let actions: MsgAction[] = [];
     try {
       if (kind === 'problems') {
         steps.push({ index: 1, tool: 'GET /problems', summary: '拉当前问题列表' });
@@ -188,6 +203,7 @@ export default function Copilot() {
           : '24 小时内没有未恢复的问题。';
         refs = open_.slice(0, 4).map(p => 'problem:' + p.id);
         followups = ['哪些问题影响面最大？', '现在错误率是多少？'];
+        actions = [{ label: '看错误链路', to: '/traces?query=' + encodeURIComponent('status:error') }, { label: '看服务地图', to: '/topology' }];
       } else if (kind === 'alert' || kind === 'alertctx') {
         steps.push({ index: 1, tool: 'GET /alerts', summary: '活跃告警' });
         const r = await agentApi.alerts('24h');
@@ -198,6 +214,7 @@ export default function Copilot() {
           refs = act.slice(0, 4).map(a => 'alert:' + a.id);
         }
         followups = ['这些问题有共同根因吗？', '成本花在哪？'];
+        actions = [{ label: '看告警记录', to: '/alerts' }, { label: '看投递记录', to: '/alerts?tab=channels' }];
       } else if (kind === 'slow') {
         steps.push({ index: 1, tool: 'GET /traces?order=duration', summary: '找最慢链路' });
         const r = await agentApi.tracesQuery('6h', 'duration:>3000', 5);
@@ -209,6 +226,10 @@ export default function Copilot() {
           : '近 6 小时没有超过 3s 的链路。';
         refs = list.slice(0, 3).map(t => 'trace:' + t.trace_id);
         followups = ['这条链路卡在哪一步？', '错误集中在哪个服务？'];
+        actions = [
+          ...(list[0] ? [{ label: '打开最慢链路', to: '/trace/' + list[0].trace_id } as MsgAction] : []),
+          { label: '按服务看延迟', to: '/traces?group=service' } as MsgAction,
+        ];
       } else if (kind === 'cost') {
         steps.push({ index: 1, tool: 'GET /platform/cost', summary: '成本分摊' });
         const c = await agentApi.cost('24h');
@@ -218,6 +239,7 @@ export default function Copilot() {
           (top ? `最贵 Agent：${top.key} $${Number(top.cost_usd ?? 0).toFixed(2)}（${(Number(top.share ?? 0)).toFixed(1)}%）\n` : '') +
           (models.length ? '模型分摊：\n' + models.map(m => `· ${m.key} $${Number(m.cost_usd ?? 0).toFixed(2)}`).join('\n') : '');
         followups = ['哪个模型最贵？', '降本从哪里下手？'];
+        actions = [{ label: '看成本拆分', to: '/cost' }, { label: '按模型看链路', to: '/llm/traces?group=model' }];
       } else {
         steps.push({ index: 1, tool: 'GET /facets', summary: '错误分布' });
         const f = await agentApi.facets('6h', 'status:error');
@@ -227,12 +249,13 @@ export default function Copilot() {
           (svc?.items ?? []).slice(0, 4).map(i => `· ${i.value}：${i.count} 次（错误率 ${(i.rate ?? 0).toFixed(1)}%）`).join('\n') +
           (kinds ? '\n\n按类型：' + (kinds.items ?? []).slice(0, 3).map(i => `${i.value} ${i.count}`).join('、') : '');
         followups = ['最慢的三个工具是什么？', '现在最该先处理哪个问题？'];
+        actions = [{ label: '应用 status:error 筛选', query: 'status:error' }, { label: '看错误追踪', to: '/problems' }];
       }
     } catch (e) {
       text = '分析失败：' + String((e as Error).message ?? e);
     }
     setSteps(steps);
-    patchLast(m => ({ ...m, text, refs, followups }));
+    patchLast(m => ({ ...m, text, refs, followups, actions }));
     setBusy(false);
   };
 
@@ -289,6 +312,44 @@ export default function Copilot() {
     return false;
   };
 
+  // 内嵌「问 AI」的提问里带着 trace_id：直接按这条链路回答，别退化成全局 Top N
+  const answerTraceID = async (tid: string): Promise<boolean> => {
+    try {
+      const d = await agentApi.trace(tid);
+      const spans = d.spans ?? [];
+      const self = d.self_time_ms ?? {};
+      // 自耗时最大的 span 才是真正的“卡点”；bottleneck 字段有时是 span_id
+      const bySelf = spans.slice().sort((a, b) => (self[b.span_id] ?? 0) - (self[a.span_id] ?? 0))[0];
+      const slowest = spans.slice().sort((a, b) => (b.duration_ms ?? 0) - (a.duration_ms ?? 0))[0];
+      const bad = spans.filter(sp => sp.status === 'error');
+      setSteps([{ index: 1, tool: 'GET /traces/{id}', summary: '读这条链路的瀑布' }]);
+      const lines = [
+        `这条链路共 ${spans.length} 个 span，总耗时 ${Math.round(d.summary?.duration_ms ?? 0)}ms。`,
+      ];
+      if (bySelf) {
+        const selfMs = Math.round(self[bySelf.span_id] ?? 0);
+        lines.push(`自身耗时最多：${bySelf.name}（${bySelf.service}）${selfMs}ms` +
+          (bySelf.kind === 'llm' ? `，模型 ${bySelf.model ?? '—'}` : bySelf.kind === 'tool' ? `，工具 ${bySelf.tool_name ?? '—'}` : '') + '。');
+      }
+      if (slowest && slowest !== bySelf) lines.push(`耗时最长：${slowest.name}（${slowest.service}）${Math.round(slowest.duration_ms ?? 0)}ms。`);
+      lines.push(bad.length
+        ? `失败 span ${bad.length} 个：${bad.slice(0, 3).map(x => x.name).join('、')}。`
+        : '没有失败 span。');
+      lines.push('建议先看自身耗时最多那一步的输入输出，再判断是模型慢、工具慢，还是下游等待。');
+      patchLast(m => ({
+        ...m,
+        text: lines.join('\n'),
+        refs: [`trace:${tid}`],
+        followups: ['和健康基线差多少？', '这条链路的日志在哪看？'],
+        actions: [
+          { label: '打开这条链路', to: '/trace/' + tid },
+          { label: '看同窗口错误', to: '/traces?query=' + encodeURIComponent('status:error') },
+        ],
+      }));
+      return true;
+    } catch { return false; }
+  };
+
   // 没接模型时把问题映射到一种离线分析，避免演示到第二问就 503
   const routeOffline = (q: string): Parameters<typeof offline>[0] => {
     if (/告警|静默|通知/.test(q)) return 'alert';
@@ -306,7 +367,8 @@ export default function Copilot() {
     push({ role: 'assistant', text: '' });
     if (!status?.enabled) {
       // 离线模式：优先回答“当前这个对象”，否则按问题关键词路由；都读后端
-      const handled = await entityAnswer(q);
+      const tid = (q.match(/[0-9a-f]{32}/i) || [])[0] || '';
+      const handled = (tid ? await answerTraceID(tid) : false) || await entityAnswer(q);
       if (!handled) await offline(routeOffline(q));
       patchLast(m => ({ ...m, text: m.text + '\n\n（离线分析：未接入模型，以上由规则读后端数据得出）' }));
       return;
@@ -350,6 +412,8 @@ export default function Copilot() {
     });
     es.onerror = () => { setBusy(false); es.close(); };
   };
+
+  sendRef.current = send;
 
   // refs 是可点击的：trace:<id> / problem:<id> / alert:<id>
   const refLink = (r: string) => {
@@ -397,6 +461,9 @@ export default function Copilot() {
             <span className="cp2-ctx-v">{pageMeta.title}</span>
             {ctx.id && !PAGE_META[ctx.route] && <span className="cp2-ctx-route mono">{ctx.route}</span>}
             {ctx.filter && <span className="cp2-ctx-q mono" title={ctx.filter}>{ctx.filter}</span>}
+            {ctx.service && !ctx.filter && <span className="cp2-ctx-q mono">service:{ctx.service}</span>}
+            {ctx.win && <span className="cp2-ctx-dim">{ctx.win}</span>}
+            {facts.slice(0, 3).map(f => <span key={f} className="cp2-ctx-fact">{f}</span>)}
           </div>
 
           <div className="cp2-body" ref={boxRef}>
@@ -491,6 +558,23 @@ export default function Copilot() {
                       </button>
                     );
                   })}
+                </div>
+              </div>
+            )}
+
+            {(msgs[msgs.length - 1]?.actions ?? []).length > 0 && (
+              <div className="cp2-sec cp2-runs">
+                <span className="cp2-sec-t">可以直接做</span>
+                <div className="cp2-actions">
+                  {(msgs[msgs.length - 1]?.actions ?? []).map(a => (
+                    <button key={a.label} className="cp2-runbtn" onClick={() => {
+                      if (a.to) { nav(a.to); setOpen(false); return; }
+                      if (a.query != null) {
+                        nav({ pathname: '/' + (ctx.route || ''), search: '?query=' + encodeURIComponent(a.query) });
+                        setOpen(false);
+                      }
+                    }}>{a.label}<span aria-hidden>→</span></button>
+                  ))}
                 </div>
               </div>
             )}

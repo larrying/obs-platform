@@ -2,6 +2,8 @@
 // 列 = 模型 / Token / 成本 / 工具数 / 评估状态；侧栏 = model / prompt / agent 分面
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { AskAI } from '../components/AskAI';
+import { setCopilotFacts } from '../data/copilot';
 import { agentApi, type AScore, type ATrace, type Row, type SeriesPoint } from '../data/agentApi';
 import { Card, Chart, Empty, ErrorState, Facets, Field, Kpi, Modal, NextSteps, PageWrap, Pill, Select, SkeletonRows, Table, TimeRange, TitleRow, ms, nf, p95Text, toast, usd, pct } from '../ui';
 import { errText } from '../hooks';
@@ -98,6 +100,11 @@ export default function LLMTraces() {
     const models = new Set(rows.flatMap(r => r.models ?? []));
     return { calls, tokens, cost, errs, lat, models: models.size };
   }, [rows]);
+
+  // 把当前视图事实发布给助手（表格里的成本/KPI 与助手看到的一致）
+  useEffect(() => {
+    setCopilotFacts({ chips: [`${nf(total)} 次调用`, `$${kpis.cost.toFixed(4)}`, `${win} 窗口`] });
+  }, [total, kpis.cost, win]);
 
   // 每条链路取“最差一条评分”，用于表格里的评估列
   const worst = (id: string) => {
@@ -238,6 +245,9 @@ export default function LLMTraces() {
                 rows={rows}
                 onRow={r => nav('/trace/' + r.trace_id + '?type=llm')}
                 rowActions={r => (<>
+                  <AskAI compact
+                    prompt={`这条 LLM 调用 ${r.trace_id}（${r.agent} / ${(r.models ?? []).join(',')}）为什么${r.error_count ? '失败' : '慢'}？要优化先改哪里？`}
+                    facts={{ chips: [`${nf(total)} 次调用`, `$${(kpis.cost ?? 0).toFixed(4)}`, `${win} 窗口`] }} />
                   <button onClick={e => { e.stopPropagation(); setQueueFor(r); }}>加入标注队列</button>
                   <button onClick={e => { e.stopPropagation(); navigator.clipboard?.writeText(r.trace_id); toast('已复制 trace_id'); }}>复制 ID</button>
                 </>)} />

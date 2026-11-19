@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { logs as mockLogs, logHistogram, templateOf, type LogRow } from '../data/mock';
 import { useUrlState } from '../hooks';
+import { AskAI } from '../components/AskAI';
 import { Card, Drawer, Empty, Facets, Histogram, PageWrap, Pill, ResultsHeader, Table, TagChip, TimeRange, TitleRow, ts, tsFull } from '../ui';
 import type { FacetGroup } from '../ui';
 
@@ -149,6 +150,9 @@ export default function Logs() {
             <TagChip k="service" v={sel.service} /><TagChip k="pod" v={sel.pod} /><TagChip k="source" v={sel.source} />
             {sel.traceId ? <TagChip k="trace_id" v={sel.traceId.slice(0, 18)} /> : <Pill state="warn">无链路关联</Pill>}
             <Pill state="plain">示例数据：trace_id 未关联真实链路</Pill>
+            <span className="spacer" />
+            <AskAI label="问这条日志" prompt={`日志（${sel.level} · ${sel.service}）：${sel.body.slice(0, 160)}。这条日志说明什么问题？下一步怎么查？`}
+              facts={{ chips: [sel.level, sel.service] }} />
           </div>
           <div className="pad mono" style={{ fontSize: 12, whiteSpace: 'pre-wrap', borderBottom: '1px solid var(--line)' }}>{sel.body}</div>
           <dl className="kv">
