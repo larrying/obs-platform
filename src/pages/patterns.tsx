@@ -58,7 +58,8 @@ export default function Patterns() {
   const totalErr = tree.reduce((a, n) => a + n.errors, 0);
   const other = tree.find(n => n.topic === '其他' || n.topic === '未分类');
   const worst = [...tree].sort((a, b) => (a.count ? b.errors / b.count - a.errors / a.count : 0))[0];
-  const maxCost = Math.max(1, ...tree.map(n => n.cost));
+  // 成本是小数（$0.01 级）：最小值不能取 1，否则所有柱子都按 1% 宽渲染
+  const maxCost = Math.max(...tree.map(n => n.cost), 0.000001);
 
   return (
     <PageWrap>

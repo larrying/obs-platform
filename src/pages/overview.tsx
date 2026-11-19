@@ -78,8 +78,14 @@ export default function Overview() {
               <span className="spacer" />
               <Pill state={o && 100 - o.error_rate >= 99 ? 'ok' : 'bad'}>{o && 100 - o.error_rate >= 99 ? '达标' : '低于目标'}</Pill>
             </div>
-            <div style={{ height: 6, background: 'var(--surface-2)', borderRadius: 3, marginTop: 8 }}>
-              <div style={{ height: 6, borderRadius: 3, background: o && 100 - o.error_rate >= 99 ? 'var(--ok)' : 'var(--bad)', width: `${Math.min(100, Math.max(0, o ? (100 - o.error_rate) : 0))}%` }} />
+            {/* 只有一根满色条时看不出“离目标差多少”：补一条目标刻度和差值说明 */}
+            <div style={{ position: 'relative', height: 8, background: 'var(--surface-2)', borderRadius: 4, marginTop: 10 }}>
+              <div style={{ height: 8, borderRadius: 4, background: o && 100 - o.error_rate >= 99 ? 'var(--ok)' : 'var(--bad)', width: `${Math.min(100, Math.max(0, o ? (100 - o.error_rate) : 0))}%` }} />
+              <div title="目标 99%"
+                style={{ position: 'absolute', top: -3, bottom: -3, left: '99%', width: 2, background: 'var(--t1)', borderRadius: 1 }} />
+            </div>
+            <div className="dim" style={{ fontSize: 11, marginTop: 4 }}>
+              目标线 99%{o ? ` · 当前 ${pct(100 - o.error_rate, 2)}（${(100 - o.error_rate) >= 99 ? '达标' : `差 ${(99 - (100 - o.error_rate)).toFixed(2)}pt`}）` : ''}
             </div>
           </Card>
         </div>

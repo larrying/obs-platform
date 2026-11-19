@@ -597,3 +597,120 @@ body.tv-mode .dash-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 /* 旧标签页提示条 */
 .stale-bar { display: flex; align-items: center; gap: 10px; justify-content: center; padding: 6px 12px;
   background: #fff4e5; border-bottom: 1px solid #f0d9b5; font-size: 12.5px; color: #7a4b00; }
+
+/* ============================================================================
+   AI 助手（cp2）：面板 / 气泡 / 步骤 / 引用 / 输入区
+   ========================================================================== */
+.cp-trigger { gap: 6px; }
+.cp-trigger.on { border-color: var(--primary); color: var(--primary); }
+
+.cp2 {
+  position: fixed; right: 0; top: 48px; bottom: 0; width: 460px; z-index: 60;
+  display: flex; flex-direction: column;
+  background: var(--surface); border-left: 1px solid var(--line);
+  box-shadow: -12px 0 32px rgba(26, 41, 50, .12);
+}
+.cp2-head { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.cp2-mark {
+  width: 28px; height: 28px; flex: 0 0 28px; border-radius: 8px;
+  display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(135deg, #632ca6, #006cc2); color: #fff; font-size: 14px;
+}
+.cp2-title { min-width: 0; }
+.cp2-name { font-size: 14px; font-weight: 650; line-height: 1.2; }
+.cp2-sub { font-size: 11.5px; color: var(--t3); margin-top: 1px; }
+.cp2-icon { height: 26px; font-size: 11.5px; padding: 0 8px; }
+
+.cp2-ctx {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding: 7px 14px; background: var(--surface-2); border-bottom: 1px solid var(--line);
+  font-size: 11.5px; color: var(--t2);
+}
+.cp2-ctx-k { color: var(--t3); }
+.cp2-ctx-v { font-weight: 600; color: var(--t1); }
+.cp2-ctx-route, .cp2-ctx-q {
+  padding: 1px 6px; border-radius: 3px; background: #fff; border: 1px solid var(--line);
+  max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.cp2-ctx-q { color: var(--primary); }
+
+.cp2-body { flex: 1; overflow-y: auto; padding: 14px; scroll-behavior: smooth; }
+.cp2-empty { display: flex; flex-direction: column; gap: 18px; }
+.cp2-hello { font-size: 12.5px; color: var(--t2); line-height: 1.6; }
+.cp2-sec { display: flex; flex-direction: column; gap: 8px; }
+.cp2-sec-t { font-size: 11px; font-weight: 600; color: var(--t3); letter-spacing: .02em; }
+
+.cp2-sug {
+  text-align: left; border: 1px solid var(--line); border-radius: 8px; background: #fff;
+  padding: 9px 11px; cursor: pointer; display: flex; flex-direction: column; gap: 2px;
+  transition: border-color .12s, background .12s;
+}
+.cp2-sug:hover { border-color: var(--primary); background: #f7fbff; }
+.cp2-sug-t { font-size: 13px; color: var(--t1); }
+.cp2-sug-s { font-size: 11.5px; color: var(--t3); }
+
+.cp2-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.cp2-action, .cp2-ref {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 26px; padding: 0 10px; border-radius: 13px;
+  border: 1px solid var(--line-2); background: #fff; color: var(--t2);
+  font-size: 12px; cursor: pointer;
+}
+.cp2-action:hover, .cp2-ref:hover { border-color: var(--primary); color: var(--primary); }
+.cp2-ref-k { font-size: 11px; color: var(--t3); }
+
+.cp2-msg { display: flex; gap: 8px; margin-bottom: 12px; align-items: flex-start; }
+.cp2-msg.user { flex-direction: row-reverse; }
+.cp2-avatar {
+  width: 24px; height: 24px; flex: 0 0 24px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; font-size: 11px;
+  background: var(--surface-3); color: var(--t2);
+}
+.cp2-msg.assistant .cp2-avatar { background: linear-gradient(135deg, #632ca6, #006cc2); color: #fff; }
+.cp2-bubble { max-width: calc(100% - 34px); }
+.cp2-text {
+  font-size: 13px; line-height: 1.65; white-space: pre-wrap; word-break: break-word;
+  padding: 9px 11px; border-radius: 10px; background: var(--surface-2); color: var(--t1);
+}
+.cp2-msg.user .cp2-text { background: #eaf3fc; border: 1px solid #d6e6f7; }
+.cp2-tools { display: flex; gap: 6px; margin-top: 4px; }
+.cp2-mini { border: 0; background: none; color: var(--t3); font-size: 11px; cursor: pointer; padding: 0; }
+.cp2-mini:hover { color: var(--primary); }
+
+.cp2-typing { display: inline-flex; gap: 4px; padding: 12px 12px; background: var(--surface-2); border-radius: 10px; }
+.cp2-typing i { width: 6px; height: 6px; border-radius: 50%; background: var(--t3); animation: cp2-blink 1.1s infinite; }
+.cp2-typing i:nth-child(2) { animation-delay: .18s; }
+.cp2-typing i:nth-child(3) { animation-delay: .36s; }
+@keyframes cp2-blink { 0%, 60%, 100% { opacity: .25; } 30% { opacity: 1; } }
+
+.cp2-steps { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; margin-bottom: 12px; background: #fff; }
+.cp2-steps-h {
+  display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: none;
+  font-size: 11.5px; color: var(--t2); cursor: pointer; padding: 2px 0;
+}
+.cp2-caret { transition: transform .12s; display: inline-block; }
+.cp2-caret.open { transform: rotate(90deg); }
+.cp2-running { margin-left: auto; font-size: 11px; color: var(--primary); }
+.cp2-step { display: flex; align-items: center; gap: 8px; padding: 4px 0 4px 2px; font-size: 11.5px; color: var(--t2); }
+.cp2-step.err { color: var(--bad); }
+.cp2-step-n { width: 16px; text-align: center; color: var(--t3); }
+.cp2-step-tool { color: var(--t1); }
+.cp2-step-sum { color: var(--t3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp2-step-ms { margin-left: auto; color: var(--t3); font-variant-numeric: tabular-nums; }
+
+.cp2-foot { display: flex; gap: 8px; align-items: flex-end; padding: 10px 12px 6px; border-top: 1px solid var(--line); }
+.cp2-input {
+  flex: 1; min-height: 34px; max-height: 120px; resize: none;
+  border: 1px solid var(--line-2); border-radius: 8px; padding: 7px 10px;
+  font: inherit; font-size: 13px; line-height: 1.5; color: var(--t1); outline: 0;
+}
+.cp2-input:focus { border-color: var(--primary); box-shadow: 0 0 0 2px rgba(0, 108, 194, .15); }
+.cp2-send { height: 34px; }
+.cp2-hint { padding: 0 14px 10px; font-size: 11px; color: var(--t3); }
+
+/* 全局：可读性 / 可见焦点 / 空态图标 */
+:root { --t3: #6b7a8b; }
+.btn:focus-visible, .tab:focus-visible, .seg button:focus-visible, a:focus-visible {
+  outline: 2px solid var(--primary); outline-offset: 1px;
+}
+.empty .e-icon { border-style: dashed; background: var(--surface-2); border-radius: 12px; }

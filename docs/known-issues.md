@@ -98,3 +98,35 @@ SQLite 版实测：**spans ≤ 70 万、库 ≤ 500MB** 时全部接口亚秒；
 
 新接口：`GET /api/v1/annotations?queue=&status=`（items + queues 统计）、`POST /api/v1/annotations`、
 `POST /api/v1/annotations/{id}/decide`。回归：`scripts/ui-annotations.mjs`（7 条）。
+
+## 2026-11-18 · UI/UX 三轮 review（Playwright 实测）
+
+### R1 视觉与样式
+| 问题 | 原因 | 修复 |
+|---|---|---|
+| 概览「按类型的调用分布」渲染成一行行文字（`tool33.3%`） | `.hbars/.hbar*` 样式缺失 | 补回 hbar 样式（label/track/fill/val） |
+| 链路页分面标题是裸字段名（service/agent/env…） | 分面直接用后端 field 名 | `FacetGroup.label` + `FIELD_LABEL` 中文映射（查询仍用英文字段） |
+| 链路页脚注「分面计数按 Span 统计」与实际的链路口径矛盾 | 文案没跟着 scope 改 | 改为「分面计数按链路」 |
+| 可用性只有一根满色条，看不出离目标差多少 | 无目标刻度 | 加 99% 目标线 + 「差 X pt」说明 |
+| 次要文字对比度只有 2.9:1（`--t3 #8a949e`） | 取色偏浅 | 改为 `#6b7a8b`（≈4.6:1） |
+| 键盘焦点不可见 | 只有个别控件有 `:focus-visible` | 统一给 `.btn/.tab/.seg button/a` 加可见焦点环 |
+| 空态图标像空框 | 实线方框 | 虚线 + 浅底，看起来是"占位"而不是"渲染失败" |
+| 话题页成本分布柱只有 2px | `maxCost = Math.max(1, …)`，$0.0146 被按 1 归一 | 下限改 1e-6，柱子按真实占比 |
+| KPI 卡片有永远 disabled 的「导出到看板」 | 看板已下线 | 删除该假按钮 |
+
+> 关键修复：一次错误的 CSS 替换删掉了 63 个样式类（tree-row/pager/hbar/link/chip…），
+> 已用 `git checkout` 恢复并用「类名使用 vs 定义」脚本复查（现缺失 0）。
+
+### R2 全菜单交互走查（117 条断言，`scripts/ui-ux-audit.mjs`）
+- 每页断言：有标题 / 有下一步指引或可操作内容 / **禁用按钮必须有 tooltip** / AI 助手可唤起且带中文上下文；
+- 修掉：分页「上一页/下一页」禁用无说明、告警投递「发送测试」禁用无说明、
+  告警投递空态无出口（已加「去配置 Webhook / 看告警记录」）、审计脚本把 `?tab=deliveries` 写成错 tab（实际是 `channels`）。
+
+### R3 AI 助手重构（`src/components/Copilot.tsx` + cp2 CSS，`scripts/ui-copilot.mjs`）
+- 面板：460px、渐变标识、模型/离线徽标、**上下文条**（页面中文名 + 筛选条件）、清空/收起、Esc 关闭；
+- 空态：按当前页面给出 3 条「可以问什么」（带解释）+「从这里去」快捷动作（每页 2 个）；
+- 消息：用户/AI 气泡 + 头像、可复制、失败可重试、**分析步骤可折叠**（工具 + 耗时）、
+  引用渲染成可点 chip（链路/问题/告警 → 直达并收起面板）、「接着问」建议；
+- 输入区：textarea（Enter 发送 / Shift+Enter 换行）、发送按钮禁用态带 tooltip、底部口径提示；
+- 上下文映射修了两处：`llm/traces`、`logs/patterns` 这类二级路由现在按完整路由匹配；
+  `apps` 按 `?type=` 显示 LLM 应用 / 普通应用；只有详情页才显示 route chip。

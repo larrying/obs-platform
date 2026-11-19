@@ -408,7 +408,7 @@ export default function Traces() {
           </div>
         )}
         <div className="dim" style={{ fontSize: 11, marginBottom: 2 }}>
-          曲线：{pts.length > 1 ? `${new Date(pts[0].ts_ms).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })}–${new Date(pts[pts.length - 1].ts_ms).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })}` : '—'} · 分面计数按 Span 统计
+          曲线：{pts.length > 1 ? `${new Date(pts[0].ts_ms).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })}–${new Date(pts[pts.length - 1].ts_ms).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })}` : '—'} · 分面计数按链路
         </div>
         <div style={{ position: 'relative', cursor: 'crosshair', width: '100%', height: 96, overflow: 'hidden' }} title="拖拽框选时间窗，点击选单桶"
           onMouseDown={e => {
@@ -550,8 +550,8 @@ export default function Traces() {
               <select className="btn" value={pageSize} onChange={e => { setPageSize(Number(e.target.value)); setPage(0); }}>
                 {[25, 50, 100, 200].map(n => <option key={n} value={n}>{n} 条/页</option>)}
               </select>
-              <button className="btn" disabled={page === 0} onClick={() => setPage(p => Math.max(0, p - 1))}>上一页</button>
-              <button className="btn" disabled={(page + 1) * pageSize >= total} onClick={() => setPage(p => p + 1)}>下一页</button>
+              <button className="btn" disabled={page === 0} title={page === 0 ? '已经是第一页' : '上一页'} onClick={() => setPage(p => Math.max(0, p - 1))}>上一页</button>
+              <button className="btn" disabled={(page + 1) * pageSize >= total} title={(page + 1) * pageSize >= total ? '已经是最后一页' : '下一页'} onClick={() => setPage(p => p + 1)}>下一页</button>
             </div>
           )}
           {expanded && (() => {

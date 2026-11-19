@@ -40,6 +40,7 @@ function useContextPack() {
   const sp = new URLSearchParams(qs ?? '');
   const seg = path.split('/');
   return {
+    type: sp.get('type') ?? '',
     route: path || 'overview',
     kind: seg[0] ?? '',
     id: seg[1] ?? '',
@@ -48,6 +49,64 @@ function useContextPack() {
     to: sp.get('to') ?? '',
   };
 }
+
+// 页面 → 面板里展示的“你在看什么”与快捷动作（与菜单/关键流程联动）
+const PAGE_META: Record<string, { title: string; actions: [string, string][] }> = {
+  overview: { title: '概览', actions: [['看活跃问题', '/problems'], ['看服务地图', '/topology']] },
+  apps: { title: '服务', actions: [['看链路', '/traces'], ['看错误追踪', '/problems']] },
+  traces: { title: '链路探索', actions: [['按服务分组', '/traces?group=service'], ['看错误链路', '/traces?query=status%3Aerror']] },
+  trace: { title: '链路详情', actions: [['看服务页', '/apps'], ['看同窗口错误', '/problems']] },
+  problems: { title: '错误追踪', actions: [['看服务地图', '/topology'], ['看链路', '/traces']] },
+  problem: { title: '问题详情', actions: [['看受影响服务', '/apps'], ['看窗口对比', '/problems/compare']] },
+  alerts: { title: '监控器', actions: [['看告警投递', '/alerts?tab=deliveries'], ['看 SLO', '/slo']] },
+  alert: { title: '告警详情', actions: [['看监控器', '/alerts'], ['看错误聚类', '/problems']] },
+  quality: { title: '评估中心', actions: [['看低分样本', '/quality?tab=scores'], ['看 Prompt 版本', '/quality?tab=prompts']] },
+  'llm/traces': { title: 'LLM 链路', actions: [['按模型分组', '/llm/traces?group=model'], ['看评估', '/quality?tab=scores']] },
+  sessions: { title: '会话', actions: [['看话题聚类', '/patterns'], ['看 LLM 链路', '/llm/traces']] },
+  patterns: { title: '话题聚类', actions: [['看链路', '/traces'], ['看评估', '/quality']] },
+  agent: { title: 'Agent', actions: [['看 LLM 链路', '/llm/traces'], ['看会话', '/sessions']] },
+  annotations: { title: '标注队列', actions: [['去 LLM 链路挑样本', '/llm/traces'], ['看评分记录', '/quality?tab=scores']] },
+  logs: { title: '日志探索', actions: [['看日志模式', '/logs/patterns'], ['看服务', '/apps']] },
+  'logs/patterns': { title: '日志模式', actions: [['回日志探索', '/logs'], ['看日志管道', '/logs/pipelines']] },
+  'logs/pipelines': { title: '日志管道', actions: [['回日志探索', '/logs'], ['看数据源', '/datasources']] },
+  metrics: { title: '指标探索', actions: [['看主机', '/hosts'], ['看成本', '/cost']] },
+  hosts: { title: '主机', actions: [['看容器', '/containers'], ['看指标', '/metrics']] },
+  containers: { title: '容器', actions: [['看主机', '/hosts'], ['看日志', '/logs']] },
+  databases: { title: '数据库', actions: [['看链路', '/traces'], ['看指标', '/metrics']] },
+  middleware: { title: '中间件', actions: [['看链路', '/traces'], ['看指标', '/metrics']] },
+  cost: { title: '成本与用量', actions: [['按模型看链路', '/llm/traces'], ['看存储', '/platform/storage']] },
+  'platform/storage': { title: '存储与保留', actions: [['看成本', '/cost'], ['看数据源', '/datasources']] },
+  'platform/access': { title: '访问与审计', actions: [['看数据源', '/datasources'], ['看存储', '/platform/storage']] },
+  datasources: { title: '接入与数据源', actions: [['跑接入自检', '/datasources?tab=onboard'], ['看采集管道', '/datasources?tab=pipeline']] },
+  topology: { title: '服务地图', actions: [['看链路', '/traces'], ['看错误追踪', '/problems']] },
+};
+
+// 每个页面的“试试问”带一句解释，空态不再只是四个裸按钮
+const SUGGEST_HINT: Record<string, string> = {
+  '这批错误集中在哪个服务？': '按错误 span 聚合服务',
+  '最慢的三个工具是什么？': '看工具耗时排行',
+  '错误率和昨天比怎么样？': '对比上一周期',
+  '这条链路卡在哪一步？': '读瀑布与瓶颈 span',
+  '和健康基线差多少？': '和同类链路比延迟',
+  '哪个 span 是根因？': '定位首个异常 span',
+  '现在最该先处理哪个问题？': '按影响面排序',
+  '这些问题有共同的根因吗？': '聚类根因',
+  '哪些问题影响面最大？': '按受影响请求数',
+  '根因是什么？有证据吗？': '读根因与证据链',
+  '影响面有多大？': '看受影响服务/模型',
+  '先做什么能止血？': '给出可执行动作',
+  '有哪些活跃告警？': '读当前 open 告警',
+  '这条规则为什么反复触发？': '看触发历史与阈值',
+  '评估通过率怎么样？': '按评估器看通过率',
+  '哪些评估器最不稳定？': '看分数波动',
+  '成本主要花在哪？': '按 Agent/模型分摊',
+  '哪个模型最贵？': '按模型看单价×token',
+  '现在系统健康吗？': '读错误率/延迟/成本',
+  '错误率为什么升高？': '找错误集中的服务',
+  '成本花在哪？': '按 Agent 看成本',
+};
+
+const REF_LABEL: Record<string, string> = { trace: '链路', problem: '问题', alert: '告警' };
 
 export default function Copilot() {
   const nav = useNavigate();
@@ -60,6 +119,9 @@ export default function Copilot() {
   const [ctxKey, setCtxKey] = useState(0);
   const boxRef = useRef<HTMLDivElement>(null);
   const esRef = useRef<EventSource | null>(null);
+  const [retryQ, setRetryQ] = useState('');
+  const [stepsOpen, setStepsOpen] = useState(true);
+  const [copied, setCopied] = useState(-1);
 
   const ctx = useMemo(() => useContextPack(), [ctxKey, open]);
 
@@ -80,6 +142,13 @@ export default function Copilot() {
   }, []);
   useEffect(() => { boxRef.current?.scrollTo({ top: 1e9 }); }, [msgs]);
   useEffect(() => { if (!open) esRef.current?.close(); }, [open]);
+  // Esc 收起面板（标题里承诺了就真做）
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
 
   // 会话留在 sessionStorage：刷新页面不丢
   useEffect(() => {
@@ -232,7 +301,7 @@ export default function Copilot() {
   const send = async (text?: string) => {
     const q = (text ?? input).trim();
     if (!q || busy) return;
-    setInput(''); setSteps([]);
+    setInput(''); setSteps([]); setRetryQ(q);
     push({ role: 'user', text: q });
     push({ role: 'assistant', text: '' });
     if (!status?.enabled) {
@@ -292,101 +361,166 @@ export default function Copilot() {
     return '';
   };
 
+  // 先按完整路由（llm/traces、logs/patterns）匹配，再退回一级段（traces、problems）
+  const base = PAGE_META[ctx.route] ?? PAGE_META[ctx.kind || 'overview'] ?? { title: ctx.route, actions: [] as [string, string][] };
+  // LLM 应用与普通服务共用一个路由，标题按 ?type= 区分
+  const pageMeta = ctx.kind === 'apps'
+    ? { title: ctx.type === 'llm' ? 'LLM 应用' : ctx.type === 'standard' ? '普通应用' : '服务', actions: base.actions }
+    : base;
+
   return (
     <>
-      <button className="btn" onClick={() => setOpen(o => !o)} title="AI 助手">AI 助手</button>
+      <button className={'btn cp-trigger' + (open ? ' on' : '')} onClick={() => setOpen(o => !o)} title="AI 助手（⌘K 里也能唤起）">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden><path d="M8 1.5l1.6 4.4L14 7.5l-4.4 1.6L8 13.5 6.4 9.1 2 7.5l4.4-1.6L8 1.5z" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round"/></svg>
+        AI 助手
+      </button>
       {open && (
-        <aside className="copilot">
-          <header className="copilot-head">
-            <div className="row" style={{ gap: 8 }}>
-              <b style={{ fontSize: 13 }}>AI 助手</b>
-              {status && <span className="pill plain">{status.enabled ? (status.model || '已启用') : '离线分析'}</span>}
+        <aside className="cp2" role="dialog" aria-label="AI 助手">
+          <header className="cp2-head">
+            <div className="cp2-mark" aria-hidden>✦</div>
+            <div className="cp2-title">
+              <div className="cp2-name">AI 助手</div>
+              <div className="cp2-sub">
+                {status?.enabled ? (status.model || '已接入模型') : '离线分析 · 读后端真数据'}
+              </div>
             </div>
-            <div className="row" style={{ gap: 4 }}>
-              {msgs.length > 0 && <button className="btn btn-ghost" onClick={() => { setMsgs([]); sessionStorage.removeItem('obs:copilot'); }}>清空</button>}
-              <button className="btn btn-ghost" onClick={() => setOpen(false)}>✕</button>
-            </div>
+            <span className="spacer" />
+            {msgs.length > 0 && (
+              <button className="btn btn-ghost cp2-icon" title="清空对话"
+                onClick={() => { setMsgs([]); setSteps([]); sessionStorage.removeItem('obs:copilot'); }}>清空</button>
+            )}
+            <button className="btn btn-ghost cp2-icon" title="收起（Esc）" onClick={() => setOpen(false)}>✕</button>
           </header>
 
-          <div className="cp-ctx">
-            正在看：<span className="mono">{ctx.route}</span>
-            {ctx.filter && <> · <span className="mono">{ctx.filter}</span></>}
+          <div className="cp2-ctx">
+            <span className="cp2-ctx-k">正在看</span>
+            <span className="cp2-ctx-v">{pageMeta.title}</span>
+            {ctx.id && !PAGE_META[ctx.route] && <span className="cp2-ctx-route mono">{ctx.route}</span>}
+            {ctx.filter && <span className="cp2-ctx-q mono" title={ctx.filter}>{ctx.filter}</span>}
           </div>
 
-          <div className="copilot-body" ref={boxRef}>
+          <div className="cp2-body" ref={boxRef}>
             {msgs.length === 0 && (
-              <>
-                <div className="dim" style={{ fontSize: 12, padding: '4px 12px 8px' }}>
-                  {status?.enabled ? '可以直接问数据问题，回答会引用具体链路/问题。' : '未接入模型：下面四个是**离线分析**，直接读后端数据出结论。'}
+              <div className="cp2-empty">
+                <div className="cp2-hello">
+                  {status?.enabled ? '问点什么，我会引用具体链路和问题。' : '没接模型也能用：下面每个入口都是直接读后端数据得出的结论。'}
                 </div>
-                <div className="cp-sugs" style={{ padding: '0 12px' }}>
-                  <button className="btn btn-ghost" style={{ fontSize: 11.5, height: 26 }} onClick={() => { push({ role: 'user', text: '现在有哪些问题？' }); push({ role: 'assistant', text: '' }); offline('problems'); }}>现在有哪些问题？</button>
-                  <button className="btn btn-ghost" style={{ fontSize: 11.5, height: 26 }} onClick={() => { push({ role: 'user', text: '错误集中在哪？' }); push({ role: 'assistant', text: '' }); offline('errors'); }}>错误集中在哪？</button>
-                  <button className="btn btn-ghost" style={{ fontSize: 11.5, height: 26 }} onClick={() => { push({ role: 'user', text: '最慢的链路是哪些？' }); push({ role: 'assistant', text: '' }); offline('slow'); }}>最慢的链路是哪些？</button>
-                  <button className="btn btn-ghost" style={{ fontSize: 11.5, height: 26 }} onClick={() => { push({ role: 'user', text: '成本花在哪？' }); push({ role: 'assistant', text: '' }); offline('cost'); }}>成本花在哪？</button>
+                <div className="cp2-sec">
+                  <span className="cp2-sec-t">在这个页面可以问</span>
+                  {suggests.map(s => (
+                    <button key={s} className="cp2-sug" onClick={() => send(s)}>
+                      <span className="cp2-sug-t">{s}</span>
+                      {SUGGEST_HINT[s] && <span className="cp2-sug-s">{SUGGEST_HINT[s]}</span>}
+                    </button>
+                  ))}
                 </div>
-              </>
-            )}
-
-            {msgs.map((m, i) => (
-              <div key={i} className={'msg ' + m.role}>
-                <div className="msg-role">{m.role === 'user' ? '我' : 'AI'}</div>
-                <div className="msg-text" style={{ whiteSpace: 'pre-wrap' }}>{m.text || (busy && i === msgs.length - 1 ? '…' : '')}</div>
-                {m.role === 'assistant' && i === msgs.length - 1 && steps.length > 0 && (
-                  <div className="cp-steps">
-                    {steps.map(st => (
-                      <div key={st.index} className={'cp-step' + (st.error ? ' err' : '')}>
-                        <span className="cp-step-n">{st.index}</span>
-                        <span className="cp-step-tool mono">{st.tool}</span>
-                        {st.summary && <span className="cp-step-sum">{st.summary}</span>}
-                        {st.duration_ms != null && <span className="cp-step-ms">{Math.round(Number(st.duration_ms))}ms</span>}
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {(m.refs ?? []).length > 0 && (
-                  <div className="cp-refs">
-                    <div className="dim" style={{ fontSize: 11, marginBottom: 4 }}>引用</div>
-                    {(m.refs ?? []).map(r => {
-                      const to = refLink(r);
-                      return (
-                        <div key={r} className="cp-ref mono" style={{ cursor: to ? 'pointer' : 'default' }}
-                          onClick={() => { if (to) { nav(to); setOpen(false); } }}>{r}</div>
-                      );
-                    })}
-                  </div>
-                )}
-                {(m.followups ?? []).length > 0 && (
-                  <div className="cp-sugs">
-                    {(m.followups ?? []).map(f => (
-                      <button key={f} className="btn btn-ghost" style={{ fontSize: 11, height: 24 }} onClick={() => send(f)}>{f}</button>
-                    ))}
+                {pageMeta.actions.length > 0 && (
+                  <div className="cp2-sec">
+                    <span className="cp2-sec-t">从这里去</span>
+                    <div className="cp2-actions">
+                      {pageMeta.actions.map(([label, to]) => (
+                        <button key={label} className="cp2-action" onClick={() => { nav(to); setOpen(false); }}>
+                          {label}<span aria-hidden>→</span>
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>
-            ))}
+            )}
+
+            {msgs.map((m, i) => {
+              const last = i === msgs.length - 1;
+              const pending = busy && last && m.role === 'assistant' && !m.text;
+              return (
+                <div key={i} className={'cp2-msg ' + m.role}>
+                  <div className="cp2-avatar" aria-hidden>{m.role === 'user' ? '我' : '✦'}</div>
+                  <div className="cp2-bubble">
+                    {pending ? (
+                      <div className="cp2-typing" aria-label="正在分析"><i /><i /><i /></div>
+                    ) : (
+                      <div className="cp2-text">{m.text}</div>
+                    )}
+                    {m.role === 'assistant' && !pending && m.text && (
+                      <div className="cp2-tools">
+                        <button className="cp2-mini" title="复制回答"
+                          onClick={async () => { try { await navigator.clipboard.writeText(m.text); setCopied(i); setTimeout(() => setCopied(-1), 1500); } catch { /* ignore */ } }}>
+                          {copied === i ? '已复制' : '复制'}
+                        </button>
+                        {/失败|错误/.test(m.text) && retryQ && (
+                          <button className="cp2-mini" onClick={() => send(retryQ)}>重试</button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+
+            {steps.length > 0 && (
+              <div className="cp2-steps">
+                <button className="cp2-steps-h" onClick={() => setStepsOpen(o => !o)} aria-expanded={stepsOpen}>
+                  <span className={'cp2-caret' + (stepsOpen ? ' open' : '')} aria-hidden>▸</span>
+                  分析步骤 {steps.length}
+                  {busy && <span className="cp2-running">进行中</span>}
+                </button>
+                {stepsOpen && steps.map(st => (
+                  <div key={st.index} className={'cp2-step' + (st.error ? ' err' : '')}>
+                    <span className="cp2-step-n">{st.index}</span>
+                    <span className="cp2-step-tool mono">{st.tool}</span>
+                    {st.summary && <span className="cp2-step-sum">{st.summary}</span>}
+                    {st.duration_ms != null && <span className="cp2-step-ms">{Math.round(Number(st.duration_ms))}ms</span>}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {(msgs[msgs.length - 1]?.refs ?? []).length > 0 && (
+              <div className="cp2-sec cp2-refs">
+                <span className="cp2-sec-t">引用（点击跳转）</span>
+                <div className="cp2-actions">
+                  {(msgs[msgs.length - 1]?.refs ?? []).map(r => {
+                    const to = refLink(r);
+                    const [kind, ...rest] = r.split(':');
+                    return (
+                      <button key={r} className="cp2-ref" disabled={!to}
+                        onClick={() => { if (to) { nav(to); setOpen(false); } }}>
+                        <span className="cp2-ref-k">{REF_LABEL[kind] ?? kind}</span>
+                        <span className="mono">{rest.join(':').slice(-10)}</span>
+                        {to && <span aria-hidden>→</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {(msgs[msgs.length - 1]?.followups ?? []).length > 0 && (
+              <div className="cp2-sec">
+                <span className="cp2-sec-t">接着问</span>
+                <div className="cp2-actions">
+                  {(msgs[msgs.length - 1]?.followups ?? []).map(f => (
+                    <button key={f} className="cp2-action" onClick={() => send(f)}>{f}</button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
-          {msgs.length > 0 && (
-            <div className="cp-sugs" style={{ padding: '0 12px 6px' }}>
-              {suggests.map(s => (
-                <button key={s} className="btn btn-ghost" style={{ fontSize: 11, height: 24 }} onClick={() => send(s)}>{s}</button>
-              ))}
-            </div>
-          )}
-
-          {!status?.enabled && (
-            <div className="cp-hint">
-              离线分析不需要模型；接入模型后可按 route/{"{"}kind,id{"}"}/filter 带上下文提问。
-            </div>
-          )}
-
-          <div className="copilot-foot">
-            <input className="input" value={input} onChange={e => setInput(e.target.value)}
-              onKeyDown={e => { if (e.key === 'Enter') send(); }} placeholder={status?.enabled ? '问点什么…（Enter 发送）' : '问点什么…（未接模型时走离线分析）'} />
+          <div className="cp2-foot">
+            <textarea className="cp2-input" rows={1} value={input}
+              onChange={e => setInput(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }}
+              placeholder={status?.enabled ? '问点什么…（Enter 发送，Shift+Enter 换行）' : '问点什么…（未接模型时走离线分析）'} />
             {busy
-              ? <button className="btn" onClick={() => { esRef.current?.close(); setBusy(false); }}>停止</button>
-              : <button className="btn btn-primary" disabled={!input.trim()} onClick={() => send()}>发送</button>}
+              ? <button className="btn cp2-send" onClick={() => { esRef.current?.close(); setBusy(false); }}>停止</button>
+              : <button className="btn btn-primary cp2-send" disabled={!input.trim()} title={input.trim() ? '发送（Enter）' : '先输入问题'}
+                  onClick={() => send()}>发送</button>}
+          </div>
+          <div className="cp2-hint">
+            {status?.enabled
+              ? `会带上当前页面上下文（${pageMeta.title}${ctx.filter ? ' · ' + ctx.filter : ''}）`
+              : '离线分析：结论由规则读后端数据得出，接入模型后可自由提问'}
           </div>
         </aside>
       )}

@@ -245,8 +245,8 @@ export default function LLMTraces() {
           </Card>
           <div className="row" style={{ gap: 8, marginTop: 8 }}>
             <span className="dim" style={{ fontSize: 12 }}>第 {page + 1} / {Math.max(1, Math.ceil(total / pageSize))} 页</span>
-            <button className="btn btn-ghost" disabled={page === 0} onClick={() => setPage(p => Math.max(0, p - 1))}>上一页</button>
-            <button className="btn btn-ghost" disabled={(page + 1) * pageSize >= total} onClick={() => setPage(p => p + 1)}>下一页</button>
+            <button className="btn btn-ghost" disabled={page === 0} title={page === 0 ? '已经是第一页' : '上一页'} onClick={() => setPage(p => Math.max(0, p - 1))}>上一页</button>
+            <button className="btn btn-ghost" disabled={(page + 1) * pageSize >= total} title={(page + 1) * pageSize >= total ? '已经是最后一页' : '下一页'} onClick={() => setPage(p => p + 1)}>下一页</button>
             <span className="spacer" />
             <button className="btn btn-ghost" onClick={() => nav(`/traces?query=${encodeURIComponent(q)}&win=${win}`)}>在链路探索中打开</button>
             <button className="btn btn-ghost" onClick={() => nav('/quality?tab=evals')}>去评估中心</button>

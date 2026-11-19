@@ -17,7 +17,7 @@ ERR = {3, 9, 15}
 EXP_TRACES, EXP_SPANS, EXP_SESS, EXP_TOK = 20, 60, 5, 3000
 
 # ---------- 概览 ----------
-ov = get("/overview?from=1h")["overview"]
+ov = get("/overview?from=3h")["overview"]
 chk("概览 traces = 20", ov["traces"] == EXP_TRACES, ov["traces"])
 chk("概览 spans = 60", ov["spans"] == EXP_SPANS, ov["spans"])
 chk("概览 sessions = 5", ov["sessions"] == EXP_SESS, ov["sessions"])
@@ -32,7 +32,7 @@ chk("概览 p95 ≈ 2800ms（最近秩）", abs(ov["p95"] - p95_near) <= 100, f"
 
 # ---------- 分维度 ----------
 def bd(field, scope="span"):
-    q = f"/breakdown?from=1h&field={field}" + ("&scope=trace" if scope == "trace" else "")
+    q = f"/breakdown?from=3h&field={field}" + ("&scope=trace" if scope == "trace" else "")
     return {r["key"]: r for r in get(q)["rows"]}
 
 svc = bd("service", "trace")
@@ -51,19 +51,19 @@ chk("span 类型：agent/llm/tool 各 20", all(kind.get(k, {}).get("count") == 2
     {k: kind.get(k, {}).get("count") for k in ("agent", "llm", "tool")})
 
 # ---------- 分面 ----------
-fac = {f["field"]: {it["value"]: it["count"] for it in f["items"]} for f in get("/facets?from=1h&scope=trace")["facets"]}
+fac = {f["field"]: {it["value"]: it["count"] for it in f["items"]} for f in get("/facets?from=3h&scope=trace")["facets"]}
 chk("分面 service 计数与链路数一致", fac.get("service", {}).get("llm-bot") == 12, fac.get("service"))
 chk("分面 model 计数正确", fac.get("model", {}).get("gpt-4o") == 8, fac.get("model"))
 
 # ---------- 分组表 ----------
-an_model = get("/analytics?from=1h&group_by=model&query=kind:llm")["rows"]
+an_model = get("/analytics?from=3h&group_by=model&query=kind:llm")["rows"]
 mp = {r["key"]: r for r in an_model}
 chk("分组表 model 计数 = 8/7/5（只算 LLM 调用）",
     all(mp.get(k, {}).get("count") == v for k, v in exp_mdl.items()),
     {k: mp.get(k, {}).get("count") for k in exp_mdl})
 chk("分组表 p95 精确（gpt-4o = 1500ms）", mp.get("gpt-4o", {}).get("p95") == 1500, mp.get("gpt-4o", {}).get("p95"))
 
-an = get("/analytics?from=1h&group_by=service,model")["rows"]
+an = get("/analytics?from=3h&group_by=service,model")["rows"]
 tot = sum(r["count"] for r in an)
 chk("分组表 service×model 计数合计 = 20", tot == 20, tot)
 chk("分组表 token 合计 = 3000", sum(r["tokens"] for r in an) == EXP_TOK, sum(r["tokens"] for r in an))
@@ -86,7 +86,7 @@ chk("llm span p95 精确", kinds.get("llm", {}).get("p95") == near_rank(LLM_DUR,
     f"{kinds.get('llm',{}).get('p95')} vs {near_rank(LLM_DUR,.95)}")
 
 # ---------- 话题聚类（只聚 LLM 调用）----------
-pat = get("/patterns?from=1h")
+pat = get("/patterns?from=3h")
 chk("话题只统计 LLM 调用（20 条，不含根 span）", pat["total"] == 20, pat["total"])
 chk("话题未分类占比 0（不带“其他”假话题）",
     all(p["subtopic"] != "未分类" for p in pat["patterns"]),
@@ -94,19 +94,19 @@ chk("话题未分类占比 0（不带“其他”假话题）",
 chk("话题只出现一簇（同一 prompt）", len(pat["patterns"]) == 1, len(pat["patterns"]))
 
 # ---------- 应用页（trace 口径）----------
-apps = {r["key"]: r for r in get("/breakdown?from=1h&field=service&scope=trace")["rows"]}
+apps = {r["key"]: r for r in get("/breakdown?from=3h&field=service&scope=trace")["rows"]}
 chk("应用页请求数 = 12/8", apps.get("llm-bot",{}).get("count") == 12 and apps.get("search-bot",{}).get("count") == 8,
     {k: v.get("count") for k, v in apps.items()})
 chk("应用页错误数 = 2/1", apps.get("llm-bot",{}).get("errors") == 2 and apps.get("search-bot",{}).get("errors") == 1,
     {k: v.get("errors") for k, v in apps.items()})
 
 # ---------- 评分列表窗口 + 总数 ----------
-sc = get("/evaluations/scores?from=1h&limit=500")
+sc = get("/evaluations/scores?from=3h&limit=500")
 chk("评分列表返回窗口内 120 条", len(sc["scores"]) == 120, len(sc["scores"]))
 chk("评分列表 total = 120", sc.get("total") == 120, sc.get("total"))
 
 # ---------- 链路列表 ----------
-tr = get("/traces?from=1h&limit=100")
+tr = get("/traces?from=3h&limit=100")
 chk("链路列表 total = 20", tr["total"] == 20, tr["total"])
 rows = tr["traces"]
 chk("链路列表返回 20 行", len(rows) == 20, len(rows))
@@ -122,7 +122,7 @@ chk("列表成本合计 = 概览成本",
     (sum(r["cost_usd"] for r in rows), ov["cost_usd"]))
 
 # ---------- 会话 ----------
-ss = get("/sessions?from=1h&limit=50")
+ss = get("/sessions?from=3h&limit=50")
 chk("会话数 = 5", ss["total"] == 5, ss["total"])
 chk("每个会话 4 轮", all(x["turns"] == 4 for x in ss["sessions"]),
     [(x["session_id"], x["turns"]) for x in ss["sessions"]])
@@ -141,7 +141,7 @@ chk("会话成本合计 = 概览成本",
 import time as _t
 scores = []
 for _ in range(40):
-    scores = get("/evaluations/scores?from=1h&limit=500").get("scores") or []
+    scores = get("/evaluations/scores?from=3h&limit=500").get("scores") or []
     if len(scores) >= 120:
         break
     _t.sleep(2)

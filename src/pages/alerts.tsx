@@ -155,7 +155,9 @@ export default function Alerts() {
           <>
             <Card title="内部告警平台" sub="Obs 只产出事件；分组、升级、值班、通知由公司告警平台负责"
               right={<div className="row" style={{ gap: 6 }}>
-                <button className="btn btn-ghost" disabled={!wh?.enabled} onClick={async () => {
+                <button className="btn btn-ghost" disabled={!wh?.enabled}
+                  title={wh?.enabled ? '向已配置的地址发一条测试事件' : '先在「编辑」里配置 Webhook 地址并启用'}
+                  onClick={async () => {
                   try { await agentApi.testWebhook(); toast('已发送测试事件'); setDeliveries((await agentApi.deliveries()).deliveries ?? []); }
                   catch (e) { toast('测试失败：' + String((e as Error).message)); }
                 }}>发送测试</button>
@@ -174,7 +176,12 @@ export default function Alerts() {
             <div style={{ height: 10 }} />
             <Card title="投递记录" sub="最近 100 次投递（含重试与失败原因）"
               right={<button className="btn btn-ghost" onClick={async () => setDeliveries((await agentApi.deliveries()).deliveries ?? [])}>刷新</button>}>
-              {deliveries.length === 0 ? <Empty main="还没有投递记录" why="触发一次规则或点「发送测试」后会出现" /> : (
+              {deliveries.length === 0 ? <Empty main="还没有投递记录"
+                why="触发一次规则，或点上方「发送测试」往内部告警平台发一条事件后，这里会出现投递结果"
+                action={<div className="row" style={{ gap: 8, justifyContent: 'center' }}>
+                  <button className="btn" onClick={() => { setTab('channels'); }}>去配置 Webhook</button>
+                  <button className="btn btn-ghost" onClick={() => { setTab('alerts'); }}>看告警记录</button>
+                </div>} /> : (
                 <Table<ADelivery> dense
                   rowTone={r => (r.code >= 200 && r.code < 300 ? 'ok' : 'bad')}
                   cols={[

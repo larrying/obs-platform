@@ -6,7 +6,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const api=async(p)=>{const r=await fetch(B+'/api/v1'+p);return await r.json();};
 const text=()=>b.ev('document.body.innerText');
 
-const ov=(await api('/overview?from=1h')).overview;
+const ov=(await api('/overview?from=6h')).overview;
 // 1) 概览
 await b.nav(B+'/#/'); await sleep(2500);
 let t=await text();

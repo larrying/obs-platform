@@ -277,7 +277,13 @@ export function TimePicker({ value, compare = 'off', onChange, onCompare }: {
 
 // ---------- 三段式：facet 面板 ----------
 export interface FacetItem { label: string; count: number; on?: boolean; rate?: number; outlier?: boolean; excluded?: boolean }
-export interface FacetGroup { title: string; items: FacetItem[] }
+// 分面字段的中文显示名（查询里仍用英文字段名，避免用户看到裸字段）
+const FIELD_LABEL: Record<string, string> = {
+  service: '服务', agent: 'Agent', model: '模型', tool: '工具', kind: '类型',
+  status: '状态', env: '环境', provider: '供应商', prompt: 'Prompt', tenant: '租户', name: '名称',
+};
+
+export interface FacetGroup { title: string; label?: string; items: FacetItem[] }
 
 export function Facets({ groups, onToggle, onExclude, total, unit = '条', note }: { groups: FacetGroup[]; onToggle?: (g: string, v: string) => void; onExclude?: (g: string, v: string) => void; total?: number; unit?: string; note?: string }) {
   const [f, setF] = useState('');
@@ -294,10 +300,11 @@ export function Facets({ groups, onToggle, onExclude, total, unit = '条', note 
       </div>
       {groups.map(g => {
         const items = g.items.filter(i => !f || i.label.toLowerCase().includes(f.toLowerCase()));
-        if (!items.length) return <div className="facet-group" key={g.title}><h5><IcChevron size={12} /> {g.title}</h5><div className="facet-row dim">无匹配值</div></div>;
+        const gl = g.label ?? FIELD_LABEL[g.title] ?? g.title;
+        if (!items.length) return <div className="facet-group" key={g.title}><h5><IcChevron size={12} /> {gl}</h5><div className="facet-row dim">无匹配值</div></div>;
         return (
           <div className="facet-group" key={g.title}>
-            <h5><IcChevron size={12} /> {g.title}</h5>
+            <h5><IcChevron size={12} /> {gl}</h5>
             {[...items].sort((a, b) => Number(!!b.outlier) - Number(!!a.outlier) || b.count - a.count).map(it => (
               <button type="button" role="checkbox" aria-checked={!!it.on}
                 aria-label={`${g.title} ${it.label}，${it.count} 条`}
