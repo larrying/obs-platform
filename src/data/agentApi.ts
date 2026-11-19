@@ -260,7 +260,7 @@ export const agentApi = {
   setEvaluatorConfig: (name: string, enabled: boolean, threshold: number) =>
     post<{ evaluators: AEvaluator[] }>('/evaluator-configs', { name, enabled, threshold }),
   // limit=500（后端上限）：窗口内超过 100 条时不能只显示前 100 还不说
-  scores: (from: string) => get<{ scores: AScore[]; total?: number }>('/evaluations/scores', { from, limit: 500 }),
+  scores: (from: string, app?: string) => get<{ scores: AScore[]; total?: number }>('/evaluations/scores', { from, limit: 500, ...(app ? { app } : {}) }),
   // LLM 应用清单（ml_app 维度）
   applications: (from: string) => get<{ applications: AApplication[] }>('/applications', { from }),
   // 服务类型（落库）：LLM 应用 vs 普通服务，与所选时间窗无关

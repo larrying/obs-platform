@@ -74,12 +74,24 @@ func Open(path string, readConns, cacheKiB int, busy time.Duration) (*DB, error)
 	for _, m := range []string{
 		"ALTER TABLE spans ADD COLUMN app TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE traces ADD COLUMN app TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE eval_scores ADD COLUMN app TEXT NOT NULL DEFAULT ''",
 	} {
 		_, _ = w.Exec(m) // 列已存在时报错，忽略
 	}
 	if _, err := w.Exec(schemaSQL); err != nil {
 		w.Close()
 		return nil, fmt.Errorf("apply schema: %w", err)
+	}
+	// 一次性回填：老评分记录的 app 为空（列是后加的），
+	// 不补的话「按应用过滤评分」永远是 0 条，和 /applications 的通过率对不上。
+	var pending int64
+	_ = w.QueryRow(`SELECT COUNT(*) FROM eval_scores WHERE app=''`).Scan(&pending)
+	if pending > 0 {
+		if _, err := w.Exec(`UPDATE eval_scores SET app = COALESCE(
+			(SELECT NULLIF(t.app,'') FROM traces t WHERE t.trace_id = eval_scores.trace_id), '')
+			WHERE app=''`); err != nil {
+			return nil, fmt.Errorf("backfill eval app: %w", err)
+		}
 	}
 	// Rollup schema migrations: rollups are derived data, so dropping and
 	// rebuilding them is always safe. This must run *before* metricsSchema is

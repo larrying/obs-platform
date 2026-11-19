@@ -54,8 +54,8 @@ func (d *DB) SaveEvalScores(ctx context.Context, list []store.EvalScore) error {
 	defer tx.Rollback()
 	st, err := tx.PrepareContext(ctx, `INSERT INTO eval_scores
 		(run_id, trace_id, span_id, evaluator, score, label, reasoning, source, ts_ms,
-		 threshold, service, agent, model, prompt_version)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+		 threshold, service, agent, model, prompt_version, app)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
 	if err != nil {
 		return err
 	}
@@ -70,7 +70,7 @@ func (d *DB) SaveEvalScores(ctx context.Context, list []store.EvalScore) error {
 		}
 		if _, err := st.ExecContext(ctx, s.RunID, s.TraceID, s.SpanID, s.Evaluator,
 			s.Score, s.Label, s.Reasoning, s.Source, s.TsMs,
-			th, s.Service, s.Agent, s.Model, s.PromptVersion); err != nil {
+			th, s.Service, s.Agent, s.Model, s.PromptVersion, s.App); err != nil {
 			return err
 		}
 	}
@@ -385,7 +385,7 @@ func (d *DB) edgesRollup(ctx context.Context, f store.Filter) ([]store.Edge, err
 }
 
 // EvalScores lists scores for one evaluator (failedOnly = score < 0.7).
-func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, fromMs, toMs int64, limit int) ([]store.EvalScore, error) {
+func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, fromMs, toMs int64, limit int, app string) ([]store.EvalScore, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
@@ -394,6 +394,11 @@ func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, 
 		COALESCE(model,''), COALESCE(prompt_version,'')
 		FROM eval_scores WHERE 1=1`
 	args := []any{}
+	// 评估页按应用过滤（LLM 应用的评估通过率要能下钻到具体评分）
+	if app != "" {
+		q += " AND COALESCE(NULLIF(app,''),'') = ?"
+		args = append(args, app)
+	}
 	// 时间窗必须生效：之前忽略 from，页面显示的是“全库最新 100 条”，
 	// 和页面上选的时间窗对不上（用户看到 100 条，实际窗口内 120 条）。
 	if fromMs > 0 {
@@ -432,9 +437,13 @@ func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, 
 
 // EvalScoresCount 返回窗口内的评分条数（页面要能说“窗口内 120 条”，
 // 而不是把默认 limit 100 当成总数）。
-func (d *DB) EvalScoresCount(ctx context.Context, fromMs, toMs int64) (int64, error) {
+func (d *DB) EvalScoresCount(ctx context.Context, fromMs, toMs int64, app string) (int64, error) {
 	q := "SELECT COUNT(*) FROM eval_scores WHERE 1=1"
 	args := []any{}
+	if app != "" {
+		q += " AND COALESCE(NULLIF(app,''),'') = ?"
+		args = append(args, app)
+	}
 	if fromMs > 0 {
 		q += " AND ts_ms >= ?"
 		args = append(args, fromMs)

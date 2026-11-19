@@ -225,6 +225,7 @@ CREATE TABLE IF NOT EXISTS eval_scores (
   reasoning  TEXT NOT NULL DEFAULT '',
   source     TEXT NOT NULL DEFAULT 'judge',
   ts_ms      INTEGER NOT NULL
+  , app TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS ix_scores_trace ON eval_scores(trace_id);
 -- 评分记录页按时间倒序翻页：没有这个索引时 14 万行要做全表排序。

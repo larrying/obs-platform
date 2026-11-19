@@ -24,6 +24,8 @@ export default function Apps() {
   // 自检/压测产生的一次性服务会把列表冲垮：默认隐藏，可手动打开
   const [showTest, setShowTest] = useState(false);
   const [errorsOnly, setErrorsOnly] = useState(false);
+  // 上下游数来自服务地图（一次请求，按节点汇总）
+  const [edges, setEdges] = useState<Record<string, string>>({});
   // 旧的 /apps?type=llm 入口已迁到 /llm/apps（应用清单），这里只做重定向
   useEffect(() => {
     if (type === 'llm') nav('/llm/apps', { replace: true });
@@ -42,6 +44,15 @@ export default function Apps() {
       .then(r => { if (alive) { setRows(r.rows ?? []); setErr(''); } })
       .catch(e => { if (alive) setErr(errText(e)); })
       .finally(() => alive && setLoading(false));
+    // 上下游数：服务地图按节点汇总（一次请求）
+    agentApi.serviceMap(win)
+      .then(m => {
+        if (!alive) return;
+        const mm: Record<string, string> = {};
+        for (const n of m.nodes ?? []) mm[n.name] = `${n.upstream ?? 0}/${n.downstream ?? 0}`;
+        setEdges(mm);
+      })
+      .catch(() => {});
     // 分类优先用落库的 service.type（与窗口无关，切窗口不再跳）；
     // 落库缺失时用"本窗口是否调用过模型"兜底（不能只看 kind:llm：自检流量也有）。
     Promise.all([agentApi.serviceTypes().catch(() => ({ services: [] as { name: string; type: string }[] })), agentApi.analytics(win, 'service,model').catch(() => ({ rows: [] as Row[] }))])
@@ -138,6 +149,7 @@ export default function Apps() {
                 ) },
                 { key: 'count', label: profile === 'llm' ? '调用' : '请求', right: true, sortable: true, render: r => nf(r.count) },
                 { key: 'errors', label: '错误率', right: true, sortable: true, render: r => pct((r.errors / Math.max(1, r.count)) * 100, 2) },
+                { key: 'edges', label: '上下游', right: true, render: r => <span className="dim mono">{edges[r.key] ?? '—'}</span> },
                 { key: 'rps', label: '吞吐/分', right: true, render: r => {
                   const v = r.count / Math.max(1, winMinutes(win));
                   return v >= 10 ? nf(v) : v.toFixed(2);

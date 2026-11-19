@@ -15,6 +15,7 @@ export default function ServicePage() {
   const [tab, setTab] = useHashTab('traces');
   // LLM 维度：模型分布 / 工具失败 / token 效率 / prompt 版本（真实接口，窗口一致）
   const [endpoints, setEndpoints] = useState<Row[]>([]);
+  const [excClusters, setExcClusters] = useState<{ type: string; message: string; count: number }[]>([]);
   const [apps, setApps] = useState<{ app: string; requests: number; tokens: number }[]>([]);
   const [llmModels, setLlmModels] = useState<Row[]>([]);
   const [llmTools, setLlmTools] = useState<Row[]>([]);
@@ -22,6 +23,10 @@ export default function ServicePage() {
   useEffect(() => {
     let alive = true;
     agentApi.analytics(win, 'name', `service:${name}`).then(r => alive && setEndpoints((r.rows ?? []) as Row[])).catch(() => {});
+    fetch(`/api/v1/exceptions?from=${encodeURIComponent(win)}&service=${encodeURIComponent(name)}`)
+      .then(r => r.json())
+      .then(j => { if (alive) setExcClusters((j.clusters ?? []) as { type: string; message: string; count: number }[]); })
+      .catch(() => {});
     agentApi.applications(win).then(r => alive && setApps((r.applications ?? [])
       .filter(a => (a.services ?? []).includes(name))
       .map(a => ({ app: a.app, requests: a.requests, tokens: a.tokens })))).catch(() => {});
@@ -155,6 +160,7 @@ export default function ServicePage() {
           ['traces', '链路', nf(total)],
           ['errors', '失败链路', String(traces.filter(t => t.error_count > 0).length)],
           ['resources', '资源', String(endpoints.length)],
+          ['exceptions', '错误聚类', String(excClusters.length)],
           ['deps', '依赖', String(deps.length)],
           ['logs', '日志', String(svcLogs.length)],
         ]} value={tab} onChange={setTab} />
@@ -177,6 +183,20 @@ export default function ServicePage() {
                   rows={traces}
                   onRow={r => nav('/trace/' + r.trace_id + (type === 'llm' ? '?type=llm' : ''))}
                 />
+              )}
+            </Card>
+          )}
+          {tab === 'exceptions' && (
+            <Card title="错误聚类" sub="按错误类型 + 消息聚合，点一行看该错误类型的链路">
+              {excClusters.length === 0 ? <Empty main="没有错误聚类" why="窗口内没有失败 span" /> : (
+                <Table<{ type: string; message: string; count: number; service?: string; trace_id?: string }> dense
+                  onRow={r => nav('/traces?query=' + encodeURIComponent(`service:${name} status:error`))}
+                  cols={[
+                    { key: 'type', label: '类型', render: r => <Pill state="bad">{r.type || 'error'}</Pill> },
+                    { key: 'message', label: '消息', render: r => <span className="mono clamp1" style={{ maxWidth: 620 }}>{r.message || '—'}</span> },
+                    { key: 'count', label: '次数', right: true, sortable: true, render: r => nf(r.count) },
+                  ]}
+                  rows={excClusters} />
               )}
             </Card>
           )}

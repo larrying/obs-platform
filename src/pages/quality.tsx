@@ -18,6 +18,8 @@ export default function Quality() {
   const [scoresTotal, setScoresTotal] = useState(0);
   const [prompts, setPrompts] = useState<APrompt[]>([]);
   const [agentFilter, setAgentFilter] = useState('');
+  const [appSel, setAppSel] = useState('');
+  const [apps, setApps] = useState<string[]>([]);
   const [exps, setExps] = useState<AExperiment[]>([]);
   const [dlg, setDlg] = useState<'' | 'prompt' | 'dataset' | 'exp'>('');
   const [ef, setEf] = useState({ name: '', dataset: '', prompt: '', version: '', model: '' });
@@ -36,7 +38,7 @@ export default function Quality() {
 
   useEffect(() => {
     let alive = true; setLoading(true);
-    Promise.all([agentApi.evaluators(win), agentApi.scores(win), agentApi.prompts(), agentApi.experiments(), agentApi.datasets()])
+    Promise.all([agentApi.evaluators(win), agentApi.scores(win, appSel), agentApi.prompts(), agentApi.experiments(), agentApi.datasets()])
       .then(([e, s, p, x, ds]) => {
         if (!alive) return;
         const ev: { stats?: typeof stats; series?: typeof trend; judge?: { mode?: string } } = e as never;
@@ -45,6 +47,13 @@ export default function Quality() {
       })
       .catch(e => { if (alive) setErr(String((e as Error).message ?? e).replace(/^\d{3}\s*/, '')); })
       .finally(() => alive && setLoading(false));
+    return () => { alive = false; };
+  }, [win, appSel]);
+
+  // 应用下拉的候选（来自 /applications，避免只列本页出现过的应用）
+  useEffect(() => {
+    let alive = true;
+    agentApi.applications(win).then(r => { if (alive) setApps((r.applications ?? []).map(a => a.app).filter(Boolean)); }).catch(() => {});
     return () => { alive = false; };
   }, [win]);
 
@@ -137,6 +146,11 @@ export default function Quality() {
         {tab === 'scores' && (
           <Card title="评分记录" sub="通过/不通过用该评估器当时的阈值判定（与 KPI 同口径）"
             right={<div className="row" style={{ gap: 8 }}>
+              <span className="dim" style={{ fontSize: 11.5 }}>应用</span>
+              <select className="btn" style={{ height: 26 }} value={appSel} onChange={e => setAppSel(e.target.value)}>
+                <option value="">全部</option>
+                {apps.map(a => <option key={a} value={a}>{a}</option>)}
+              </select>
               <span className="dim" style={{ fontSize: 11.5 }}>Agent</span>
               <select className="btn" style={{ height: 26 }} value={agentFilter} onChange={e => setAgentFilter(e.target.value)}>
                 <option value="">全部</option>

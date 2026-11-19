@@ -164,7 +164,7 @@ func (s *Server) handleEvalScores(w http.ResponseWriter, r *http.Request) {
 	if ferr == nil {
 		fromMs, toMs = f.FromMs, f.ToMs
 	}
-	scores, err := s.st.EvalScores(r.Context(), ev, failed, fromMs, toMs, limit)
+	scores, err := s.st.EvalScores(r.Context(), ev, failed, fromMs, toMs, limit, r.URL.Query().Get("app"))
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -172,6 +172,6 @@ func (s *Server) handleEvalScores(w http.ResponseWriter, r *http.Request) {
 	if scores == nil {
 		scores = []store.EvalScore{}
 	}
-	total, _ := s.st.EvalScoresCount(r.Context(), fromMs, toMs)
+	total, _ := s.st.EvalScoresCount(r.Context(), fromMs, toMs, r.URL.Query().Get("app"))
 	writeJSON(w, 200, map[string]any{"scores": scores, "total": total, "evaluator": ev, "failed_only": failed})
 }

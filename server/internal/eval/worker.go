@@ -251,7 +251,7 @@ func (w *Worker) run(ctx context.Context, batch int) Summary {
 				Reasoning: res.Reasoning, Source: res.Source,
 				TsMs:    time.Now().UnixMilli(),
 				Service: tr.Service, Agent: tr.Agent, Model: modelName,
-				PromptVersion: promptVer, Threshold: th,
+				PromptVersion: promptVer, Threshold: th, App: tr.App,
 			})
 			total++
 			sumScore += res.Score
