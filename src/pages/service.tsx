@@ -59,7 +59,7 @@ export default function ServicePage() {
     setLoading(true);
     Promise.all([
       agentApi.breakdown(win, 'service', { scope: 'trace' }),
-      agentApi.series(win, { service: name }),
+      agentApi.series(win, { service: name, scope: 'trace' }),
       agentApi.traceOf(win, name, 50),
       agentApi.serviceMap(win),
     ]).then(([b, s, t, m]) => {
@@ -124,7 +124,7 @@ export default function ServicePage() {
           <Kpi label="请求" value={row ? nf(row.count) : '—'} foot={`${win} · 请求级`} actions={false} />
           <Kpi label="错误率" value={row ? pct(errRate, 2) : '—'} tone={errRate > 12 ? 'bad' : errRate > 1 ? 'warn' : 'neutral'} foot={row ? `${nf(row.errors)} 条失败` : ''} actions={false} />
           <Kpi label="P50 / P95 / P99" value={row ? ms(p50) : '—'} foot={row ? `P95 ${ms(row.p95)} · P99 ${ms(p99)}` : ''} actions={false} />
-          <Kpi label="吞吐" value={row ? `${reqPerSec.toFixed(2)}/s` : '—'} foot={`${nf(row?.count ?? 0)} 请求 / 窗口`} actions={false} />
+          <Kpi label="吞吐" value={row ? (reqPerSec >= 1 ? `${reqPerSec.toFixed(1)}/s` : `${(reqPerSec * 60).toFixed(2)}/分`) : '—'} foot={`${nf(row?.count ?? 0)} 请求 / 窗口`} actions={false} />
           <Kpi label="成本" value={row ? `${usd(row.cost_usd)}` : '—'} foot="按模型价目表" actions={false} />
           <Kpi label="Token" value={row ? nf(row.tokens) : '—'} foot="输入 + 输出" actions={false} />
         </div>
@@ -134,7 +134,8 @@ export default function ServicePage() {
             {loading ? <SkeletonRows n={4} /> : <Chart height={200} series={[
               { name: '请求数', points: series.map(p => ({ ts: p.ts_ms, value: p.count })) },
               { name: '错误数', points: series.map(p => ({ ts: p.ts_ms, value: p.errors })) },
-              { name: 'P95 (ms)', points: series.map(p => ({ ts: p.ts_ms, value: p.p95 })) },
+              // P95 是毫秒量级（上千），和请求数（个位数）同轴会把两条小曲线压成 0
+              { name: 'P95 (ms)', axis: 'right', points: series.map(p => ({ ts: p.ts_ms, value: p.p95 })) },
             ]} />}
           </Card>
         </div>

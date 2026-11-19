@@ -352,7 +352,7 @@ export function Facets({ groups, onToggle, onExclude, total, unit = '条', note 
       <div className="facet-search">
         <input placeholder="搜索分面值…" value={f} onChange={e => setF(e.target.value)} />
         <div className="facet-meta">
-          <span className="dim">显示 {shown} / {all} · <span style={{ color: 'var(--t2)' }}>{unit}</span>{note ? ` · ${note}` : ''}</span>
+          <span className="dim" title={note}>显示 {shown}/{all}{total != null ? ` · ${nf(total)} ${unit}` : ''}</span>
           <button className="btn btn-ghost" style={{ height: 22, padding: '0 6px' }} title="分面维度由后端 rollup 决定，当前固定 8 个（service/kind/model/agent/status/tool/prompt/provider）">?</button>
         </div>
       </div>
@@ -567,15 +567,24 @@ export function Chart({ series, height = 220, onPick, range }: { series: MetricS
     const peakLeft = peakOf('left'), peakRight = peakOf('right');
     const span = range ? range.to - range.from : seriesSpan(series.flatMap(s => s.points));
     const tickFmt = timeTickFmt(span);
+    // 紧凑处理：图表 <150px 时 46px 的图例区 + 4 条 y 轴刻度会把绘图区压到
+    // 50px，刻度文字互相压住、x 轴刻度被图例盖住（链路页顶部那张分布图就是这样）。
+    const hasLegend = series.length > 1;
+    const compact = height < 170;
+    const gridTop = compact ? 8 : 12;
+    const gridBottom = hasLegend ? (compact ? 34 : 46) : (compact ? 22 : 26);
+    const plotH = Math.max(20, height - gridTop - gridBottom);
+    const ySplit = Math.max(1, Math.min(compact ? 2 : 4, Math.floor(plotH / 28)));
+    const fs = compact ? 11 : 12;
     inst.current.setOption({
       animation: false,
-      grid: { left: 52, right: hasRight ? 56 : 16, top: 10, bottom: series.length > 1 ? 46 : 24 },
+      grid: { left: compact ? 42 : 52, right: hasRight ? (compact ? 48 : 56) : 16, top: gridTop, bottom: gridBottom },
       tooltip: {
         trigger: 'axis',
         valueFormatter: (v: number) => nf(v),
         axisPointer: { label: { formatter: (p: { value: number }) => new Date(Number(p.value)).toLocaleString('zh-CN', { hour12: false }) } },
       },
-      legend: series.length > 1 ? { bottom: 0, left: 52, icon: 'rect', itemHeight: 12, itemWidth: 12, itemGap: 16, textStyle: { color: cssVar('--t2', '#4a5a66'), fontSize: 12 } } : undefined,
+      legend: hasLegend ? { bottom: 0, left: compact ? 42 : 52, icon: 'rect', itemHeight: compact ? 9 : 12, itemWidth: compact ? 9 : 12, itemGap: compact ? 10 : 16, textStyle: { color: cssVar('--t2', '#4a5a66'), fontSize: fs } } : undefined,
       xAxis: {
         type: 'time',
         // 跨度大时给固定刻度数 + 允许隐藏重叠标签；minInterval 保证不出现“秒”
@@ -583,12 +592,12 @@ export function Chart({ series, height = 220, onPick, range }: { series: MetricS
         minInterval: 60_000,
         min: range?.from, max: range?.to,
         axisLine: { lineStyle: { color: cssVar('--line', '#e3e5ed') } },
-        axisLabel: { color: cssVar('--t2', '#4a5a66'), fontSize: 12, hideOverlap: true, formatter: tickFmt },
+        axisLabel: { color: cssVar('--t2', '#4a5a66'), fontSize: fs, hideOverlap: true, formatter: tickFmt },
         splitLine: { show: false },
       },
       yAxis: [
-        { type: 'value', splitNumber: height < 130 ? 3 : 4, splitLine: { lineStyle: { color: cssVar('--surface-3', '#f0f2f5') } }, axisLabel: { color: cssVar('--t2', '#4a5a66'), fontSize: 12, formatter: (v: number) => axf(v, peakLeft) } },
-        { type: 'value', show: hasRight, splitNumber: 4, splitLine: { show: false }, axisLabel: { color: cssVar('--t2', '#4a5a66'), fontSize: 12, formatter: (v: number) => axf(v, peakRight) } },
+        { type: 'value', splitNumber: ySplit, splitLine: { lineStyle: { color: cssVar('--surface-3', '#f0f2f5') } }, axisLabel: { color: cssVar('--t2', '#4a5a66'), fontSize: fs, hideOverlap: true, formatter: (v: number) => axf(v, peakLeft) } },
+        { type: 'value', show: hasRight, splitNumber: ySplit, splitLine: { show: false }, axisLabel: { color: cssVar('--t2', '#4a5a66'), fontSize: fs, hideOverlap: true, formatter: (v: number) => axf(v, peakRight) } },
       ],
       series: series.map((s, i) => ({
         name: s.name, type: s.chart === 'bar' ? 'bar' : 'line',

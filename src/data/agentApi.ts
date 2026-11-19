@@ -212,7 +212,7 @@ export const agentApi = {
   testDataSource: (id: string) => post<ASourceTest>(`/datasources/${encodeURIComponent(id)}/test`, {}),
   dataSourceRaw: (id: string, limit = 20) => get<{ rows: ASourceRawRow[]; columns: string[]; note: string; total?: number }>(
     `/datasources/${encodeURIComponent(id)}/raw`, { limit }),
-  series: (from: string, opts: { service?: string; query?: string; to?: number } = {}) => get<{ series: SeriesPoint[] }>('/series', { from, ...opts }),
+  series: (from: string, opts: { service?: string; query?: string; to?: number; scope?: 'trace' } = {}) => get<{ series: SeriesPoint[] }>('/series', { from, ...opts }),
   breakdown: (from: string, field = 'service', opts: { scope?: 'span' | 'trace'; service?: string } = {}) =>
     get<{ field: string; rows: Row[] }>('/breakdown', { from, field, ...(opts.scope === 'trace' ? { scope: 'trace' } : {}), ...(opts.service ? { service: opts.service } : {}) }),
   analytics: (from: string, groupBy: string, query = '', service = '') => get<{ group_by: string[]; rows: Row[] }>(

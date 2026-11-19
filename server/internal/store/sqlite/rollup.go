@@ -1635,3 +1635,51 @@ func (d *DB) exactP95Traces(ctx context.Context, f store.Filter, field string) (
 	}
 	return out, rows.Err()
 }
+
+// SeriesTraces 是「按链路」的时间序列（服务页 RED 图用）。
+// Series 走 span 口径：一个 3-span 的链路会算 3 次请求，
+// 而页面上 KPI 写的是 12 条链路，图里却显示 36 —— 用户会当成算错。
+// 这里用 traces 表 + 窗口函数算精确分位，和列表/KPI 同一口径。
+func (d *DB) SeriesTraces(ctx context.Context, f store.Filter, stepMs int64) ([]model.TimePoint, error) {
+	if stepMs < 60000 {
+		stepMs = 60000
+	}
+	w, args := whereTraces(clampRaw(f, 6*3600_000))
+	q := `WITH x AS (
+		SELECT (start_ms/?)*? b, duration_ms v, error_count ec,
+		       input_tokens+output_tokens tk, cost_usd c,
+		       ROW_NUMBER() OVER (PARTITION BY (start_ms/?)*? ORDER BY duration_ms) rn,
+		       COUNT(*) OVER (PARTITION BY (start_ms/?)*? ) n
+		FROM traces WHERE ` + w + `
+	) SELECT b, COUNT(*), SUM(CASE WHEN ec>0 THEN 1 ELSE 0 END), SUM(tk), SUM(c),
+		MAX(CASE WHEN rn <= (n*50+99)/100 THEN v END),
+		MAX(CASE WHEN rn <= (n*95+99)/100 THEN v END),
+		MAX(CASE WHEN rn <= (n*99+99)/100 THEN v END)
+		FROM x GROUP BY b ORDER BY b`
+	a := []any{stepMs, stepMs, stepMs, stepMs, stepMs, stepMs}
+	a = append(a, args...)
+	rows, err := d.r.QueryContext(ctx, q, a...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []model.TimePoint
+	for rows.Next() {
+		var p model.TimePoint
+		var p50, p95, p99 *float64
+		if err := rows.Scan(&p.TsMs, &p.Count, &p.Errors, &p.Tokens, &p.CostUSD, &p50, &p95, &p99); err != nil {
+			return nil, err
+		}
+		if p50 != nil {
+			p.P50 = *p50
+		}
+		if p95 != nil {
+			p.P95 = *p95
+		}
+		if p99 != nil {
+			p.P99 = *p99
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}

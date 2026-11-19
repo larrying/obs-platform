@@ -5,7 +5,7 @@ import { AskAI } from './AskAI';
 import { setCopilotFacts } from '../data/copilot';
 import { SavedViews, type SavedView, SAVED_KEY } from './SavedViews';
 import { agentApi, winParams, type AScore, type ATrace, type SeriesPoint } from '../data/agentApi';
-import { Card, Chart, ColumnChooser, Drawer, Empty, Facets, Field, Kpi, Modal, ms, nf, PageWrap, Pill, Select, SkeletonRows, Table, TagChip, TimeRange, TitleRow, toast, ts, usd, winToRange } from '../ui';
+import { Card, Chart, ColumnChooser, Drawer, Empty, Facets, Field, Modal, ms, nf, PageWrap, Pill, Select, SkeletonRows, Table, TagChip, TimeRange, TitleRow, toast, ts, usd, winToRange } from '../ui';
 import type { FacetGroup } from '../ui';
 
 const FACET_FIELDS = new Set(['service', 'kind', 'model', 'agent', 'status', 'tool', 'prompt', 'provider', 'env', 'tenant']);
@@ -301,6 +301,16 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
     setQ(merged.join(' ').trim());
   };
 
+  // 顶部原来 5 个 KPI 卡片占了 83px，把分面/列表挤到只剩 4 行：
+  // 压成一行紧凑统计，信息不丢但换回一屏空间。
+  const llmStats = {
+    calls: rows.length,
+    tokens: rows.reduce((a, r) => a + (r.input_tokens ?? 0) + (r.output_tokens ?? 0), 0),
+    cost: rows.reduce((a, r) => a + (r.cost_usd ?? 0), 0),
+    lat: rows.length ? rows.reduce((a, r) => a + r.duration_ms, 0) / rows.length : 0,
+    bad: rows.filter(r => (r.error_count ?? 0) > 0 || (worst(r.trace_id)?.score ?? 1) < 0.7).length,
+  };
+
   return (
     <PageWrap>
       <TitleRow title={isLlm ? 'LLM 链路' : '链路'} actions={<>
@@ -321,37 +331,27 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
             ))}
           </div>
           <span className="spacer" />
-          <span className="dim" style={{ fontSize: 11.5 }}>默认只看 LLM 调用；切到「链路」视角看全部 span</span>
+          {rows.length > 0 ? (
+            <span className="llm-stats" title="按当前列表样本统计（Token/成本为输入+输出合计；异常=有错误链路 或 评估低分）">
+              <b>{nf(total)}</b> 条 · 均 <b>{ms(llmStats.lat)}</b> · <b>{nf(llmStats.tokens)}</b> Token · <b>{usd(llmStats.cost)}</b>
+              <button className={'chip' + (llmStats.bad ? ' chip-warn' : '')} style={{ marginLeft: 6 }}
+                onClick={() => setQ(q.includes('status:error') ? 'ml_app:*' : 'ml_app:* status:error')}>
+                异常/低分 {nf(llmStats.bad)}
+              </button>
+            </span>
+          ) : <span className="dim" style={{ fontSize: 11.5 }}>默认只看 LLM 调用；切到「链路」视角看全部 span</span>}
         </div>
       )}
-      {isLlm && rows.length > 0 && (() => {
-        const calls = rows.length;
-        const tokens = rows.reduce((a, r) => a + (r.input_tokens ?? 0) + (r.output_tokens ?? 0), 0);
-        const cost = rows.reduce((a, r) => a + (r.cost_usd ?? 0), 0);
-        const lat = calls ? rows.reduce((a, r) => a + r.duration_ms, 0) / calls : 0;
-        const bad = rows.filter(r => (r.error_count ?? 0) > 0 || (worst(r.trace_id)?.score ?? 1) < 0.7).length;
-        return (
-          <div className="pad" style={{ paddingTop: 8, paddingBottom: 0 }}>
-            <div className="kpis">
-              <Kpi label="调用" value={nf(total)} foot={`列表显示前 ${rows.length} 条`} actions={false} />
-              <Kpi label="平均延迟" value={ms(lat)} foot="按展示样本" actions={false} />
-              <Kpi label="Token" value={nf(tokens)} foot="样本合计" actions={false} />
-              <Kpi label="成本" value={usd(cost)} foot="样本合计" actions={false} />
-              <Kpi label="异常/低分" value={nf(bad)} tone={bad ? 'warn' : 'neutral'} foot="错误或评估不通过" actions={false} />
-            </div>
-          </div>
-        );
-      })()}
       <div className="queryrow">
         <div className="qbox">
-          <span className="dim" style={{ fontSize: 12 }}>查询</span>
+          <span className="q-label dim">查询</span>
           <QueryInput value={q} facets={facets} onCommit={(next) => {
             setQ(next); setPage(0);
             const hist = JSON.parse(localStorage.getItem('obs:queryHistory') ?? '[]') as string[];
             localStorage.setItem('obs:queryHistory', JSON.stringify([next, ...hist.filter(x => x !== next)].slice(0, 10)));
           }} />
           {!q && (
-            <button className="btn btn-ghost" style={{ height: 24, fontSize: 11, color: 'var(--primary)' }}
+            <button className="btn btn-ghost q-hint" style={{ height: 24, fontSize: 11, color: 'var(--primary)' }}
               onClick={() => setQ('status:error')}>示例：只看错误</button>
           )}
           {q && <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => { setQ(''); setActive([]); }}>清空</button>}
@@ -477,17 +477,17 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
       )}
 
 
-      <div style={{ padding: '4px 12px 0', borderBottom: '1px solid var(--line)', width: '100%', boxSizing: 'border-box' }}>
+      <div className="exchart">
         {range && (
           <div className="row" style={{ gap: 8, marginBottom: 4 }}>
             <span className="pill plain">已选时段 {new Date(range.from).toLocaleTimeString('zh-CN', { hour12: false })}–{new Date(range.to).toLocaleTimeString('zh-CN', { hour12: false })}</span>
             <button className="btn btn-ghost" style={{ height: 22 }} onClick={() => setRange(null)}>清除时段</button>
           </div>
         )}
-        <div className="dim" style={{ fontSize: 11, marginBottom: 2 }}>
+        <div className="dim" style={{ fontSize: 11, marginBottom: 2, paddingLeft: 2 }}>
           曲线：{pts.length > 1 ? `${new Date(pts[0].ts_ms).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })}–${new Date(pts[pts.length - 1].ts_ms).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })}` : '—'} · 分面计数按链路
         </div>
-        <div style={{ position: 'relative', cursor: 'crosshair', width: '100%', height: 96, overflow: 'hidden' }} title="拖拽框选时间窗，点击选单桶"
+        <div style={{ position: 'relative', cursor: 'crosshair', width: '100%' }} title="拖拽框选时间窗，点击选单桶"
           onMouseDown={e => {
             const box = (e.currentTarget as HTMLDivElement).getBoundingClientRect();
             setBrush({ x0: (e.clientX - box.left) / box.width, x1: (e.clientX - box.left) / box.width });
@@ -511,7 +511,11 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
           }}
           onMouseLeave={() => setBrush(null)}>
           {brush && <div style={{ position: 'absolute', top: 0, bottom: 0, left: `${Math.min(brush.x0, brush.x1) * 100}%`, width: `${Math.abs(brush.x1 - brush.x0) * 100}%`, background: 'rgba(0,108,194,.12)', borderLeft: '1px solid var(--primary)', borderRight: '1px solid var(--primary)', pointerEvents: 'none', zIndex: 2 }} />}
-          <Chart height={110} range={range ?? winToRange(win)} series={[
+          <Chart height={160} range={range ?? (pts.length > 1
+            // 图的时间轴跟数据走：6h 窗口里只有最近 15 分钟有数据时，
+            // 按整窗口画会把柱子全挤到最右边、刻度与柱错位。
+            ? { from: pts[0].ts_ms - 60_000, to: pts[pts.length - 1].ts_ms + 60_000 }
+            : winToRange(win))} series={[
             { name: 'span', points: hist.map(p => ({ ts: p.ts, value: p.value })), chart: 'bar', color: '#a78bd8' },
             { name: '错误', points: errs.map(p => ({ ts: p.ts, value: p.value })), chart: 'bar', color: '#ec354b' },
           ]} />
@@ -541,7 +545,7 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
         </div>
       )}
       <div className="split" style={{ flex: 1, minHeight: 0 }}>
-        <Facets groups={facets} total={facetTotal} unit="条链路" note={`与表格同口径（${nf(total)} 条）`} onToggle={toggle}
+        <Facets groups={facets} total={facetTotal} unit="条链路" onToggle={toggle}
           onExclude={(g, v) => { setActive(a => a.filter(t => t !== `${g}:${v}`)); setQ(qs => `${qs} -${g}:${v}`.trim()); }} />
         <div className="maincol">
           <div className="groupbar">

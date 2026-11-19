@@ -244,7 +244,20 @@ func (s *Server) handleSeries(w http.ResponseWriter, r *http.Request) {
 		// every chart red with a 500; retry once, then degrade to an empty
 		// series so the page still renders.
 		for attempt := 0; attempt < 2; attempt++ {
-			pts, err := s.st.Series(r.Context(), f, step)
+			var pts []model.TimePoint
+			var err error
+			if r.URL.Query().Get("scope") == "trace" {
+				// 服务页的 RED 图要按链路口径，和 KPI 一致
+				if ts, ok := s.st.(interface {
+					SeriesTraces(context.Context, store.Filter, int64) ([]model.TimePoint, error)
+				}); ok {
+					pts, err = ts.SeriesTraces(r.Context(), f, step)
+				} else {
+					pts, err = s.st.Series(r.Context(), f, step)
+				}
+			} else {
+				pts, err = s.st.Series(r.Context(), f, step)
+			}
 			if err == nil {
 				return trimPartialTail(pts, step, time.Now().UnixMilli())
 			}
