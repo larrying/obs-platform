@@ -17,7 +17,12 @@ chk('有「从这里去」快捷动作', (p1.act||[]).length>0, JSON.stringify(p
 
 // 2) 提问 → 步骤 / 回答 / 跟随
 await b.ev(`(()=>{document.querySelector('.cp2-sug')?.click();return 1})()`);
-await sleep(2600);
+// 真模型（deepseek-v4.1-flash）要 5–20s，固定 2.6s 会把「还在生成」判成空回答
+for (let i = 0; i < 30; i++) {
+  const ok = await b.ev(`(document.querySelectorAll('.cp2-text')[1]?.innerText||'').length > 8 && document.querySelectorAll('.cp2-step').length >= 1`);
+  if (ok) break;
+  await sleep(1000);
+}
 const a1=await b.ev(`(()=>({msgs:document.querySelectorAll('.cp2-msg').length,
   steps:document.querySelectorAll('.cp2-step').length,
   text:(document.querySelectorAll('.cp2-text')[1]?.innerText||'').slice(0,60),

@@ -9,7 +9,11 @@ const api=async p=>(await fetch(B+'/api/v1'+p)).json();
 const tr=(await api('/traces?from=6h&limit=50')).traces;
 const ts=tr.map(t=>t.start_ms).sort((a,b)=>a-b);
 const from=ts[0]-1000, to=ts[Math.min(4,ts.length-1)]+1000;
-const expect=(await api(`/traces?from=${from}&to=${to}&limit=100`)).total;
+// 与 UI 同口径：起止对齐整分钟（CustomRange 的做法），否则后端会把带秒的 to
+// 向上取整到下一分钟，多算一条边界链路，断言必然差 1。
+const align = (f, t) => [Math.floor(f / 60000) * 60000, Math.ceil(t / 60000) * 60000];
+const [af, at] = align(from, to);
+const expect=(await api(`/traces?from=${af}&to=${at}&limit=100`)).total;
 
 for (const [name, base, kpiIdx] of [
   ['LLM 链路','/#/llm/traces',0],
@@ -29,13 +33,19 @@ for (const [name, base, kpiIdx] of [
   const st = await b.ev(`(()=>({hash: location.hash, label: [...document.querySelectorAll('.seg button')].map(b=>b.textContent).find(t=>t.includes('→'))||'', kpi:[...document.querySelectorAll('.kpi')].map(k=>k.innerText.replace(/\\n/g,' ')).slice(0,3)}))()`);
   chk(`${name} 应用后 URL 带绝对范围`, /win=\d+%7E\d+|win=\d+~\d+/.test(st.hash), st.hash);
   chk(`${name} 按钮显示精确区间`, /→/.test(st.label), st.label);
-  if (name === 'LLM 链路') {
-    const kpiTotal = Number((st.kpi[0]||'').match(/调用\s*(\d+)/)?.[1] || -1);
-    chk('LLM 链路 KPI 等于该窗口接口值', kpiTotal === expect, `ui=${kpiTotal} api=${expect}`);
+  // 与「界面实际应用的窗口」对齐比较：datetime-local 会丢掉秒，
+  // 界面窗口未必等于测试脚本算出的那个，用 hash 里的 win 才可信。
+  const winM = String(st.hash).match(/win=(\d+)(?:%7E|~)(\d+)/);
+  if (name === 'LLM 链路' && winM) {
+    const kpiTotal = Number((st.kpi[0]||'').match(/调用\s*([\d,]+)/)?.[1]?.replace(/,/g,'') || -1);
+    const apiTotal = (await api(`/traces?from=${winM[1]}&to=${winM[2]}&limit=100&query=${encodeURIComponent('ml_app:*')}`)).total;
+    chk('LLM 链路 KPI 等于该窗口接口值', kpiTotal === apiTotal, `ui=${kpiTotal} api=${apiTotal}`);
   }
-  if (name === 'LLM 应用') {
+  if (name === 'LLM 应用' && winM) {
     const reqs = Number((st.kpi[1]||'').match(/(?:请求|调用)\s*([\d,]+)/)?.[1]?.replace(/,/g,'') || -1);
-    chk('LLM 应用 请求数等于该窗口接口值', reqs === expect, `ui=${reqs} api=${expect}`);
+    const apps = (await api(`/applications?from=${winM[1]}&to=${winM[2]}`)).applications || [];
+    const sum = apps.reduce((n, a) => n + (a.requests || 0), 0);
+    chk('LLM 应用 请求数等于该窗口接口值', reqs === sum, `ui=${reqs} api=${sum}`);
   }
   if (name === '会话') {
     const s = Number((st.kpi[0]||'').match(/会话\s*([\d,]+)/)?.[1]?.replace(/,/g,'') || -1);
