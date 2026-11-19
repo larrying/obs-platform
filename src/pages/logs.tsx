@@ -151,7 +151,7 @@ export default function Logs() {
             {sel.traceId ? <TagChip k="trace_id" v={sel.traceId.slice(0, 18)} /> : <Pill state="warn">无链路关联</Pill>}
             <Pill state="plain">示例数据：trace_id 未关联真实链路</Pill>
             <span className="spacer" />
-            <AskAI label="问这条日志" prompt={`日志（${sel.level} · ${sel.service}）：${sel.body.slice(0, 160)}。这条日志说明什么问题？下一步怎么查？`}
+            <AskAI label="问这条日志" entity={{ kind: '日志', label: `${sel.service} · ${sel.level}`, to: '/logs?q=' + encodeURIComponent(sel.service) }} prompt={`日志（${sel.level} · ${sel.service}）：${sel.body.slice(0, 160)}。这条日志说明什么问题？下一步怎么查？`}
               facts={{ chips: [sel.level, sel.service] }} />
           </div>
           <div className="pad mono" style={{ fontSize: 12, whiteSpace: 'pre-wrap', borderBottom: '1px solid var(--line)' }}>{sel.body}</div>

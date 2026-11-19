@@ -246,6 +246,7 @@ export default function LLMTraces() {
                 onRow={r => nav('/trace/' + r.trace_id + '?type=llm')}
                 rowActions={r => (<>
                   <AskAI compact
+                    entity={{ kind: 'LLM 调用', label: r.agent + ' · ' + (r.models ?? []).join(','), to: '/trace/' + r.trace_id + '?type=llm' }}
                     prompt={`这条 LLM 调用 ${r.trace_id}（${r.agent} / ${(r.models ?? []).join(',')}）为什么${r.error_count ? '失败' : '慢'}？要优化先改哪里？`}
                     facts={{ chips: [`${nf(total)} 次调用`, `$${(kpis.cost ?? 0).toFixed(4)}`, `${win} 窗口`] }} />
                   <button onClick={e => { e.stopPropagation(); setQueueFor(r); }}>加入标注队列</button>

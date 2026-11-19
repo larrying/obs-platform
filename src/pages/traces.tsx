@@ -549,6 +549,7 @@ export default function Traces() {
               rowActions={r => (
                 <span className="row" style={{ gap: 6 }}>
                   <AskAI compact
+                    entity={{ kind: '链路', label: r.service + ' · ' + Math.round(r.duration_ms) + 'ms', to: '/trace/' + r.trace_id + '?type=llm' }}
                     prompt={`分析链路 ${r.trace_id}（${r.service} ${r.name}，${Math.round(r.duration_ms)}ms，${r.error_count} 个错误）为什么${r.error_count ? '出错' : '慢'}`}
                     facts={{ chips: [`${nf(total)} 条链路`, `${rows.filter(x => x.error_count > 0).length} 条失败`] }} />
                   <button onClick={() => nav('/trace/' + r.trace_id)}>打开</button>

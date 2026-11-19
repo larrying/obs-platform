@@ -103,6 +103,7 @@ export default function Problems() {
               rowActions={r => (
                 <span className="row" style={{ gap: 6 }}>
                   <AskAI compact
+                    entity={{ kind: '问题', label: r.title.slice(0, 18), to: '/problems/' + r.id }}
                     prompt={`问题「${r.title}」（${r.service}，${r.severity}）的根因是什么？先做什么能止血？`}
                     facts={{ chips: [`${view.length} 个活跃问题`, `${win} 窗口`] }} />
                   <button className="btn btn-ghost" style={{ height: 22, fontSize: 11 }}

@@ -171,3 +171,21 @@ SQLite 版实测：**spans ≤ 70 万、库 ≤ 500MB** 时全部接口亚秒；
 
 回归：`scripts/ui-theme.mjs`（6 条）、`scripts/ui-ai-model.mjs`（8 条），
 其余 11 套 UI 断言 + `gt-check` 全绿。
+
+## 2026-11-19 · AI 助手 P1 项（三轮 loop）
+
+| 项 | 之前 | 现在 |
+|---|---|---|
+| 长回答阅读 | 620px 面板里一坨纯文本，无折叠 | >620 字折叠为「展开全部（共 N 字）/收起」；回答按 **Markdown** 渲染（段落/列表/加粗/行内代码/代码块） |
+| 窄屏遮挡 | 固定 460px，<1200 盖住主体 | `min(460px, 100vw-280px)`；≤1180 → 400px；≤900 → 全宽 + 半透明遮罩，点遮罩关闭 |
+| 唤起方式 | 只有右上角按钮 | **Alt+K** 开合（⌘K 留给全局搜索） |
+| 当前对象 | 只有页面级上下文 | 面板顶部显示**当前对象 chip**（链路/问题/告警/日志/容器/实例，可点直达），8 处 AskAI 全部带上 |
+| 模型模式动作 | 只有离线分析有「可以直接做」 | 服务端 `deriveChatActions()` 按引用 + 路由推导动作下发给 SSE；确定性、不让模型编 URL |
+| 写操作 | 无 | 新增安全写动作「加入标注队列」（`kind: enqueue_annotation`，前端调用 `/annotations` 并 toast + 可在标注队列看到） |
+| 问题行内提问 | 不带 problem_id，走通用分析 | 从 `entity.to` 解析出 id → 走实体根因路径 |
+| 引用协议 | 只有 trace/problem/alert/service/span | 增加 host / container / log / instance 映射 |
+
+去重：同一链路同时出现在 refs 和 req.ID 时，「加入标注队列」只出现一次。
+
+回归：新增 `scripts/ui-copilot-pro.mjs`（10 条，连跑 3 次全绿）；`ui-copilot`、`ui-copilot-entry`、
+`ui-ai-model`、`ui-ux-audit`、`ui-theme` 及 9 套页面断言 + `gt-check` 全绿。

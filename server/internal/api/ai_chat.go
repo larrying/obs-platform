@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -255,6 +256,8 @@ func (s *Server) runChat(ctx context.Context, w http.ResponseWriter, r *http.Req
 			_ = s.st.SaveAIInvestigation(ctx, inv)
 			emit("answer", map[string]any{
 				"answer": ans, "steps": steps,
+				// 模型模式下也要给"可以直接做"：由引用与当前路由推导，确定性、不会瞎编
+				"actions": deriveChatActions(req, ans),
 				"meta": map[string]any{"model": res.Model, "prompt_tokens": promptTok,
 					"output_tokens": outputTok, "latency_ms": inv.LatencyMs},
 			})
@@ -375,4 +378,70 @@ func (s *Server) aiPackPage(ctx context.Context, f store.Filter, route, query st
 	pack.Samples = s.aiSamples(ctx, pack, nil)
 	pack.Meta = s.aiMeta(f.FromMs, f.ToMs, "page")
 	return pack
+}
+
+// deriveChatActions 把“答案里的引用 + 当前页面”映射成可执行入口。
+// 只做确定性的导航/查询应用，以及一个安全写操作（加入标注队列），
+// 不让模型自己编造 URL 或写操作。
+func deriveChatActions(req aiChatRequest, ans *aiChatAnswer) []map[string]any {
+	out := []map[string]any{}
+	seen := map[string]bool{}
+	add := func(label, to string) {
+		if label == "" || to == "" || seen[label] {
+			return
+		}
+		seen[label] = true
+		out = append(out, map[string]any{"label": label, "to": to})
+	}
+	for _, ref := range ans.Refs {
+		switch {
+		case strings.HasPrefix(ref, "trace:"):
+			id := strings.TrimPrefix(ref, "trace:")
+			add("打开这条链路", "/trace/"+id)
+			// LLM 上下文里顺带给出“加入标注队列”这个安全写操作
+			if (req.Kind == "trace" || strings.Contains(req.Route, "llm") || strings.Contains(req.Route, "traces")) && !hasAction(out, "加入标注队列") {
+				out = append(out, map[string]any{"label": "加入标注队列", "kind": "enqueue_annotation", "queue": "q_refund", "trace_id": id})
+			}
+		case strings.HasPrefix(ref, "problem:"):
+			add("打开这个问题", "/problems/"+strings.TrimPrefix(ref, "problem:"))
+		case strings.HasPrefix(ref, "alert:"):
+			add("打开这条告警", "/alerts/"+strings.TrimPrefix(ref, "alert:"))
+		}
+	}
+	// 当前对象就是一条链路时，即使模型没在 refs 里引用它，也要给
+	// 「打开这条链路 / 加入标注队列」——否则同一问题两次回答的按钮会不一样。
+	if len(req.ID) == 32 && isHex(req.ID) && (req.Kind == "trace" || strings.Contains(req.Route, "trace") || strings.Contains(req.Route, "llm")) {
+		add("打开这条链路", "/trace/"+req.ID)
+		if !hasAction(out, "加入标注队列") {
+			out = append(out, map[string]any{"label": "加入标注队列", "kind": "enqueue_annotation", "queue": "q_refund", "trace_id": req.ID})
+		}
+	}
+	if strings.Contains(req.Route, "llm") || req.Kind == "trace" {
+		add("按模型看分布", "/llm/traces?group=model")
+	}
+	if strings.Contains(req.Route, "problem") || strings.Contains(req.Route, "overview") {
+		add("看错误链路", "/traces?query="+url.QueryEscape("status:error"))
+	}
+	if strings.Contains(req.Route, "cost") {
+		add("看成本拆分", "/cost")
+	}
+	return out
+}
+
+func isHex(s string) bool {
+	for _, r := range s {
+		if !((r >= '0' && r <= '9') || (r >= 'a' && r <= 'f') || (r >= 'A' && r <= 'F')) {
+			return false
+		}
+	}
+	return true
+}
+
+func hasAction(list []map[string]any, label string) bool {
+	for _, a := range list {
+		if a["label"] == label {
+			return true
+		}
+	}
+	return false
 }

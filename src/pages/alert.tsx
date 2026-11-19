@@ -91,6 +91,7 @@ export default function AlertPage() {
         title={<span className="row" style={{ gap: 8 }}>{a ? a.rule_name : '告警详情'}{a && <StatusPill status={a.status} />}</span>}
         actions={a && <>
           <AskAI label="问这条告警"
+            entity={{ kind: '告警', label: a.rule_name, to: '/alerts/' + a.id }}
             prompt={`告警「${a.rule_name}：${a.message}」（${a.severity} / ${a.status}）为什么触发？根因是什么？先做什么止血？`}
             facts={{ chips: [a.severity, a.status, a.service ?? ''] }} />
           {a.status !== 'ack' && a.status !== 'closed' && <button className="btn" disabled={busy} onClick={() => act('ack')}>确认</button>}

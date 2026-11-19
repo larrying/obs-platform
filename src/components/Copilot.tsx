@@ -2,10 +2,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agentApi } from '../data/agentApi';
-import { getCopilotFacts, subscribeCopilotFacts } from '../data/copilot';
+import { Md } from './Md';
+import { toast } from '../ui';
+import { getCopilotFacts, subscribeCopilotFacts, type CopilotEntity } from '../data/copilot';
 
 interface Step { index: number; tool?: string; duration_ms?: number; summary?: string; error?: string }
-interface MsgAction { label: string; to?: string; query?: string }
+interface MsgAction { label: string; to?: string; query?: string; kind?: string; queue?: string; trace_id?: string }
 interface Msg { role: 'user' | 'assistant'; text: string; refs?: string[]; followups?: string[]; steps?: Step[]; actions?: MsgAction[] }
 
 const SUGGEST: Record<string, string[]> = {
@@ -130,15 +132,27 @@ export default function Copilot() {
   const [stepsOpen, setStepsOpen] = useState(true);
   const [copied, setCopied] = useState(-1);
 
+  const [entity, setEntity] = useState<CopilotEntity | null>(null);
   const ctx = useMemo(() => useContextPack(), [ctxKey, open]);
+  // 从列表页的行内提问时，URL 没有 id；用 entity.to 里的 /problems/<id> 等补上，
+  // 这样"这个问题根因是什么"才会走实体路径而不是通用分析。
+  const effCtx = useMemo(() => {
+    if (!entity) return ctx;
+    const m = /^\/(problems|alerts|trace)\/([^?]+)/.exec(entity.to);
+    if (!m) return ctx;
+    const kind = m[1] === 'trace' ? 'trace' : m[1] === 'problems' ? 'problem' : 'alert';
+    return { ...ctx, kind, id: decodeURIComponent(m[2]) };
+  }, [ctx, entity]);
   const [facts, setFacts] = useState<string[]>(() => getCopilotFacts().chips);
+  const [expanded, setExpanded] = useState<Record<number, boolean>>({});
   useEffect(() => subscribeCopilotFacts(() => setFacts(getCopilotFacts().chips)), []);
 
   useEffect(() => {
     const onOpen = (e: Event) => {
-      const detail = (e as CustomEvent<{ prompt?: string; send?: boolean }>).detail;
+      const detail = (e as CustomEvent<{ prompt?: string; send?: boolean; entity?: CopilotEntity }>).detail;
       setOpen(true);
       setCtxKey(k => k + 1);
+      if (detail?.entity) setEntity(detail.entity);
       if (detail?.prompt) {
         // 内嵌「问 AI」直接发问；否则只预填，让用户还能改
         if (detail.send) setTimeout(() => sendRef.current?.(detail.prompt!), 60);
@@ -156,6 +170,15 @@ export default function Copilot() {
   }, []);
   useEffect(() => { boxRef.current?.scrollTo({ top: 1e9 }); }, [msgs]);
   useEffect(() => { if (!open) esRef.current?.close(); }, [open]);
+  // 快捷键：Alt+K 开合助手（⌘K 已给全局搜索，避免抢键）
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); setOpen(o => !o); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   // Esc 收起面板（标题里承诺了就真做）
   useEffect(() => {
     if (!open) return;
@@ -263,13 +286,13 @@ export default function Copilot() {
 
   // 在实体详情页提问时，先答“这个对象”的问题（问题根因/告警上下文/这条链路）
   const entityAnswer = async (q: string): Promise<boolean> => {
-    const k = singular(ctx.kind);
-    if (!ctx.id) return false;
+    const k = singular(effCtx.kind);
+    if (!effCtx.id) return false;
     const wantRoot = /根因|为什么|原因|证据|影响/.test(q);
     try {
       if (k === 'problem' && wantRoot) {
         setSteps([{ index: 1, tool: 'GET /problems/{id}', summary: '读根因与证据' }]);
-        const c = await agentApi.problemContext(ctx.id);
+        const c = await agentApi.problemContext(effCtx.id);
         const rc = c.root_cause ?? {};
         const h = rc.hypotheses?.[0];
         patchLast(m => ({
@@ -284,7 +307,7 @@ export default function Copilot() {
       }
       if (k === 'alert' && wantRoot) {
         setSteps([{ index: 1, tool: 'GET /alerts/{id}/context', summary: '读告警上下文' }]);
-        const c = await agentApi.alertContext(ctx.id);
+        const c = await agentApi.alertContext(effCtx.id);
         patchLast(m => ({
           ...m,
           text: `${c.alert.rule_name}：${c.alert.message}\n\n${c.root_cause?.summary ?? '暂无根因归纳'}` +
@@ -296,14 +319,14 @@ export default function Copilot() {
       }
       if (k === 'trace' && (wantRoot || /卡|慢|哪一步|瓶颈/.test(q))) {
         setSteps([{ index: 1, tool: 'GET /traces/{id}', summary: '读瀑布与瓶颈' }]);
-        const d = await agentApi.trace(ctx.id);
+        const d = await agentApi.trace(effCtx.id);
         const bn = (d as unknown as { bottleneck?: { span_id?: string; name?: string; service?: string; self_ms?: number } }).bottleneck;
         patchLast(m => ({
           ...m,
           text: bn
             ? `这条链路最耗时的是 ${bn.name}（${bn.service}），自身耗时 ${Math.round(bn.self_ms ?? 0)}ms。\n建议先看它的输入输出，再决定是模型还是工具在等。`
             : '这条链路没有明显的单点瓶颈，耗时分散在多个 span。',
-          refs: [`trace:${ctx.id}`],
+          refs: [`trace:${effCtx.id}`],
           followups: ['和健康基线差多少？', '错误集中在哪个服务？'],
         }));
         return true;
@@ -377,10 +400,10 @@ export default function Copilot() {
 
     const payload = {
       q,
-      route: ctx.route,
-      kind: singular(ctx.kind),
-      id: ctx.id,
-      filter: ctx.filter,
+      route: effCtx.route,
+      kind: singular(effCtx.kind),
+      id: effCtx.id,
+      filter: effCtx.filter,
       from_ms: ctx.from ? Date.now() - parseWin(ctx.from) : 0,
       to_ms: ctx.to ? Date.now() : Date.now(),
       history: msgs.filter(m => m.text).slice(-6).map(m => ({ role: m.role, content: m.text })),
@@ -399,7 +422,8 @@ export default function Copilot() {
     es.addEventListener('answer', (ev) => {
       const d = JSON.parse((ev as MessageEvent).data);
       const a = d.answer ?? {};
-      patchLast(m => ({ ...m, text: a.answer ?? '(空回答)', refs: a.refs ?? [], followups: a.followups ?? [] }));
+      // actions 在事件顶层（服务端按引用/路由推导），answer 里没有
+      patchLast(m => ({ ...m, text: a.answer ?? '(空回答)', refs: a.refs ?? [], followups: a.followups ?? [], actions: d.actions ?? a.actions ?? [] }));
       setBusy(false);
       es.close();
     });
@@ -424,6 +448,10 @@ export default function Copilot() {
     if (kind === 'problem') return '/problems/' + id;
     if (kind === 'alert') return '/alerts/' + id;
     if (kind === 'service') return '/apps/' + encodeURIComponent(id);
+    if (kind === 'host') return '/hosts/' + encodeURIComponent(id);
+    if (kind === 'container') return '/containers/' + encodeURIComponent(id);
+    if (kind === 'log') return '/logs?q=' + encodeURIComponent(id);
+    if (kind === 'db' || kind === 'instance') return '/databases';
     // span:<trace>:<span> → 链路详情并定位到该 span
     if (kind === 'span') {
       const [trace, span] = id.split(':');
@@ -446,6 +474,8 @@ export default function Copilot() {
         AI 助手
       </button>
       {open && (
+        <>
+        <div className="cp2-mask" onClick={() => setOpen(false)} />
         <aside className="cp2" role="dialog" aria-label="AI 助手">
           <header className="cp2-head">
             <div className="cp2-mark" aria-hidden>✦</div>
@@ -470,6 +500,11 @@ export default function Copilot() {
             {ctx.filter && <span className="cp2-ctx-q mono" title={ctx.filter}>{ctx.filter}</span>}
             {ctx.service && !ctx.filter && <span className="cp2-ctx-q mono">service:{ctx.service}</span>}
             {ctx.win && <span className="cp2-ctx-dim">{ctx.win}</span>}
+            {entity && (
+              <button className="cp2-entity" title="打开这个对象" onClick={() => { nav(entity.to); setOpen(false); }}>
+                <span className="cp2-entity-k">{entity.kind}</span>{entity.label}<span aria-hidden>→</span>
+              </button>
+            )}
             {facts.slice(0, 3).map(f => <span key={f} className="cp2-ctx-fact">{f}</span>)}
           </div>
 
@@ -513,7 +548,22 @@ export default function Copilot() {
                     {pending ? (
                       <div className="cp2-typing" aria-label="正在分析"><i /><i /><i /></div>
                     ) : (
-                      <div className="cp2-text">{m.text}</div>
+                      (() => {
+                        const LONG = 620;
+                        const isLong = m.role === 'assistant' && m.text.length > LONG;
+                        const showAll = expanded[i] || !isLong;
+                        const body = showAll ? m.text : m.text.slice(0, LONG) + '…';
+                        return (
+                          <>
+                            <div className="cp2-text">{m.role === 'assistant' ? <Md text={body} /> : body}</div>
+                            {isLong && (
+                              <button className="cp2-mini cp2-more" onClick={() => setExpanded(x => ({ ...x, [i]: !showAll }))}>
+                                {showAll ? '收起' : `展开全部（共 ${m.text.length} 字）`}
+                              </button>
+                            )}
+                          </>
+                        );
+                      })()
                     )}
                     {m.role === 'assistant' && !pending && m.text && (
                       <div className="cp2-tools">
@@ -574,7 +624,14 @@ export default function Copilot() {
                 <span className="cp2-sec-t">可以直接做</span>
                 <div className="cp2-actions">
                   {(msgs[msgs.length - 1]?.actions ?? []).map(a => (
-                    <button key={a.label} className="cp2-runbtn" onClick={() => {
+                    <button key={a.label} className="cp2-runbtn" onClick={async () => {
+                      if (a.kind === 'enqueue_annotation' && a.trace_id) {
+                        try {
+                          await agentApi.enqueueAnnotation({ queue: a.queue || 'q_refund', trace_id: a.trace_id, reason: '来自 AI 助手' });
+                          toast('已加入标注队列，可在 AI 可观测 → 标注队列复核');
+                        } catch (e) { toast('加入失败：' + String((e as Error).message ?? e)); }
+                        return;
+                      }
                       if (a.to) { nav(a.to); setOpen(false); return; }
                       if (a.query != null) {
                         nav({ pathname: '/' + (ctx.route || ''), search: '?query=' + encodeURIComponent(a.query) });
@@ -614,6 +671,7 @@ export default function Copilot() {
               : '离线分析：结论由规则读后端数据得出，接入模型后可自由提问'}
           </div>
         </aside>
+        </>
       )}
     </>
   );

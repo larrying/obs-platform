@@ -211,6 +211,7 @@ function ResourceDrawer({ title, row, metrics, spec, onClose, onOpenTraces, onOp
           </Card>
           <div className="row" style={{ gap: 8, marginTop: 10 }}>
             <AskAI label="问这个实例" send={false}
+              entity={{ kind: '实例', label: title, to: spec.id === 'db' ? '/databases' : '/middleware' }}
               prompt={`${title}：${Object.entries(row).map(([k, v]) => `${k}=${v}`).join('，')}。当前指标是否异常？该先做什么？`}
               facts={{ chips: [title] }} />
             <button className="btn" onClick={onOpenTraces}>查这个实例的链路</button>
