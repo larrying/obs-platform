@@ -8,6 +8,11 @@ await b.nav(B+'/?'+Date.now()+'#/'); await sleep(2400);
 const initial=await b.ev(`(()=>({theme:document.documentElement.getAttribute('data-theme')||'light', bg:getComputedStyle(document.body).backgroundColor}))()`);
 chk('默认浅色主题', initial.theme==='light', JSON.stringify(initial));
 
+// 图标必须是 SVG（字符字形在 Linux 字体下会变形/像括号）
+const icon=await b.ev(`(()=>{const btn=document.querySelector('.theme-toggle');if(!btn)return null;const r=btn.getBoundingClientRect();
+  return {svg:!!btn.querySelector('svg'), w:Math.round(r.width), h:Math.round(r.height), text:btn.textContent.trim()}})()`);
+chk('切换图标是 SVG 且尺寸稳定', icon && icon.svg===true && icon.text==='' && icon.w===32, JSON.stringify(icon));
+
 await b.ev(`(()=>{const btn=document.querySelector('.theme-toggle');if(!btn)return 0;btn.click();return 1})()`);
 await sleep(700);
 const dark=await b.ev(`(()=>({theme:document.documentElement.getAttribute('data-theme'), bg:getComputedStyle(document.body).backgroundColor, stored:localStorage.getItem('obs:theme')}))()`);

@@ -4,7 +4,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { CommandPalette, Modal, type Cmd } from './ui';
 import Copilot from './components/Copilot';
 import { setTheme, useTheme } from './ui';
-import { IcCommand, IcChevron, IcGrid, IcLayers, IcSearch, IcGear } from './icons';
+import { IcChevron, IcCommand, IcGear, IcGrid, IcLayers, IcMoon, IcSearch, IcSun } from './icons';
 
 // 左栏两级：L1 = 可折叠分组（带图标与计数），L2 = 分组内的页面。
 // 只有当前路由所在组默认展开，其余收起 —— 30 项全平铺时看不出层级。
@@ -193,7 +193,7 @@ export default function Shell() {
           <button className="btn btn-ghost theme-toggle" title={theme === 'dark' ? '切到浅色主题' : '切到深色主题'}
             aria-label={theme === 'dark' ? '切换到浅色主题' : '切换到深色主题'}
             onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
-            {theme === 'dark' ? '☀' : '☾'}
+            {theme === 'dark' ? <IcSun size={14} /> : <IcMoon size={14} />}
           </button>
           <Copilot />
           <button className="btn btn-ghost" onClick={() => setCmdk(true)} title="命令面板"><IcCommand size={12} /><span className="kbd" style={{ border: 0 }}>K</span></button>

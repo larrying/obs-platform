@@ -777,3 +777,11 @@ body.tv-mode .dash-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 [data-theme="dark"] .dash-grid, [data-theme="dark"] .kpi, [data-theme="dark"] .card { background: var(--surface); }
 [data-theme="dark"] .chart-tip { background: #232c37; color: var(--t1); }
 [data-theme="dark"] .theme-toggle svg { color: var(--t2); }
+
+/* 主题切换：固定 32×32 图标按钮，避免字符字形在不同字体下变形 */
+.theme-toggle {
+  width: 32px; height: 32px; padding: 0; display: inline-flex;
+  align-items: center; justify-content: center; color: var(--t2);
+}
+.theme-toggle:hover { color: var(--t1); background: var(--surface-3); }
+[data-theme="dark"] .theme-toggle:hover { background: var(--surface-3); }
