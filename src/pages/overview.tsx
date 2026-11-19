@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agentApi, type AOverview, type AProblem, type Row, type SeriesPoint } from '../data/agentApi';
-import { Card, Chart, Empty, Kpi, ms, nf, PageWrap, pct, Pill, SkeletonRows, Table, TimeRange, TitleRow, usd } from '../ui';
+import { Card, Chart, Empty, Kpi, ms, nf, PageWrap, pct, Pill, SkeletonRows, Table, TimeRange, TitleRow, usd, winToRange } from '../ui';
 
 
 export default function Overview() {
@@ -115,14 +115,14 @@ export default function Overview() {
         )}
         <div className="grid2" style={{ marginBottom: 10 }}>
           <Card title="Span 流量与错误 span" sub={pts.length > 1 ? `${new Date(pts[0].ts_ms).toLocaleTimeString("zh-CN",{hour12:false,hour:"2-digit",minute:"2-digit"})}–${new Date(pts[pts.length-1].ts_ms).toLocaleTimeString("zh-CN",{hour12:false,hour:"2-digit",minute:"2-digit"})} · ${Math.round((pts[1].ts_ms-pts[0].ts_ms)/60000)} 分钟粒度` : win}>
-            {loading ? <SkeletonRows n={4} /> : <Chart height={200} series={series} onPick={(ts) => {
+            {loading ? <SkeletonRows n={4} /> : <Chart height={200} range={winToRange(win)} series={series} onPick={(ts) => {
               const d = new Date(ts);
               const from = d.getTime();
               nav(`/traces?from=${from}&to=${from + 15 * 60000}`);
             }} />}
           </Card>
           <Card title="延迟分位" sub="p50 / p95 · 与左图同区间">
-            {loading ? <SkeletonRows n={4} /> : <Chart height={200} series={lat} />}
+            {loading ? <SkeletonRows n={4} /> : <Chart height={200} range={winToRange(win)} series={lat} />}
           </Card>
         </div>
 

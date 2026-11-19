@@ -4,9 +4,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agentApi, type ACost, type Row, type SeriesPoint } from '../data/agentApi';
 import { errText } from '../hooks';
-import { Card, Chart, Empty, ErrorState, Kpi, NextSteps, PageWrap, pct, Pill, SkeletonRows, Table, TimeRange, TitleRow, nf, ts, usd } from '../ui';
+import { Card, Chart, Empty, ErrorState, Kpi, NextSteps, PageWrap, pct, Pill, SkeletonRows, Table, TimeRange, TitleRow, nf, ts, usd, winToRange } from '../ui';
 
-type Dim = 'Agent' | '模型' | '服务';
+type Dim = 'Agent' | '模型' | '服务' | '应用';
 
 // 数据源用量：Postem 接入计量后才能填真值，现在明确标注「未接入」
 const SOURCE_USAGE = [
@@ -36,6 +36,7 @@ export default function Cost() {
 
   const rows: Row[] = useMemo(() => {
     if (!full) return [];
+    if (dim === '应用') return (full.by_app ?? []).map(a => ({ key: a.app, count: a.requests, errors: a.errors, avg_ms: 0, p95: a.p95, tokens: a.tokens, cost_usd: a.cost_usd, share: 0 } as Row));
     if (dim === '模型') return full.by_model ?? [];
     if (dim === '服务') return full.by_service ?? full.by_model ?? [];
     return full.by_agent ?? [];
@@ -52,7 +53,7 @@ export default function Cost() {
       <TitleRow title="成本与用量" actions={<TimeRange value={win} onChange={setWin} />} />
       <div className="queryrow">
         <div className="seg" role="group" aria-label="成本维度">
-          {(['Agent', '模型', '服务'] as Dim[]).map(d => (
+          {(['Agent', '模型', '服务', '应用'] as Dim[]).map(d => (
             <button key={d} className={dim === d ? 'on' : ''} onClick={() => setDim(d)} aria-pressed={dim === d}>{d}</button>
           ))}
         </div>
@@ -71,7 +72,7 @@ export default function Cost() {
         {trend.length > 1 && (
           <div style={{ marginBottom: 10 }}>
             <Card title="成本趋势" sub={`${win} · 每桶 USD`}>
-              <Chart height={160} series={[{ name: '成本 USD', points: trend.map(x => ({ ts: x.ts_ms, value: x.cost_usd ?? 0 })) }]} />
+              <Chart height={160} range={winToRange(win)} series={[{ name: '成本 USD', points: trend.map(x => ({ ts: x.ts_ms, value: x.cost_usd ?? 0 })) }]} />
             </Card>
           </div>
         )}

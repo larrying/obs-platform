@@ -312,6 +312,8 @@ func canonical(f string) string {
 		return "service"
 	case "agent":
 		return "agent"
+	case "app", "ml_app", "application":
+		return "app"
 	case "kind", "span.kind":
 		return "kind"
 	case "model":
@@ -437,6 +439,8 @@ func projectFlat(f *store.Filter) {
 			f.Service = l.Value
 		case "agent":
 			f.Agent = l.Value
+		case "app":
+			f.App = l.Value
 		case "kind":
 			f.Kind = l.Value
 		case "model":

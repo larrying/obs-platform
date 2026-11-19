@@ -5,6 +5,7 @@ import './styles.css';
 import Shell from './shell';
 import Overview from './pages/overview';
 import Apps from './pages/apps';
+import Applications from './pages/applications';
 import ServicePage from './pages/service';
 import TracePage from './pages/trace';
 import Sessions from './pages/sessions';
@@ -48,6 +49,7 @@ const router = createHashRouter([
     path: '/', element: <Shell />, children: [
       { index: true, element: <Overview /> },
       { path: 'apps', element: <Apps /> },
+      { path: 'llm/apps', element: <Applications /> },
       { path: 'apps/:name', element: <ServicePage /> },
       { path: 'trace/:id', element: <TracePage /> },
       { path: 'sessions', element: <Sessions /> },

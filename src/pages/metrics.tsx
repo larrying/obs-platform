@@ -2,7 +2,7 @@
 // 数据源按内部约定只有 Prometheus；页面标「示例数据」，接入后把 mock 换成 /api/v1/query_range 代理。
 import { useMemo, useState } from 'react';
 import { series as mockSeries } from '../data/mock';
-import { Card, Chart, Empty, Kpi, PageWrap, Pill, Table, TimeRange, TitleRow, toast } from '../ui';
+import { Card, Chart, Empty, Kpi, PageWrap, Pill, Table, TimeRange, TitleRow, toast, winToRange } from '../ui';
 
 interface Q { id: number; expr: string; agg: string; metric: string; group: string; color: string }
 
@@ -100,7 +100,7 @@ export default function Metrics() {
 
         <Card title="图形" sub={`${win} · ${graph === 'bars' ? '柱状' : graph === 'area' ? '面积' : '折线'}`}>
           {series.every(s => s.points.length === 0) ? <Empty main="没有数据" why="换个查询或时间窗" /> :
-            <Chart height={260} series={series.map(s => ({ name: s.name, points: s.points }))} />}
+            <Chart height={260} range={winToRange(win)} series={series.map(s => ({ name: s.name, points: s.points }))} />}
         </Card>
 
         <div style={{ height: 10 }} />

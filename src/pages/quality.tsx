@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AskAI } from '../components/AskAI';
 import { agentApi, type AEvaluator, type AExperiment, type APrompt, type APromptVersion, type AScore } from '../data/agentApi';
-import { Chart, ErrorState, TimeRange, usd, winMs, NextSteps } from '../ui';
+import { Chart, ErrorState, TimeRange, usd, winMs, NextSteps, winToRange } from '../ui';
 import { Card, Drawer, Empty, Field, Input, Kpi, Modal, PageWrap, Pill, Select, SkeletonRows, Table, TabRow, TitleRow, nf, pct, toast } from '../ui';
 
 
@@ -82,7 +82,7 @@ export default function Quality() {
         {trend.length > 1 && (
           <div style={{ marginBottom: 10 }}>
             <Card title="通过率趋势" sub={`${win} · 每桶通过/总数`}>
-              <Chart height={150} series={[{
+              <Chart height={150} range={winToRange(win)} series={[{
                 name: '通过率 %',
                 points: trend.map(t => ({ ts: t.ts_ms, value: t.count ? (t.passed / t.count) * 100 : 0 })),
               }]} />

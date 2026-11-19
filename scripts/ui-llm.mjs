@@ -1,6 +1,7 @@
 import { start } from './pwlib.mjs';
 const B=(process.argv[2]||'http://127.0.0.1:18700').replace(/\/$/,'');
 const b=await start(); const res=[];
+const poll=async(fn,ms=15000,step=400)=>{const t0=Date.now();while(Date.now()-t0<ms){if(await fn())return true;await sleep(step);}return false;};
 const chk=(n,ok,d='')=>{res.push([n,ok]);console.log((ok?'PASS  ':'FAIL  ')+n+(ok?'':'  · '+d));};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const api=async(p)=>{const r=await fetch(B+'/api/v1'+p);return await r.json();};
@@ -35,9 +36,9 @@ await b.ev(`(()=>{const b=document.querySelector('.drawer-head button');b&&b.cli
 await b.ev(`location.hash='#/llm/traces'`); await sleep(1500);
 
 // 3) 应用
-await b.nav(B+'/#/apps?type=llm'); await sleep(2500);
+await b.nav(B+'/#/llm/apps'); await sleep(2500);
 const appTxt=await text();
-chk('LLM 应用 2 个', appTxt.includes('2 个 LLM 应用'), '');
+chk('LLM 应用清单显示 2 个应用', appTxt.includes('2 个应用') || appTxt.includes('2 个 LLM 应用'), appTxt.slice(0,80));
 chk('应用 llm-bot 请求 12 / 错误率 16.67%', /llm-bot[\s\S]{0,120}12[\s\S]{0,20}16\.67%/.test(appTxt), '');
 chk('应用 search-bot 请求 8 / 错误率 12.50%', /search-bot[\s\S]{0,120}\b8\b[\s\S]{0,20}12\.50%/.test(appTxt), '');
 chk('应用 p95 精确 2.10s / 2.90s', appTxt.includes('2.10s') && appTxt.includes('2.90s'), appTxt.match(/\d\.\d\ds/g));
@@ -64,16 +65,17 @@ const qTxt=await text();
 const scApi=(await api('/evaluations/scores?from=6h&limit=1'));
 chk('评估条数与接口一致', qTxt.includes(`${scApi.total} 条评分`), `ui=${qTxt.match(/\d+ 条评分/g)?.join()} api=${scApi.total}`);
 
-// 7) Agent 维度已并入 LLM 链路分组（不再有独立页面）
-await b.nav(B+'/#/llm/traces'); await sleep(2400);
-const gsel = await b.ev(`(()=>{const s=[...document.querySelectorAll('select')].find(x=>[...x.options].some(o=>/按 Agent/.test(o.textContent)));if(!s)return 'none';
-  const set=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set; set.call(s,'agent'); s.dispatchEvent(new Event('change',{bubbles:true})); return 'ok'})()`);
+// 7) Agent 维度由统一 TraceExplorer 的分组视图承担（不再有独立页面）
+await b.nav(B+'/#/llm/traces'); await sleep(2600);
+await poll(async () => (await b.ev(`document.querySelectorAll('.tbl tbody tr').length`)) > 0, 15000);
+const gsel = await b.ev(`(()=>{const seg=[...document.querySelectorAll('.seg')].find(x=>[...x.querySelectorAll('button')].some(y=>y.textContent.trim()==='agent'));
+  if(!seg)return 'none';const btn=[...seg.querySelectorAll('button')].find(y=>y.textContent.trim()==='agent');btn.click();return 'ok'})()`);
 await sleep(1800);
-const ginfo = await b.ev(`(()=>{const t=[...document.querySelectorAll('.card-title')].find(x=>x.textContent.includes('分组'));
-  const card=t?.closest('.card');
-  return {hash:location.hash, head:[...(card?.querySelectorAll('.tbl thead th')||[])].map(x=>x.innerText.trim()), rows: card?card.querySelectorAll('.tbl tbody tr').length:0}})()`);
+const ginfo = await b.ev(`(()=>({hash:location.hash,
+  rows: document.querySelectorAll('.grouptbl table tbody tr').length,
+  head: [...document.querySelectorAll('.grouptbl table thead th')].map(x=>x.innerText.trim())}))()`);
 chk('LLM 链路可按 Agent 分组（承接原 Agent 概览）', gsel==='ok' && /group=agent/.test(ginfo.hash) && ginfo.rows>0, JSON.stringify(ginfo).slice(0,160));
-chk('分组表含错误率列（谁最差一眼可见）', (ginfo.head||[]).includes('错误率'), JSON.stringify(ginfo.head));
+chk('分组表含错误率列（谁最差一眼可见）', (ginfo.head||[]).some(h=>/ERR|错误率/.test(h)), JSON.stringify(ginfo.head));
 
 const bad=res.filter(([,ok])=>!ok);
 console.log(`\n${res.length-bad.length}/${res.length} passed`);

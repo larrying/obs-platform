@@ -114,6 +114,10 @@ CREATE TABLE IF NOT EXISTS slos (
   target REAL NOT NULL DEFAULT 99.9, window_days INTEGER NOT NULL DEFAULT 7,
   owner TEXT NOT NULL DEFAULT '', created_ms INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 1
 );
+CREATE TABLE IF NOT EXISTS service_types (
+  name TEXT PRIMARY KEY, type TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'observed',
+  updated_ms INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS annotation_items (
   id TEXT PRIMARY KEY, tenant TEXT NOT NULL DEFAULT 'default',
   queue TEXT NOT NULL, trace_id TEXT NOT NULL, service TEXT NOT NULL DEFAULT '',
@@ -519,4 +523,55 @@ func (s *Store) DecideAnnotation(ctx context.Context, id, decision, note, by str
 	err := row.Scan(&it.ID, &it.Tenant, &it.Queue, &it.TraceID, &it.Service, &it.Evaluator,
 		&it.Score, &it.Reason, &it.Status, &it.CreatedMs, &it.DecidedMs, &it.DecidedBy, &it.Note)
 	return it, err
+}
+
+// ---------------------------------------------------------------------------
+// 服务类型（LLM 应用 / 普通服务）
+//
+// 之前分类靠"当前窗口内是否有 model 调用"现算，切窗口会在两个菜单间跳。
+// 这里把结论落库：一旦观测到某服务调用过模型，就保持 llm，直到人工改回。
+// ---------------------------------------------------------------------------
+
+type ServiceType struct {
+	Name      string `json:"name"`
+	Type      string `json:"type"`   // llm | standard
+	Source    string `json:"source"` // observed | manual
+	UpdatedMs int64  `json:"updated_ms"`
+}
+
+func (s *Store) ListServiceTypes(ctx context.Context) ([]ServiceType, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT name, type, source, updated_ms FROM service_types ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ServiceType{}
+	for rows.Next() {
+		var t ServiceType
+		if err := rows.Scan(&t.Name, &t.Type, &t.Source, &t.UpdatedMs); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// UpsertServiceType 写类型；source=observed 不会覆盖人工设置。
+func (s *Store) UpsertServiceType(ctx context.Context, name, typ, source string, force bool) error {
+	if name == "" {
+		return fmt.Errorf("name 必填")
+	}
+	now := time.Now().UnixMilli()
+	if !force {
+		var cur string
+		_ = s.db.QueryRowContext(ctx, `SELECT source FROM service_types WHERE name = ?`, name).Scan(&cur)
+		if cur == "manual" {
+			return nil
+		}
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO service_types (name, type, source, updated_ms)
+		VALUES (?,?,?,?)
+		ON CONFLICT(name) DO UPDATE SET type=excluded.type, source=excluded.source, updated_ms=excluded.updated_ms`,
+		name, typ, source, now)
+	return err
 }

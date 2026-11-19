@@ -52,8 +52,11 @@ type Span struct {
 
 	Service string   `json:"service"`
 	Agent   string   `json:"agent"`
-	Name    string   `json:"name"`
-	Kind    SpanKind `json:"kind"`
+	// App 是 Datadog 的 ml_app：一个“LLM 应用”，可以跨多个 service，
+	// 一个 service 也可以承载多个应用。由 ml_app / gen_ai.app.name / agent / service 派生。
+	App  string   `json:"app"`
+	Name string   `json:"name"`
+	Kind SpanKind `json:"kind"`
 
 	StartMs    int64 `json:"start_ms"`
 	EndMs      int64 `json:"end_ms"`
@@ -131,6 +134,7 @@ type TraceSummary struct {
 	TraceID      string   `json:"trace_id"`
 	Service      string   `json:"service"`
 	Agent        string   `json:"agent"`
+	App          string   `json:"app"`
 	Name         string   `json:"name"`
 	SessionID    string   `json:"session_id"`
 	UserID       string   `json:"user_id"`

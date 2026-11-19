@@ -8,7 +8,7 @@ import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { CTRS, DOMAINS, series, type DomainSpec, type Row } from '../data/mock';
 import { AskAI } from '../components/AskAI';
-import { Card, Chart, Empty, Kpi, NextSteps, PageWrap, Pill, Table, TimeRange, TitleRow } from '../ui';
+import { Card, Chart, Empty, Kpi, NextSteps, PageWrap, Pill, Table, TimeRange, TitleRow, winToRange } from '../ui';
 
 type Kind = 'host' | 'db' | 'middleware';
 
@@ -140,7 +140,7 @@ export default function MetricPage({ kind }: { kind: Kind }) {
         <div className="grid2" style={{ marginBottom: 10 }}>
           {charts.map(c => (
             <Card key={c.key} title={c.label} sub={`${win} · ${c.n} 个实例合计`}>
-              <Chart height={190} series={[{ name: c.label, points: c.pts }]} />
+              <Chart height={190} range={winToRange(win)} series={[{ name: c.label, points: c.pts }]} />
             </Card>
           ))}
         </div>
@@ -254,7 +254,7 @@ function HostDetail({ host, metrics, row, spec, win, setWin, nav }: {
         <div className="grid2" style={{ marginBottom: 10 }}>
           {spec.charts.map(c => (
             <Card key={c.key} title={c.label} sub={`${host} · ${win}`}>
-              <Chart height={190} series={[{ name: c.label, points: series(`host_${host}_${c.key}`, win, c.base, c.amp, c.cap, c.unit) }]} />
+              <Chart height={190} range={winToRange(win)} series={[{ name: c.label, points: series(`host_${host}_${c.key}`, win, c.base, c.amp, c.cap, c.unit) }]} />
             </Card>
           ))}
         </div>

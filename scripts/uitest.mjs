@@ -566,7 +566,7 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   await nav(p, '#/alerts', 2000);
 
   // 33g) 用户真实路径：AI 可观测 → LLM 应用 → 点 cs-agent，左栏必须留在 AI 可观测
-  await nav(p, '#/apps?type=llm', 2600);
+  await nav(p, '#/llm/apps', 2600);
   await p.ev(`(()=>{const tr=[...document.querySelectorAll('.tbl tbody tr')].find(r=>r.textContent.includes('cs-agent'));tr&&tr.click();return 1})()`);
   const onDetail = await waitFor(p, `location.hash.includes('/apps/cs-agent')`, 5000);
   check('点 LLM 应用里的服务可进入详情', onDetail === true);

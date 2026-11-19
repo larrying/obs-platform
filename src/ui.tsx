@@ -44,6 +44,34 @@ export function useTheme(): ThemeName {
   }, []);
   return t;
 }
+/** 时间轴跨度（毫秒）→ 刻度格式。跨度越长越省：小时刻度 → 日期 → 月-日。 */
+export function timeTickFmt(spanMs: number) {
+  return (v: number) => {
+    const d = new Date(Number(v));
+    const p = (n: number) => String(n).padStart(2, '0');
+    const hm = `${p(d.getHours())}:${p(d.getMinutes())}`;
+    const md = `${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+    const midnight = d.getHours() === 0 && d.getMinutes() === 0;
+    if (spanMs > 8 * 86400_000) return md;                       // >8 天：只给日期
+    if (spanMs > 40 * 3600_000) return `${md} ${hm}`;             // 2–8 天：统一「日期 时间」
+    if (midnight) return md;                                      // ≤2 天：午夜处标日期
+    return hm;
+  };
+}
+/** TimeRange 的 win → 图表显示的区间（支持绝对范围 `from~to`）。 */
+export function winToRange(win: string): { from: number; to: number } {
+  const abs = absRange(win);
+  if (abs) return abs;
+  const to = Math.ceil(Date.now() / 60_000) * 60_000;
+  return { from: to - winMs(win), to };
+}
+export function seriesSpan(points: { ts?: number; ts_ms?: number }[]) {
+  if (!points.length) return 3600_000;
+  const t = points.map(p => Number(p.ts ?? p.ts_ms ?? 0)).filter(Boolean);
+  if (t.length < 2) return 3600_000;
+  return Math.max(...t) - Math.min(...t);
+}
+
 /** 图表颜色（ECharts 用 canvas，拿不到 CSS 变量，必须显式读）。 */
 function cssVar(name: string, fallback: string) {
   const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -517,7 +545,7 @@ export function Table<T extends object>({ cols, rows, onRow, dense, logs, rowTon
 // ---------- 图表 ----------
 const PALETTE = ['#632ca6', '#006cc2', '#40c565', '#f99d00', '#ec354b'];
 
-export function Chart({ series, height = 220, onPick }: { series: MetricSeries[]; height?: number; onPick?: (ts: number) => void }) {
+export function Chart({ series, height = 220, onPick, range }: { series: MetricSeries[]; height?: number; onPick?: (ts: number) => void; range?: { from: number; to: number } }) {
   const theme = useTheme(); // 深色/浅色切换后图表要重绘（颜色来自 CSS 变量）
   const ref = useRef<HTMLDivElement>(null);
   const inst = useRef<echarts.ECharts | null>(null);
@@ -537,18 +565,34 @@ export function Chart({ series, height = 220, onPick }: { series: MetricSeries[]
     const hasRight = series.some(s => s.axis === 'right');
     const peakOf = (side: 'left' | 'right') => Math.max(1, ...series.filter(s => (s.axis === 'right') === (side === 'right')).flatMap(s => s.points.map(p => p.value)));
     const peakLeft = peakOf('left'), peakRight = peakOf('right');
+    const span = range ? range.to - range.from : seriesSpan(series.flatMap(s => s.points));
+    const tickFmt = timeTickFmt(span);
     inst.current.setOption({
       animation: false,
       grid: { left: 52, right: hasRight ? 56 : 16, top: 10, bottom: series.length > 1 ? 46 : 24 },
-      tooltip: { trigger: 'axis', valueFormatter: (v: number) => nf(v) },
+      tooltip: {
+        trigger: 'axis',
+        valueFormatter: (v: number) => nf(v),
+        axisPointer: { label: { formatter: (p: { value: number }) => new Date(Number(p.value)).toLocaleString('zh-CN', { hour12: false }) } },
+      },
       legend: series.length > 1 ? { bottom: 0, left: 52, icon: 'rect', itemHeight: 12, itemWidth: 12, itemGap: 16, textStyle: { color: cssVar('--t2', '#4a5a66'), fontSize: 12 } } : undefined,
-      xAxis: { type: 'time', axisLine: { lineStyle: { color: cssVar('--line', '#e3e5ed') } }, axisLabel: { color: cssVar('--t2', '#4a5a66'), fontSize: 12 }, splitLine: { show: false } },
+      xAxis: {
+        type: 'time',
+        // 跨度大时给固定刻度数 + 允许隐藏重叠标签；minInterval 保证不出现“秒”
+        splitNumber: span > 48 * 3600_000 ? 6 : 5,
+        minInterval: 60_000,
+        min: range?.from, max: range?.to,
+        axisLine: { lineStyle: { color: cssVar('--line', '#e3e5ed') } },
+        axisLabel: { color: cssVar('--t2', '#4a5a66'), fontSize: 12, hideOverlap: true, formatter: tickFmt },
+        splitLine: { show: false },
+      },
       yAxis: [
-        { type: 'value', splitNumber: 4, splitLine: { lineStyle: { color: cssVar('--surface-3', '#f0f2f5') } }, axisLabel: { color: cssVar('--t2', '#4a5a66'), fontSize: 12, formatter: (v: number) => axf(v, peakLeft) } },
+        { type: 'value', splitNumber: height < 130 ? 3 : 4, splitLine: { lineStyle: { color: cssVar('--surface-3', '#f0f2f5') } }, axisLabel: { color: cssVar('--t2', '#4a5a66'), fontSize: 12, formatter: (v: number) => axf(v, peakLeft) } },
         { type: 'value', show: hasRight, splitNumber: 4, splitLine: { show: false }, axisLabel: { color: cssVar('--t2', '#4a5a66'), fontSize: 12, formatter: (v: number) => axf(v, peakRight) } },
       ],
       series: series.map((s, i) => ({
         name: s.name, type: s.chart === 'bar' ? 'bar' : 'line',
+        sampling: s.chart === 'bar' ? undefined : 'lttb',
         stack: s.chart === 'bar' ? 'total' : undefined,
         barMaxWidth: 10, showSymbol: false, smooth: false,
         yAxisIndex: s.axis === 'right' ? 1 : 0,
@@ -559,11 +603,11 @@ export function Chart({ series, height = 220, onPick }: { series: MetricSeries[]
         data: s.points.map(p => [p.ts, p.value]),
       })),
     }, true);
-  }, [series, theme]);
+  }, [series, theme, range?.from, range?.to]);
   return <div ref={ref} style={{ height, width: '100%' }} />;
 }
 
-export function Histogram({ points, errors, height = 128, onSelect }: { points: MetricPoint[]; errors?: MetricPoint[]; height?: number; onSelect?: (from: number, to: number) => void }) {
+export function Histogram({ points, errors, height = 128, onSelect, range }: { points: MetricPoint[]; errors?: MetricPoint[]; height?: number; onSelect?: (from: number, to: number) => void; range?: { from: number; to: number } }) {
   const ref = useRef<HTMLDivElement>(null);
   const inst = useRef<echarts.ECharts | null>(null);
   const onSelectRef = useRef(onSelect);
@@ -581,10 +625,17 @@ export function Histogram({ points, errors, height = 128, onSelect }: { points: 
   }, []);
   useEffect(() => {
     const errMap = new Map((errors ?? []).map(e => [e.ts, e.value]));
+    const span = range ? range.to - range.from : seriesSpan(points);
+    const tickFmt = timeTickFmt(span);
     inst.current?.setOption({
       animation: false,
       grid: { left: 40, right: 10, top: 8, bottom: 20 },
-      xAxis: { type: 'time', axisLabel: { color: cssVar('--t2', '#4a5a66'), fontSize: 12 }, axisLine: { lineStyle: { color: cssVar('--line', '#e3e5ed') } } },
+      xAxis: {
+        type: 'time', splitNumber: span > 48 * 3600_000 ? 6 : 5, minInterval: 60_000,
+        min: range?.from, max: range?.to,
+        axisLabel: { color: cssVar('--t2', '#4a5a66'), fontSize: 12, hideOverlap: true, formatter: tickFmt },
+        axisLine: { lineStyle: { color: cssVar('--line', '#e3e5ed') } },
+      },
       yAxis: { type: 'value', splitNumber: 2, splitLine: { lineStyle: { color: cssVar('--surface-3', '#f0f2f5') } }, axisLabel: { color: cssVar('--t2', '#4a5a66'), fontSize: 12, formatter: (v: number) => nf(v) } },
       tooltip: { trigger: 'axis' },
       series: [
@@ -593,7 +644,7 @@ export function Histogram({ points, errors, height = 128, onSelect }: { points: 
       ],
       legend: { show: false },
     }, true);
-  }, [points, errors]);
+  }, [points, errors, range?.from, range?.to]);
   return <div className="hist" style={{ height }}><div ref={ref} style={{ height: height - 2, width: '100%' }} /></div>;
 }
 

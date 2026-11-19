@@ -9,7 +9,7 @@ export interface AOverview {
   by_kind?: Row[]; by_model?: Row[]; by_tool?: Row[]; by_status?: Row[];
 }
 export interface ATrace {
-  trace_id: string; service: string; agent: string; name: string; session_id: string; user_id: string;
+  trace_id: string; service: string; agent: string; app?: string; name: string; session_id: string; user_id: string;
   preview_in?: string; preview_out?: string;
   start_ms: number; end_ms: number; duration_ms: number; span_count: number; error_count: number;
   input_tokens: number; output_tokens: number; cost_usd: number; status: string; models?: string[]; tools?: string[];
@@ -99,6 +99,7 @@ export interface AExperiment {
 }
 export interface ACost {
   by_service?: Row[];
+  by_app?: { app: string; requests: number; errors: number; p95: number; tokens: number; cost_usd: number }[];
   total_cost_usd: number;
   by_agent: Row[]; by_model: Row[]; by_team: Row[]; by_tenant: Row[];
   price_table: Record<string, [number, number]>;
@@ -191,6 +192,13 @@ export interface AAnnotationItem {
 }
 export interface AAnnotationQueue { queue: string; pending: number; done: number; total: number }
 
+export interface AApplication {
+  app: string; requests: number; errors: number; error_rate: number; p95: number;
+  tokens: number; cost_usd: number; services?: string[]; models?: string[];
+  evals: number; eval_passed: number; eval_pass_rate: number;
+}
+export interface AServiceType { name: string; type: 'llm' | 'standard'; source: 'observed' | 'manual'; updated_ms: number }
+
 export const agentApi = {
   overview: (from: string) => get<AOverview>('/overview', { from }),
   traces: (from: string, limit = 50) => get<{ total: number; traces: ATrace[] }>('/traces', { from, limit }),
@@ -253,6 +261,11 @@ export const agentApi = {
     post<{ evaluators: AEvaluator[] }>('/evaluator-configs', { name, enabled, threshold }),
   // limit=500（后端上限）：窗口内超过 100 条时不能只显示前 100 还不说
   scores: (from: string) => get<{ scores: AScore[]; total?: number }>('/evaluations/scores', { from, limit: 500 }),
+  // LLM 应用清单（ml_app 维度）
+  applications: (from: string) => get<{ applications: AApplication[] }>('/applications', { from }),
+  // 服务类型（落库）：LLM 应用 vs 普通服务，与所选时间窗无关
+  serviceTypes: () => get<{ services: AServiceType[] }>('/service-types'),
+  setServiceType: (name: string, type: 'llm' | 'standard') => post<{ ok: boolean }>('/service-types', { name, type }),
   annotations: (queue = '', status = '') => get<{ items: AAnnotationItem[]; queues: AAnnotationQueue[] }>('/annotations', {
     ...(queue ? { queue } : {}), ...(status ? { status } : {}),
   }),

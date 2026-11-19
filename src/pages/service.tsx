@@ -14,11 +14,17 @@ export default function ServicePage() {
   const [win, setWin] = useState('6h');
   const [tab, setTab] = useHashTab('traces');
   // LLM 维度：模型分布 / 工具失败 / token 效率 / prompt 版本（真实接口，窗口一致）
+  const [endpoints, setEndpoints] = useState<Row[]>([]);
+  const [apps, setApps] = useState<{ app: string; requests: number; tokens: number }[]>([]);
   const [llmModels, setLlmModels] = useState<Row[]>([]);
   const [llmTools, setLlmTools] = useState<Row[]>([]);
   const [llmPrompts, setLlmPrompts] = useState<{ name?: string; version?: string; count: number }[]>([]);
   useEffect(() => {
     let alive = true;
+    agentApi.analytics(win, 'name', `service:${name}`).then(r => alive && setEndpoints((r.rows ?? []) as Row[])).catch(() => {});
+    agentApi.applications(win).then(r => alive && setApps((r.applications ?? [])
+      .filter(a => (a.services ?? []).includes(name))
+      .map(a => ({ app: a.app, requests: a.requests, tokens: a.tokens })))).catch(() => {});
     agentApi.analytics(win, 'model', `service:${name}`).then(r => alive && setLlmModels((r.rows ?? []) as Row[])).catch(() => {});
     agentApi.analytics(win, 'tool', `service:${name}`).then(r => alive && setLlmTools((r.rows ?? []) as Row[])).catch(() => {});
     agentApi.prompts().then(p => {
@@ -94,7 +100,11 @@ export default function ServicePage() {
           {type && <Pill state="plain">{type === 'llm' ? 'LLM 应用' : '普通应用'}</Pill>}
           <Pill state={errRate > 12 ? 'bad' : errRate > 1 ? 'warn' : 'ok'}>{errRate > 12 ? 'ALERT' : errRate > 1 ? 'WARN' : 'OK'}</Pill></span>}
         crumb={<button className="btn btn-ghost" onClick={() => nav('/apps' + (type ? '?type=' + type : ''))}>应用 ›</button>}
-        actions={<><button className="btn" onClick={() => nav('/apps' + (type ? '?type=' + type : ''))}>返回列表</button></>}
+        actions={<>
+          <button className="btn btn-ghost" title="这个服务上报的 LLM 应用（ml_app）"
+            onClick={() => nav('/llm/apps?service=' + encodeURIComponent(name))}>LLM 应用 →</button>
+          <button className="btn" onClick={() => nav('/apps' + (type ? '?type=' + type : ''))}>返回列表</button>
+        </>}
       />
       <div className="queryrow">
         <TimeRange value={win} onChange={setWin} />
@@ -124,12 +134,29 @@ export default function ServicePage() {
           </Card>
         </div>
 
+        {apps.length > 0 && (
+          <>
+            <Card title="该服务的 LLM 应用" sub={`${apps.length} 个 · 点击进入应用清单（ml_app 维度）`}
+              right={<button className="btn btn-ghost" onClick={() => nav('/llm/apps?service=' + encodeURIComponent(name))}>全部应用 →</button>}>
+              <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                {apps.map(a => (
+                  <button key={a.app} className="chip" onClick={() => nav('/llm/traces?query=' + encodeURIComponent(`ml_app:${a.app}`))}>
+                    <b className="mono">{a.app}</b>
+                    <span className="dim">{nf(a.requests)} 次 · {nf(a.tokens)} Token</span>
+                  </button>
+                ))}
+              </div>
+            </Card>
+            <div style={{ height: 10 }} />
+          </>
+        )}
+
         <TabRow tabs={[
           ['traces', '链路', nf(total)],
           ['errors', '失败链路', String(traces.filter(t => t.error_count > 0).length)],
+          ['resources', '资源', String(endpoints.length)],
           ['deps', '依赖', String(deps.length)],
           ['logs', '日志', String(svcLogs.length)],
-          ['llm', 'LLM', ''],
         ]} value={tab} onChange={setTab} />
         <div style={{ paddingTop: 10 }}>
           {tab === 'traces' && (
@@ -150,6 +177,23 @@ export default function ServicePage() {
                   rows={traces}
                   onRow={r => nav('/trace/' + r.trace_id + (type === 'llm' ? '?type=llm' : ''))}
                 />
+              )}
+            </Card>
+          )}
+          {tab === 'resources' && (
+            <Card title="资源（Endpoint）" sub="按 span 名称聚合的端点级 RED（Datadog Service Page 的 Resources）">
+              {endpoints.length === 0 ? <Empty main="没有端点数据" why="窗口内没有该服务的 span" /> : (
+                <Table<Row> dense
+                  onRow={r => nav('/traces?query=' + encodeURIComponent(`service:${name} name:${r.key}`))}
+                  cols={[
+                    { key: 'key', label: '端点', render: r => <span className="mono">{r.key}</span> },
+                    { key: 'count', label: '请求', right: true, sortable: true, render: r => nf(r.count) },
+                    { key: 'errors', label: '错误率', right: true, sortable: true, render: r => pct(r.count ? (r.errors / r.count) * 100 : 0, 2) },
+                    { key: 'p95', label: 'p95', right: true, sortable: true, render: r => p95Text(r.p95, win) },
+                    { key: 'tokens', label: 'Token', right: true, render: r => nf(r.tokens) },
+                    { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => usd(r.cost_usd) },
+                  ]}
+                  rows={endpoints} />
               )}
             </Card>
           )}

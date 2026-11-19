@@ -49,6 +49,24 @@ func agentName(spanAttrs, res map[string]any) string {
 	return ""
 }
 
+// appName 派生“LLM 应用”（Datadog 的 ml_app）：
+// ml_app → gen_ai.app.name → service 名。
+// 不用 agent 名兜底：agent 是“应用里的执行者”，一个应用可以有多个 agent；
+// 用 agent 当应用会把同一个应用拆成多行（Agent Tracking 是另一个维度）。
+func appName(spanAttrs, res map[string]any, agent, service string) string {
+	for _, k := range []string{"ml_app", "gen_ai.app.name", "app.name", "ai.app.name"} {
+		if v := attrStr(spanAttrs, k); v != "" {
+			return v
+		}
+	}
+	for _, k := range []string{"ml_app", "gen_ai.app.name"} {
+		if v := str(res, k, ""); v != "" {
+			return v
+		}
+	}
+	return service
+}
+
 func buildSpan(sp rawSpan, res map[string]any, tenant, env string, now time.Time) *model.Span {
 	s := &model.Span{
 		Tenant:     str(res, "obs.tenant", tenant),
@@ -77,6 +95,7 @@ func buildSpan(sp rawSpan, res map[string]any, tenant, env string, now time.Time
 	if s.EndMs == 0 {
 		s.EndMs = s.StartMs
 	}
+	s.App = appName(sp.Attrs, res, s.Agent, s.Service)
 	switch sp.StatusCode {
 	case 2:
 		s.Status = model.StatusError

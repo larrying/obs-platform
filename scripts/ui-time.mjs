@@ -13,7 +13,7 @@ const expect=(await api(`/traces?from=${from}&to=${to}&limit=100`)).total;
 
 for (const [name, base, kpiIdx] of [
   ['LLM 链路','/#/llm/traces',0],
-  ['LLM 应用','/#/apps?type=llm',1],
+  ['LLM 应用','/#/llm/apps',1],
   ['会话','/#/sessions',1],
 ]) {
   await b.nav(B+base); await sleep(2400);
@@ -34,7 +34,7 @@ for (const [name, base, kpiIdx] of [
     chk('LLM 链路 KPI 等于该窗口接口值', kpiTotal === expect, `ui=${kpiTotal} api=${expect}`);
   }
   if (name === 'LLM 应用') {
-    const reqs = Number((st.kpi[1]||'').match(/请求\s*([\d,]+)/)?.[1]?.replace(/,/g,'') || -1);
+    const reqs = Number((st.kpi[1]||'').match(/(?:请求|调用)\s*([\d,]+)/)?.[1]?.replace(/,/g,'') || -1);
     chk('LLM 应用 请求数等于该窗口接口值', reqs === expect, `ui=${reqs} api=${expect}`);
   }
   if (name === '会话') {

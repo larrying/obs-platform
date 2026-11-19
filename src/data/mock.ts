@@ -191,8 +191,14 @@ export function logs(win: string, n?: number): LogRow[] {
 
 export function logHistogram(rows: LogRow[]): { ts: number; value: number; errors: number }[] {
   const m = new Map<number, { value: number; errors: number }>();
+  // 桶宽随跨度自适应：7 天仍按 1 分钟切会变成几千根 1px 细线（图看起来像噪点）。
+  const span = rows.length > 1 ? Math.max(...rows.map(r => r.ts)) - Math.min(...rows.map(r => r.ts)) : 3600_000;
+  const bucket = span > 3 * 86400_000 ? 3600_000        // >3 天 → 1 小时
+    : span > 86400_000 ? 900_000                        // >1 天 → 15 分钟
+      : span > 6 * 3600_000 ? 300_000                   // >6 小时 → 5 分钟
+        : 60_000;
   for (const r of rows) {
-    const k = Math.floor(r.ts / 60000) * 60000;
+    const k = Math.floor(r.ts / bucket) * bucket;
     const cur = m.get(k) ?? { value: 0, errors: 0 };
     cur.value += 1;
     if (r.level === 'ERROR') cur.errors += 1;

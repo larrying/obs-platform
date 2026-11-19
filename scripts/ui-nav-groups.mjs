@@ -2,7 +2,7 @@ import { start } from './pwlib.mjs';
 const b=await start(); const B='http://127.0.0.1:18700';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const routes=[
-  ['/','概览'], ['/apps?type=llm','AI 可观测'], ['/apps?type=standard','APM'],
+  ['/','概览'], ['/llm/apps','AI 可观测'], ['/apps?type=standard','APM'],
   ['/llm/traces','AI 可观测'], ['/sessions','AI 可观测'], ['/patterns','AI 可观测'],
   ['/quality?tab=evals','AI 可观测'], ['/quality?tab=prompts','AI 可观测'], ['/quality?tab=experiments','AI 可观测'],
   ['/annotations','AI 可观测'],
@@ -20,7 +20,7 @@ for (const [r, want] of routes) {
   console.log((ok?'PASS  ':'FAIL  ') + r.padEnd(28) + ' → ' + g + (ok?'':'  期望 '+want));
 }
 // 详情页（从 LLM 应用点进去）
-await b.nav(B+'/#/apps?type=llm'); await sleep(2200);
+await b.nav(B+'/#/llm/apps'); await sleep(2200);
 await b.ev(`(()=>{const a=document.querySelector('.tbl tbody tr a');a&&a.click();return 1})()`);
 await sleep(2000);
 const svcHash = await b.ev('location.hash');

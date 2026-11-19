@@ -29,6 +29,10 @@ func (d *DB) Analytics(ctx context.Context, f store.Filter, dims []string, metri
 	for _, d0 := range dims {
 		c, ok := rollupColumns[strings.ToLower(d0)]
 		if !ok || c == "" {
+			// rollup 没这个维度（例如 name/endpoint）：直接走明细，别报 400
+			if _, rawOK := spanLeafCols[strings.ToLower(d0)]; rawOK {
+				return d.analyticsRaw(ctx, clampRaw(f, 6*3600_000), dims, metric)
+			}
 			return nil, fmt.Errorf("unsupported group_by %q", d0)
 		}
 		cols = append(cols, c)
@@ -432,8 +436,16 @@ func (d *DB) analyticsRaw(ctx context.Context, f store.Filter, dims []string, me
 		tmp = append(tmp, a)
 		total += a.cnt
 	}
+	// 明细路径同样要给 p95：否则端点表/分组表里 p95 全是 0
+	var exact map[string]float64
+	if f.ToMs-f.FromMs <= 24*3600_000 {
+		exact, _ = d.exactP95Dims(ctx, clampRaw(f, 24*3600_000), dims)
+	}
 	for _, a := range tmp {
 		r := model.BreakdownRow{Key: a.key, Count: a.cnt, Errors: a.errs, Tokens: a.tokens, CostUSD: a.cost}
+		if v, ok := exact[a.key]; ok {
+			r.P95 = v
+		}
 		if a.cnt > 0 {
 			r.AvgMs = float64(a.sumDur) / float64(a.cnt)
 		}

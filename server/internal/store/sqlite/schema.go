@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS spans (
   user_id       TEXT    NOT NULL DEFAULT '',
   service       TEXT    NOT NULL DEFAULT '',
   agent         TEXT    NOT NULL DEFAULT '',
+  app           TEXT    NOT NULL DEFAULT '',
   name          TEXT    NOT NULL DEFAULT '',
   kind          TEXT    NOT NULL DEFAULT 'other',
   start_ms      INTEGER NOT NULL,
@@ -49,6 +50,7 @@ CREATE TABLE IF NOT EXISTS spans (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ux_spans_id ON spans(trace_id, span_id);
 CREATE INDEX IF NOT EXISTS ix_spans_start     ON spans(start_ms);
+CREATE INDEX IF NOT EXISTS ix_spans_app      ON spans(app, start_ms);
 CREATE INDEX IF NOT EXISTS ix_spans_trace     ON spans(trace_id);
 CREATE INDEX IF NOT EXISTS ix_spans_session   ON spans(session_id);
 CREATE INDEX IF NOT EXISTS ix_spans_service   ON spans(service, start_ms);
@@ -66,6 +68,7 @@ CREATE TABLE IF NOT EXISTS traces (
   team          TEXT    NOT NULL DEFAULT '',
   service       TEXT    NOT NULL DEFAULT '',
   agent         TEXT    NOT NULL DEFAULT '',
+  app           TEXT    NOT NULL DEFAULT '',
   name          TEXT    NOT NULL DEFAULT '',
   session_id    TEXT    NOT NULL DEFAULT '',
   user_id       TEXT    NOT NULL DEFAULT '',
@@ -83,6 +86,7 @@ CREATE TABLE IF NOT EXISTS traces (
   is_root       INTEGER NOT NULL DEFAULT 0,
   updated_ms    INTEGER NOT NULL DEFAULT 0
 );
+CREATE INDEX IF NOT EXISTS ix_traces_app      ON traces(app, start_ms);
 CREATE INDEX IF NOT EXISTS ix_traces_start    ON traces(start_ms);
 CREATE INDEX IF NOT EXISTS ix_traces_service  ON traces(service, start_ms);
 CREATE INDEX IF NOT EXISTS ix_traces_session  ON traces(session_id);

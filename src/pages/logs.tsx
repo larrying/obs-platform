@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { logs as mockLogs, logHistogram, templateOf, type LogRow } from '../data/mock';
 import { useUrlState } from '../hooks';
 import { AskAI } from '../components/AskAI';
-import { Card, Drawer, Empty, Facets, Histogram, PageWrap, Pill, ResultsHeader, Table, TagChip, TimeRange, TitleRow, ts, tsFull } from '../ui';
+import { Card, Drawer, Empty, Facets, Histogram, PageWrap, Pill, ResultsHeader, Table, TagChip, TimeRange, TitleRow, ts, tsFull, winToRange } from '../ui';
 import type { FacetGroup } from '../ui';
 
 const IDX: [string, string][] = [['all', '全部'], ['doris', 'Doris'], ['es', 'ES']];
@@ -78,7 +78,7 @@ export default function Logs() {
           <span className="dim" style={{ fontSize: 11 }}>拖动直方图可直接缩放到该区间</span>
         </div>
       )}
-      <Histogram points={hist.map(h => ({ ts: h.ts, value: h.value }))} errors={hist.map(h => ({ ts: h.ts, value: h.errors }))} height={104}
+      <Histogram range={range ?? winToRange(win)} points={hist.map(h => ({ ts: h.ts, value: h.value }))} errors={hist.map(h => ({ ts: h.ts, value: h.errors }))} height={104}
         onSelect={(from, to) => setRange({ from, to })} />
       <div className="split" style={{ flex: 1, minHeight: 0 }}>
         <Facets groups={facets} total={rows.length} onToggle={(g, v) => setFacet(f => {

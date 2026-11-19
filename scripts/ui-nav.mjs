@@ -5,10 +5,10 @@ const out=[];
 const check=(n,ok,d='')=>{ out.push([n,ok]); console.log((ok?'PASS  ':'FAIL  ')+n+(ok?'':'  · '+d)); };
 const sleep=(ms)=>new Promise(r=>setTimeout(r,ms));
 
-await b.nav(B+'/#/apps?type=llm'); await sleep(2500);
+await b.nav(B+'/#/llm/apps'); await sleep(2500);
 
 const pages=[
-  ['LLM 应用','#/apps?type=llm'],
+  ['LLM 应用','#/llm/apps'],
   ['LLM 链路','#/llm/traces'],
   ['会话','#/sessions'],
   ['话题聚类','#/patterns'],

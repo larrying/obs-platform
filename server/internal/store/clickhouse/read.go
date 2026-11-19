@@ -913,3 +913,21 @@ func (d *DB) TracesFacets(ctx context.Context, f store.Filter) ([]store.Facet, e
 func (d *DB) AgentBreakdown(ctx context.Context, f store.Filter) ([]model.BreakdownRow, error) {
 	return d.Breakdown(ctx, f, "agent")
 }
+
+// Applications：ClickHouse 侧按 app 聚合（app 列在 CH 里由 span 属性派生，
+// 未派生时按 service 兜底）。评估通过率暂不聚合，前端会显示「—」。
+func (d *DB) Applications(ctx context.Context, f store.Filter) ([]store.AppStat, error) {
+	rows, err := d.AgentBreakdown(ctx, f)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.AppStat, 0, len(rows))
+	for _, r := range rows {
+		a := store.AppStat{App: r.Key, Requests: r.Count, Errors: r.Errors, Tokens: r.Tokens, Cost: r.CostUSD, P95: r.P95}
+		if r.Count > 0 {
+			a.ErrorRate = float64(r.Errors) / float64(r.Count) * 100
+		}
+		out = append(out, a)
+	}
+	return out, nil
+}

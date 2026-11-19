@@ -815,3 +815,10 @@ body.tv-mode .dash-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .md-pre { background: var(--surface-3); padding: 8px 10px; border-radius: 6px; overflow: auto; margin: 4px 0 8px; }
 .md-pre code { font-family: var(--mono); font-size: 12px; }
 .md a { color: var(--primary); }
+
+/* APM 列表里的 LLM 徽标（可点，进 LLM 应用清单） */
+.badge-llm {
+  display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: 4px;
+  background: var(--brand); color: #fff; font-size: 10.5px; font-weight: 700; cursor: pointer;
+}
+.badge-llm:hover { filter: brightness(1.1); }

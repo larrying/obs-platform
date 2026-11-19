@@ -9,7 +9,7 @@ const apm=await b.ev(`[...document.querySelectorAll('.rail-group')].find(g=>g.te
 chk('APM 二级项为 服务/链路/服务地图/错误追踪', ['服务','链路','服务地图','错误追踪'].every(x=>apm.includes(x)), JSON.stringify(apm));
 chk('APM 不再用「普通应用」这一项', !apm.includes('普通应用'), JSON.stringify(apm));
 
-for (const [p, wantGroup, wantItem] of [['/apps','APM','服务'],['/apps?type=standard','APM','服务'],['/apps?type=llm','AI 可观测','LLM 应用'],['/traces','APM','链路'],['/topology','APM','服务地图'],['/problems','APM','错误追踪']]) {
+for (const [p, wantGroup, wantItem] of [['/apps','APM','服务'],['/apps?type=standard','APM','服务'],['/llm/apps','AI 可观测','LLM 应用'],['/traces','APM','链路'],['/topology','APM','服务地图'],['/problems','APM','错误追踪']]) {
   await b.nav(B+'/#'+p); await sleep(1900);
   const s=await b.ev(`(()=>({g:document.querySelector('.rail-group.active .rail-l1-label')?.textContent, on:[...document.querySelectorAll('.rail-item.on')].map(x=>x.textContent.trim()).join('|')}))()`);
   chk(`${p} 归「${wantGroup}」并高亮「${wantItem}」`, s.g===wantGroup && s.on===wantItem, JSON.stringify(s));

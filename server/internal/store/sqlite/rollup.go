@@ -1536,7 +1536,7 @@ func fieldCond(field string, alias string) (string, []any) {
 // （3 个 span/链路），这正是用户报的“计算不准确”。
 func (d *DB) TracesFacets(ctx context.Context, f store.Filter) ([]store.Facet, error) {
 	w, args := whereTraces(f)
-	q := `SELECT service, agent, env, status, models, tools FROM traces WHERE ` + w + ` LIMIT 200000`
+	q := `SELECT service, COALESCE(NULLIF(app,''), service), agent, env, status, models, tools FROM traces WHERE ` + w + ` LIMIT 200000`
 	rows, err := d.r.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
@@ -1544,7 +1544,7 @@ func (d *DB) TracesFacets(ctx context.Context, f store.Filter) ([]store.Facet, e
 	defer rows.Close()
 
 	type item struct{ count, errors int64 }
-	dims := []string{"service", "agent", "env", "status", "model", "tool"}
+	dims := []string{"service", "app", "agent", "env", "status", "model", "tool"}
 	acc := make(map[string]map[string]*item, len(dims))
 	for _, d0 := range dims {
 		acc[d0] = map[string]*item{}
@@ -1565,12 +1565,13 @@ func (d *DB) TracesFacets(ctx context.Context, f store.Filter) ([]store.Facet, e
 		}
 	}
 	for rows.Next() {
-		var svc, agent, env, status, models, tools string
-		if err := rows.Scan(&svc, &agent, &env, &status, &models, &tools); err != nil {
+		var svc, app, agent, env, status, models, tools string
+		if err := rows.Scan(&svc, &app, &agent, &env, &status, &models, &tools); err != nil {
 			return nil, err
 		}
 		isErr := status == "error"
 		add("service", svc, isErr)
+		add("app", app, isErr)
 		add("agent", agent, isErr)
 		add("env", env, isErr)
 		add("status", status, isErr)

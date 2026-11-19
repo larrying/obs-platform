@@ -23,6 +23,7 @@ type Filter struct {
 
 	Service string
 	Agent   string
+	App     string
 	Kind    string
 	Model   string
 	Tool    string
@@ -185,6 +186,22 @@ type FacetItem struct {
 }
 
 // TableStat is used by the platform view to show storage growth.
+// AppStat 是一个 LLM 应用（ml_app）的请求级统计。
+type AppStat struct {
+	App          string   `json:"app"`
+	Requests     int64    `json:"requests"`
+	Errors       int64    `json:"errors"`
+	ErrorRate    float64  `json:"error_rate"`
+	P95          float64  `json:"p95"`
+	Tokens       int64    `json:"tokens"`
+	Cost         float64  `json:"cost_usd"`
+	Services     []string `json:"services,omitempty"`
+	Models       []string `json:"models,omitempty"`
+	Evals        int64    `json:"evals"`
+	EvalPassed   int64    `json:"eval_passed"`
+	EvalPassRate float64  `json:"eval_pass_rate"`
+}
+
 type TableStat struct {
 	Name     string `json:"name"`
 	Rows     int64  `json:"rows"`
@@ -339,6 +356,9 @@ type Store interface {
 	SLO(ctx context.Context, f Filter, target float64) (*model.SLOStatus, error)
 	ListSessions(ctx context.Context, f Filter) ([]model.Session, int64, error)
 	SessionTraces(ctx context.Context, tenant, sessionID string, f Filter) ([]model.TraceSummary, error)
+
+	// Applications 按应用（ml_app）聚合请求级指标 + 评估通过率。
+	Applications(ctx context.Context, f Filter) ([]AppStat, error)
 
 	// Platform.
 	TableStats(ctx context.Context) ([]TableStat, error)

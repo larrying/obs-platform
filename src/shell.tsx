@@ -15,7 +15,7 @@ const hashQuery = () => new URLSearchParams(location.hash.split('?')[1] ?? '');
 const GROUPS: { title: string; icon: 'grid' | 'layers' | 'search' | 'gear'; items: [string, string, string?][] }[] = [
   { title: '概览', icon: 'grid', items: [['/', '概览']] },
   { title: 'AI 可观测', icon: 'layers', items: [
-    ['/apps?type=llm', 'LLM 应用'],
+    ['/llm/apps', 'LLM 应用'],
     ['/llm/traces', 'LLM 链路'],
     ['/sessions', '会话'],
     ['/patterns', '话题聚类'],
@@ -78,6 +78,25 @@ export default function Shell() {
   const [cmdk, setCmdk] = useState(false);
   const [help, setHelp] = useState(false);
   // 记住手动展开/收起的组合（默认只展开当前路由所在组）
+  // 旧 tab 自动跟上新构建：检测到服务端 build 变化就静默 reload 一次
+  // （不再显示提示条；用一个 sessionStorage 标记防止 reload 循环）
+  useEffect(() => {
+    let alive = true;
+    const check = () => fetch('/api/v1/meta').then(r => r.json()).then(m => {
+      if (!alive) return;
+      const server = String((m as { ui_build?: string }).ui_build ?? '');
+      const mine = typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : '';
+      if (!server || !mine || server === mine) return;
+      const key = 'obs:reloadedFor';
+      if (sessionStorage.getItem(key) === server) return; // 已为这版 reload 过，别再刷
+      try { sessionStorage.setItem(key, server); } catch { /* ignore */ }
+      location.reload();
+    }).catch(() => {});
+    check();
+    const t = setInterval(check, 60_000);
+    return () => { alive = false; clearInterval(t); };
+  }, []);
+
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
     try { return JSON.parse(localStorage.getItem('obs:navOpen') ?? '{}') as Record<string, boolean>; } catch { return {}; }
   });
@@ -212,7 +231,8 @@ export default function Shell() {
             const activeGroup = detailGroup ? detailGroup === g.title : g.items.some(([to]) => to === activeTo);
             void routePath; void query;
             // 手动展开要允许（否则点不开别的分组），但切换路由时由 effect 收敛到“只有当前分组”
-            const open = single || activeGroup || openGroups[g.title] === true;
+            // 三态：用户手动开/关优先；没手动过时才按“当前组展开”
+            const open = single || (openGroups[g.title] !== undefined ? openGroups[g.title] : activeGroup);
             const Icon = g.icon === 'grid' ? IcGrid : g.icon === 'search' ? IcSearch : g.icon === 'gear' ? IcGear : IcLayers;
             return (
               <div className={'rail-group' + (activeGroup ? ' active' : '') + (open ? ' open' : '')} key={g.title}>
