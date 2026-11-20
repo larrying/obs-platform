@@ -849,3 +849,9 @@ body.tv-mode .dash-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 @media (max-width: 1180px) {
   .qbox { flex: 1 1 100%; }
 }
+
+/* 顶栏：新版本提示 chip + 自动刷新开关 */
+.chip-new { border-color: #f0c36d; background: #fff8e6; color: #8a5f00; height: 26px; font-size: 12px; cursor: pointer; }
+[data-theme="dark"] .chip-new { background: #2a2313; border-color: #6b551f; color: #e8c46a; }
+.ar-toggle .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--t3); display: inline-block; margin-right: 2px; }
+.ar-toggle .dot.on { background: var(--ok, #17a673); box-shadow: 0 0 0 3px rgba(23,166,115,.14); }

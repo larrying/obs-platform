@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agentApi, type AOverview, type AProblem, type Row, type SeriesPoint } from '../data/agentApi';
 import { Card, Chart, Empty, Kpi, ms, nf, PageWrap, pct, Pill, SkeletonRows, Table, TimeRange, TitleRow, usd, winToRange } from '../ui';
+import { useAutoRefresh } from '../hooks';
 
 
 export default function Overview() {
@@ -14,12 +15,11 @@ export default function Overview() {
   const [models, setModels] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
+  // 10s 自动刷新：首页是落地页，发完 OTLP 停在这里必须能自己看到数据。
+  // useAutoRefresh 会跳过后台标签页/全局关闭/正在操作（弹窗、输入框）。
+  const autoTick = useAutoRefresh(10_000);
   const [tick, setTick] = useState(0);
-  // 10s 自动刷新：首页是落地页，发完 OTLP 停在这里必须能自己看到数据
-  useEffect(() => {
-    const t = setInterval(() => setTick(v => v + 1), 10_000);
-    return () => clearInterval(t);
-  }, []);
+  useEffect(() => { if (autoTick) setTick(v => v + 1); }, [autoTick]);
   const [at, setAt] = useState<number>(0);
 
   useEffect(() => {
@@ -53,6 +53,11 @@ export default function Overview() {
     { name: 'p50', points: pts.map(p => ({ ts: p.ts_ms, value: p.p50 })) },
     { name: 'p95', points: pts.map(p => ({ ts: p.ts_ms, value: p.p95 })) },
   ];
+  // 图的时间轴跟数据走：6h 窗口只有最近 20 分钟有数据时，按整窗口画会
+  // 把曲线挤到最右边（刻度 04:00–09:00，数据却在 08:00–08:20）。
+  const dataRange = pts.length > 1
+    ? { from: pts[0].ts_ms - 60_000, to: pts[pts.length - 1].ts_ms + 60_000 }
+    : winToRange(win);
 
 
   return (
@@ -115,14 +120,14 @@ export default function Overview() {
         )}
         <div className="grid2" style={{ marginBottom: 10 }}>
           <Card title="Span 流量与错误 span" sub={pts.length > 1 ? `${new Date(pts[0].ts_ms).toLocaleTimeString("zh-CN",{hour12:false,hour:"2-digit",minute:"2-digit"})}–${new Date(pts[pts.length-1].ts_ms).toLocaleTimeString("zh-CN",{hour12:false,hour:"2-digit",minute:"2-digit"})} · ${Math.round((pts[1].ts_ms-pts[0].ts_ms)/60000)} 分钟粒度` : win}>
-            {loading ? <SkeletonRows n={4} /> : <Chart height={200} range={winToRange(win)} series={series} onPick={(ts) => {
+            {loading ? <SkeletonRows n={4} /> : <Chart height={200} range={dataRange} series={series} onPick={(ts) => {
               const d = new Date(ts);
               const from = d.getTime();
               nav(`/traces?from=${from}&to=${from + 15 * 60000}`);
             }} />}
           </Card>
           <Card title="延迟分位" sub="p50 / p95 · 与左图同区间">
-            {loading ? <SkeletonRows n={4} /> : <Chart height={200} range={winToRange(win)} series={lat} />}
+            {loading ? <SkeletonRows n={4} /> : <Chart height={200} range={dataRange} series={lat} />}
           </Card>
         </div>
 

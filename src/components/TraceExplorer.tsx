@@ -7,6 +7,7 @@ import { SavedViews, type SavedView, SAVED_KEY } from './SavedViews';
 import { agentApi, winParams, type AScore, type ATrace, type SeriesPoint } from '../data/agentApi';
 import { Card, Chart, ColumnChooser, Drawer, Empty, Facets, Field, Modal, ms, nf, PageWrap, Pill, Select, SkeletonRows, Table, TagChip, TimeRange, TitleRow, toast, ts, usd, winToRange } from '../ui';
 import type { FacetGroup } from '../ui';
+import { useAutoRefresh } from '../hooks';
 
 const FACET_FIELDS = new Set(['service', 'kind', 'model', 'agent', 'status', 'tool', 'prompt', 'provider', 'env', 'tenant']);
 interface HotItem { key: string; self_ms: number; count: number }
@@ -51,12 +52,9 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
     return list.reduce((a, b) => (b.score < a.score ? b : a));
   };
 
-  // LLM 视角每 10s 自动刷新（新调用要自己出现）
-  useEffect(() => {
-    if (!isLlm) return;
-    const t = setInterval(() => setTick(v => v + 1), 10_000);
-    return () => clearInterval(t);
-  }, [isLlm]);
+  // LLM 视角每 10s 自动刷新（新调用要自己出现）；后台/忙碌/全局关闭时不刷
+  const autoTick = useAutoRefresh(10_000, isLlm);
+  useEffect(() => { if (autoTick) setTick(v => v + 1); }, [autoTick]);
 
   // LLM 视角：拉当前窗口的评分，表格里显示「通过 X/Y」（与评估中心同源）
   useEffect(() => {

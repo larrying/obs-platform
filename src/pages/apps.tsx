@@ -1,4 +1,4 @@
-import { errText, useUrlState } from '../hooks';
+import { errText, useAutoRefresh, useUrlState } from '../hooks';
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { agentApi, type Row } from '../data/agentApi';
@@ -32,11 +32,7 @@ export default function Apps() {
   }, [type, nav]);
 
 
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    const t = setInterval(() => setTick(v => v + 1), 10_000);
-    return () => clearInterval(t);
-  }, []);
+  const tick = useAutoRefresh(10_000);
   useEffect(() => {
     let alive = true;
     setLoading(true);

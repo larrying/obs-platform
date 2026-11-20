@@ -1,4 +1,4 @@
-import { errText, useUrlState } from '../hooks';
+import { errText, useAutoRefresh, useUrlState } from '../hooks';
 import { useEffect, useState } from 'react';
 import { agentApi, type ASession } from '../data/agentApi';
 import { useNavigate } from 'react-router-dom';
@@ -15,11 +15,7 @@ export default function Sessions() {
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState('');
   const [err, setErr] = useState('');
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    const t = setInterval(() => setTick(v => v + 1), 10_000);
-    return () => clearInterval(t);
-  }, []);
+  const tick = useAutoRefresh(10_000);
   useEffect(() => {
     let alive = true; setLoading(true);
     agentApi.sessions(win, 100).then(r => { if (!alive) return; setRows(r.sessions ?? []); setTotal(r.total ?? 0); setErr(''); }).catch(e => alive && setErr(errText(e))).finally(() => alive && setLoading(false));

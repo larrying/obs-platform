@@ -1,6 +1,6 @@
 // 统一把「列表页的筛选状态」写进 URL：刷新不丢、复制链接能还原、后退可回。
 // 做法同 Datadog 的探索器：时间窗与筛选都放在 URL 查询串里，页面状态只是它的投影。
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 
 export function useUrlState<T extends Record<string, string>>(defaults: T) {
@@ -58,4 +58,58 @@ export function useHashTab(def: string) {
     nav({ pathname: loc.pathname, search: qs ? '?' + qs : '' }, { replace: true });
   }, [nav, sp, def, loc.pathname]);
   return [tab, setTab] as const;
+}
+
+// ---------- 自动刷新：全局开关 + 页面忙碌/后台时不打扰 ----------
+const AR_KEY = 'obs:autoRefresh';
+const arSubs = new Set<() => void>();
+
+/** 全局自动刷新开关（默认开）。顶栏可切换，记在 localStorage。 */
+export function autoRefreshOn(): boolean {
+  try { return localStorage.getItem(AR_KEY) !== 'off'; } catch { return true; }
+}
+export function setAutoRefresh(on: boolean) {
+  try { localStorage.setItem(AR_KEY, on ? 'on' : 'off'); } catch { /* ignore */ }
+  arSubs.forEach(fn => fn());
+}
+export function useAutoRefreshSetting(): boolean {
+  const [on, setOn] = useState(autoRefreshOn);
+  useEffect(() => {
+    const fn = () => setOn(autoRefreshOn());
+    arSubs.add(fn);
+    return () => { arSubs.delete(fn); };
+  }, []);
+  return on;
+}
+
+/**
+ * 页面是不是正在被人操作：弹窗/抽屉/AI 面板打开、或焦点在输入框里。
+ * 这时候刷新会把用户正在做的事冲掉（输入一半的查询、看了一半的抽屉）。
+ */
+export function pageBusy(): boolean {
+  if (typeof document === 'undefined') return false;
+  if (document.querySelector('.modal, .drawer, .cmdk, .cp2, [aria-modal="true"]')) return true;
+  const el = document.activeElement as HTMLElement | null;
+  if (!el) return false;
+  const tag = el.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+}
+
+/**
+ * 自动刷新计时器：后台标签页、关闭全局开关、页面忙碌时都不 tick。
+ * 返回递增的 tick，页面把它放进依赖里即可重新取数。
+ */
+export function useAutoRefresh(ms: number, enabled = true): number {
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!enabled || ms <= 0) return;
+    const t = setInterval(() => {
+      if (document.visibilityState !== 'visible') return; // 后台不刷
+      if (!autoRefreshOn()) return;                        // 全局开关关掉
+      if (pageBusy()) return;                              // 别打断正在操作的人
+      setTick(v => v + 1);
+    }, ms);
+    return () => clearInterval(t);
+  }, [ms, enabled]);
+  return tick;
 }
