@@ -172,7 +172,7 @@ func (d *DB) tracesForEval(ctx context.Context, evaluator string, fromMs int64, 
 	if limit <= 0 {
 		limit = 20
 	}
-	rows, err := d.r.QueryContext(ctx, `SELECT t.tenant, t.env, t.trace_id, t.service, t.agent, t.name,
+	rows, err := d.r.QueryContext(ctx, `SELECT t.tenant, t.env, t.system, t.trace_id, t.service, t.agent, t.name,
 		t.session_id, t.user_id, t.start_ms, t.end_ms, t.duration_ms, t.span_count, t.error_count,
 		t.input_tokens, t.output_tokens, t.cost_usd, t.status, t.models, t.tools
 		FROM traces t
@@ -195,7 +195,7 @@ func scanEvalTraces(rows interface {
 	for rows.Next() {
 		var t model.TraceSummary
 		var models, tools string
-		if err := rows.Scan(&t.Tenant, &t.Env, &t.TraceID, &t.Service, &t.Agent, &t.Name,
+		if err := rows.Scan(&t.Tenant, &t.Env, &t.System, &t.TraceID, &t.Service, &t.Agent, &t.Name,
 			&t.SessionID, &t.UserID, &t.StartMs, &t.EndMs, &t.DurationMs, &t.SpanCount,
 			&t.ErrorCount, &t.InputTokens, &t.OutputTokens, &t.CostUSD, &t.Status, &models, &tools); err != nil {
 			return nil, err
@@ -448,12 +448,16 @@ func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, 
 
 // EvalScoresCount 返回窗口内的评分条数（页面要能说“窗口内 120 条”，
 // 而不是把默认 limit 100 当成总数）。
-func (d *DB) EvalScoresCount(ctx context.Context, fromMs, toMs int64, app string) (int64, error) {
+func (d *DB) EvalScoresCount(ctx context.Context, fromMs, toMs int64, app, system string) (int64, error) {
 	q := "SELECT COUNT(*) FROM eval_scores WHERE 1=1"
 	args := []any{}
 	if app != "" {
 		q += " AND COALESCE(NULLIF(app,''),'') = ?"
 		args = append(args, app)
+	}
+	if system != "" {
+		q += " AND COALESCE(NULLIF(system,''),'') = ?"
+		args = append(args, system)
 	}
 	if fromMs > 0 {
 		q += " AND ts_ms >= ?"

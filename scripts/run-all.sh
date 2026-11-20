@@ -3,18 +3,8 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 B=http://127.0.0.1:18700
-if [ "${1:-}" = "--fresh" ]; then
-  echo "[fresh] 重建干净实例 + 灌确定性数据"
-  pkill -x obs 2>/dev/null || true
-  sleep 1
-  rm -f data/obs.db data/obs.db-shm data/obs.db-wal data/obs.db.control data/obs.db.control-shm data/obs.db.control-wal
-  set -a; [ -f scripts/dev-env.sh ] && . scripts/dev-env.sh; set +a
-  setsid nohup ./bin/obs --addr=:18700 --otlp-addr=:14320 --grpc-addr=:14321 >data/server.log 2>&1 < /dev/null &
-  for _ in $(seq 1 40); do curl -sf -o /dev/null http://127.0.0.1:18700/healthz && break; sleep 0.5; done
-  python3 scripts/gt-dataset.py http://127.0.0.1:14320 >/dev/null
-  # 等 rollup 追上 + 评估 worker 出分（否则聚合类断言会读到半成品）
-  sleep 40
-fi
+. scripts/_fresh.sh
+if [ "${1:-}" = "--fresh" ]; then fresh_reset; else fresh_hint "$B"; fi
 fail=0
 run(){ printf '%-22s ' "$1"; out=$(timeout 900 node "scripts/$1.mjs" "$B" 2>&1); tail=$(echo "$out" | tail -1); echo "$tail"
   bad=$(echo "$out" | grep -E '^FAIL|失败: \[' | head -2)
@@ -37,7 +27,7 @@ else
   echo "FAIL"; echo "$out" | grep -E "^FAIL" | head -4; fail=$((fail+1))
 fi
 printf '%-22s ' "ui-env"
-out=$(timeout 300 node scripts/ui-env.mjs http://127.0.0.1:18791 2>&1); echo "$(echo "$out" | tail -1)"
+out=$(timeout 300 node scripts/ui-env.mjs "$B" 2>&1); echo "$(echo "$out" | tail -1)"
 echo "$out" | grep -qE "^FAIL" && fail=$((fail+1))
 fuser -k 18790/tcp 18791/tcp >/dev/null 2>&1 || true
 

@@ -379,7 +379,7 @@ type Store interface {
 	EvalScores(ctx context.Context, evaluator string, failedOnly bool, fromMs, toMs int64, limit int, app, system string) ([]EvalScore, error)
 	// EvalScoresCount counts scores in a window (so the page can say "120 条"
 	// instead of silently showing the first 100).
-	EvalScoresCount(ctx context.Context, fromMs, toMs int64, app string) (int64, error)
+	EvalScoresCount(ctx context.Context, fromMs, toMs int64, app, system string) (int64, error)
 	ScoresForTrace(ctx context.Context, traceID string) ([]EvalScore, error)
 	EvalStats(ctx context.Context, fromMs int64, system string) ([]EvalEvaluatorStat, error)
 	RecentScores(ctx context.Context, limit int) ([]EvalScore, error)

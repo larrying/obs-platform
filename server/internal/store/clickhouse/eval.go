@@ -332,7 +332,7 @@ func (d *DB) ScoresForTraces(ctx context.Context, traceIDs []string) ([]store.Ev
 }
 
 // EvalScoresCount counts scores in a window (ClickHouse).
-func (d *DB) EvalScoresCount(ctx context.Context, fromMs, toMs int64, app string) (int64, error) {
+func (d *DB) EvalScoresCount(ctx context.Context, fromMs, toMs int64, app, system string) (int64, error) {
 	q := "SELECT count() AS c FROM obs.eval_scores WHERE 1=1"
 	if fromMs > 0 {
 		q += fmt.Sprintf(" AND ts_ms >= %d", fromMs)
