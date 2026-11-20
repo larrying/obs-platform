@@ -8,7 +8,7 @@ ok()   { printf 'PASS  %s\n' "$1"; }
 bad()  { printf 'FAIL  %s  · %s\n' "$1" "${2:-}"; fail=$((fail+1)); }
 
 # 用端口杀而不是 pkill -f：pkill 的模式会匹配到调用它的 shell 自身（命令行里含同样字符串）
-cleanup() { fuser -k 18790/tcp 18791/tcp 2>/dev/null || true; }
+cleanup() { fuser -k 18790/tcp 18791/tcp >/dev/null 2>&1 || true; }
 # KEEP=1：留给后续 UI 套件继续用这两个实例（run-all 里会顺序执行 env-check → ui-env）
 [ "${KEEP:-0}" = "1" ] || trap cleanup EXIT
 cleanup; sleep 1

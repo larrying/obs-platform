@@ -39,7 +39,7 @@ fi
 printf '%-22s ' "ui-env"
 out=$(timeout 300 node scripts/ui-env.mjs http://127.0.0.1:18791 2>&1); echo "$(echo "$out" | tail -1)"
 echo "$out" | grep -qE "^FAIL" && fail=$((fail+1))
-fuser -k 18790/tcp 18791/tcp 2>/dev/null || true
+fuser -k 18790/tcp 18791/tcp >/dev/null 2>&1 || true
 
 echo "----------------------------------------"
 echo "失败套件数: $fail"
