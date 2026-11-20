@@ -3,11 +3,12 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { agentApi, type AApplication } from '../data/agentApi';
-import { sysName } from '../data/systems';
+import { sysName, useSystems } from '../data/systems';
 import { errText, useUrlState } from '../hooks';
 import { Card, Empty, ErrorState, Kpi, NextSteps, PageWrap, Pill, SkeletonRows, Table, TimeRange, TitleRow, ms, nf, pct, usd } from '../ui';
 
 export default function Applications() {
+  useSystems(); // 订阅系统注册表：加载完成后把 id 渲染成中文名
   const nav = useNavigate();
   const [sp] = useSearchParams();
   const sysParam = sp.get('system') ?? '';

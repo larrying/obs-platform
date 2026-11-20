@@ -31,13 +31,15 @@ fresh_test_env() {
     setsid nohup ./bin/obs --addr=:18792 --otlp-addr=:14350 --grpc-addr=:14351 \
     >data/test.log 2>&1 < /dev/null &
   for _ in $(seq 1 40); do curl -sf --max-time 2 -o /dev/null http://127.0.0.1:18792/healthz && break; sleep 0.5; done
-  # 5 条带 LLM 应用（ml_app）的数据：LLM 页面默认只查 ml_app:*，不带就都是空的
+  # 5 条“只有 test 有”的数据（用于区分环境），再补多系统演示数据：
+  # 5 个系统 × 5 条链路，这样切到 test 后系统选择器里能看到多个系统。
   for i in 1 2 3 4 5; do
     for try in 1 2 3; do
       timeout 10 python3 scripts/send-span.py http://127.0.0.1:14350 test-only-svc "S测试系统" test-app test >/dev/null 2>&1 && break
       sleep 0.4
     done
   done
+  timeout 60 python3 scripts/demo-dataset.py http://127.0.0.1:14350 --systems 5 --per-sys 5 >/dev/null 2>&1 || true
   sleep 3
 }
 

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agentApi, type ACost, type Row, type SeriesPoint } from '../data/agentApi';
 import { errText } from '../hooks';
-import { sysName } from '../data/systems';
+import { sysName, useSystems } from '../data/systems';
 import { Card, Chart, Empty, ErrorState, Kpi, NextSteps, PageWrap, pct, Pill, SkeletonRows, Table, TimeRange, TitleRow, nf, ts, usd, winToRange } from '../ui';
 
 type Dim = 'Agent' | '模型' | '服务' | '应用' | '系统';
@@ -17,6 +17,7 @@ const SOURCE_USAGE = [
 ];
 
 export default function Cost() {
+  useSystems(); // 订阅系统注册表：加载完成后把 id 渲染成中文名
   const nav = useNavigate();
   const [win, setWin] = useState('24h');
   const [dim, setDim] = useState<Dim>('Agent');

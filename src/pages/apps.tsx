@@ -2,13 +2,14 @@ import { errText, useAutoRefresh, useUrlState } from '../hooks';
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { agentApi, type Row } from '../data/agentApi';
-import { sysName } from '../data/systems';
+import { sysName, useSystems } from '../data/systems';
 import { Card, ErrorState, Kpi, NextSteps, Pill, SkeletonRows, Table, TimeRange, TitleRow, nf, pct, usd, p95Text, p95Approx, winMs } from '../ui';
 
 
 const winMinutes = (w: string) => Math.max(1, winMs(w) / 60_000);
 
 export default function Apps() {
+  useSystems(); // 订阅系统注册表：加载完成后把 id 渲染成中文名
   const nav = useNavigate();
   const [winObj, setWinObj] = useUrlState({ win: '6h' });
   const win = winObj.win;

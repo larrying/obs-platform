@@ -168,7 +168,8 @@ async function del<T>(path: string, params: Record<string, string | number> = {}
   const env = currentEnv();
   if (env) qs.set('env', env);
   const sys = currentSystem();
-  if (sys) qs.set('system', sys);
+  // 页面自己已经指定 system 时以页面为准，避免出现 ?system=A&system=B（服务端只认第一个）
+  if (sys && !qs.has('system')) qs.set('system', sys);
   const res = await fetch(`${BASE}${path}?${qs}`, { method: 'DELETE' });
   if (!res.ok) throw new Error(`${res.status} ${(await res.text()).slice(0, 160)}`);
   return (await res.json().catch(() => ({}))) as T;
@@ -198,7 +199,8 @@ async function get<T>(path: string, params: Record<string, string | number> = {}
   const env = currentEnv();
   if (env) qs.set('env', env);
   const sys = currentSystem();
-  if (sys) qs.set('system', sys);
+  // 页面自己已经指定 system 时以页面为准，避免出现 ?system=A&system=B（服务端只认第一个）
+  if (sys && !qs.has('system')) qs.set('system', sys);
   // no-store：自动刷新必须真的走网络。之前命中了浏览器的启发式缓存，
   // 页面每 10s 打一次“假请求”，KPI 永远是旧的。
   const res = await fetch(`${BASE}${path}?${qs}`, { headers: { Accept: 'application/json' }, cache: 'no-store' });

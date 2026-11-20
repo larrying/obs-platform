@@ -1,18 +1,22 @@
 // 系统注册表：接口/URL 里只用 id（sys_xxx），界面显示中文名。
 import { useEffect, useState } from 'react';
+import { currentEnv } from './agentApi';
 
 export interface Sys { id: string; name: string; source?: string }
 let cache: Sys[] = [];
 let at = 0;
+let cacheEnv = '';
 const subs = new Set<() => void>();
 
 async function load(force = false): Promise<Sys[]> {
-  if (!force && Date.now() - at < 60_000 && cache.length) return cache;
+  const env = currentEnv();
+  // 环境变了必须重取：每个环境的系统清单不同（id 也可能不同）
+  if (!force && env === cacheEnv && Date.now() - at < 60_000 && cache.length) return cache;
   try {
-    const env = (() => { try { return localStorage.getItem('obs:env') || ''; } catch { return ''; } })();
     const r = await fetch('/api/v1/systems' + (env ? `?env=${encodeURIComponent(env)}` : ''), { cache: 'no-store' });
     const j = await r.json();
     cache = (j.systems ?? []) as Sys[];
+    cacheEnv = env;
     at = Date.now();
     subs.forEach(fn => fn());
   } catch { /* 保留旧缓存 */ }
@@ -34,13 +38,14 @@ export function sysName(id?: string): string {
 }
 
 export function useSystems(): Sys[] {
-  const [list, setList] = useState<Sys[]>(cache);
+  const env = currentEnv();
+  const [list, setList] = useState<Sys[]>(cacheEnv === env ? cache : []);
   useEffect(() => {
     const fn = () => setList(cache);
     subs.add(fn);
-    void load(list.length === 0);
+    void load(cacheEnv !== env);
     return () => { subs.delete(fn); };
-  }, [list.length]);
+  }, [env]);
   return list;
 }
 

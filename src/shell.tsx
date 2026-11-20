@@ -84,7 +84,8 @@ export default function Shell() {
   const allSystems = useSystems();
   const [sysUnknown, setSysUnknown] = useState(false);
   const [envs, setEnvs] = useState<{ name: string; reachable: boolean; local: boolean; latency_ms: number }[]>([]);
-  const [curEnv] = useState<string>(() => { try { return localStorage.getItem('obs:env') || ''; } catch { return ''; } });
+  // 每次渲染都读 localStorage：另一个标签页切了环境后再点回来也能同步
+  const curEnv = (() => { try { return localStorage.getItem('obs:env') || ''; } catch { return ''; } })();
   useEffect(() => {
     fetch('/api/v1/envs', { cache: 'no-store' })
       .then(r => r.json())
