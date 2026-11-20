@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# pre-commit 硬门：提交前跑 tsc / go build / go test（约 5–30s）。
+# 只检查本次暂存的文件类型，纯文档提交直接放行。
+# 跳过：git commit --no-verify   或   SKIP_CHECKS=1 git commit -m ...
+set -uo pipefail
+. "$(dirname "$0")/_gate.sh"
+run_gate commit

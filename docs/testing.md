@@ -64,10 +64,11 @@ L2 只在三种情况跑：
 
 | 钩子 | 触发 | 行为 | 耗时 |
 |---|---|---|---|
-| `pre-push` | `git push` 时 | **硬门**：`tsc --noEmit` + `go build ./server/...` + `go test ./server/...`，不过就挡住推送 | ~26s |
+| `pre-commit` | `git commit` 时 | **硬门**：按暂存的文件类型跑 `tsc` / `go build` / `go test`，不过就挡住提交；**纯文档/脚本提交自动跳过** | 4s（只改前端）/ 28s（改后端） |
+| `pre-push` | `git push` 时 | **硬门**：同上，范围是当前分支相对 HEAD 的全部改动 | 4–30s |
 | `commit-msg` | `git commit` 时 | **软提醒**：改了公共层 → 建议 `--full`；改了数据口径 → 建议 `--changed`；改了 UI → 建议 `--changed`。永不阻塞 | <0.1s |
 
-临时跳过：`git push --no-verify` 或 `SKIP_CHECKS=1 git push`。提交信息里带 `check.sh`/`gt-check`/`回归` 字样时不会提醒（说明你已经跑过了）。
+临时跳过：`git commit --no-verify` / `git push --no-verify`，或 `SKIP_CHECKS=1`。共用实现见 `scripts/hooks/_gate.sh`。提交信息里带 `check.sh`/`gt-check`/`回归` 字样时不会提醒（说明你已经跑过了）。
 
 钩子只负责"最低限度"：真正判断该跑哪些套件的仍是 `check.sh --changed` 的映射表。
 
