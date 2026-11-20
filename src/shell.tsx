@@ -6,6 +6,7 @@ import Copilot from './components/Copilot';
 import { setTheme, useTheme } from './ui';
 import { IcChevron, IcCommand, IcGear, IcGrid, IcLayers, IcMoon, IcSearch, IcSun } from './icons';
 import { setAutoRefresh, useAutoRefreshSetting } from './hooks';
+import { setCurrentEnv } from './data/agentApi';
 
 // 左栏两级：L1 = 可折叠分组（带图标与计数），L2 = 分组内的页面。
 // 只有当前路由所在组默认展开，其余收起 —— 30 项全平铺时看不出层级。
@@ -75,8 +76,35 @@ function detailGroupFor(path: string, q: URLSearchParams): string {
 export default function Shell() {
   const theme = useTheme();
   const arOn = useAutoRefreshSetting();
-  const nav = useNavigate();
   const loc = useLocation();
+  // 全局「系统」作用域：写进 ?system=，页面按需消费（应用清单/链路查询/成本）
+  const sp0 = new URLSearchParams(loc.search);
+  const sysSel = sp0.get('system') ?? '';
+  const [sysList, setSysList] = useState<string[]>([]);
+  const [envs, setEnvs] = useState<{ name: string; reachable: boolean; local: boolean; latency_ms: number }[]>([]);
+  const [curEnv] = useState<string>(() => { try { return localStorage.getItem('obs:env') || ''; } catch { return ''; } });
+  useEffect(() => {
+    fetch('/api/v1/envs', { cache: 'no-store' })
+      .then(r => r.json())
+      .then(j => setEnvs(j.envs ?? []))
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    let alive = true;
+    agentApi.facets('6h', '', 'trace').then(r => {
+      if (!alive) return;
+      const g = (r.facets ?? []).find(f => f.field === 'system');
+      setSysList([...new Set((g?.items ?? []).map(i => i.value).filter(Boolean))].sort());
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  const setSys = (v: string) => {
+    const next = new URLSearchParams(loc.search);
+    if (v) next.set('system', v); else next.delete('system');
+    const qs = next.toString();
+    nav({ pathname: loc.pathname, search: qs ? '?' + qs : '' }, { replace: false });
+  };
+  const nav = useNavigate();
   const [cmdk, setCmdk] = useState(false);
   const [help, setHelp] = useState(false);
   // 记住手动展开/收起的组合（默认只展开当前路由所在组）
@@ -192,6 +220,27 @@ export default function Shell() {
       <header className="topbar">
         <div className="brand" title={`build ${typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : 'dev'}`}><i />Obs Platform</div>
         <div className="topbar-right">
+          {envs.length > 1 && (
+            <label className="envpick" title="切换数据源：每个环境是独立实例，数据互不可见">
+              <span>环境</span>
+              <select value={curEnv || (envs.find(e => e.local)?.name ?? '')}
+                onChange={e => { setCurrentEnv(e.target.value); location.reload(); }}>
+                {envs.map(e => (
+                  <option key={e.name} value={e.name} disabled={!e.reachable}>
+                    {e.name}{e.reachable ? '' : '（不可达）'}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <label className="syspick" title="业务系统作用域（来自 service.namespace / obs.system）">
+            <span>系统</span>
+            <select value={sysSel} onChange={e => setSys(e.target.value)}>
+              <option value="">全部系统</option>
+              {sysList.map(v => <option key={v} value={v}>{v}</option>)}
+              {sysSel && !sysList.includes(sysSel) && <option value={sysSel}>{sysSel}</option>}
+            </select>
+          </label>
           <button className="btn btn-ghost ar-toggle" aria-pressed={arOn} onClick={() => setAutoRefresh(!arOn)}
             title={arOn ? '自动刷新：开（后台标签页/弹窗/输入时不会刷）' : '自动刷新：已关闭'}>
             <i className={'dot' + (arOn ? ' on' : '')} />自动刷新

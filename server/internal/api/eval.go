@@ -19,7 +19,7 @@ func (s *Server) handleEvaluationsPage(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	stats, _ := s.st.EvalStats(ctx, time.Now().Add(-30*24*time.Hour).UnixMilli())
+	stats, _ := s.st.EvalStats(ctx, time.Now().Add(-30*24*time.Hour).UnixMilli(), r.URL.Query().Get("system"))
 	recent, _ := s.st.RecentScores(ctx, 30)
 	if runs == nil {
 		runs = []store.EvalRun{}

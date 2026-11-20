@@ -931,3 +931,8 @@ func (d *DB) Applications(ctx context.Context, f store.Filter) ([]store.AppStat,
 	}
 	return out, nil
 }
+
+// ObservedServiceSystems stub：ClickHouse 后端未实现（SQLite 主路径已支持）。
+func (d *DB) ObservedServiceSystems(ctx context.Context, f store.Filter) ([]store.SvcSys, error) {
+	return nil, nil
+}

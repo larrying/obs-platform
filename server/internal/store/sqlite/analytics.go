@@ -238,6 +238,20 @@ func sortRowsByMetric(rows []model.BreakdownRow, metric string) {
 // numbers dilute error rates on services with many child spans.
 func (d *DB) TracesBreakdown(ctx context.Context, f store.Filter, field string, limit int) ([]model.BreakdownRow, error) {
 	d.ensureRollup(ctx, f.ToMs)
+	// system 不在 trace_1m 里（rollup 未加该维度），直接走 traces 明细，
+	// 口径与 /applications 一致（链路级，不是 span 级）。
+	if field == "system" {
+		w, args := whereTraces(f)
+		q := fmt.Sprintf(`SELECT COALESCE(NULLIF(system,''),'(unknown)') k, COUNT(*),
+			SUM(CASE WHEN error_count>0 THEN 1 ELSE 0 END), 0,
+			SUM(input_tokens+output_tokens), SUM(cost_usd), %s
+			FROM traces WHERE %s GROUP BY k ORDER BY 2 DESC LIMIT 100`,
+			strings.Repeat("0,", 15)+"0", w)
+		if rows := d.scanBreakdown(ctx, q, args); rows != nil {
+			return rows, nil
+		}
+		return []model.BreakdownRow{}, nil
+	}
 	col, ok := map[string]string{"service": "service", "env": "env", "status": "status", "tenant": "tenant"}[field]
 	if !ok {
 		return nil, fmt.Errorf("unsupported trace breakdown field %q", field)

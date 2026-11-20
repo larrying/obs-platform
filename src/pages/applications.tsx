@@ -1,13 +1,15 @@
 // LLM 应用清单（Datadog 的 ml_app 维度）：只回答“有哪些应用、各自量级与质量”，
 // 排障/成本/评估各自回对应页面（与 Datadog 的分法一致）。
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { agentApi, type AApplication } from '../data/agentApi';
 import { errText, useUrlState } from '../hooks';
 import { Card, Empty, ErrorState, Kpi, NextSteps, PageWrap, Pill, SkeletonRows, Table, TimeRange, TitleRow, ms, nf, pct, usd } from '../ui';
 
 export default function Applications() {
   const nav = useNavigate();
+  const [sp] = useSearchParams();
+  const sysParam = sp.get('system') ?? '';
   const [u, setU] = useUrlState({ win: '6h', service: '' });
   const win = u.win;
   const [rows, setRows] = useState<AApplication[]>([]);
@@ -18,12 +20,12 @@ export default function Applications() {
   useEffect(() => {
     let alive = true;
     setLoading(true); setErr('');
-    agentApi.applications(win)
+    agentApi.applications(win, sysParam || undefined)
       .then(r => { if (!alive) return; setRows(r.applications ?? []); })
       .catch(e => alive && setErr(errText(e)))
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
-  }, [win, tick]);
+  }, [win, tick, sysParam]);
 
   const shown = u.service ? rows.filter(r => (r.services ?? []).includes(u.service)) : rows;
   const reqs = shown.reduce((a, r) => a + r.requests, 0);

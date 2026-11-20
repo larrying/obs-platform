@@ -73,6 +73,21 @@ func (s *Server) applySystemDefaults(ctx context.Context, spans []*model.Span) {
 // GET/POST/DELETE /api/v1/service-systems — 维护 service → system 映射。
 func (s *Server) handleServiceSystems(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
+		// ?observed=1：从链路数据实际观测到的 service→system（服务列表用）
+		if r.URL.Query().Get("observed") == "1" {
+			f, err := s.filter(r)
+			if err != nil {
+				writeErr(w, 400, err.Error())
+				return
+			}
+			list, err := s.st.ObservedServiceSystems(r.Context(), f)
+			if err != nil {
+				writeErr(w, 500, err.Error())
+				return
+			}
+			writeJSON(w, 200, map[string]any{"observed": list})
+			return
+		}
 		list, err := s.ctl.ListServiceSystems(r.Context())
 		if err != nil {
 			writeErr(w, 500, err.Error())

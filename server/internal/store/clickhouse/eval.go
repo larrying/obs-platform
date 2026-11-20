@@ -99,7 +99,7 @@ func (d *DB) scanScores(ctx context.Context, b *q) ([]store.EvalScore, error) {
 	return out, nil
 }
 
-func (d *DB) EvalStats(ctx context.Context, fromMs int64) ([]store.EvalEvaluatorStat, error) {
+func (d *DB) EvalStats(ctx context.Context, fromMs int64, system string) ([]store.EvalEvaluatorStat, error) {
 	b := &q{}
 	b.write("SELECT evaluator, count() AS c, countIf(score >= 0.7) AS p, avg(score) AS a, max(ts_ms) AS last" +
 		" FROM eval_scores WHERE ts_ms >= " + b.i(fromMs) + " GROUP BY evaluator ORDER BY c DESC")

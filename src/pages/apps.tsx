@@ -26,6 +26,7 @@ export default function Apps() {
   const [errorsOnly, setErrorsOnly] = useState(false);
   // 上下游数来自服务地图（一次请求，按节点汇总）
   const [edges, setEdges] = useState<Record<string, string>>({});
+  const [svcSys, setSvcSys] = useState<Record<string, string>>({});
   // 旧的 /apps?type=llm 入口已迁到 /llm/apps（应用清单），这里只做重定向
   useEffect(() => {
     if (type === 'llm') nav('/llm/apps', { replace: true });
@@ -40,6 +41,13 @@ export default function Apps() {
       .then(r => { if (alive) { setRows(r.rows ?? []); setErr(''); } })
       .catch(e => { if (alive) setErr(errText(e)); })
       .finally(() => alive && setLoading(false));
+    // 服务 → 系统归属（链路口径的实际观测值）
+    agentApi.observedServiceSystems(win).then(r => {
+      if (!alive) return;
+      const m: Record<string, string> = {};
+      for (const x of r.observed ?? []) if (x.service && x.system) m[x.service] = m[x.service] || x.system;
+      setSvcSys(m);
+    }).catch(() => {});
     // 上下游数：服务地图按节点汇总（一次请求）
     agentApi.serviceMap(win)
       .then(m => {
@@ -150,6 +158,7 @@ export default function Apps() {
                   const v = r.count / Math.max(1, winMinutes(win));
                   return v >= 10 ? nf(v) : v.toFixed(2);
                 } },
+                { key: 'system', label: '系统', render: r => <span className="dim">{svcSys[r.key] || '—'}</span> },
                 { key: 'p95', label: 'p95', right: true, sortable: true, render: r => (
                   <span title={p95Approx(win) ? '>24h 窗口用 1 分钟直方图估算，非精确分位' : '按明细精确计算'}>{p95Text(r.p95, win)}</span>
                 ) },

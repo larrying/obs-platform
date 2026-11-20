@@ -362,6 +362,8 @@ type Store interface {
 
 	// Applications 按应用（ml_app）聚合请求级指标 + 评估通过率。
 	Applications(ctx context.Context, f Filter) ([]AppStat, error)
+	// ObservedServiceSystems 观测到的 service → system 归属（链路口径）。
+	ObservedServiceSystems(ctx context.Context, f Filter) ([]SvcSys, error)
 
 	// Platform.
 	TableStats(ctx context.Context) ([]TableStat, error)
@@ -379,7 +381,7 @@ type Store interface {
 	// instead of silently showing the first 100).
 	EvalScoresCount(ctx context.Context, fromMs, toMs int64, app string) (int64, error)
 	ScoresForTrace(ctx context.Context, traceID string) ([]EvalScore, error)
-	EvalStats(ctx context.Context, fromMs int64) ([]EvalEvaluatorStat, error)
+	EvalStats(ctx context.Context, fromMs int64, system string) ([]EvalEvaluatorStat, error)
 	RecentScores(ctx context.Context, limit int) ([]EvalScore, error)
 	// SpansByTraceIDs loads spans for a bounded trace set (hotspot analysis).
 	SpansByTraceIDs(ctx context.Context, ids []string) ([]*model.Span, error)
@@ -473,6 +475,13 @@ var BreakdownFields = map[string]string{
 }
 
 // PruneReport is what `obs prune` (and the retention worker) reports.
+// SvcSys 是“某个服务在某个系统下”的观测结果。
+type SvcSys struct {
+	Service  string `json:"service"`
+	System   string `json:"system"`
+	Requests int64  `json:"requests"`
+}
+
 type PruneReport struct {
 	KeepMs      int64 `json:"keep_ms"`
 	Spans       int64 `json:"spans"`

@@ -30,6 +30,9 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
   const isLlm = profile === 'llm';
   const nav = useNavigate();
   const [sp, setSp] = useSearchParams();
+  // 顶栏「系统」作用域：URL 带 system= 且查询里没有 system: 时自动补上，
+  // 保证从应用清单/成本页点过来仍作用于同一个系统。
+  const sysParam = sp.get('system') ?? '';
   const [win, setWin] = useState(sp.get('win') ?? '6h');
   const [q, setQ] = useState(sp.get('query') ?? (profile === 'llm' ? 'ml_app:*' : ''));
   const [tick, setTick] = useState(0);
@@ -191,7 +194,7 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
   useEffect(() => {
     let alive = true;
     setLoading(true);
-    agentApi.tracesQuery(win, q, pageSize, page * pageSize, range, sort)
+    agentApi.tracesQuery(win, q, pageSize, page * pageSize, range, sort, false, sysParam || undefined)
       .then(t => {
         if (!alive) return;
         setQErr('');

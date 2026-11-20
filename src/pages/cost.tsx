@@ -6,7 +6,7 @@ import { agentApi, type ACost, type Row, type SeriesPoint } from '../data/agentA
 import { errText } from '../hooks';
 import { Card, Chart, Empty, ErrorState, Kpi, NextSteps, PageWrap, pct, Pill, SkeletonRows, Table, TimeRange, TitleRow, nf, ts, usd, winToRange } from '../ui';
 
-type Dim = 'Agent' | '模型' | '服务' | '应用';
+type Dim = 'Agent' | '模型' | '服务' | '应用' | '系统';
 
 // 数据源用量：Postem 接入计量后才能填真值，现在明确标注「未接入」
 const SOURCE_USAGE = [
@@ -36,7 +36,11 @@ export default function Cost() {
 
   const rows: Row[] = useMemo(() => {
     if (!full) return [];
-    if (dim === '应用') return (full.by_app ?? []).map(a => ({ key: a.app, count: a.requests, errors: a.errors, avg_ms: 0, p95: a.p95, tokens: a.tokens, cost_usd: a.cost_usd, share: 0 } as Row));
+    if (dim === '应用') return (full.by_app ?? []).map(a => ({
+      // 应用主键是 (系统, 应用)：只显示 app 会分不清两个系统里的同名应用
+      key: a.system ? `${a.system} / ${a.app}` : a.app,
+      count: a.requests, errors: a.errors, avg_ms: 0, p95: a.p95, tokens: a.tokens, cost_usd: a.cost_usd, share: 0 } as Row));
+    if (dim === '系统') return (full.by_system ?? []).map(x => ({ ...x, share: 0 } as Row));
     if (dim === '模型') return full.by_model ?? [];
     if (dim === '服务') return full.by_service ?? full.by_model ?? [];
     return full.by_agent ?? [];
@@ -53,7 +57,7 @@ export default function Cost() {
       <TitleRow title="成本与用量" actions={<TimeRange value={win} onChange={setWin} />} />
       <div className="queryrow">
         <div className="seg" role="group" aria-label="成本维度">
-          {(['Agent', '模型', '服务', '应用'] as Dim[]).map(d => (
+          {(['Agent', '模型', '服务', '应用', '系统'] as Dim[]).map(d => (
             <button key={d} className={dim === d ? 'on' : ''} onClick={() => setDim(d)} aria-pressed={dim === d}>{d}</button>
           ))}
         </div>

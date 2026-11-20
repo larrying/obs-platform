@@ -52,6 +52,7 @@ type Server struct {
 	rcCache         sync.Map    // key -> cachedRootCause
 	srcTests        sync.Map    // data source id -> last test result
 	sysCache        systemCache // service → system 映射（10s 缓存）
+	envState        envState    // 多环境门户：上游可达性缓存
 	respCache       sync.Map    // url -> cachedPayload (dashboard aggregates)
 	ai              *ai.Client
 	aiDeep          *ai.Client
@@ -153,6 +154,8 @@ func (s *Server) AttachWebhook(w *alert.WebhookSender) { s.webhook = w }
 func (s *Server) Handler() http.Handler {
 	var h http.Handler = s.mux
 	h = timeoutMiddleware(h, 25*time.Second)
+	// 多环境门户：?env= 指向别的实例时，整条请求转发过去（读和写都代理）
+	h = s.envMiddleware(h)
 	h = s.auth(h)
 	h = s.audit(h)
 	h = gzipMiddleware(h)
@@ -160,6 +163,22 @@ func (s *Server) Handler() http.Handler {
 	h = recoverMiddleware(h)
 	h = logMiddleware(h)
 	return h
+}
+
+// envMiddleware 把 ?env=<非本机> 的请求转发到对应环境实例。
+// 放在 auth/audit 之前：门户是唯一入口，上游只校验 X-Obs-Token。
+func (s *Server) envMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if len(s.cfg.Envs) > 0 &&
+			strings.HasPrefix(r.URL.Path, "/api/v1/") &&
+			r.URL.Path != "/api/v1/envs" &&
+			r.URL.Query().Get("env") != "" {
+			if s.envRoute(w, r) {
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // ---------------------------------------------------------------------------
@@ -199,6 +218,17 @@ func (s *Server) auth(next http.Handler) http.Handler {
 		switch r.URL.Path {
 		case "/healthz", "/readyz", "/metrics":
 			next.ServeHTTP(w, r)
+			return
+		}
+		// 门户到上游的服务级鉴权：配置了 token 就要求 X-Obs-Token，
+		// 空则保持单机行为（不校验）。放在用户认证之前，门户不需要冒充用户。
+		if tok := s.cfg.Ingest.Token; tok != "" && strings.HasPrefix(r.URL.Path, "/api/") {
+			if r.Header.Get("X-Obs-Token") != tok {
+				http.Error(w, "invalid or missing X-Obs-Token", http.StatusUnauthorized)
+				return
+			}
+			ctx := context.WithValue(r.Context(), ctxKey(ctxRole), principal{User: "portal", Role: "admin"})
+			next.ServeHTTP(w, r.WithContext(ctx))
 			return
 		}
 		// The SPA shell and its assets are public; the API behind them is not.
@@ -314,7 +344,8 @@ func (s *Server) audit(next http.Handler) http.Handler {
 		p := userOf(r)
 		_ = s.st.AppendAudit(r.Context(), &store.AuditEntry{
 			TsMs: time.Now().UnixMilli(), User: p.User, Role: p.Role,
-			Action: r.Method, Target: r.URL.Path, Detail: r.URL.RawQuery, IP: clientIP(r),
+			Action: r.Method, Target: r.URL.Path,
+			Detail: r.URL.RawQuery + " env=" + envOf(r, s.localEnvName()), IP: clientIP(r),
 		})
 	})
 }
@@ -551,6 +582,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/evaluations/scores", s.handleEvalScores)
 	// 标注队列：入队 / 列表 / 判定（人工复核结论回写）
 	s.mux.HandleFunc("GET /api/v1/applications", s.handleApplications)
+	s.mux.HandleFunc("GET /api/v1/envs", s.handleEnvs)
 	s.mux.HandleFunc("GET /api/v1/service-systems", s.handleServiceSystems)
 	s.mux.HandleFunc("POST /api/v1/service-systems", s.handleServiceSystems)
 	s.mux.HandleFunc("GET /api/v1/service-types", s.handleServiceTypes)
@@ -728,6 +760,7 @@ func (s *Server) filter(r *http.Request) (store.Filter, error) {
 	}{
 		{"service", &f.Service}, {"tool", &f.Tool}, {"model", &f.Model},
 		{"kind", &f.Kind}, {"status", &f.Status}, {"agent", &f.Agent}, {"env", &f.Env},
+		{"system", &f.System},
 	} {
 		if v := r.URL.Query().Get(kv.name); v != "" {
 			*kv.dst = v

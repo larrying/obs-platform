@@ -1,6 +1,6 @@
 import { useUrlState, useHashTab } from '../hooks';
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AskAI } from '../components/AskAI';
 import { agentApi, type AEvaluator, type AExperiment, type APrompt, type APromptVersion, type AScore } from '../data/agentApi';
 import { Chart, ErrorState, TimeRange, usd, winMs, NextSteps, winToRange } from '../ui';
@@ -9,6 +9,8 @@ import { Card, Drawer, Empty, Field, Input, Kpi, Modal, PageWrap, Pill, Select, 
 
 export default function Quality() {
   const nav = useNavigate();
+  const [spQ] = useSearchParams();
+  const systemParam = spQ.get('system') ?? '';
   const [winObj, setWinObj] = useUrlState({ win: '24h' });
   const win = winObj.win;
   const setWin = (v: string) => setWinObj({ win: v });
@@ -38,7 +40,7 @@ export default function Quality() {
 
   useEffect(() => {
     let alive = true; setLoading(true);
-    Promise.all([agentApi.evaluators(win), agentApi.scores(win, appSel), agentApi.prompts(), agentApi.experiments(), agentApi.datasets()])
+    Promise.all([agentApi.evaluators(win, systemParam || undefined), agentApi.scores(win, appSel, systemParam || undefined), agentApi.prompts(), agentApi.experiments(), agentApi.datasets()])
       .then(([e, s, p, x, ds]) => {
         if (!alive) return;
         const ev: { stats?: typeof stats; series?: typeof trend; judge?: { mode?: string } } = e as never;
@@ -48,7 +50,7 @@ export default function Quality() {
       .catch(e => { if (alive) setErr(String((e as Error).message ?? e).replace(/^\d{3}\s*/, '')); })
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
-  }, [win, appSel]);
+  }, [win, appSel, systemParam]);
 
   // 应用下拉的候选（来自 /applications，避免只列本页出现过的应用）
   useEffect(() => {

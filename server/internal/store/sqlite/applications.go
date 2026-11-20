@@ -91,3 +91,25 @@ func (d *DB) Applications(ctx context.Context, f store.Filter) ([]store.AppStat,
 	_ = strings.TrimSpace
 	return out, nil
 }
+
+// ObservedServiceSystems 返回窗口内观测到的 service → system 归属（链路口径）。
+// 服务列表要显示“这个服务属于哪个系统”，映射表只覆盖手工配置的服务，
+// 这里以实际数据为准；一个服务出现多个系统时全部返回，由 UI 决定如何提示。
+func (d *DB) ObservedServiceSystems(ctx context.Context, f store.Filter) ([]store.SvcSys, error) {
+	w, args := whereTraces(f)
+	q := `SELECT service, COALESCE(NULLIF(system,''),'') sys, COUNT(*)
+		FROM traces WHERE ` + w + ` GROUP BY service, sys ORDER BY 3 DESC LIMIT 500`
+	rows, err := d.r.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []store.SvcSys{}
+	for rows.Next() {
+		var s store.SvcSys
+		if err := rows.Scan(&s.Service, &s.System, &s.Requests); err == nil {
+			out = append(out, s)
+		}
+	}
+	return out, rows.Err()
+}

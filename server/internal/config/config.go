@@ -33,6 +33,21 @@ type Config struct {
 	Eval      EvalConfig      `yaml:"eval"`
 	AI        AIConfig        `yaml:"ai"`
 	Sources   SourcesConfig   `yaml:"sources"`
+	// Envs 是多环境门户的静态清单（dev/test/prod 各自独立部署、网络隔离）。
+	// 门户按 ?env= 把读/写请求转发到对应实例；本实例自己的名字见 EnvName。
+	Envs    []EnvConfig `yaml:"envs"`
+	EnvName string      `yaml:"env_name"`
+}
+
+// EnvConfig 描述一个环境的上游实例。
+// Token 只从环境变量/配置文件读取，不进数据库、不进 git。
+type EnvConfig struct {
+	Name      string `yaml:"name" json:"name"`
+	BaseURL   string `yaml:"base_url" json:"base_url"`
+	Token     string `yaml:"token" json:"-"`
+	TokenEnv  string `yaml:"token_env" json:"-"`
+	TimeoutMs int    `yaml:"timeout_ms" json:"-"`
+	Readonly  bool   `yaml:"readonly" json:"readonly"`
 }
 
 // SourcesConfig lists the external systems the platform reads from. Empty
@@ -96,6 +111,8 @@ type HTTPConfig struct {
 }
 
 type IngestConfig struct {
+	// Token 是门户到上游的服务级凭证（X-Obs-Token）。空 = 不校验（单机兼容）。
+	Token string `yaml:"token"`
 	// OTLPAddr serves /v1/traces and /v1/logs (OTLP/HTTP, protobuf or JSON).
 	OTLPAddr string `yaml:"otlp_addr"`
 	// GRPCAddr serves the OTLP TraceService over gRPC (HTTP/2 cleartext). This
@@ -358,6 +375,31 @@ func (c *Config) applyEnv() {
 	if v := os.Getenv("OBS_RETENTION_CONTENT_DAYS"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
 			c.Retention.ContentDays = n
+		}
+	}
+	// 本实例所属环境名（用于门户自报与不一致守卫）
+	if v := os.Getenv("OBS_TOKEN"); v != "" {
+		c.Ingest.Token = v
+	}
+	if v := os.Getenv("OBS_ENV_NAME"); v != "" {
+		c.EnvName = v
+	}
+	// 门户的上游清单：OBS_ENVS="dev=http://10.0.0.1:18700#tok,test=http://...#tok,prod=http://..."
+	if v := os.Getenv("OBS_ENVS"); v != "" {
+		for _, part := range strings.Split(v, ",") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			name, rest, ok := strings.Cut(part, "=")
+			if !ok {
+				continue
+			}
+			e := EnvConfig{Name: strings.TrimSpace(name), BaseURL: strings.TrimSpace(rest), TimeoutMs: 2500}
+			if u, tok, hasTok := strings.Cut(e.BaseURL, "#"); hasTok {
+				e.BaseURL, e.Token = strings.TrimSpace(u), tok
+			}
+			c.Envs = append(c.Envs, e)
 		}
 	}
 	if v := os.Getenv("OBS_PROM_URL"); v != "" {

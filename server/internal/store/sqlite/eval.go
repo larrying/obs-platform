@@ -100,10 +100,17 @@ func (d *DB) ScoresForTrace(ctx context.Context, traceID string) ([]store.EvalSc
 	return out, rows.Err()
 }
 
-func (d *DB) EvalStats(ctx context.Context, fromMs int64) ([]store.EvalEvaluatorStat, error) {
-	rows, err := d.r.QueryContext(ctx, `SELECT evaluator, COUNT(*),
+func (d *DB) EvalStats(ctx context.Context, fromMs int64, system string) ([]store.EvalEvaluatorStat, error) {
+	q := `SELECT evaluator, COUNT(*),
 		SUM(CASE WHEN score >= threshold THEN 1 ELSE 0 END), AVG(score), MAX(ts_ms)
-		FROM eval_scores WHERE ts_ms >= ? GROUP BY evaluator ORDER BY COUNT(*) DESC`, fromMs)
+		FROM eval_scores WHERE ts_ms >= ?`
+	args := []any{fromMs}
+	if system != "" {
+		q += " AND COALESCE(NULLIF(system,''),'') = ?"
+		args = append(args, system)
+	}
+	q += " GROUP BY evaluator ORDER BY COUNT(*) DESC"
+	rows, err := d.r.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
