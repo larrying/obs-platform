@@ -11,7 +11,9 @@ bad()  { printf 'FAIL  %s  · %s\n' "$1" "${2:-}"; fail=$((fail+1)); }
 cleanup() { fuser -k 18790/tcp 18791/tcp >/dev/null 2>&1 || true; }
 # KEEP=1：留给后续 UI 套件继续用这两个实例（run-all 里会顺序执行 env-check → ui-env）
 [ "${KEEP:-0}" = "1" ] || trap cleanup EXIT
-cleanup; sleep 1
+cleanup
+# 端口释放需要一点时间；起不来时重试一次，避免偶发“dev 条数=0”的假红
+for _ in $(seq 1 10); do ss -ltn 2>/dev/null | grep -q ":18790 " || break; sleep 0.5; done
 rm -rf data/dev data/portal; mkdir -p data/dev data/portal
 
 # dev：自己的库 + token 校验
