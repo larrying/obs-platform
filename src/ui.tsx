@@ -1079,15 +1079,22 @@ export function ColumnChooser({ all, hidden, onToggle, storageKey }: { all: ColD
  * 页面底部的「下一步」提示：每个观测页面都该回答“看完了然后呢”。
  * 用轻量按钮条而不是弹窗，避免打断浏览。
  */
+/**
+ * 页面底部的「下一步」。之前是 ghost 按钮（无边框、灰色、箭头直接跟在文字后），
+ * 看起来和正文没区别，用户不知道能不能点。现在改成有边界、有 hover 反馈的 chip。
+ */
 export function NextSteps({ items, title = '下一步' }: { items: [string, () => void][]; title?: string }) {
   if (!items.length) return null;
   return (
-    <div className="row" style={{ gap: 8, flexWrap: 'wrap', padding: '10px 2px 2px', alignItems: 'center' }}>
-      <span className="dim" style={{ fontSize: 11.5 }}>{title}</span>
+    <nav className="nextsteps" aria-label={title}>
+      <span className="nx-label">{title}</span>
       {items.map(([label, go]) => (
-        <button key={label} className="btn btn-ghost" style={{ height: 24, fontSize: 11.5 }} onClick={go}>{label} →</button>
+        <button key={label} className="nx-btn" onClick={go}>
+          {label}
+          <span className="nx-ar" aria-hidden="true">→</span>
+        </button>
       ))}
-    </div>
+    </nav>
   );
 }
 

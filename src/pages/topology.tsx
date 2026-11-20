@@ -145,9 +145,9 @@ export default function Topology() {
                   <div className="edge-tip pinned">
                     <b className="mono">{byId.get(e.from)?.name ?? e.from} → {byId.get(e.to)?.name ?? e.to}</b>
                     <span>调用 {nf(e.count)} · 错误率 {e.error_rate.toFixed(2)}%</span>
-                    <button className="btn btn-ghost" style={{ height: 22, fontSize: 11 }}
+                    <button className="linkbtn" style={{ height: 22, fontSize: 11 }}
                       onClick={() => nav('/traces?win=6h&query=' + encodeURIComponent(`service:${byId.get(e.from)?.name ?? e.from} service:${byId.get(e.to)?.name ?? e.to}`))}>看这条依赖的链路</button>
-                    <button className="btn btn-ghost" style={{ height: 22, fontSize: 11 }} onClick={() => setSelEdge(null)}>取消选中</button>
+                    <button className="linkbtn" style={{ height: 22, fontSize: 11 }} onClick={() => setSelEdge(null)}>取消选中</button>
                   </div>
                 );
               })()}

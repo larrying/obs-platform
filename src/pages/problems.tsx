@@ -106,7 +106,7 @@ export default function Problems() {
                     entity={{ kind: '问题', label: r.title.slice(0, 18), to: '/problems/' + r.id }}
                     prompt={`问题「${r.title}」（${r.service}，${r.severity}）的根因是什么？先做什么能止血？`}
                     facts={{ chips: [`${view.length} 个活跃问题`, `${win} 窗口`] }} />
-                  <button className="btn btn-ghost" style={{ height: 22, fontSize: 11 }}
+                  <button className="linkbtn" style={{ height: 22, fontSize: 11 }}
                     disabled={busy || r.status !== 'open'}
                     title={r.status !== 'open' ? '只有 open 状态可以确认' : '确认后从活跃列表移除'}
                     onClick={async e => {
@@ -116,7 +116,7 @@ export default function Problems() {
                       catch (err) { toast('确认失败：' + errText(err)); }
                       finally { setBusy(false); }
                     }}>确认</button>
-                  <button className="btn btn-ghost" style={{ height: 22, fontSize: 11 }}
+                  <button className="linkbtn" style={{ height: 22, fontSize: 11 }}
                     disabled={busy || r.status === 'closed'}
                     title={r.status === 'closed' ? '已经关闭' : '关闭后进入已恢复列表'}
                     onClick={async e => {

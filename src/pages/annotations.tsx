@@ -95,10 +95,10 @@ export default function Annotations() {
                 { key: 'created_ms', label: '加入时间', render: r => <span className="mono dim">{ts(r.created_ms)}</span> },
                 { key: 'act', label: '操作', render: r => (
                   <span className="row" style={{ gap: 6 }}>
-                    <button className="btn btn-ghost" style={{ height: 22, fontSize: 11 }}
+                    <button className="linkbtn" style={{ height: 22, fontSize: 11 }}
                       disabled={busy === r.id || r.status === 'pass'}
                       onClick={async e => { e.stopPropagation(); await decide(r, 'pass'); }}>通过</button>
-                    <button className="btn btn-ghost" style={{ height: 22, fontSize: 11 }}
+                    <button className="linkbtn" style={{ height: 22, fontSize: 11 }}
                       disabled={busy === r.id || r.status === 'fail'}
                       onClick={async e => { e.stopPropagation(); await decide(r, 'fail'); }}>判失败</button>
                   </span>

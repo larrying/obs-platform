@@ -853,3 +853,43 @@ body.tv-mode .dash-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 /* 顶栏：自动刷新开关的圆点 */
 .ar-toggle .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--t3); display: inline-block; margin-right: 2px; }
 .ar-toggle .dot.on { background: var(--ok, #17a673); box-shadow: 0 0 0 3px rgba(23,166,115,.14); }
+
+
+/* ---------- 「下一步」：有边界、有 hover 的 chip，别和正文混在一起 ---------- */
+.nextsteps {
+  /* width:100% 是关键：否则虚线分隔线只跟内容一样宽，看起来像断了一半 */
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  width: 100%; box-sizing: border-box;
+  margin: 12px 0 4px; padding: 10px 2px 4px;
+  border-top: 1px dashed var(--line);
+}
+.nx-label { font-size: 11.5px; color: var(--t3); letter-spacing: .04em; margin-right: 2px; }
+.nx-btn {
+  height: 26px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 13px;
+  background: var(--surface); color: var(--t1); font-size: 12px; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+}
+.nx-btn:hover { border-color: var(--primary); color: var(--primary); }
+.nx-ar { color: var(--t3); transition: transform .12s ease, color .12s ease; }
+.nx-btn:hover .nx-ar { color: var(--primary); transform: translateX(2px); }
+.nx-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+
+/* 卡片头的跳转链接：灰色 ghost 看起来像标签，改成主色的文本链接 */
+.lnk {
+  border: 0; background: none; padding: 0; color: var(--primary);
+  font-size: 12px; font-family: inherit; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 4px;
+}
+.lnk:hover { text-decoration: underline; }
+.lnk .nx-ar { color: var(--primary); }
+.lnk:hover .nx-ar { transform: translateX(2px); }
+
+/* 表格里/正文中的小号动作：之前用 btn-ghost（无边框+灰色）像标签，
+   统一成主色文本链接，hover 才出现下划线，点得动看得出来。 */
+.linkbtn {
+  border: 0; background: none; padding: 0 4px; border-radius: var(--r);
+  font-family: inherit; font-size: 11.5px; color: var(--primary); cursor: pointer;
+  display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
+}
+.linkbtn:hover { text-decoration: underline; }
+.linkbtn[disabled] { color: var(--t3); cursor: not-allowed; text-decoration: none; }

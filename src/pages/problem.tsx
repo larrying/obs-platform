@@ -159,7 +159,7 @@ export default function ProblemPage() {
                 )}
                 <div className="row" style={{ gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
                   {(rc.drills ?? Object.entries(ctx.queries ?? {}).map(([k, q]) => ({ label: k, query: q }))).map(d => (
-                    <button key={d.label} className="btn btn-ghost" style={{ height: 24, fontSize: 11.5 }}
+                    <button key={d.label} className="linkbtn" style={{ height: 24, fontSize: 11.5 }}
                       onClick={() => nav(`/traces?query=${encodeURIComponent(d.query)}`)}>
                       {d.label} · <span className="mono">{d.query}</span>
                     </button>
@@ -183,8 +183,8 @@ export default function ProblemPage() {
                       </div>
                       <div className="hyp-detail">{h.detail}</div>
                       <div className="row" style={{ gap: 6, marginTop: 6 }}>
-                        {h.trace_id && <button className="btn btn-ghost" style={{ height: 24, fontSize: 11.5 }} onClick={() => nav('/trace/' + h.trace_id + (h.span_id ? '?span=' + h.span_id : ''))}>看样例链路</button>}
-                        {h.query && <button className="btn btn-ghost" style={{ height: 24, fontSize: 11.5 }} onClick={() => nav('/traces?query=' + encodeURIComponent(h.query!))}>下钻 <span className="mono">{h.query}</span></button>}
+                        {h.trace_id && <button className="linkbtn" style={{ height: 24, fontSize: 11.5 }} onClick={() => nav('/trace/' + h.trace_id + (h.span_id ? '?span=' + h.span_id : ''))}>看样例链路</button>}
+                        {h.query && <button className="linkbtn" style={{ height: 24, fontSize: 11.5 }} onClick={() => nav('/traces?query=' + encodeURIComponent(h.query!))}>下钻 <span className="mono">{h.query}</span></button>}
                       </div>
                     </div>
                   ))}
@@ -235,12 +235,12 @@ export default function ProblemPage() {
                               <span className="dim">样本 span</span>
                               <span className="mono">{e.span_name || '—'}{e.span_id ? ` · ${e.span_id.slice(0, 12)}` : ''}</span>
                               {e.trace_id && (
-                                <button className="btn btn-ghost" style={{ height: 22, fontSize: 11.5 }}
+                                <button className="linkbtn" style={{ height: 22, fontSize: 11.5 }}
                                   onClick={() => nav('/trace/' + e.trace_id + (e.span_id ? '?span=' + e.span_id : ''))}>打开链路</button>
                               )}
                               <span className="spacer" />
                               {e.stack_trace && (
-                                <button className="btn btn-ghost" style={{ height: 22, fontSize: 11.5 }}
+                                <button className="linkbtn" style={{ height: 22, fontSize: 11.5 }}
                                   onClick={() => { navigator.clipboard?.writeText(e.stack_trace!); toast('已复制栈'); }}>复制栈</button>
                               )}
                             </div>
@@ -277,7 +277,7 @@ export default function ProblemPage() {
                   <span className="mono">{rc.first_bad.error_type}</span>
                   <span className="mono">{rc.first_bad.service}</span>
                   <span className="dim">{fmtHM(rc.first_bad.start_ms)}</span>
-                  <button className="btn btn-ghost" style={{ height: 24, fontSize: 11.5 }} onClick={() => nav('/trace/' + rc.first_bad!.trace_id + '?span=' + (rc.first_bad!.span_id ?? ''))}>跳到出事的那一步</button>
+                  <button className="linkbtn" style={{ height: 24, fontSize: 11.5 }} onClick={() => nav('/trace/' + rc.first_bad!.trace_id + '?span=' + (rc.first_bad!.span_id ?? ''))}>跳到出事的那一步</button>
                 </div>
               </div>
             )}

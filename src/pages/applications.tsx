@@ -85,9 +85,9 @@ export default function Applications() {
                 { key: 'models', label: '模型', render: r => <span className="dim">{(r.models ?? []).slice(0, 2).join(', ') || '—'}</span> },
                 { key: 'act', label: '查看', render: r => (
                   <span className="row" style={{ gap: 6 }}>
-                    <button className="btn btn-ghost" style={{ height: 22, fontSize: 11 }} onClick={e => { e.stopPropagation(); nav('/llm/traces?query=' + encodeURIComponent(`ml_app:${r.app}`)); }}>链路</button>
-                    <button className="btn btn-ghost" style={{ height: 22, fontSize: 11 }} onClick={e => { e.stopPropagation(); nav('/cost'); }}>成本</button>
-                    <button className="btn btn-ghost" style={{ height: 22, fontSize: 11 }} onClick={e => { e.stopPropagation(); nav('/quality?tab=scores'); }}>评估</button>
+                    <button className="linkbtn" style={{ height: 22, fontSize: 11 }} onClick={e => { e.stopPropagation(); nav('/llm/traces?query=' + encodeURIComponent(`ml_app:${r.app}`)); }}>链路</button>
+                    <button className="linkbtn" style={{ height: 22, fontSize: 11 }} onClick={e => { e.stopPropagation(); nav('/cost'); }}>成本</button>
+                    <button className="linkbtn" style={{ height: 22, fontSize: 11 }} onClick={e => { e.stopPropagation(); nav('/quality?tab=scores'); }}>评估</button>
                   </span>
                 ) },
               ]}

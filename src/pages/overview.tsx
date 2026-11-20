@@ -158,7 +158,7 @@ export default function Overview() {
                 rows={models.slice(0, 8)} />
             )}
           </Card>
-          <Card title="最近问题" sub={`${active.length} 个活跃`} right={<button className="btn btn-ghost" onClick={() => nav('/problems')}>查看全部</button>}>
+          <Card title="最近问题" sub={`${active.length} 个活跃`} right={<button className="lnk" onClick={() => nav('/problems')}>查看全部<span className="nx-ar">→</span></button>}>
             {loading && <SkeletonRows n={4} />}
             {!loading && active.length === 0 && <Empty main="没有活跃问题" why="当前窗口内未触发规则" />}
             {!loading && active.slice(0, 4).map(p => (

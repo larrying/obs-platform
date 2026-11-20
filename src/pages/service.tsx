@@ -106,8 +106,8 @@ export default function ServicePage() {
           <Pill state={errRate > 12 ? 'bad' : errRate > 1 ? 'warn' : 'ok'}>{errRate > 12 ? 'ALERT' : errRate > 1 ? 'WARN' : 'OK'}</Pill></span>}
         crumb={<button className="btn btn-ghost" onClick={() => nav('/apps' + (type ? '?type=' + type : ''))}>应用 ›</button>}
         actions={<>
-          <button className="btn btn-ghost" title="这个服务上报的 LLM 应用（ml_app）"
-            onClick={() => nav('/llm/apps?service=' + encodeURIComponent(name))}>LLM 应用 →</button>
+          <button className="btn" title="这个服务上报的 LLM 应用（ml_app）"
+            onClick={() => nav('/llm/apps?service=' + encodeURIComponent(name))}>LLM 应用<span className="nx-ar">→</span></button>
           <button className="btn" onClick={() => nav('/apps' + (type ? '?type=' + type : ''))}>返回列表</button>
         </>}
       />
@@ -143,7 +143,7 @@ export default function ServicePage() {
         {apps.length > 0 && (
           <>
             <Card title="该服务的 LLM 应用" sub={`${apps.length} 个 · 点击进入应用清单（ml_app 维度）`}
-              right={<button className="btn btn-ghost" onClick={() => nav('/llm/apps?service=' + encodeURIComponent(name))}>全部应用 →</button>}>
+              right={<button className="lnk" onClick={() => nav('/llm/apps?service=' + encodeURIComponent(name))}>全部应用<span className="nx-ar">→</span></button>}>
               <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
                 {apps.map(a => (
                   <button key={a.app} className="chip" onClick={() => nav('/llm/traces?query=' + encodeURIComponent(`ml_app:${a.app}`))}>
@@ -308,7 +308,7 @@ export default function ServicePage() {
           )}
           {tab === 'logs' && (
             <Card title="该服务最近日志" sub="示例数据：接入 Doris/ES 后显示真实日志"
-              right={<button className="btn btn-ghost" onClick={() => nav('/logs?q=' + encodeURIComponent(name))}>在日志探索里打开 →</button>}>
+              right={<button className="lnk" onClick={() => nav('/logs?q=' + encodeURIComponent(name))}>在日志探索里打开<span className="nx-ar">→</span></button>}>
               {svcLogs.length === 0 ? (
                 <Empty main="没有日志" why="该服务在当前数据源里没有日志；接入 Doris/ES 后自动关联"
                   action={<button className="btn btn-primary" onClick={() => nav('/logs')}>去日志探索</button>} />
