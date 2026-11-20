@@ -37,7 +37,7 @@ chk('深色关键文本对比度 ≥ 4.5', Object.values(contrast).every(v=>v>=4
 // 刷新保持深色（首屏脚本）
 await b.nav(B+'/?'+Date.now()+'#/traces'); await sleep(2300);
 chk('刷新后保持深色', (await b.ev(`document.documentElement.getAttribute('data-theme')`))==='dark', '');
-await b.shot('theme-dark-traces.png');
+await b.shot('/tmp/pw/theme-dark-traces.png');
 
 // 图表在两种主题下都渲染
 const canvases=await b.ev(`document.querySelectorAll('canvas').length`);
