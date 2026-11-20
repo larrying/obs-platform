@@ -68,7 +68,7 @@ export default function Overview() {
           const staleMin = (Date.now() - lastTs) / 60000;
           const hhmm = new Date(lastTs).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' });
           return `数据截至 ${hhmm}${staleMin > 12 ? ` · 停更 ${staleMin < 60 ? Math.round(staleMin) + ' 分钟' : (staleMin / 60).toFixed(1) + ' 小时'}` : ''}`;
-        })() : (at ? `更新于 ${new Date(at).toLocaleTimeString('zh-CN', { hour12: false })}` : '')}</span><button className="btn" onClick={() => setTick(t => t + 1)}>刷新</button></>} />
+        })() : (at ? `更新于 ${new Date(at).toLocaleTimeString('zh-CN', { hour12: false })}` : '')}</span><button className="lnk" onClick={() => setTick(t => t + 1)}>刷新</button></>} />
       <div className="queryrow">
         <TimeRange value={win} onChange={setWin} />
       </div>
@@ -95,12 +95,12 @@ export default function Overview() {
           </Card>
         </div>
         <div className="kpis" style={{ marginBottom: 10 }}>
-          <Kpi label="链路" value={o ? nf(o.traces) : '—'} foot={coverageNote || win} actions={false} />
-          <Kpi label="Span" value={o ? nf(o.spans) : '—'} foot="含子 span" actions={false} />
-          <Kpi label="链路错误率" value={o ? pct(o.error_rate) : '—'} tone={o && o.error_rate > 10 ? 'bad' : 'warn'} foot={o ? `${nf(o.errors)} 条失败链路` : ''} actions={false} />
-          <Kpi label="p95 延迟" value={o ? ms(o.p95) : '—'} foot="端到端" actions={false} />
-          <Kpi label="成本" value={o ? `${usd(o.cost_usd)}` : '—'} foot="按模型价目表" actions={false} />
-          <Kpi label="Token" value={o ? nf(o.tokens) : '—'} foot="输入 + 输出" actions={false} />
+          <Kpi label="链路" value={o ? nf(o.traces) : '—'} foot={coverageNote || win} />
+          <Kpi label="Span" value={o ? nf(o.spans) : '—'} foot="含子 span" />
+          <Kpi label="链路错误率" value={o ? pct(o.error_rate) : '—'} tone={o && o.error_rate > 10 ? 'bad' : 'warn'} foot={o ? `${nf(o.errors)} 条失败链路` : ''} />
+          <Kpi label="p95 延迟" value={o ? ms(o.p95) : '—'} foot="端到端" />
+          <Kpi label="成本" value={o ? `${usd(o.cost_usd)}` : '—'} foot="按模型价目表" />
+          <Kpi label="Token" value={o ? nf(o.tokens) : '—'} foot="输入 + 输出" />
         </div>
 
         {ov?.by_kind && ov.by_kind.length > 0 && (

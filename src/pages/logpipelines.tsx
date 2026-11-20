@@ -27,10 +27,10 @@ export default function LogPipelines() {
       </div>
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
         <div className="kpis" style={{ marginBottom: 10 }}>
-          <Kpi label="处理器" value={String(PIPELINE.length)} foot={`${PIPELINE.filter(p => p.enabled).length} 启用`} actions={false} />
-          <Kpi label="解析成功率" value="99.2%" actions={false} />
-          <Kpi label="脱敏命中" value="0.4%" foot="手机号" actions={false} />
-          <Kpi label="丢弃" value="7%" foot="debug 级别" actions={false} />
+          <Kpi label="处理器" value={String(PIPELINE.length)} foot={`${PIPELINE.filter(p => p.enabled).length} 启用`} />
+          <Kpi label="解析成功率" value="99.2%" />
+          <Kpi label="脱敏命中" value="0.4%" foot="手机号" />
+          <Kpi label="丢弃" value="7%" foot="debug 级别" />
         </div>
 
         {tab === 'pipeline' ? (

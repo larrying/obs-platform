@@ -105,10 +105,10 @@ export default function AlertPage() {
         {!loading && a && (
           <>
             <div className="kpis" style={{ marginBottom: 10 }}>
-              <Kpi label="当前值" value={a.value != null ? nf(a.value) : '—'} tone={a.status === 'open' ? 'bad' : 'neutral'} actions={false} />
-              <Kpi label="级别" value={SEVERITY_TEXT[a.severity]?.label ?? a.severity} actions={false} />
-              <Kpi label="开始" value={a.started_ms ? ts(a.started_ms) : '—'} actions={false} />
-              <Kpi label="状态" value={a.status === 'open' ? '活跃' : a.status === 'ack' ? '已确认' : '已关闭'} actions={false} />
+              <Kpi label="当前值" value={a.value != null ? nf(a.value) : '—'} tone={a.status === 'open' ? 'bad' : 'neutral'} />
+              <Kpi label="级别" value={SEVERITY_TEXT[a.severity]?.label ?? a.severity} />
+              <Kpi label="开始" value={a.started_ms ? ts(a.started_ms) : '—'} />
+              <Kpi label="状态" value={a.status === 'open' ? '活跃' : a.status === 'ack' ? '已确认' : '已关闭'} />
             </div>
             {series.length <= 1 && (
               <div style={{ marginBottom: 10 }}>

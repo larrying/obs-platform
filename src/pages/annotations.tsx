@@ -68,11 +68,11 @@ export default function Annotations() {
         {err && <Card title="加载失败"><ErrorState msg={err} onRetry={() => setTick(t => t + 1)} /></Card>}
 
         <div className="kpis" style={{ marginBottom: 10 }}>
-          <Kpi label="队列" value={String(queues.length)} foot={`${nf(totalAll)} 个样本`} actions={false} />
+          <Kpi label="队列" value={String(queues.length)} foot={`${nf(totalAll)} 个样本`} />
           <Kpi label="待复核" value={nf(totalPending)} tone={totalPending ? 'warn' : 'neutral'}
-            foot={totalAll ? `${pct((totalDone / Math.max(1, totalAll)) * 100, 0)} 已完成` : '还没有样本'} actions={false} />
-          <Kpi label="当前筛选" value={nf(items.length)} foot={status === 'all' ? '全部状态' : status === 'pending' ? '待复核' : status === 'pass' ? '已通过' : '已判失败'} actions={false} />
-          <Kpi label="低分样本" value={nf(lowScore)} tone={lowScore ? 'warn' : 'neutral'} foot="score < 0.7（当前列表）" actions={false} />
+            foot={totalAll ? `${pct((totalDone / Math.max(1, totalAll)) * 100, 0)} 已完成` : '还没有样本'} />
+          <Kpi label="当前筛选" value={nf(items.length)} foot={status === 'all' ? '全部状态' : status === 'pending' ? '待复核' : status === 'pass' ? '已通过' : '已判失败'} />
+          <Kpi label="低分样本" value={nf(lowScore)} tone={lowScore ? 'warn' : 'neutral'} foot="score < 0.7（当前列表）" />
         </div>
 
         <Card title="样本" sub={`${items.length} 条 · 点一行查看链路，可直接判定`}>

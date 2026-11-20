@@ -57,10 +57,10 @@ export default function ExperimentPage() {
         {!loading && d && (
           <>
             <div className="kpis" style={{ marginBottom: 10 }}>
-              <Kpi label="数据集" value={d.dataset || '—'} actions={false} />
-              <Kpi label="Prompt" value={d.prompt_name ? `${d.prompt_name} ${d.prompt_version ?? ''}` : '—'} actions={false} />
-              <Kpi label="模型" value={d.model || '沿用线上'} actions={false} />
-              <Kpi label="样本" value={String(d?.results?.items ?? rows.length ?? '—')} actions={false} />
+              <Kpi label="数据集" value={d.dataset || '—'} />
+              <Kpi label="Prompt" value={d.prompt_name ? `${d.prompt_name} ${d.prompt_version ?? ''}` : '—'} />
+              <Kpi label="模型" value={d.model || '沿用线上'} />
+              <Kpi label="样本" value={String(d?.results?.items ?? rows.length ?? '—')} />
             </div>
             <Card title="评估器通过率" sub={`${evals.length} 个评估器`} right={
               <span className="row" style={{ gap: 6 }}>

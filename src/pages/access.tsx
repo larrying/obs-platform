@@ -74,8 +74,8 @@ export default function Access() {
               <div className="kpis" style={{ marginBottom: 10 }}>
                 <Kpi label="鉴权模式" value={keys?.mode ?? 'none'}
                   tone={keys?.mode && keys.mode !== 'none' ? 'neutral' : 'warn'}
-                  foot={keys?.mode === 'none' ? '未启用：所有请求按本地 admin 处理' : '已启用'} actions={false} />
-                <Kpi label="可写角色" value={keys?.mode === 'none' ? '全部' : 'admin'} foot="dev 角色只读" actions={false} />
+                  foot={keys?.mode === 'none' ? '未启用：所有请求按本地 admin 处理' : '已启用'} />
+                <Kpi label="可写角色" value={keys?.mode === 'none' ? '全部' : 'admin'} foot="dev 角色只读" />
               </div>
               <div className="dim" style={{ fontSize: 12, lineHeight: 1.7 }}>
                 {keys?.note || '鉴权未启用。'} <br />

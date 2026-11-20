@@ -36,10 +36,10 @@ export default function LogPatterns() {
       </div>
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
         <div className="kpis" style={{ marginBottom: 10 }}>
-          <Kpi label="模式数" value={String(rows.length)} actions={false} />
-          <Kpi label="错误模式" value={String(rows.filter(r => r.errors > 0).length)} tone="warn" actions={false} />
-          <Kpi label="最高频" value={rows[0] ? nf(rows[0].count) + ' 条' : '—'} foot={rows[0]?.template.slice(0, 40)} actions={false} />
-          <Kpi label="日志量" value={nf(logs(win, 1000).length * 12)} foot="估算" actions={false} />
+          <Kpi label="模式数" value={String(rows.length)} />
+          <Kpi label="错误模式" value={String(rows.filter(r => r.errors > 0).length)} tone="warn" />
+          <Kpi label="最高频" value={rows[0] ? nf(rows[0].count) + ' 条' : '—'} foot={rows[0]?.template.slice(0, 40)} />
+          <Kpi label="日志量" value={nf(logs(win, 1000).length * 12)} foot="估算" />
         </div>
         <Card title="日志量" sub={`${win}`}>
           <Chart height={150} series={[

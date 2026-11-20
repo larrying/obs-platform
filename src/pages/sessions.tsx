@@ -39,11 +39,11 @@ export default function Sessions() {
           const turns = rows.reduce((a, r) => a + r.turns, 0);
           return (
             <div className="kpis" style={{ marginBottom: 10 }}>
-              <Kpi label="会话" value={nf(total)} foot={`窗口内 ${win}`} actions={false} />
-              <Kpi label="链路" value={nf(traces)} foot={`平均 ${(turns / Math.max(1, rows.length)).toFixed(1)} 轮/会话`} actions={false} />
+              <Kpi label="会话" value={nf(total)} foot={`窗口内 ${win}`} />
+              <Kpi label="链路" value={nf(traces)} foot={`平均 ${(turns / Math.max(1, rows.length)).toFixed(1)} 轮/会话`} />
               <Kpi label="错误率" value={pct((errs / Math.max(1, traces)) * 100)} foot={`${nf(errs)} 条失败`}
-                tone={errs / Math.max(1, traces) > 0.1 ? 'bad' : 'neutral'} actions={false} />
-              <Kpi label="成本" value={usd(cost)} foot="按模型价目估算" actions={false} />
+                tone={errs / Math.max(1, traces) > 0.1 ? 'bad' : 'neutral'} />
+              <Kpi label="成本" value={usd(cost)} foot="按模型价目估算" />
             </div>
           );
         })()}

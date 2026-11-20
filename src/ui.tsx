@@ -261,10 +261,10 @@ export function CustomRange({ from, to, onApply, onClose }: {
         <input className="input" type="datetime-local" step={1} value={t} onChange={e => { setT(e.target.value); setErr(''); }} />
         {err && <div style={{ color: 'var(--bad)', fontSize: 11.5, marginTop: 6 }}>{err}</div>}
         <div className="row" style={{ gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
-          <button className="btn btn-ghost" style={{ height: 24, fontSize: 11.5 }} onClick={() => quick(3600_000)}>近 1 小时</button>
-          <button className="btn btn-ghost" style={{ height: 24, fontSize: 11.5 }} onClick={() => quick(24 * 3600_000)}>近 24 小时</button>
-          <button className="btn btn-ghost" style={{ height: 24, fontSize: 11.5 }} onClick={() => quick(7 * 86400_000)}>近 7 天</button>
-          <button className="btn btn-ghost" style={{ height: 24, fontSize: 11.5 }} onClick={() => {
+          <button className="qx" onClick={() => quick(3600_000)}>近 1 小时</button>
+          <button className="qx" onClick={() => quick(24 * 3600_000)}>近 24 小时</button>
+          <button className="qx" onClick={() => quick(7 * 86400_000)}>近 7 天</button>
+          <button className="qx" onClick={() => {
             const d = new Date(); const start = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
             setF(toLocalInput(start)); setT(toLocalInput(start + 86400_000 - 1000)); setErr('');
           }}>今天</button>
@@ -443,13 +443,12 @@ export function Card({ title, sub, right, children, bodyClass }: { title: string
   );
 }
 
-export function Kpi({ label, value, foot, tone = 'neutral', actions = true }: { label: string; value: ReactNode; foot?: string; tone?: 'neutral' | 'warn' | 'bad'; actions?: boolean }) {
+export function Kpi({ label, value, foot, tone = 'neutral' }: { label: string; value: ReactNode; foot?: string; tone?: 'neutral' | 'warn' | 'bad' }) {
   return (
     <div className={'kpi tone-' + tone}>
       <div className="row" style={{ justifyContent: 'space-between' }}>
         <div className="kpi-label">{label}</div>
-        {/* 看板已下线：这里不再放"导出到看板"的假按钮 */}
-        {actions && <span className="kpi-actions"><button title="换图型">⌄</button></span>}
+        {/* 右上角曾有一个「换图型 ⌄」的假按钮（没有实现），SkeletonRows/审计都会当成可点控件 */}
       </div>
       <div className="kpi-value">{value}</div>
       {foot && <div className="kpi-foot">{foot}</div>}

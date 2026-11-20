@@ -89,12 +89,12 @@ export default function DataSources() {
       {tab === 'pipeline' && (
         <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
           <div className="kpis" style={{ marginBottom: 10 }}>
-            <Kpi label="接收 span" value={nf(pipe?.pipeline?.accepted_spans ?? 0)} foot="自启动累计" actions={false} />
-            <Kpi label="拒绝" value={nf(pipe?.pipeline?.rejected_spans ?? 0)} tone={(pipe?.pipeline?.rejected_spans ?? 0) > 0 ? 'warn' : 'neutral'} actions={false} />
-            <Kpi label="队列深度" value={nf(pipe?.pipeline?.queue_depth ?? 0)} foot={`上限 ${nf(Number(pipe?.config.queue_size ?? 0))}`} actions={false} />
-            <Kpi label="丢弃" value={nf(pipe?.pipeline?.dropped_spans ?? 0)} tone={(pipe?.pipeline?.dropped_spans ?? 0) > 0 ? 'bad' : 'neutral'} actions={false} />
-            <Kpi label="入站 QPS" value={nf(pipe?.pipeline?.ingest_qps ?? 0)} actions={false} />
-            <Kpi label="落盘延迟" value={`${(pipe?.pipeline?.flush_latency_ms ?? 0).toFixed(1)}ms`} actions={false} />
+            <Kpi label="接收 span" value={nf(pipe?.pipeline?.accepted_spans ?? 0)} foot="自启动累计" />
+            <Kpi label="拒绝" value={nf(pipe?.pipeline?.rejected_spans ?? 0)} tone={(pipe?.pipeline?.rejected_spans ?? 0) > 0 ? 'warn' : 'neutral'} />
+            <Kpi label="队列深度" value={nf(pipe?.pipeline?.queue_depth ?? 0)} foot={`上限 ${nf(Number(pipe?.config.queue_size ?? 0))}`} />
+            <Kpi label="丢弃" value={nf(pipe?.pipeline?.dropped_spans ?? 0)} tone={(pipe?.pipeline?.dropped_spans ?? 0) > 0 ? 'bad' : 'neutral'} />
+            <Kpi label="入站 QPS" value={nf(pipe?.pipeline?.ingest_qps ?? 0)} />
+            <Kpi label="落盘延迟" value={`${(pipe?.pipeline?.flush_latency_ms ?? 0).toFixed(1)}ms`} />
           </div>
           <Card title="采集配置" sub="生效中的参数（进程级累计计数，重启归零）">
             <Table dense cols={[{ key: 'k', label: '参数' }, { key: 'v', label: '值' }]}
@@ -135,10 +135,10 @@ export default function DataSources() {
       {tab === 'overview' && !!srcs.length && (
         <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
           <div className="kpis" style={{ marginBottom: 10 }}>
-            <Kpi label="已接入" value={`${connected} / ${srcs.length}`} foot={reachable ? `另有 ${reachable} 个测通但无数据` : '覆盖率 > 0 才算接入'} actions={false} />
-            <Kpi label="信号覆盖" value={`${srcs.filter(s => s.coverage > 0).length} 类`} foot="链路 / 指标 / 日志" actions={false} />
-            <Kpi label="最近同步" value={srcs.some(s => s.last_sync_ms) ? ts(Math.max(...srcs.map(s => s.last_sync_ms))) : '—'} foot="来自真实入库水位" actions={false} />
-            <Kpi label="未配置" value={String(srcs.filter(s => !s.configured).length)} foot="填环境变量后可用" tone={srcs.some(s => !s.configured) ? 'warn' : 'neutral'} actions={false} />
+            <Kpi label="已接入" value={`${connected} / ${srcs.length}`} foot={reachable ? `另有 ${reachable} 个测通但无数据` : '覆盖率 > 0 才算接入'} />
+            <Kpi label="信号覆盖" value={`${srcs.filter(s => s.coverage > 0).length} 类`} foot="链路 / 指标 / 日志" />
+            <Kpi label="最近同步" value={srcs.some(s => s.last_sync_ms) ? ts(Math.max(...srcs.map(s => s.last_sync_ms))) : '—'} foot="来自真实入库水位" />
+            <Kpi label="未配置" value={String(srcs.filter(s => !s.configured).length)} foot="填环境变量后可用" tone={srcs.some(s => !s.configured) ? 'warn' : 'neutral'} />
           </div>
           <Card title="接入清单" sub="点数据源名进入对应 tab，可单独测试连接、看原始数据">
             <Table<ADataSource> dense

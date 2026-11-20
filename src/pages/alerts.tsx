@@ -77,13 +77,14 @@ export default function Alerts() {
       </div>
       <TabRow tabs={[['alerts', '告警记录', rows.length], ['rules', '规则', rules.length], ['channels', '告警投递']]} value={tab} onChange={setTab} />
       <div className="viewsbar">
-        {([['all', '全部'], ['open', '活跃'], ['ack', '已确认'], ['closed', '已关闭']] as const).map(([k, l]) => {
-          const n = k === 'all' ? rows.length : rows.filter(r => r.status === k).length;
-          return (
-            <button key={k} className={'btn' + (statusFilter === k ? ' btn-primary' : ' btn-ghost')} style={{ height: 26 }}
-              onClick={() => setStatusFilter(k)}>{l} {n}</button>
-          );
-        })}
+        <div className="seg">
+          {([['all', '全部'], ['open', '活跃'], ['ack', '已确认'], ['closed', '已关闭']] as const).map(([k, l]) => {
+            const n = k === 'all' ? rows.length : rows.filter(r => r.status === k).length;
+            return (
+              <button key={k} className={statusFilter === k ? 'on' : ''} onClick={() => setStatusFilter(k)}>{l} {n}</button>
+            );
+          })}
+        </div>
         <span className="spacer" />
         {sel.size > 0 && <>
           <span className="dim" style={{ fontSize: 12 }}>已选 {sel.size}</span>
@@ -175,12 +176,12 @@ export default function Alerts() {
             </Card>
             <div style={{ height: 10 }} />
             <Card title="投递记录" sub="最近 100 次投递（含重试与失败原因）"
-              right={<button className="btn btn-ghost" onClick={async () => setDeliveries((await agentApi.deliveries()).deliveries ?? [])}>刷新</button>}>
+              right={<button className="lnk" onClick={async () => setDeliveries((await agentApi.deliveries()).deliveries ?? [])}>刷新</button>}>
               {deliveries.length === 0 ? <Empty main="还没有投递记录"
                 why="触发一次规则，或点上方「发送测试」往内部告警平台发一条事件后，这里会出现投递结果"
                 action={<div className="row" style={{ gap: 8, justifyContent: 'center' }}>
                   <button className="btn" onClick={() => { setTab('channels'); }}>去配置 Webhook</button>
-                  <button className="btn btn-ghost" onClick={() => { setTab('alerts'); }}>看告警记录</button>
+                  <button className="lnk" onClick={() => { setTab('alerts'); }}>看告警记录<span className="nx-ar">→</span></button>
                 </div>} /> : (
                 <Table<ADelivery> dense
                   rowTone={r => (r.code >= 200 && r.code < 300 ? 'ok' : 'bad')}

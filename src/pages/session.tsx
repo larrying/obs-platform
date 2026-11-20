@@ -74,12 +74,12 @@ export default function SessionPage() {
         {!loading && turns.length > 0 && (
           <>
             <div className="kpis" style={{ marginBottom: 10 }}>
-              <Kpi label="轮次" value={turns.length} foot={s ? `共 ${s.traces} 条链路` : ''} actions={false} />
-              <Kpi label="评估覆盖" value={`${Object.keys(scores).length}/${allTurns.length}`} foot="有评分的轮次" actions={false} />
-              <Kpi label="总成本" value={`${usd(turns.reduce((a, t) => a + (t.cost_usd ?? 0), 0))}`} actions={false} />
-              <Kpi label="Token" value={nf(turns.reduce((a, t) => a + t.input_tokens + t.output_tokens, 0))} actions={false} />
-              <Kpi label="错误" value={turns.reduce((a, t) => a + t.error_count, 0)} tone={turns.some(t => t.error_count) ? 'warn' : 'neutral'} actions={false} />
-              <Kpi label="时长" value={ms((s?.end_ms ?? 0) - (s?.start_ms ?? 0))} foot="会话跨度" actions={false} />
+              <Kpi label="轮次" value={turns.length} foot={s ? `共 ${s.traces} 条链路` : ''} />
+              <Kpi label="评估覆盖" value={`${Object.keys(scores).length}/${allTurns.length}`} foot="有评分的轮次" />
+              <Kpi label="总成本" value={`${usd(turns.reduce((a, t) => a + (t.cost_usd ?? 0), 0))}`} />
+              <Kpi label="Token" value={nf(turns.reduce((a, t) => a + t.input_tokens + t.output_tokens, 0))} />
+              <Kpi label="错误" value={turns.reduce((a, t) => a + t.error_count, 0)} tone={turns.some(t => t.error_count) ? 'warn' : 'neutral'} />
+              <Kpi label="时长" value={ms((s?.end_ms ?? 0) - (s?.start_ms ?? 0))} foot="会话跨度" />
             </div>
             {turns.some(t => t.error_count > 0) && (
               <div style={{ marginBottom: 10 }}>

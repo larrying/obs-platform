@@ -43,7 +43,7 @@ export default function Applications() {
         {u.service && (
           <>
             <Pill state="plain">服务：{u.service}</Pill>
-            <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => setU({ service: '' })}>清除</button>
+            <button className="lnk" onClick={() => setU({ service: '' })}>清除</button>
           </>
         )}
         <span className="spacer" />
@@ -52,11 +52,11 @@ export default function Applications() {
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
         {err && <Card title="加载失败"><ErrorState msg={err} onRetry={() => setTick(t => t + 1)} /></Card>}
         <div className="kpis" style={{ marginBottom: 10 }}>
-          <Kpi label="应用数" value={String(shown.length)} foot={`${win} 窗口`} actions={false} />
-          <Kpi label="调用" value={nf(reqs)} foot="按请求（链路）统计" actions={false} />
-          <Kpi label="Token" value={nf(tokens)} foot="输入 + 输出" actions={false} />
-          <Kpi label="成本" value={usd(cost)} foot="按模型价目估算" actions={false} />
-          <Kpi label="评估通过率" value={passRate == null ? '—' : pct(passRate)} foot={passRate == null ? '窗口内无评分' : '窗口内全部评分'} actions={false} />
+          <Kpi label="应用数" value={String(shown.length)} foot={`${win} 窗口`} />
+          <Kpi label="调用" value={nf(reqs)} foot="按请求（链路）统计" />
+          <Kpi label="Token" value={nf(tokens)} foot="输入 + 输出" />
+          <Kpi label="成本" value={usd(cost)} foot="按模型价目估算" />
+          <Kpi label="评估通过率" value={passRate == null ? '—' : pct(passRate)} foot={passRate == null ? '窗口内无评分' : '窗口内全部评分'} />
         </div>
 
         <Card title="应用清单" sub={`${win} · 按请求聚合 · 最多 200 个`}>
@@ -65,7 +65,7 @@ export default function Applications() {
               why={u.service ? '这个服务只产生了普通链路（没有 gen_ai / ml_app 属性）' : '接入 OTel gen_ai 或设置 ml_app 属性后会自动出现'}
               action={<div className="row" style={{ gap: 8, justifyContent: 'center' }}>
                 {u.service && <button className="btn" onClick={() => setU({ service: '' })}>看全部应用</button>}
-                <button className="btn btn-ghost" onClick={() => nav('/datasources')}>看接入指引</button>
+                <button className="lnk" onClick={() => nav('/datasources')}>看接入指引<span className="nx-ar">→</span></button>
               </div>} />
           ) : (
             <Table<AApplication> dense

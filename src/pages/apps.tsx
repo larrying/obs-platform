@@ -107,15 +107,15 @@ export default function Apps() {
           const worst = shown.slice().sort((a, b) => (b.errors / Math.max(1, b.count)) - (a.errors / Math.max(1, a.count)))[0];
           return (
             <div className="kpis" style={{ marginBottom: 10 }}>
-              <Kpi label={type === 'llm' ? 'LLM 应用' : '服务'} value={String(shown.length)} foot={`${win} 窗口`} actions={false} />
+              <Kpi label={type === 'llm' ? 'LLM 应用' : '服务'} value={String(shown.length)} foot={`${win} 窗口`} />
               {profile === 'llm'
-                ? <Kpi label="调用" value={nf(reqs)} foot="trace 口径" actions={false} />
-                : <Kpi label="请求" value={nf(reqs)} foot="trace 口径" actions={false} />}
+                ? <Kpi label="调用" value={nf(reqs)} foot="trace 口径" />
+                : <Kpi label="请求" value={nf(reqs)} foot="trace 口径" />}
               <Kpi label="错误率" value={pct((errs / Math.max(1, reqs)) * 100)} foot={`${nf(errs)} 条失败`}
-                tone={errs / Math.max(1, reqs) > 0.1 ? 'bad' : 'neutral'} actions={false} />
-              {profile === 'llm' && <Kpi label="Token" value={nf(tokens)} foot="输入 + 输出" actions={false} />}
-              <Kpi label="成本" value={usd(cost)} foot="按模型价目估算" actions={false} />
-              <Kpi label="最差应用" value={worst?.key ?? '—'} foot={worst ? pct((worst.errors / Math.max(1, worst.count)) * 100) + ' 错误率' : ''} actions={false} />
+                tone={errs / Math.max(1, reqs) > 0.1 ? 'bad' : 'neutral'} />
+              {profile === 'llm' && <Kpi label="Token" value={nf(tokens)} foot="输入 + 输出" />}
+              <Kpi label="成本" value={usd(cost)} foot="按模型价目估算" />
+              <Kpi label="最差应用" value={worst?.key ?? '—'} foot={worst ? pct((worst.errors / Math.max(1, worst.count)) * 100) + ' 错误率' : ''} />
             </div>
           );
         })()}

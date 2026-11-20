@@ -121,12 +121,12 @@ export default function ServicePage() {
 
       <div className="pad fill" style={{ overflow: 'auto' }}>
         <div className="kpis" style={{ marginBottom: 10 }}>
-          <Kpi label="请求" value={row ? nf(row.count) : '—'} foot={`${win} · 请求级`} actions={false} />
-          <Kpi label="错误率" value={row ? pct(errRate, 2) : '—'} tone={errRate > 12 ? 'bad' : errRate > 1 ? 'warn' : 'neutral'} foot={row ? `${nf(row.errors)} 条失败` : ''} actions={false} />
-          <Kpi label="P50 / P95 / P99" value={row ? ms(p50) : '—'} foot={row ? `P95 ${ms(row.p95)} · P99 ${ms(p99)}` : ''} actions={false} />
-          <Kpi label="吞吐" value={row ? (reqPerSec >= 1 ? `${reqPerSec.toFixed(1)}/s` : `${(reqPerSec * 60).toFixed(2)}/分`) : '—'} foot={`${nf(row?.count ?? 0)} 请求 / 窗口`} actions={false} />
-          <Kpi label="成本" value={row ? `${usd(row.cost_usd)}` : '—'} foot="按模型价目表" actions={false} />
-          <Kpi label="Token" value={row ? nf(row.tokens) : '—'} foot="输入 + 输出" actions={false} />
+          <Kpi label="请求" value={row ? nf(row.count) : '—'} foot={`${win} · 请求级`} />
+          <Kpi label="错误率" value={row ? pct(errRate, 2) : '—'} tone={errRate > 12 ? 'bad' : errRate > 1 ? 'warn' : 'neutral'} foot={row ? `${nf(row.errors)} 条失败` : ''} />
+          <Kpi label="P50 / P95 / P99" value={row ? ms(p50) : '—'} foot={row ? `P95 ${ms(row.p95)} · P99 ${ms(p99)}` : ''} />
+          <Kpi label="吞吐" value={row ? (reqPerSec >= 1 ? `${reqPerSec.toFixed(1)}/s` : `${(reqPerSec * 60).toFixed(2)}/分`) : '—'} foot={`${nf(row?.count ?? 0)} 请求 / 窗口`} />
+          <Kpi label="成本" value={row ? `${usd(row.cost_usd)}` : '—'} foot="按模型价目表" />
+          <Kpi label="Token" value={row ? nf(row.tokens) : '—'} foot="输入 + 输出" />
         </div>
 
         <div style={{ marginBottom: 10 }}>
@@ -285,9 +285,9 @@ export default function ServicePage() {
               <div className="grid2">
                 <Card title="Token 效率" sub="每条链路平均 token 与成本">
                   <div className="kpis">
-                    <Kpi label="平均 Token/链路" value={nf(avgTokens)} foot={`${nf(total)} 条链路`} actions={false} />
-                    <Kpi label="平均成本/链路" value={usd(avgCost)} actions={false} />
-                    <Kpi label="最贵链路" value={usd(maxCost)} actions={false} />
+                    <Kpi label="平均 Token/链路" value={nf(avgTokens)} foot={`${nf(total)} 条链路`} />
+                    <Kpi label="平均成本/链路" value={usd(avgCost)} />
+                    <Kpi label="最贵链路" value={usd(maxCost)} />
                   </div>
                 </Card>
                 <Card title="Prompt 版本" sub="按使用量">

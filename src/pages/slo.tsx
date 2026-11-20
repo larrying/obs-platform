@@ -86,13 +86,13 @@ export default function Slo() {
 
         <div style={{ height: 10 }} />
         <div className="kpis" style={{ marginBottom: 10 }}>
-          <Kpi label={`可用性（${win}）`} value={s ? pct(s.availability, 3) : '—'} tone={adhocBad ? 'bad' : 'neutral'} foot={s ? `目标 ${s.target}% · ${nf(s.requests)} 请求` : ''} actions={false} />
-          <Kpi label="错误" value={s ? nf(s.errors) : '—'} tone={s && s.errors ? 'warn' : 'neutral'} actions={false} />
+          <Kpi label={`可用性（${win}）`} value={s ? pct(s.availability, 3) : '—'} tone={adhocBad ? 'bad' : 'neutral'} foot={s ? `目标 ${s.target}% · ${nf(s.requests)} 请求` : ''} />
+          <Kpi label="错误" value={s ? nf(s.errors) : '—'} tone={s && s.errors ? 'warn' : 'neutral'} />
           <Kpi label="错误预算剩余" value={s ? (s.requests === 0 ? '无数据' : s.budget_left_pct <= 0 ? '已耗尽' : pct(s.budget_left_pct, 1)) : '—'} tone={s && s.requests > 0 && s.budget_left_pct <= 0 ? 'bad' : 'neutral'}
-            foot={s && s.requests > 0 ? `允许 ${Math.round(s.requests * (1 - s.target / 100))} 条失败` : '窗口内没有请求'} actions={false} />
+            foot={s && s.requests > 0 ? `允许 ${Math.round(s.requests * (1 - s.target / 100))} 条失败` : '窗口内没有请求'} />
           <Kpi label="燃烧率（1h）" value={s?.burn_rate != null ? s.burn_rate.toFixed(2) + 'x' : '—'}
             tone={s?.burn_rate != null && s.burn_rate > 6 ? 'bad' : s?.burn_rate != null && s.burn_rate > 1 ? 'warn' : 'neutral'}
-            foot=">1 表示预算在加速消耗" actions={false} />
+            foot=">1 表示预算在加速消耗" />
         </div>
 
         <Card title="预算与燃尽" sub={s ? `窗口 ${win} · 目标 ${s.target}%${s.requests === 0 ? ' · 无数据' : ''}` : ''}>
@@ -124,10 +124,10 @@ export default function Slo() {
               <span className="dim">范围 {sel.service || sel.query || '全部'}</span>
             </div>
             <div className="kpis" style={{ marginBottom: 10 }}>
-              <Kpi label="可用性" value={pct(Number(sel.availability ?? 0), 3)} actions={false} />
-              <Kpi label="预算剩余" value={Number(sel.budget_left_pct ?? 0) <= 0 ? '已耗尽' : pct(Number(sel.budget_left_pct ?? 0), 1)} actions={false} />
-              <Kpi label="燃烧率 1h" value={`${Number(sel.burn_1h ?? 0).toFixed(2)}x`} actions={false} />
-              <Kpi label="请求" value={nf(Number(sel.requests ?? 0))} actions={false} />
+              <Kpi label="可用性" value={pct(Number(sel.availability ?? 0), 3)} />
+              <Kpi label="预算剩余" value={Number(sel.budget_left_pct ?? 0) <= 0 ? '已耗尽' : pct(Number(sel.budget_left_pct ?? 0), 1)} />
+              <Kpi label="燃烧率 1h" value={`${Number(sel.burn_1h ?? 0).toFixed(2)}x`} />
+              <Kpi label="请求" value={nf(Number(sel.requests ?? 0))} />
             </div>
             {(sel.series ?? []).length > 1 ? (
               <Card title="可用性趋势" sub="每 5 分钟桶">

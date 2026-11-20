@@ -113,10 +113,10 @@ export default function ProblemPage() {
               </div>
             )}
             <div className="kpis" style={{ marginBottom: 10 }}>
-              <Kpi label="级别" value={SEVERITY_TEXT[p.severity]?.label ?? p.severity} tone={p.severity === 'critical' ? 'bad' : p.severity === 'warning' ? 'warn' : 'neutral'} actions={false} />
-              <Kpi label="症状" value={CAT[rc.category ?? ''] ?? rc.category ?? '—'} foot={rc.symptom ?? ''} actions={false} />
-              <Kpi label="影响面" value={rc.root_entity?.name ?? p.service ?? '—'} foot={rc.root_entity ? `根因在 ${rc.root_entity.type}` : '未定位到实体'} actions={false} />
-              <Kpi label="窗口" value={fmtHM(ctx.window?.from_ms)} foot={`至 ${fmtHM(ctx.window?.to_ms)} · ${nf(rc.requests ?? 0)} 请求 / ${nf(rc.errors ?? 0)} 失败`} actions={false} />
+              <Kpi label="级别" value={SEVERITY_TEXT[p.severity]?.label ?? p.severity} tone={p.severity === 'critical' ? 'bad' : p.severity === 'warning' ? 'warn' : 'neutral'} />
+              <Kpi label="症状" value={CAT[rc.category ?? ''] ?? rc.category ?? '—'} foot={rc.symptom ?? ''} />
+              <Kpi label="影响面" value={rc.root_entity?.name ?? p.service ?? '—'} foot={rc.root_entity ? `根因在 ${rc.root_entity.type}` : '未定位到实体'} />
+              <Kpi label="窗口" value={fmtHM(ctx.window?.from_ms)} foot={`至 ${fmtHM(ctx.window?.to_ms)} · ${nf(rc.requests ?? 0)} 请求 / ${nf(rc.errors ?? 0)} 失败`} />
             </div>
 
             {series.length > 1 && (

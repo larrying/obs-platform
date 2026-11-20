@@ -68,7 +68,7 @@ export default function Events() {
         <div className="kpis" style={{ marginBottom: 10 }}>
           {(['alert', 'issue', 'deploy', 'note'] as Kind[]).map(k => (
             <Kpi key={k} label={KINDS[k].label} value={nf(all.filter(e => e.kind === k).length)}
-              tone={k === 'alert' ? 'bad' : k === 'issue' ? 'warn' : 'neutral'} foot={`最近 ${win}`} actions={false} />
+              tone={k === 'alert' ? 'bad' : k === 'issue' ? 'warn' : 'neutral'} foot={`最近 ${win}`} />
           ))}
         </div>
         <Card title="事件分布" sub={`${win} · 按${groupBy === 'kind' ? '类型' : groupBy === 'service' ? '对象' : '来源'}堆叠`}>

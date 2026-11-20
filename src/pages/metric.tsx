@@ -134,7 +134,7 @@ export default function MetricPage({ kind }: { kind: Kind }) {
             <Kpi key={k.key} label={k.label}
               value={`${fmt(k.value, k.unit)}${k.unit}`}
               tone={k.bad ? 'bad' : 'neutral'}
-              foot={`${k.n} 个实例均值${k.bad ? ` · 最高 ${k.worst.toFixed(0)}${k.unit}` : ''}`} actions={false} />
+              foot={`${k.n} 个实例均值${k.bad ? ` · 最高 ${k.worst.toFixed(0)}${k.unit}` : ''}`} />
           ))}
         </div>
         <div className="grid2" style={{ marginBottom: 10 }}>
@@ -198,7 +198,7 @@ function ResourceDrawer({ title, row, metrics, spec, onClose, onOpenTraces, onOp
               return (
                 <Kpi key={k.key} label={k.label} value={`${fmt(v, k.unit)}${k.unit}`}
                   tone={k.bad != null && v >= k.bad ? 'bad' : 'neutral'}
-                  foot={k.bad != null ? `阈值 ${k.bad}${k.unit}` : '示例数据'} actions={false} />
+                  foot={k.bad != null ? `阈值 ${k.bad}${k.unit}` : '示例数据'} />
               );
             })}
           </div>
@@ -247,7 +247,7 @@ function HostDetail({ host, metrics, row, spec, win, setWin, nav }: {
               <Kpi key={k.key} label={k.label}
                 value={Number.isFinite(v) ? `${fmt(v, k.unit)}${k.unit}` : '—'}
                 tone={k.bad != null && v >= k.bad ? 'bad' : 'neutral'}
-                foot={k.bad != null ? `阈值 ${k.bad}${k.unit}` : `可用区 ${String(row.zone ?? '—')}`} actions={false} />
+                foot={k.bad != null ? `阈值 ${k.bad}${k.unit}` : `可用区 ${String(row.zone ?? '—')}`} />
             );
           })}
         </div>

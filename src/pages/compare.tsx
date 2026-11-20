@@ -131,10 +131,10 @@ export default function Compare() {
         {!loading && oa && ob && (
           <>
             <div className="kpis" style={{ marginBottom: 10 }}>
-              <Kpi label="窗口 A" value={nf(oa.traces)} foot={`${labelA} 链路`} actions={false} />
-              <Kpi label="窗口 B" value={nf(ob.traces)} foot={`${labelB} 链路`} actions={false} />
-              <Kpi label="错误率 A → B" value={`${pct(oa.error_rate)} → ${pct(ob.error_rate)}`} tone={oa.error_rate > ob.error_rate ? 'bad' : 'neutral'} actions={false} />
-              <Kpi label="p95 A → B" value={`${ms(oa.p95)} → ${ms(ob.p95)}`} actions={false} />
+              <Kpi label="窗口 A" value={nf(oa.traces)} foot={`${labelA} 链路`} />
+              <Kpi label="窗口 B" value={nf(ob.traces)} foot={`${labelB} 链路`} />
+              <Kpi label="错误率 A → B" value={`${pct(oa.error_rate)} → ${pct(ob.error_rate)}`} tone={oa.error_rate > ob.error_rate ? 'bad' : 'neutral'} />
+              <Kpi label="p95 A → B" value={`${ms(oa.p95)} → ${ms(ob.p95)}`} />
             </div>
             <Card title="指标对比" sub="差值 = A 相对 B">
               <table className="tbl">

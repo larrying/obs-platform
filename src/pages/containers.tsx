@@ -38,10 +38,10 @@ export default function Containers() {
           {tab === 'overview' && (
             <>
               <div className="kpis" style={{ marginBottom: 10 }}>
-                <Kpi label="CPU" value={pct(c.cpu, 0)} actions={false} />
-                <Kpi label="内存" value={pct(c.mem, 0)} actions={false} />
-                <Kpi label="重启" value={String(c.restarts)} tone={c.restarts ? 'warn' : 'neutral'} actions={false} />
-                <Kpi label="节点" value={c.node} actions={false} />
+                <Kpi label="CPU" value={pct(c.cpu, 0)} />
+                <Kpi label="内存" value={pct(c.mem, 0)} />
+                <Kpi label="重启" value={String(c.restarts)} tone={c.restarts ? 'warn' : 'neutral'} />
+                <Kpi label="节点" value={c.node} />
               </div>
               <Card title="镜像与标签" sub={c.image}>
                 <dl className="kv" style={{ padding: 0 }}>
@@ -81,10 +81,10 @@ export default function Containers() {
         ]} onToggle={(g, v) => setFacets(f => { const cur = f[g] ?? []; return { ...f, [g]: cur.includes(v) ? cur.filter(x => x !== v) : [...cur, v] }; })} />
         <div style={{ flex: 1, minWidth: 0, overflow: 'auto' }}>
         <div className="kpis" style={{ marginBottom: 10 }}>
-          <Kpi label="运行中" value={String(CTRS.filter(c => c.status === 'running').length)} foot={`共 ${CTRS.length} 个`} actions={false} />
-          <Kpi label="重启次数" value={String(CTRS.reduce((a, c) => a + c.restarts, 0))} tone="warn" foot="近 6 小时" actions={false} />
-          <Kpi label="平均 CPU" value={pct(CTRS.reduce((a, c) => a + c.cpu, 0) / CTRS.length, 1)} actions={false} />
-          <Kpi label="平均内存" value={pct(CTRS.reduce((a, c) => a + c.mem, 0) / CTRS.length, 1)} actions={false} />
+          <Kpi label="运行中" value={String(CTRS.filter(c => c.status === 'running').length)} foot={`共 ${CTRS.length} 个`} />
+          <Kpi label="重启次数" value={String(CTRS.reduce((a, c) => a + c.restarts, 0))} tone="warn" foot="近 6 小时" />
+          <Kpi label="平均 CPU" value={pct(CTRS.reduce((a, c) => a + c.cpu, 0) / CTRS.length, 1)} />
+          <Kpi label="平均内存" value={pct(CTRS.reduce((a, c) => a + c.mem, 0) / CTRS.length, 1)} />
         </div>
         <Card title="容器 CPU" sub={`${win} · 示例序列`}>
           <Chart height={180} series={[{ name: 'CPU %', points: pts.map(p => ({ ts: p.ts, value: p.value })) }]} />

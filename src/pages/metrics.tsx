@@ -67,7 +67,7 @@ export default function Metrics() {
 
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
         <Card title="查询" sub="PromQL 语法：agg:metric{tag:value} by {group}"
-          right={<button className="btn btn-ghost" disabled={qs.length >= 3} onClick={() => setQs(l => [...l, { id: Date.now(), expr: '', agg: 'avg', metric: CATALOG[0].metric, group: '', color: COLORS[l.length % COLORS.length] }])}>+ 添加查询</button>}>
+          right={<button className="lnk" disabled={qs.length >= 3} onClick={() => setQs(l => [...l, { id: Date.now(), expr: '', agg: 'avg', metric: CATALOG[0].metric, group: '', color: COLORS[l.length % COLORS.length] }])}>+ 添加查询</button>}>
           {qs.map((x, i) => (
             <div key={x.id} className="promq">
               <span className="promq-dot" style={{ background: x.color }} />
@@ -92,10 +92,10 @@ export default function Metrics() {
 
         <div style={{ height: 10 }} />
         <div className="kpis" style={{ marginBottom: 10 }}>
-          <Kpi label="当前合计" value={total ? total.toFixed(1) : "—"} foot={`${qs.length} 条查询`} actions={false} />
-          <Kpi label="最高" value={allVals.length ? Math.max(...allVals).toFixed(1) : '—'} actions={false} />
-          <Kpi label="最低" value={allVals.length ? Math.min(...allVals).toFixed(1) : '—'} actions={false} />
-          <Kpi label="指标目录" value={String(CATALOG.length)} foot="常用指标" actions={false} />
+          <Kpi label="当前合计" value={total ? total.toFixed(1) : "—"} foot={`${qs.length} 条查询`} />
+          <Kpi label="最高" value={allVals.length ? Math.max(...allVals).toFixed(1) : '—'} />
+          <Kpi label="最低" value={allVals.length ? Math.min(...allVals).toFixed(1) : '—'} />
+          <Kpi label="指标目录" value={String(CATALOG.length)} foot="常用指标" />
         </div>
 
         <Card title="图形" sub={`${win} · ${graph === 'bars' ? '柱状' : graph === 'area' ? '面积' : '折线'}`}>

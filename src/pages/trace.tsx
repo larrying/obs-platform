@@ -234,7 +234,7 @@ export default function TracePage() {
                   zoom={zoom} onZoom={setZoom} flat={flat} rootCause={rootCause} selectedId={sel?.spanId} search={q} />
                 {sel && (
                   <div className="pad" style={{ borderTop: '1px solid var(--line)' }}>
-                    <Card title={`span · ${sel.name}`} sub={`${sel.kind} · ${ms(sel.duration)}`} right={<button className="btn btn-ghost" onClick={() => setSel(null)}>收起</button>}>
+                    <Card title={`span · ${sel.name}`} sub={`${sel.kind} · ${ms(sel.duration)}`} right={<button className="lnk" onClick={() => setSel(null)}>收起</button>}>
                       <TabRow tabs={[['ov', '概览'], ['io', '输入/输出'], ['ev', '事件'], ['attr', '属性']]} value={spanTab} onChange={v => setSpanTab(v as 'ov')} />
                       {spanTab === 'ov' && (
                         <dl className="kv">

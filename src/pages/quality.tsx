@@ -70,21 +70,13 @@ export default function Quality() {
       <div className="queryrow"><TimeRange value={win} onChange={setWin} /></div>
       <TabRow tabs={[['evals', '评估器', evs.length], ['scores', '评分记录', scores.length], ['prompts', 'Prompt 版本', prompts.length], ['experiments', '实验', exps.length]]} value={tab} onChange={setTab} />
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
-        <NextSteps items={tab === 'evals' ? [
-          ['看评分记录（含理由）', () => setTab('scores')],
-          ['回 LLM 链路看调用', () => nav('/llm/traces')],
-          ['按 Prompt 版本对比', () => setTab('prompts')],
-        ] : [
-          ['看评分记录', () => setTab('scores')],
-          ['回 LLM 链路', () => nav('/llm/traces')],
-        ]} />
         {tab === 'evals' && stats.length > 0 && (
           <div className="kpis" style={{ marginBottom: 10 }}>
             {stats.slice(0, 4).map(st => (
               <Kpi key={st.evaluator} label={st.evaluator}
                 value={pct((st.count ? st.passed / st.count : 0) * 100, 1)}
                 tone={(st.count ? st.passed / st.count : 0) >= 0.8 ? 'neutral' : 'warn'}
-                foot={`${st.count} 条 · 均分 ${st.avg_score.toFixed(2)}${judgeMode ? ' · ' + judgeMode : ''}`} actions={false} />
+                foot={`${st.count} 条 · 均分 ${st.avg_score.toFixed(2)}${judgeMode ? ' · ' + judgeMode : ''}`} />
             ))}
           </div>
         )}
@@ -216,7 +208,7 @@ export default function Quality() {
           const pick = (k: string) => allVersions.find(v => keyOf(v) === k);
           return (
             <Card title="Prompt 版本" sub="按名称聚合 · 版本正文可对比 · 附带真实使用量（调用/错误/成本）"
-              right={<button className="btn btn-ghost" onClick={() => { setFormErr(''); setDlg('prompt'); }}>+ 新建版本</button>}>
+              right={<button className="lnk" onClick={() => { setFormErr(''); setDlg('prompt'); }}>+ 新建版本</button>}>
               {loading ? <SkeletonRows n={4} /> : allVersions.length === 0 ? <Empty main="还没有保存的 Prompt" why="可从一个链路详情里把输入模板另存为版本" /> : (
                 <>
                   <div className="row" style={{ gap: 8, marginBottom: 8 }}>
@@ -360,6 +352,16 @@ export default function Quality() {
           {formErr && <div className="field-error">{formErr}</div>}
         </Modal>
       )}
+      <div style={{ padding: '0 16px 12px' }}>
+        <NextSteps items={tab === 'evals' ? [
+          ['看评分记录（含理由）', () => setTab('scores')],
+          ['回 LLM 链路看调用', () => nav('/llm/traces')],
+          ['按 Prompt 版本对比', () => setTab('prompts')],
+        ] : [
+          ['看评分记录', () => setTab('scores')],
+          ['回 LLM 链路', () => nav('/llm/traces')],
+        ]} />
+      </div>
     </PageWrap>
   );
 }

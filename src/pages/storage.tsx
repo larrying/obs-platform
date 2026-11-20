@@ -53,10 +53,10 @@ export default function Storage() {
               </div>
             )}
             <div className="kpis" style={{ marginBottom: 10 }}>
-              <Kpi label="未聚合分钟" value={nf(st.ungrouped_minutes ?? 0)} tone={(st.ungrouped_minutes ?? 0) > 5 ? 'warn' : 'neutral'} foot="越大说明概览越可能落后" actions={false} />
-              <Kpi label="聚合延迟" value={`${Math.round((st.rollup_lag_ms ?? 0) / 1000)}s`} foot="最大 bucket 与当前时间差" actions={false} />
-              <Kpi label="库文件" value={st.total_bytes ? bytes(st.total_bytes) : '—'} foot={retention} actions={false} />
-              <Kpi label="总行数" value={nf(st.tables.reduce((a, t) => a + t.rows, 0))} actions={false} />
+              <Kpi label="未聚合分钟" value={nf(st.ungrouped_minutes ?? 0)} tone={(st.ungrouped_minutes ?? 0) > 5 ? 'warn' : 'neutral'} foot="越大说明概览越可能落后" />
+              <Kpi label="聚合延迟" value={`${Math.round((st.rollup_lag_ms ?? 0) / 1000)}s`} foot="最大 bucket 与当前时间差" />
+              <Kpi label="库文件" value={st.total_bytes ? bytes(st.total_bytes) : '—'} foot={retention} />
+              <Kpi label="总行数" value={nf(st.tables.reduce((a, t) => a + t.rows, 0))} />
             </div>
 
             <Card title="表清单" sub={`${st.tables.length} 张 · 保留：${retention}`}

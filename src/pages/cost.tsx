@@ -63,10 +63,10 @@ export default function Cost() {
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
         {err && <Card title="加载失败"><ErrorState msg={err} onRetry={() => setWin(win)} /></Card>}
         <div className="kpis" style={{ marginBottom: 10 }}>
-          <Kpi label="总成本" value={usd(total)} foot={`${win} 窗口 · 价目表计费`} actions={false} />
-          <Kpi label="调用" value={nf(calls)} foot={`按 ${dim} 汇总`} actions={false} />
-          <Kpi label="Token" value={nf(tokens)} foot="输入 + 输出" actions={false} />
-          <Kpi label="最贵" value={top?.key ?? '—'} foot={top ? `${usd(Number(top.cost_usd ?? 0))} · ${pct(Number(top.share ?? 0))}` : ''} actions={false} />
+          <Kpi label="总成本" value={usd(total)} foot={`${win} 窗口 · 价目表计费`} />
+          <Kpi label="调用" value={nf(calls)} foot={`按 ${dim} 汇总`} />
+          <Kpi label="Token" value={nf(tokens)} foot="输入 + 输出" />
+          <Kpi label="最贵" value={top?.key ?? '—'} foot={top ? `${usd(Number(top.cost_usd ?? 0))} · ${pct(Number(top.share ?? 0))}` : ''} />
         </div>
 
         {trend.length > 1 && (
