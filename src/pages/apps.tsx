@@ -2,6 +2,7 @@ import { errText, useAutoRefresh, useUrlState } from '../hooks';
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { agentApi, type Row } from '../data/agentApi';
+import { sysName } from '../data/systems';
 import { Card, ErrorState, Kpi, NextSteps, Pill, SkeletonRows, Table, TimeRange, TitleRow, nf, pct, usd, p95Text, p95Approx, winMs } from '../ui';
 
 
@@ -158,7 +159,7 @@ export default function Apps() {
                   const v = r.count / Math.max(1, winMinutes(win));
                   return v >= 10 ? nf(v) : v.toFixed(2);
                 } },
-                { key: 'system', label: '系统', render: r => <span className="dim">{svcSys[r.key] || '—'}</span> },
+                { key: 'system', label: '系统', render: r => <span className="dim">{sysName(svcSys[r.key])}</span> },
                 { key: 'p95', label: 'p95', right: true, sortable: true, render: r => (
                   <span title={p95Approx(win) ? '>24h 窗口用 1 分钟直方图估算，非精确分位' : '按明细精确计算'}>{p95Text(r.p95, win)}</span>
                 ) },

@@ -144,12 +144,12 @@ GROUP BY tenant, env, system, service, agent, kind, model, gen_ai_system, prompt
 		return err
 	}
 	traceSQL := fmt.Sprintf(`
-INSERT INTO trace_1m (bucket_ms, tenant, env, service, status, cnt, errors, sum_in, sum_out, cost, %s)
-SELECT ?, tenant, env, service, status, COUNT(*),
+INSERT INTO trace_1m (bucket_ms, tenant, env, system, service, status, cnt, errors, sum_in, sum_out, cost, %s)
+SELECT ?, tenant, env, system, service, status, COUNT(*),
   SUM(CASE WHEN error_count > 0 THEN 1 ELSE 0 END),
   SUM(input_tokens), SUM(output_tokens), SUM(cost_usd), %s
 FROM traces WHERE start_ms >= ? AND start_ms < ?
-GROUP BY tenant, env, service, status`, histCols, histSelect(""))
+GROUP BY tenant, env, system, service, status`, histCols, histSelect(""))
 	if _, err := tx.ExecContext(ctx, traceSQL, from, from, to); err != nil {
 		return fmt.Errorf("rollup traces %d: %w", from, err)
 	}
@@ -845,8 +845,13 @@ func rollupWhere(f store.Filter) (string, []any) {
 		a = append(a, f.Env)
 	}
 	if f.System != "" {
-		c = append(c, "system = ?")
-		a = append(a, f.System)
+		if f.System == "-" {
+			c = append(c, "COALESCE(system,'') = ?")
+			a = append(a, "")
+		} else {
+			c = append(c, "system = ?")
+			a = append(a, f.System)
+		}
 	}
 	if f.Service != "" {
 		c = append(c, "service = ?")
@@ -1042,8 +1047,13 @@ func traceRollupWhere(f store.Filter) (string, []any) {
 		a = append(a, f.Env)
 	}
 	if f.System != "" {
-		c = append(c, "system = ?")
-		a = append(a, f.System)
+		if f.System == "-" {
+			c = append(c, "COALESCE(system,'') = ?")
+			a = append(a, "")
+		} else {
+			c = append(c, "system = ?")
+			a = append(a, f.System)
+		}
 	}
 	if f.Service != "" {
 		c = append(c, "service = ?")

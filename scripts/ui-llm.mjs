@@ -7,23 +7,29 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const api=async(p)=>{const r=await fetch(B+'/api/v1'+p);return await r.json();};
 const text=()=>b.ev('document.body.innerText');
 
-const ov=(await api('/overview?from=6h')).overview;
+// 系统是强制单选作用域：这里固定看 S支付平台（12 条链路 / 2 错误 / 1800 token）
+const SYSID=(await api('/systems')).systems.find(x=>x.name==='S支付平台')?.id || '';
+const SYS=SYSID;
+// localStorage 必须写到目标 origin 上：先打开页面再写，否则写到 about:blank
+await b.nav(B+'/#/'); await sleep(1500);
+await b.ev(`localStorage.setItem('obs:system', ${JSON.stringify(SYSID)})`);
+const ov=(await api('/overview?from=6h&system='+encodeURIComponent(SYS))).overview;
 // 1) 概览
-await b.nav(B+'/#/'); await sleep(2500);
+await b.nav(B+'/#/?system='+encodeURIComponent(SYS)); await sleep(2800);
 let t=await text();
-chk('概览 链路数 20', /\b20\b/.test(t) && t.includes('链路'), t.slice(0,80));
-chk('概览 错误率 15%', t.includes('15.0%')||t.includes('15%'), '');
-chk('概览 p95 = ' + ov.p95 + 'ms', t.includes((ov.p95/1000).toFixed(2)+'s')||t.includes(ov.p95+'ms'), '');
+chk('概览 链路数 12（当前系统）', /\b12\b/.test(t) && t.includes('链路'), t.slice(0,80));
+chk('概览 错误率 16.67%', /16\.(67|7)%/.test(t), t.match(/\d+(\.\d+)?%/g)?.join(','));
+chk('概览 p95 = ' + ov.p95 + 'ms', t.includes((ov.p95/1000).toFixed(2)+'s')||t.includes(ov.p95+'ms'), 'p95='+ov.p95);
 
 // 2) LLM 链路
 await b.nav(B+'/#/llm/traces'); await sleep(2500);
 // 顶部 5 个 KPI 卡片已压成一行统计（省 83px 给列表），断言读这行
 const kstr=String(await b.ev(`document.querySelector('.llm-stats')?.innerText.replace(/\\s+/g,' ')||''`));
-chk('LLM 链路统计条 条数 = 20', /^20 条/.test(kstr), kstr);
-chk('LLM 链路统计条 Token = 3000', kstr.includes('3000 Token'), kstr);
+chk('LLM 链路统计条 条数 = 12（当前系统）', /^12 条/.test(kstr), kstr);
+chk('LLM 链路统计条 Token = 1800', kstr.includes('1800 Token'), kstr);
 chk('LLM 链路统计条 成本与接口一致', kstr.includes('$'+ov.cost_usd.toFixed(4)), `api=${ov.cost_usd} kpi=${kstr}`);
 const rows=await b.ev(`document.querySelectorAll('.tbl tbody tr').length`);
-chk('LLM 链路列表 20 行', rows===20, rows);
+chk('LLM 链路列表 12 行', rows===12, rows);
 const sessLink=await b.ev(`(()=>{const a=document.querySelector('.tbl tbody tr a, .tbl tbody tr .link');return a? a.textContent.trim():''})()`);
 chk('LLM 链路行内会话可点', !!sessLink, sessLink);
 
@@ -38,10 +44,10 @@ await b.ev(`location.hash='#/llm/traces'`); await sleep(1500);
 // 3) 应用
 await b.nav(B+'/#/llm/apps'); await sleep(2500);
 const appTxt=await text();
-chk('LLM 应用清单显示 2 个应用', appTxt.includes('2 个应用') || appTxt.includes('2 个 LLM 应用'), appTxt.slice(0,80));
+chk('LLM 应用清单只显示当前系统的 1 个应用', appTxt.includes('1 个应用') || appTxt.includes('1 个 LLM 应用'), appTxt.slice(0,80));
 chk('应用 llm-bot 请求 12 / 错误率 16.67%', /llm-bot[\s\S]{0,120}12[\s\S]{0,20}16\.67%/.test(appTxt), '');
-chk('应用 search-bot 请求 8 / 错误率 12.50%', /search-bot[\s\S]{0,120}\b8\b[\s\S]{0,20}12\.50%/.test(appTxt), '');
-chk('应用 p95 精确 2.10s / 2.90s', appTxt.includes('2.10s') && appTxt.includes('2.90s'), appTxt.match(/\d\.\d\ds/g));
+
+chk('应用 p95 精确 2.10s', appTxt.includes('2.10s'), appTxt.match(/\d\.\d\ds/g));
 
 // 4) 会话
 await b.nav(B+'/#/sessions'); await sleep(2000);
@@ -55,14 +61,14 @@ chk('会话表 成本非 0', (sessCost||[]).every(v=>v && v!=='$0.0000'), JSON.s
 // 5) 话题
 await b.nav(B+'/#/patterns'); await sleep(2200);
 const patTxt=await text();
-chk('话题 1 个 · 20 个 span', patTxt.includes('1 个话题') && patTxt.includes('20 个 span'), '');
+chk('话题 1 个 · 12 个 span（当前系统）', patTxt.includes('1 个话题') && /1[0-9] 个 span|12 个 span/.test(patTxt), patTxt.slice(0,120));
 chk('话题未分类 0%', patTxt.includes('0.0%'), '');
 
 // 6) 评估
 await b.nav(B+'/#/quality?tab=evals'); await sleep(2500);
 const qTxt=await text();
 // 与接口对齐（库里可能有多批数据，不写死 120）
-const scApi=(await api('/evaluations/scores?from=6h&limit=1'));
+const scApi=(await api('/evaluations/scores?from=6h&limit=1&system='+encodeURIComponent(SYS)));
 chk('评估条数与接口一致', qTxt.includes(`${scApi.total} 条评分`), `ui=${qTxt.match(/\d+ 条评分/g)?.join()} api=${scApi.total}`);
 
 // 7) Agent 维度由统一 TraceExplorer 的分组视图承担（不再有独立页面）

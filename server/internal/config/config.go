@@ -37,12 +37,15 @@ type Config struct {
 	// 门户按 ?env= 把读/写请求转发到对应实例；本实例自己的名字见 EnvName。
 	Envs    []EnvConfig `yaml:"envs"`
 	EnvName string      `yaml:"env_name"`
+	// EnvLabel 是本实例环境的展示名（如「生产环境」），id 仍是 EnvName
+	EnvLabel string `yaml:"env_label"`
 }
 
 // EnvConfig 描述一个环境的上游实例。
 // Token 只从环境变量/配置文件读取，不进数据库、不进 git。
 type EnvConfig struct {
 	Name      string `yaml:"name" json:"name"`
+	Label     string `yaml:"label" json:"label"`
 	BaseURL   string `yaml:"base_url" json:"base_url"`
 	Token     string `yaml:"token" json:"-"`
 	TokenEnv  string `yaml:"token_env" json:"-"`
@@ -384,6 +387,9 @@ func (c *Config) applyEnv() {
 	if v := os.Getenv("OBS_ENV_NAME"); v != "" {
 		c.EnvName = v
 	}
+	if v := os.Getenv("OBS_ENV_LABEL"); v != "" {
+		c.EnvLabel = v
+	}
 	// 门户的上游清单：OBS_ENVS="dev=http://10.0.0.1:18700#tok,test=http://...#tok,prod=http://..."
 	if v := os.Getenv("OBS_ENVS"); v != "" {
 		for _, part := range strings.Split(v, ",") {
@@ -395,7 +401,14 @@ func (c *Config) applyEnv() {
 			if !ok {
 				continue
 			}
-			e := EnvConfig{Name: strings.TrimSpace(name), BaseURL: strings.TrimSpace(rest), TimeoutMs: 2500}
+			name = strings.TrimSpace(name)
+			e := EnvConfig{BaseURL: strings.TrimSpace(rest), TimeoutMs: 2500}
+			// name[:label] —— id 用 ASCII，label 是给人看的中文
+			if id, label, hasLabel := strings.Cut(name, ":"); hasLabel {
+				e.Name, e.Label = strings.TrimSpace(id), strings.TrimSpace(label)
+			} else {
+				e.Name = name
+			}
 			if u, tok, hasTok := strings.Cut(e.BaseURL, "#"); hasTok {
 				e.BaseURL, e.Token = strings.TrimSpace(u), tok
 			}

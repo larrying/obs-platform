@@ -6,7 +6,8 @@ import Copilot from './components/Copilot';
 import { setTheme, useTheme } from './ui';
 import { IcChevron, IcCommand, IcGear, IcGrid, IcLayers, IcMoon, IcSearch, IcSun } from './icons';
 import { setAutoRefresh, useAutoRefreshSetting } from './hooks';
-import { setCurrentEnv } from './data/agentApi';
+import { currentEnv, currentSystem, setCurrentEnv, setCurrentSystem } from './data/agentApi';
+import { useSystems } from './data/systems';
 
 // 左栏两级：L1 = 可折叠分组（带图标与计数），L2 = 分组内的页面。
 // 只有当前路由所在组默认展开，其余收起 —— 30 项全平铺时看不出层级。
@@ -80,7 +81,8 @@ export default function Shell() {
   // 全局「系统」作用域：写进 ?system=，页面按需消费（应用清单/链路查询/成本）
   const sp0 = new URLSearchParams(loc.search);
   const sysSel = sp0.get('system') ?? '';
-  const [sysList, setSysList] = useState<string[]>([]);
+  const allSystems = useSystems();
+  const [sysUnknown, setSysUnknown] = useState(false);
   const [envs, setEnvs] = useState<{ name: string; reachable: boolean; local: boolean; latency_ms: number }[]>([]);
   const [curEnv] = useState<string>(() => { try { return localStorage.getItem('obs:env') || ''; } catch { return ''; } });
   useEffect(() => {
@@ -91,18 +93,34 @@ export default function Shell() {
   }, []);
   useEffect(() => {
     let alive = true;
-    agentApi.facets('6h', '', 'trace').then(r => {
-      if (!alive) return;
-      const g = (r.facets ?? []).find(f => f.field === 'system');
-      setSysList([...new Set((g?.items ?? []).map(i => i.value).filter(Boolean))].sort());
-    }).catch(() => {});
+    // 选项来自系统注册表（id + 中文名）；默认选中量最大的系统，
+    // 不允许“全部系统”，否则跨系统求和会算不准。
+    const envQ = currentEnv() ? `&env=${encodeURIComponent(currentEnv())}` : '';
+    fetch(`/api/v1/facets?from=6h&scope=trace&raw=1${envQ}`, { cache: 'no-store' })
+      .then(r => r.json())
+      .then(j => {
+        if (!alive) return;
+        const g = (j.facets ?? []).find((f: { field: string }) => f.field === 'system');
+        const items = (g?.items ?? []) as { value: string; count: number }[];
+        setSysUnknown(items.some(i => i.value === '-' || i.value === ''));
+        if (!sp0.get('system') && !currentSystem() && items.length) {
+          setSys(items[0].value); // value 现在是系统 id
+        }
+      }).catch(() => {});
     return () => { alive = false; };
   }, []);
   const setSys = (v: string) => {
-    const next = new URLSearchParams(loc.search);
-    if (v) next.set('system', v); else next.delete('system');
-    const qs = next.toString();
-    nav({ pathname: loc.pathname, search: qs ? '?' + qs : '' }, { replace: false });
+    if (v === sysSel) return;
+    setCurrentSystem(v);
+    // 本项目是 hash 路由：查询串在 #/ 之后，不能写 location.search。
+    const [hpath, hq] = (location.hash || '#/').split('?');
+    const q = new URLSearchParams(hq || '');
+    if (v) q.set('system', v); else q.delete('system');
+    const next = `${hpath}${q.toString() ? '?' + q.toString() : ''}`;
+    // 系统是“作用域”，换作用域等于换一次数据视图：整页重取，
+    // 避免各页面依赖里没有 system 而继续显示旧数字。
+    history.replaceState(null, '', location.pathname + location.search + next);
+    location.reload();
   };
   const nav = useNavigate();
   const [cmdk, setCmdk] = useState(false);
@@ -228,21 +246,34 @@ export default function Shell() {
             <span>环境</span>
             <select value={curEnv || (envs.find(e => e.local)?.name ?? '')}
               disabled={envs.length <= 1}
-              onChange={e => { setCurrentEnv(e.target.value); location.reload(); }}>
+              onChange={e => {
+                setCurrentEnv(e.target.value);
+                // 换环境后原来的系统作用域可能在新环境不存在（id 是按名字派生的），
+                // 直接清掉，让新环境自动选到自己的系统 —— 避免“切过去一片空白”。
+                try { localStorage.removeItem('obs:system'); } catch { /* ignore */ }
+                // URL 里也要去掉 system，否则页面会拿旧环境的系统 id 去查新环境（空列表）
+                const [hp, hq] = (location.hash || '#/').split('?');
+                const q = new URLSearchParams(hq || '');
+                q.delete('system');
+                const nh = `${hp}${q.toString() ? '?' + q.toString() : ''}`;
+                history.replaceState(null, '', location.pathname + location.search + nh);
+                location.reload();
+              }}>
               {envs.length === 0 && <option value="">未配置</option>}
               {envs.map(e => (
                 <option key={e.name} value={e.name} disabled={!e.reachable}>
-                  {e.name}{e.reachable ? '' : '（不可达）'}
+                  {(e as { label?: string }).label || e.name}{e.reachable ? '' : '（不可达）'}
                 </option>
               ))}
             </select>
           </label>
           <label className="syspick" title="业务系统作用域（来自 service.namespace / obs.system）">
             <span>系统</span>
-            <select value={sysSel} onChange={e => setSys(e.target.value)}>
-              <option value="">全部系统</option>
-              {sysList.map(v => <option key={v} value={v}>{v}</option>)}
-              {sysSel && !sysList.includes(sysSel) && <option value={sysSel}>{sysSel}</option>}
+            <select value={sysSel || (allSystems[0]?.id ?? '')} onChange={e => setSys(e.target.value)}>
+              {!allSystems.length && <option value="">（没有系统数据）</option>}
+              {allSystems.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+              {sysUnknown && <option value="-">未归属系统</option>}
+              {sysSel && sysSel !== '-' && !allSystems.some(x => x.id === sysSel) && <option value={sysSel}>{sysSel}</option>}
             </select>
           </label>
           <button className="btn btn-ghost ar-toggle" aria-pressed={arOn} onClick={() => setAutoRefresh(!arOn)}

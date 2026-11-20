@@ -41,6 +41,18 @@ func (s *Server) envByName(name string) (config.EnvConfig, bool) {
 	return config.EnvConfig{}, false
 }
 
+func (s *Server) localEnvLabel() string {
+	if s.cfg.EnvLabel != "" {
+		return s.cfg.EnvLabel
+	}
+	for _, e := range s.cfg.Envs {
+		if e.Name == s.localEnvName() && e.Label != "" {
+			return e.Label
+		}
+	}
+	return s.localEnvName()
+}
+
 func (s *Server) localEnvName() string {
 	if s.cfg.EnvName != "" {
 		return s.cfg.EnvName
@@ -54,7 +66,7 @@ func (s *Server) handleEnvs(w http.ResponseWriter, r *http.Request) {
 	out := make([]map[string]any, 0, len(s.cfg.Envs)+1)
 	// 本实例永远在列表里（单机部署时就是唯一一项）
 	out = append(out, map[string]any{
-		"name": local, "base_url": "local", "local": true, "readonly": false,
+		"name": local, "label": s.localEnvLabel(), "base_url": "local", "local": true, "readonly": false,
 		"reachable": true, "latency_ms": 0,
 	})
 	now := time.Now().UnixMilli()
@@ -63,8 +75,12 @@ func (s *Server) handleEnvs(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		p := s.probeEnv(r.Context(), e)
+		label := e.Label
+		if label == "" {
+			label = e.Name
+		}
 		out = append(out, map[string]any{
-			"name": e.Name, "base_url": e.BaseURL, "local": false,
+			"name": e.Name, "label": label, "base_url": e.BaseURL, "local": false,
 			"readonly": e.Readonly, "reachable": p.Reachable,
 			"latency_ms": p.LatencyMs, "checked_at_ms": now,
 		})

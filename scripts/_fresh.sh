@@ -16,8 +16,29 @@ fresh_reset() {
     sleep 0.5
   done
   python3 scripts/gt-dataset.py http://127.0.0.1:14320 >/dev/null
+  fresh_test_env
   # 等 rollup 追上 + 评估 worker 出分（否则聚合类断言会读到半成品）
   sleep 40
+}
+
+# test 环境实例（18792）：也清库 + 灌一份“明显不同”的数据（5 条），
+# 用来验证顶栏切环境时数字真的来自另一套实例。
+fresh_test_env() {
+  fuser -k 18792/tcp >/dev/null 2>&1 || true
+  sleep 1
+  rm -rf data/test; mkdir -p data/test
+  OBS_ENV_NAME=test OBS_TOKEN=testtok OBS_SQLITE_PATH=./data/test/obs.db \
+    setsid nohup ./bin/obs --addr=:18792 --otlp-addr=:14350 --grpc-addr=:14351 \
+    >data/test.log 2>&1 < /dev/null &
+  for _ in $(seq 1 40); do curl -sf --max-time 2 -o /dev/null http://127.0.0.1:18792/healthz && break; sleep 0.5; done
+  # 5 条带 LLM 应用（ml_app）的数据：LLM 页面默认只查 ml_app:*，不带就都是空的
+  for i in 1 2 3 4 5; do
+    for try in 1 2 3; do
+      timeout 10 python3 scripts/send-span.py http://127.0.0.1:14350 test-only-svc "S测试系统" test-app test >/dev/null 2>&1 && break
+      sleep 0.4
+    done
+  done
+  sleep 3
 }
 
 # 数据时效提醒：保留只有 3 小时，断言依赖「20 条链路」这类确定值。

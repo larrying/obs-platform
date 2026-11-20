@@ -21,7 +21,8 @@ printf '%s-%s' "$SHA" "$(date +%m-%d\ %H:%M)" > server/web/ui/build.txt
 rm -rf server/web/ui/assets
 npx vite build >/dev/null
 go build -o bin/obs ./server/cmd/obs
-pkill -x obs 2>/dev/null || true
+# 只重启本实例（:18700）。用 pkill -x obs 会把 test/dev 演示实例一起杀掉。
+fuser -k 18700/tcp >/dev/null 2>&1 || true
 sleep 1
 setsid nohup ./bin/obs --addr=:18700 --otlp-addr=:14320 --grpc-addr=:14321 >data/server.log 2>&1 < /dev/null &
 for i in $(seq 1 30); do

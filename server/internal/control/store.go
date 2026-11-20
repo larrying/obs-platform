@@ -6,7 +6,9 @@ package control
 
 import (
 	"context"
+	"crypto/sha1"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -117,6 +119,10 @@ CREATE TABLE IF NOT EXISTS slos (
 CREATE TABLE IF NOT EXISTS service_types (
   name TEXT PRIMARY KEY, type TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'observed',
   updated_ms INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS systems (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, source TEXT NOT NULL DEFAULT 'auto',
+  created_ms INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS service_systems (
   service TEXT PRIMARY KEY, system TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'manual',
@@ -642,4 +648,84 @@ func (s *Store) UpsertServiceSystem(ctx context.Context, service, system, source
 func (s *Store) DeleteServiceSystem(ctx context.Context, service string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM service_systems WHERE service = ?`, service)
 	return err
+}
+
+// ---------------------------------------------------------------------------
+// 系统注册表：查询/链接里只用 id（ASCII），界面显示中文 name。
+// ---------------------------------------------------------------------------
+
+type System struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Source    string `json:"source"`
+	CreatedMs int64  `json:"created_ms"`
+}
+
+// SystemID 由系统名派生一个稳定、URL 安全的 id（同一名字永远同一个 id）。
+// 中文名没法直接做 slug，所以用短哈希；展示名仍在 systems.name 里。
+func SystemID(name string) string {
+	sum := sha1.Sum([]byte(name))
+	return "sys_" + hex.EncodeToString(sum[:])[:10]
+}
+
+func (s *Store) ListSystems(ctx context.Context) ([]System, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, name, source, created_ms FROM systems ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []System{}
+	for rows.Next() {
+		var x System
+		if err := rows.Scan(&x.ID, &x.Name, &x.Source, &x.CreatedMs); err == nil {
+			out = append(out, x)
+		}
+	}
+	return out, rows.Err()
+}
+
+// EnsureSystem 按名字登记系统并返回 id（已存在则直接返回）。
+func (s *Store) EnsureSystem(ctx context.Context, name, source string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", fmt.Errorf("系统名不能为空")
+	}
+	if source == "" {
+		source = "auto"
+	}
+	var id string
+	_ = s.db.QueryRowContext(ctx, `SELECT id FROM systems WHERE name = ?`, name).Scan(&id)
+	if id != "" {
+		return id, nil
+	}
+	id = SystemID(name)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO systems (id, name, source, created_ms)
+		VALUES (?,?,?,?) ON CONFLICT(id) DO NOTHING`, id, name, source, time.Now().UnixMilli())
+	return id, err
+}
+
+// SystemIDMap 返回 name → id（摄入热路径用，带缓存由调用方负责）。
+func (s *Store) SystemIDMap(ctx context.Context) (map[string]string, error) {
+	list, err := s.ListSystems(ctx)
+	if err != nil {
+		return nil, err
+	}
+	m := make(map[string]string, len(list))
+	for _, x := range list {
+		m[x.Name] = x.ID
+	}
+	return m, nil
+}
+
+// SystemNameMap 返回 id → name（API 输出与 UI 展示用）。
+func (s *Store) SystemNameMap(ctx context.Context) (map[string]string, error) {
+	list, err := s.ListSystems(ctx)
+	if err != nil {
+		return nil, err
+	}
+	m := make(map[string]string, len(list))
+	for _, x := range list {
+		m[x.ID] = x.Name
+	}
+	return m, nil
 }

@@ -16,6 +16,10 @@ def chk(name, ok, detail=""):
     print(("PASS  " if ok else "FAIL  ") + name + ("" if ok else "  · " + str(detail)))
 
 
+def systems():
+    return {x["name"]: x["id"] for x in get("/systems")["systems"]}
+
+
 def get(path):
     with urllib.request.urlopen(B + "/api/v1" + urllib.parse.quote(path, safe="/?=&:%"), timeout=30) as r:
         return json.load(r)
@@ -61,7 +65,8 @@ code, tid = send(LEGACY, {}, "legacy-app", "legacy")
 time.sleep(4)
 row = get(f"/traces?from=15m&limit=50&query={urllib.parse.quote('trace:' + tid)}")["traces"]
 chk("上报成功（legacy 服务）", code == 200, code)
-chk("映射表兜底：system 被补成 S历史系统", bool(row) and row[0].get("system") == "S历史系统",
+sid = systems().get("S历史系统", "")
+chk("映射表兜底：system 被补成 S历史系统", bool(row) and row[0].get("system") == sid,
     row[0].get("system") if row else "no trace")
 
 # 2) 同名应用跨系统：两个系统各一条 shared-app，必须分行
@@ -71,11 +76,12 @@ time.sleep(4)
 apps = get("/applications?from=15m")["applications"]
 shared = [a for a in apps if a["app"] == SHARED]
 chk("同名应用跨系统拆成两行", len(shared) == 2, [(a.get("system"), a["app"], a["requests"]) for a in shared])
+ids = systems()
 chk("两行的系统各自正确",
-    sorted(a.get("system") for a in shared) == sorted(["S支付平台", "S动卡空间"]),
+    sorted(a.get("system") for a in shared) == sorted([ids.get("S支付平台"), ids.get("S动卡空间")]),
     [a.get("system") for a in shared])
-pay_only = get("/applications?from=15m&system=" + urllib.parse.quote("S支付平台"))["applications"]
-chk("按系统过滤后只剩该系统", all(a.get("system") == "S支付平台" for a in pay_only),
+pay_only = get("/applications?from=15m&system=" + urllib.parse.quote(ids.get("S支付平台", "")))["applications"]
+chk("按系统过滤后只剩该系统", pay_only and all(a.get("system") == ids.get("S支付平台") for a in pay_only),
     [a.get("system") for a in pay_only])
 
 # 3) 清理映射，避免影响后续手测

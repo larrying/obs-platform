@@ -19,9 +19,11 @@ import (
 // ---------------------------------------------------------------------------
 
 type systemCache struct {
-	mu  sync.RWMutex
-	at  time.Time
-	val map[string]string
+	mu    sync.RWMutex
+	at    time.Time
+	val   map[string]string // name → id
+	svc   map[string]string // service → system name（映射表）
+	svcAt time.Time
 }
 
 func (c *systemCache) get(ctx context.Context, s *Server) map[string]string {
@@ -45,29 +47,78 @@ func (c *systemCache) get(ctx context.Context, s *Server) map[string]string {
 	return c.val
 }
 
-// applySystemDefaults 给没有 system 的 span 补上映射表里的系统。
+// applySystemDefaults 把 span 上的“系统名”统一成系统 id：
+// 1) 没有系统名 → 用 service→system 映射表补名字；
+// 2) 有名字 → 查注册表换成 id（没有就自动登记，id 由名字稳定派生）。
 func (s *Server) applySystemDefaults(ctx context.Context, spans []*model.Span) {
-	need := false
+	needSvc, needID := false, false
 	for _, sp := range spans {
 		if sp.System == "" {
-			need = true
-			break
+			needSvc = true
+		} else {
+			needID = true
 		}
 	}
-	if !need {
+	if !needSvc && !needID {
 		return
 	}
-	m := s.sysCache.get(ctx, s)
-	if len(m) == 0 {
-		return
+	var svcMap map[string]string
+	if needSvc {
+		svcMap = s.sysCache.get(ctx, s)
 	}
-	for _, sp := range spans {
-		if sp.System == "" {
-			if v, ok := m[sp.Service]; ok {
-				sp.System = v
+	if len(svcMap) > 0 {
+		for _, sp := range spans {
+			if sp.System == "" {
+				if v, ok := svcMap[sp.Service]; ok {
+					sp.System = v // 映射表里存的是系统名，下一步换成 id
+				}
 			}
 		}
 	}
+	// 名字 → id（缓存 10s；未登记的名字在这里自动登记）
+	nameToID := s.sysCache.getIDs(ctx, s)
+	for _, sp := range spans {
+		if sp.System == "" {
+			continue
+		}
+		if id, ok := nameToID[sp.System]; ok {
+			sp.System = id
+			continue
+		}
+		if id, err := s.ctl.EnsureSystem(ctx, sp.System, "auto"); err == nil && id != "" {
+			sp.System = id
+			s.sysCache.invalidate()
+		}
+	}
+}
+
+func (c *systemCache) invalidate() {
+	c.mu.Lock()
+	c.at = time.Time{}
+	c.svcAt = time.Time{}
+	c.mu.Unlock()
+}
+
+// getIDs 返回 名字 → id 的映射（10s 缓存）。
+func (c *systemCache) getIDs(ctx context.Context, s *Server) map[string]string {
+	c.mu.RLock()
+	if time.Since(c.svcAt) < 10*time.Second && c.val != nil {
+		v := c.val
+		c.mu.RUnlock()
+		return v
+	}
+	c.mu.RUnlock()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if s.ctl == nil {
+		return nil
+	}
+	m, err := s.ctl.SystemIDMap(ctx)
+	if err != nil {
+		return c.val
+	}
+	c.val, c.svcAt = m, time.Now()
+	return c.val
 }
 
 // GET/POST/DELETE /api/v1/service-systems — 维护 service → system 映射。
@@ -132,4 +183,14 @@ func (s *Server) handleServiceSystems(w http.ResponseWriter, r *http.Request) {
 	list, _ := s.ctl.ListServiceSystems(ctx)
 	s.sysCache.at = time.Time{} // 立即失效，下一次摄入重新加载
 	writeJSON(w, 200, map[string]any{"mappings": list})
+}
+
+// GET /api/v1/systems —— 系统注册表（id + 中文名），UI 用来把 id 显示成名字。
+func (s *Server) handleSystems(w http.ResponseWriter, r *http.Request) {
+	list, err := s.ctl.ListSystems(r.Context())
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"systems": list})
 }

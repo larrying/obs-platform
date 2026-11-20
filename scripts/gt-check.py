@@ -158,22 +158,27 @@ chk("评估带归因（service/model/prompt_version）",
     scores[0] if scores else None)
 
 # ---------- 业务系统（service.namespace）与 (system, app) 复合键 ----------
-# 数据集：llm-bot → S支付平台（12 条），search-bot → S动卡空间（8 条）
-pay = get("/traces?from=6h&limit=1&query=system:S支付平台")["total"]
-card = get("/traces?from=6h&limit=1&query=system:S动卡空间")["total"]
+# 参数一律用系统 id（sys_xxx），中文名只用于展示。
+SYS = {x["name"]: x["id"] for x in get("/systems")["systems"]}
+PAY_ID, CARD_ID = SYS.get("S支付平台", ""), SYS.get("S动卡空间", "")
+pay = get(f"/traces?from=6h&limit=1&system={PAY_ID}")["total"]
+card = get(f"/traces?from=6h&limit=1&system={CARD_ID}")["total"]
 chk("系统过滤：S支付平台 = 12", pay == 12, pay)
 chk("系统过滤：S动卡空间 = 8", card == 8, card)
 chk("两个系统之和 = 20", pay + card == 20, f"{pay}+{card}")
 apps_all = get("/applications?from=6h")["applications"]
 chk("应用按 (系统, 应用) 分行",
-    sorted((a.get("system") or "", a["app"]) for a in apps_all) == [("S动卡空间", "search-bot"), ("S支付平台", "llm-bot")],
+    sorted((a.get("system") or "", a["app"]) for a in apps_all) == sorted([(CARD_ID, "search-bot"), (PAY_ID, "llm-bot")]),
     [(a.get("system"), a["app"]) for a in apps_all])
-pay_apps = get("/applications?from=6h&system=S支付平台")["applications"]
+pay_apps = get(f"/applications?from=6h&system={PAY_ID}")["applications"]
 chk("按系统过滤应用清单只含该系统的应用",
     len(pay_apps) == 1 and pay_apps[0]["requests"] == 12, pay_apps)
+# system=- 是“未归属”哨兵：本次数据都带系统，应为 0
+unknown = get("/traces?from=6h&limit=1&system=-")["total"]
+chk("system=- 只匹配未归属数据（此处 0）", unknown == 0, unknown)
 facet_sys = {f["field"]: f for f in get("/facets?from=6h&scope=trace")["facets"]}.get("system")
 chk("分面含系统且 12/8",
-    facet_sys is not None and {i["value"]: i["count"] for i in facet_sys["items"]} == {"S支付平台": 12, "S动卡空间": 8},
+    facet_sys is not None and {i["value"]: i["count"] for i in facet_sys["items"]} == {PAY_ID: 12, CARD_ID: 8},
     facet_sys)
 
 bad = [n for n, ok in res if not ok]

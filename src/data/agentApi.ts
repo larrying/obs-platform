@@ -133,6 +133,14 @@ const BASE = '/api/v1';
 
 // 多环境门户：选中某个环境后，所有 API 请求自动带 ?env=，
 // 由门户转发到该环境的实例（三个环境网络隔离、数据互不可见）。
+// 系统作用域：和 env 一样随每个请求下发，避免逐页手工透传漏掉
+export function currentSystem(): string {
+  try { return localStorage.getItem('obs:system') || ''; } catch { return ''; }
+}
+export function setCurrentSystem(v: string) {
+  try { if (v) localStorage.setItem('obs:system', v); else localStorage.removeItem('obs:system'); } catch { /* ignore */ }
+}
+
 export function currentEnv(): string {
   try { return localStorage.getItem('obs:env') || ''; } catch { return ''; }
 }
@@ -140,9 +148,13 @@ export function setCurrentEnv(v: string) {
   try { if (v) localStorage.setItem('obs:env', v); else localStorage.removeItem('obs:env'); } catch { /* ignore */ }
 }
 function withEnv(path: string): string {
+  const parts: string[] = [];
   const e = currentEnv();
-  if (!e) return BASE + path;
-  return `${BASE}${path}${path.includes('?') ? '&' : '?'}env=${encodeURIComponent(e)}`;
+  if (e) parts.push(`env=${encodeURIComponent(e)}`);
+  const sys = currentSystem();
+  if (sys) parts.push(`system=${encodeURIComponent(sys)}`);
+  if (!parts.length) return BASE + path;
+  return `${BASE}${path}${path.includes('?') ? '&' : '?'}${parts.join('&')}`;
 }
 
 async function post<T>(path: string, body: unknown): Promise<T> {
@@ -155,6 +167,8 @@ async function del<T>(path: string, params: Record<string, string | number> = {}
   const qs = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]));
   const env = currentEnv();
   if (env) qs.set('env', env);
+  const sys = currentSystem();
+  if (sys) qs.set('system', sys);
   const res = await fetch(`${BASE}${path}?${qs}`, { method: 'DELETE' });
   if (!res.ok) throw new Error(`${res.status} ${(await res.text()).slice(0, 160)}`);
   return (await res.json().catch(() => ({}))) as T;
@@ -183,6 +197,8 @@ async function get<T>(path: string, params: Record<string, string | number> = {}
   const qs = new URLSearchParams(Object.entries(merged).map(([k, v]) => [k, String(v)]));
   const env = currentEnv();
   if (env) qs.set('env', env);
+  const sys = currentSystem();
+  if (sys) qs.set('system', sys);
   // no-store：自动刷新必须真的走网络。之前命中了浏览器的启发式缓存，
   // 页面每 10s 打一次“假请求”，KPI 永远是旧的。
   const res = await fetch(`${BASE}${path}?${qs}`, { headers: { Accept: 'application/json' }, cache: 'no-store' });

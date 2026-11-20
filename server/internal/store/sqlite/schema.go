@@ -436,6 +436,7 @@ CREATE TABLE IF NOT EXISTS trace_1m (
   bucket_ms INTEGER NOT NULL,
   tenant    TEXT NOT NULL DEFAULT 'default',
   env       TEXT NOT NULL DEFAULT 'prod',
+  system    TEXT NOT NULL DEFAULT '',
   service   TEXT NOT NULL DEFAULT '',
   status    TEXT NOT NULL DEFAULT 'unset',
   cnt       INTEGER NOT NULL DEFAULT 0,

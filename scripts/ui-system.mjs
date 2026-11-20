@@ -1,49 +1,51 @@
-// 业务系统（system）维度 UI 回归：分面 / 筛选 / 列 / 应用清单
+// 业务系统维度 UI 回归：作用域选择器 / 强制单选 / 列 / 应用清单
 import { start } from './pwlib.mjs';
 const B = (process.argv[2] || 'http://127.0.0.1:18700').replace(/\/$/, '');
 const b = await start(); const sleep = ms => new Promise(r => setTimeout(r, ms));
 const res = []; const chk = (n, ok, d = '') => { res.push([n, ok]); console.log((ok ? 'PASS  ' : 'FAIL  ') + n + (ok ? '' : '  · ' + d)); };
 
-// 1) 链路页分面里有「系统」，且 12 / 8
-await b.nav(B + '/#/traces'); await sleep(2600);
-const facet = await b.ev(`(()=>{const groups=[...document.querySelectorAll('.facet-group')];
-  const g=groups.find(x=>/系统/.test(x.querySelector('h5')?.innerText||''));
-  if(!g) return null;
-  return [...g.querySelectorAll('.facet-row')].map(r=>r.innerText.replace(/\\s+/g,' ').trim())})()`);
-chk('链路页分面有「系统」分组', !!facet, '未找到系统分组');
-chk('系统分面值 = S支付平台 12 / S动卡空间 8',
-  !!facet && facet.some(t => /S支付平台\s+12/.test(t)) && facet.some(t => /S动卡空间\s+8/.test(t)),
-  JSON.stringify(facet));
+await b.call('browser_resize', { width: 1440, height: 900 });
+await b.ev(`localStorage.removeItem('obs:system')`);
+await b.nav(B + '/#/llm/traces?t=' + Date.now()); await sleep(3600);
 
-// 2) 点系统分面 → 列表收窄到 12 条，URL 带 system:
-await b.ev(`(()=>{const groups=[...document.querySelectorAll('.facet-group')];
-  const g=groups.find(x=>/系统/.test(x.querySelector('h5')?.innerText||''));
-  const row=[...g.querySelectorAll('.facet-row')].find(r=>/S支付平台/.test(r.innerText));
-  row&&row.click(); return 1})()`);
-await sleep(2400);
-const st = await b.ev(`({hash: location.hash, rows: document.querySelectorAll('.tbl tbody tr').length,
-  total: (document.querySelector('.title-row .dim, .title-actions .dim')||{}).innerText||''})`);
-chk('点系统分面后 URL 带 system:', /system(%3A|:)/.test(st.hash), st.hash);
-chk('点系统分面后列表 = 12 行', st.rows === 12, `${st.rows} 行`);
+// 1) 顶栏系统选择器：只能选具体系统（没有“全部系统”）
+const sel = await b.ev(`(()=>{const s=document.querySelector('.syspick select');
+  return s ? {opts:[...s.options].map(o=>o.textContent.trim()), val:s.value} : null})()`);
+chk('顶栏有「系统」选择器', !!sel, '未找到 .syspick');
+chk('系统是强制单选（没有“全部系统”）', !!sel && !sel.opts.some(o => /全部系统/.test(o)), JSON.stringify(sel?.opts));
+chk('系统选项来自真实数据（S支付平台 / S动卡空间）',
+  !!sel && sel.opts.some(o => /S支付平台/.test(o)) && sel.opts.some(o => /S动卡空间/.test(o)), JSON.stringify(sel?.opts));
+chk('系统参数是 ASCII id（不是中文）', !!sel && /^sys_[0-9a-f]{10}$/.test(sel.val), JSON.stringify(sel?.val));
+chk('默认已选中一个系统', !!sel && !!sel.val, JSON.stringify(sel?.val));
 
-// 3) LLM 链路：有「系统」列且值正确
-await b.nav(B + '/#/llm/traces'); await sleep(2600);
-const cols = await b.ev(`[...document.querySelectorAll('.tbl thead th')].map(x=>x.innerText.trim())`);
-chk('LLM 链路有「系统」列', cols.some(c => /^系统/.test(c)), JSON.stringify(cols));
+// 2) 列表数字 = 该系统的数字（不是两系统相加）
+const rows = await b.ev(`document.querySelectorAll('.tbl tbody tr').length`);
+chk('列表只显示当前系统的链路（12 行）', rows === 12, `${rows} 行`);
+
+// 3) 分面里不再出现「系统」分组（避免和全局作用域打架）
+const facetTitles = await b.ev(`[...document.querySelectorAll('.facet-group h5')].map(h=>h.innerText.trim())`);
+chk('分面里没有「系统」分组', !facetTitles.some(t => /^系统/.test(t)), JSON.stringify(facetTitles));
+
+// 4) 切换系统 → 数字随之变化
+await b.ev(`(()=>{const s=document.querySelector('.syspick select');
+  const o=[...s.options].find(o=>/S动卡空间/.test(o.textContent)); s.value=o.value;
+  s.dispatchEvent(new Event('change',{bubbles:true})); return 1})()`);
+await sleep(3600);
+const rows2 = await b.ev(`document.querySelectorAll('.tbl tbody tr').length`);
+chk('切到另一系统后是 8 行', rows2 === 8, `${rows2} 行`);
+
+// 5) 应用清单只列该系统下的应用
+await b.nav(B + '/#/llm/apps'); await sleep(3000);
+const app = await b.ev(`(()=>{const hs=[...document.querySelectorAll('.tbl thead th')].map(x=>x.innerText.trim());
+  return {cols:hs, rows:[...document.querySelectorAll('.tbl tbody tr')].map(tr=>tr.innerText.replace(/\\t/g,' ').trim())}})()`);
+chk('应用清单有「系统」列', app.cols.some(c => /^系统/.test(c)), JSON.stringify(app.cols));
+chk('应用清单只剩当前系统的应用', app.rows.length === 1 && app.rows[0].includes('search-bot'), JSON.stringify(app.rows));
+
+// 6) 系统列值只可能是真实系统名
 const sysCells = await b.ev(`(()=>{const hs=[...document.querySelectorAll('.tbl thead th')];
   const i=hs.findIndex(h=>/^系统/.test(h.innerText)); if(i<0) return [];
-  return [...document.querySelectorAll('.tbl tbody tr')].slice(0,20).map(tr=>tr.children[i]?.innerText.trim()).filter(Boolean)})()`);
-chk('系统列值只取 S支付平台/S动卡空间', sysCells.length > 0 && sysCells.every(v => v === 'S支付平台' || v === 'S动卡空间'),
-  JSON.stringify([...new Set(sysCells)]));
-
-// 4) 应用清单：系统列 + 两行
-await b.nav(B + '/#/llm/apps'); await sleep(2400);
-const app = await b.ev(`(()=>{const hs=[...document.querySelectorAll('.tbl thead th')].map(x=>x.innerText.trim());
-  return {cols: hs, rows: [...document.querySelectorAll('.tbl tbody tr')].map(tr=>tr.innerText.replace(/\\t/g,' ').trim())}})()`);
-chk('应用清单有「系统」列', app.cols.some(c => /^系统/.test(c)), JSON.stringify(app.cols));
-chk('应用清单按系统分行（各 1 行）',
-  app.rows.length === 2 && app.rows.some(r => /S支付平台/.test(r)) && app.rows.some(r => /S动卡空间/.test(r)),
-  JSON.stringify(app.rows));
+  return [...document.querySelectorAll('.tbl tbody tr')].map(tr=>tr.children[i]?.innerText.trim()).filter(Boolean)})()`);
+chk('系统列取值合法', sysCells.length > 0 && sysCells.every(v => v === 'S支付平台' || v === 'S动卡空间'), JSON.stringify(sysCells));
 
 const bad = res.filter(([, ok]) => !ok);
 console.log(`\n${res.length - bad.length}/${res.length} passed`);

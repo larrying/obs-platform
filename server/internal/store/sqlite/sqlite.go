@@ -77,10 +77,20 @@ func Open(path string, readConns, cacheKiB int, busy time.Duration) (*DB, error)
 		"ALTER TABLE eval_scores ADD COLUMN app TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE spans ADD COLUMN system TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE traces ADD COLUMN system TEXT NOT NULL DEFAULT ''",
-		"ALTER TABLE metrics_1m ADD COLUMN system TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE eval_scores ADD COLUMN system TEXT NOT NULL DEFAULT ''",
 	} {
 		_, _ = w.Exec(m) // 列已存在时报错，忽略
+	}
+	// rollup 表加了 system 维度后，历史汇总行没有这个值（全空）→ 按系统过滤会得 0。
+	// 用一次性标记做自愈：清空两张汇总表 + 回退水位，让后台 worker 从 spans 重建。
+	var migrated string
+	_ = w.QueryRow(`SELECT v FROM meta WHERE k='rollup_system_v1'`).Scan(&migrated)
+	if migrated != "1" {
+		_, _ = w.Exec("DELETE FROM metrics_1m")
+		_, _ = w.Exec("DELETE FROM trace_1m")
+		_, _ = w.Exec("DELETE FROM meta WHERE k IN ('rollup_watermark','rollup_min_seen')")
+		_, _ = w.Exec(`INSERT INTO meta(k,v) VALUES('rollup_system_v1','1')
+			ON CONFLICT(k) DO UPDATE SET v='1'`)
 	}
 	if _, err := w.Exec(schemaSQL); err != nil {
 		w.Close()
@@ -508,7 +518,11 @@ func whereSpans(f store.Filter) (string, []any) {
 		add("env = ?", f.Env)
 	}
 	if f.System != "" {
-		add("system = ?", f.System)
+		if f.System == "-" {
+			add("COALESCE(system,'') = ?", "") // “未归属”哨兵：查没有系统归属的数据
+		} else {
+			add("system = ?", f.System)
+		}
 	}
 	if f.Team != "" {
 		add("team = ?", f.Team)
@@ -643,7 +657,11 @@ func whereTraces(f store.Filter) (string, []any) {
 		add("env = ?", f.Env)
 	}
 	if f.System != "" {
-		add("system = ?", f.System)
+		if f.System == "-" {
+			add("COALESCE(system,'') = ?", "") // “未归属”哨兵：查没有系统归属的数据
+		} else {
+			add("system = ?", f.System)
+		}
 	}
 	if f.Team != "" {
 		add("team = ?", f.Team)

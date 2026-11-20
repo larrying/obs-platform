@@ -8,8 +8,10 @@ import { agentApi, winParams, type AScore, type ATrace, type SeriesPoint } from 
 import { Card, Chart, ColumnChooser, Drawer, Empty, Facets, Field, Modal, ms, nf, PageWrap, Pill, Select, SkeletonRows, Table, TagChip, TimeRange, TitleRow, toast, ts, usd, winToRange } from '../ui';
 import type { FacetGroup } from '../ui';
 import { useAutoRefresh } from '../hooks';
+import { sysName } from '../data/systems';
 
-const FACET_FIELDS = new Set(['service', 'system', 'kind', 'model', 'agent', 'status', 'tool', 'prompt', 'provider', 'env', 'tenant']);
+// system 由顶栏全局作用域控制，不再作为分面（避免“点了另一个系统却是空列表”）
+const FACET_FIELDS = new Set(['service', 'kind', 'model', 'agent', 'status', 'tool', 'prompt', 'provider', 'env', 'tenant']);
 interface HotItem { key: string; self_ms: number; count: number }
 const ALL_COLS = [
   { key: 'trace_id', label: '链路 ID' }, { key: 'service', label: '服务' }, { key: 'agent', label: 'Agent' }, { key: 'app', label: '应用' },
@@ -210,7 +212,7 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
     agentApi.facets(range ? `${Math.max(1, Math.round((range.to - range.from) / 3600_000))}h` : win, q, 'trace')
       .then(f => {
         if (!alive) return;
-        setFacets((f.facets ?? []).map(g => ({
+        setFacets((f.facets ?? []).filter(g => FACET_FIELDS.has(g.field)).map(g => ({
           title: g.field,
           items: g.items.slice(0, 60).map(i => ({
             label: i.value, count: i.count, rate: i.rate, outlier: i.outlier,
@@ -614,7 +616,7 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
                 { key: 'service', label: '服务' },
                 ...(hasLlm ? [{ key: 'agent', label: 'Agent' }] : []),
                 ...(isLlm ? [
-                  { key: 'system', label: '系统', render: (r: ATrace) => <span className="dim">{r.system || '—'}</span> },
+                  { key: 'system', label: '系统', render: (r: ATrace) => <span className="dim">{sysName(r.system)}</span> },
                   { key: 'app', label: '应用', render: (r: ATrace) => <span className="mono">{r.app || r.service}</span> },
                   { key: 'models', label: '模型', render: (r: ATrace) => <span className="mono dim">{(r.models ?? []).slice(0, 2).join(', ') || '—'}</span> },
                   { key: 'session_id', label: '会话', render: (r: ATrace) => (r.session_id ? <a className="mono">{r.session_id.slice(-8)}</a> : <span className="dim">—</span>) },
