@@ -54,6 +54,23 @@ L2 只在三种情况跑：
 
 `ui-copilot*`、`ui-ai-model` 走真实模型（`scripts/dev-env.sh` 里的 key）。失败先重跑一次，区分「模型抖动/超时」和「面板真的坏了」。
 
+## 本地钩子（自动兜底）
+
+仓库没有任何服务器端 CI，所以用本地钩子兜住"忘跑"：
+
+```bash
+./scripts/install-hooks.sh     # 新克隆/换机器跑一次（设置 core.hooksPath）
+```
+
+| 钩子 | 触发 | 行为 | 耗时 |
+|---|---|---|---|
+| `pre-push` | `git push` 时 | **硬门**：`tsc --noEmit` + `go build ./server/...` + `go test ./server/...`，不过就挡住推送 | ~26s |
+| `commit-msg` | `git commit` 时 | **软提醒**：改了公共层 → 建议 `--full`；改了数据口径 → 建议 `--changed`；改了 UI → 建议 `--changed`。永不阻塞 | <0.1s |
+
+临时跳过：`git push --no-verify` 或 `SKIP_CHECKS=1 git push`。提交信息里带 `check.sh`/`gt-check`/`回归` 字样时不会提醒（说明你已经跑过了）。
+
+钩子只负责"最低限度"：真正判断该跑哪些套件的仍是 `check.sh --changed` 的映射表。
+
 ## 单独跑某一套
 
 ```bash

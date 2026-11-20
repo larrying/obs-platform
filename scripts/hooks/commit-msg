@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# commit-msg 软提醒（绝不阻塞）：改了 UI/后端数据层却没说跑了测试时，打印一行建议。
+# 只提示，不修改提交信息、不返回非 0，任何时候都不影响提交。
+set -uo pipefail
+cd "$(git rev-parse --show-toplevel)" 2>/dev/null || exit 0
+
+msg_file=${1:-}
+msg=""
+[ -n "$msg_file" ] && [ -f "$msg_file" ] && msg=$(cat "$msg_file")
+
+# 提交信息里已经写了 check.sh / 回归结果，就不用提醒
+case "$msg" in
+  *check.sh*|*gt-check*|*回归*) exit 0 ;;
+esac
+
+staged=$(git diff --cached --name-only 2>/dev/null || true)
+[ -z "$staged" ] && exit 0
+
+ui=$(echo "$staged" | grep -cE '^src/(pages|components|data)/' || true)
+core=$(echo "$staged" | grep -cE '^src/(ui\.tsx|styles\.css|shell\.tsx|main\.tsx|hooks\.ts)$' || true)
+be=$(echo "$staged" | grep -cE '^server/internal/(store|query|ingest|eval)/' || true)
+
+if [ "$core" -gt 0 ]; then
+  echo "[commit-msg] 改了公共层（ui/styles/shell/路由）→ 建议提交前跑：./scripts/check.sh --full" >&2
+elif [ "$be" -gt 0 ]; then
+  echo "[commit-msg] 改了数据口径（store/query/ingest/eval）→ 建议跑：./scripts/check.sh --changed（含 gt-check）" >&2
+elif [ "$ui" -gt 0 ]; then
+  echo "[commit-msg] 改了 ${ui} 个 UI 文件 → 建议跑：./scripts/check.sh --changed（1–3 分钟）" >&2
+fi
+exit 0
