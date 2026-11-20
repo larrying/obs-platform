@@ -5,7 +5,7 @@ import { CommandPalette, Modal, type Cmd } from './ui';
 import Copilot from './components/Copilot';
 import { setTheme, useTheme } from './ui';
 import { IcChevron, IcCommand, IcGear, IcGrid, IcLayers, IcMoon, IcSearch, IcSun } from './icons';
-import { pageBusy, setAutoRefresh, useAutoRefreshSetting } from './hooks';
+import { setAutoRefresh, useAutoRefreshSetting } from './hooks';
 
 // 左栏两级：L1 = 可折叠分组（带图标与计数），L2 = 分组内的页面。
 // 只有当前路由所在组默认展开，其余收起 —— 30 项全平铺时看不出层级。
@@ -80,45 +80,6 @@ export default function Shell() {
   const [cmdk, setCmdk] = useState(false);
   const [help, setHelp] = useState(false);
   // 记住手动展开/收起的组合（默认只展开当前路由所在组）
-  // 旧 tab 自动跟上新构建：检测到服务端 build 变化就静默 reload 一次
-  // （不再显示提示条；用一个 sessionStorage 标记防止 reload 循环）
-  // 版本同步：发现新 bundle 时不再直接 reload（开发期几分钟一版，会把正在操作的
-  // 页面反复冲掉）。改成顶栏提示 + 满足“空闲 5 分钟、可见、未在操作”才自动刷。
-  const [newBuild, setNewBuild] = useState('');
-  const [sawNew, setSawNew] = useState(0);
-  useEffect(() => {
-    let alive = true;
-    const check = () => fetch('/api/v1/meta').then(r => r.json()).then(m => {
-      if (!alive) return;
-      const server = String((m as { ui_build?: string }).ui_build ?? '');
-      const mine = typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : '';
-      if (!server || !mine || server === mine) return;
-      setNewBuild(prev => {
-        if (prev === server) return prev;
-        setSawNew(Date.now());
-        return server;
-      });
-    }).catch(() => {});
-    check();
-    const t = setInterval(check, 60_000);
-    return () => { alive = false; clearInterval(t); };
-  }, []);
-  const reloadNow = () => {
-    try { sessionStorage.setItem('obs:reloadedFor', newBuild); } catch { /* ignore */ }
-    location.reload();
-  };
-  // 空闲才自动刷：可见 + 没有弹窗/抽屉/AI 面板 + 焦点不在输入框，且已过 5 分钟
-  useEffect(() => {
-    if (!newBuild) return;
-    const t = setInterval(() => {
-      if (Date.now() - sawNew < 5 * 60_000) return;
-      if (document.visibilityState !== 'visible') return;
-      if (pageBusy()) return;
-      reloadNow();
-    }, 15_000);
-    return () => clearInterval(t);
-  }, [newBuild, sawNew]);
-
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
     try { return JSON.parse(localStorage.getItem('obs:navOpen') ?? '{}') as Record<string, boolean>; } catch { return {}; }
   });
@@ -231,11 +192,6 @@ export default function Shell() {
       <header className="topbar">
         <div className="brand" title={`build ${typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : 'dev'}`}><i />Obs Platform</div>
         <div className="topbar-right">
-          {newBuild && (
-            <button className="chip chip-new" title={`服务端已更新：${newBuild}`} onClick={reloadNow}>
-              有新版本 · 点此刷新
-            </button>
-          )}
           <button className="btn btn-ghost ar-toggle" aria-pressed={arOn} onClick={() => setAutoRefresh(!arOn)}
             title={arOn ? '自动刷新：开（后台标签页/弹窗/输入时不会刷）' : '自动刷新：已关闭'}>
             <i className={'dot' + (arOn ? ' on' : '')} />自动刷新
