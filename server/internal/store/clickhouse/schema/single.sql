@@ -274,5 +274,6 @@ ALTER TABLE obs.problems ADD COLUMN IF NOT EXISTS closed_ms Int64 DEFAULT 0;
 ALTER TABLE obs.problems ADD COLUMN IF NOT EXISTS frequent Int64 DEFAULT 1;
 ALTER TABLE obs.spans ADD COLUMN IF NOT EXISTS prompt_name LowCardinality(String) DEFAULT '';
 ALTER TABLE obs.spans ADD COLUMN IF NOT EXISTS prompt_version LowCardinality(String) DEFAULT '';
-ALTER TABLE obs.traces ADD COLUMN IF NOT EXISTS kinds String DEFAULT '';
-ALTER TABLE obs.traces ADD COLUMN IF NOT EXISTS prompts String DEFAULT '';
+-- 原先这里对 obs.traces 做 ALTER，但 traces 表从未 CREATE，
+-- 导致 auto_schema 在 26.x 上直接报 UNKNOWN_TABLE、容器起不来（已实测）。
+-- 链路级表在「大规模 schema」里新增（traces + MV），届时再补这里的 ALTER。

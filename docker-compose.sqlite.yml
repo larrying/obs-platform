@@ -1,0 +1,33 @@
+# 最小起步：只有 obs，SQLite 单文件存储（不依赖 ClickHouse）。
+#   docker compose -f docker-compose.sqlite.yml up -d
+services:
+  obs:
+    image: ${OBS_IMAGE:-obs-platform:latest}
+    container_name: obs-platform
+    restart: unless-stopped
+    environment:
+      OBS_STORAGE: sqlite
+      OBS_SQLITE_PATH: /data/obs.db
+      OBS_INGEST_SPOOL_DIR: /data/spool
+      OBS_ENV_NAME: ${OBS_ENV_NAME:-prod}
+      OBS_ENV_LABEL: ${OBS_ENV_LABEL:-生产环境}
+      OBS_RETENTION_KEEP: ${OBS_RETENTION_KEEP:-3h}
+      OBS_DEMO_SEED: ${OBS_DEMO_SEED:-1}
+      OBS_AI_ENABLED: ${OBS_AI_ENABLED:-0}
+      OBS_AI_BASE_URL: ${OBS_AI_BASE_URL:-}
+      OBS_AI_MODEL: ${OBS_AI_MODEL:-}
+      OBS_AI_KEY: ${OBS_AI_KEY:-}
+    ports:
+      - "${OBS_HTTP_PORT:-18700}:18700"
+      - "${OBS_OTLP_PORT:-14320}:14320"
+      - "${OBS_GRPC_PORT:-14321}:14321"
+    volumes:
+      - obs-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:18700/healthz || exit 1"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
+volumes:
+  obs-data:
