@@ -62,3 +62,7 @@ node scripts/ui-apm.mjs http://127.0.0.1:18790
 python3 scripts/gt-check.py                  # 数据可手算验收
 需要看截图时直接写 node 脚本用 scripts/pwlib.mjs 起浏览器
 ```
+
+## 截图产物
+
+历史截图归档在 `docs/screenshots/`；新的临时截图请输出到 `/tmp`，不要留在仓库根目录。
