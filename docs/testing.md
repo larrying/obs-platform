@@ -1,0 +1,64 @@
+# 测试与回归策略
+
+> 目标：小改动 1–3 分钟给结论，里程碑才付全量的 13 分钟。
+> 入口只有一个：`./scripts/check.sh`。
+
+## 三层
+
+| 层 | 命令 | 内容 | 耗时 |
+|---|---|---|---|
+| **L0 静态门 + 数据口径** | `./scripts/check.sh --fast` | `tsc --noEmit`、`go build ./server/...`、`go test ./server/...`、`gt-check`（46 条可手算断言） | 约 1 分钟 |
+| **L1 受影响套件** | `./scripts/check.sh --changed [--fresh]` | L0 + 按 `git diff` 自动选出的 UI 套件 | 1–3 分钟 |
+| **L2 全量** | `./scripts/check.sh --full --fresh` | 17 个 UI 套件 + gt-check，干净实例 + 确定性数据 | 约 13 分钟 |
+
+L2 只在三种情况跑：
+
+1. **提交前合并**（一次动了多个模块）；
+2. **公共层变更**：`src/ui.tsx`、`src/styles.css`、`src/shell.tsx`、`src/main.tsx`、`src/data/agentApi.ts`、`src/hooks.ts`；
+3. **数据口径变更**：`server/internal/{ingest,store,query,eval}`。
+
+## L1 映射表（写在 `scripts/check.sh` 里，改这里就改那里）
+
+| 改动路径 | 套件 |
+|---|---|
+| 公共层（见上） | ui-nav + ui-theme + ui-time + ui-flows（并提示应走 `--full`） |
+| `components/TraceExplorer.tsx`、`pages/traces.tsx`、`pages/llmtraces.tsx` | ui-llm + ui-apm + ui-time |
+| `pages/{applications,apps,service}.tsx` | ui-apm + ui-service-types |
+| `pages/{logs,patterns,logdetail}.tsx` | ui-logs |
+| `components/{Copilot,AskAI,Md}.tsx`、`data/copilot.ts` | ui-copilot-entry + ui-copilot-pro |
+| `pages/{quality,annotations,cost}.tsx` | ui-llm + ui-annotations |
+| `pages/{topology,problems,trace}.tsx` | ui-apm + ui-flows |
+| `pages/{datasources,storage,access,alerts}.tsx` | ui-infra + ui-nav |
+| `server/internal/{store,query,ingest,eval}/*` | gt-check（L0 已含）+ ui-llm |
+| `server/internal/api/*` | ui-llm + ui-apm |
+
+## 数据时效（最容易踩的坑）
+
+- 默认保留 **3 小时**；确定性套件断言的是「20 条链路 / 6 个评估器 / p95 2.1s」这类具体数字。
+- 数据超过 2 小时，或失败信息长得像「数据为 0 / 条数对不上」，先加 `--fresh` 重建环境，**不要去改断言**。
+- `check.sh` 会在数据条数 ≠ 20 时打印 `[warn]` 提示。
+
+## 失败归类（只能归这三类）
+
+1. **代码错** → 修代码；
+2. **测试错**（口径写错、固定 sleep 等不到真模型、窗口算法和界面不一致）→ 修测试，并在提交信息里写清楚原因；
+3. **数据/环境错**（过期、重复灌数、时钟跳变）→ `--fresh` 重跑。
+
+**禁止**为了变绿而放宽断言或删除断言。历史教训：
+
+- `ui-time` 曾把「界面窗口」和「脚本算的窗口」混为一谈（datetime-local 会丢秒），不是放宽，而是改成用界面实际应用的 `win` 去比对；
+- `ui-copilot` 曾用固定 2.6s 等真模型（deepseek-v4.1-flash 要 5–20s），改成轮询；
+- 服务页曲线曾用 span 口径（12 条链路显示 36 次），加 `scope=trace` 修的是**代码**，不是断言。
+
+## 真模型套件
+
+`ui-copilot*`、`ui-ai-model` 走真实模型（`scripts/dev-env.sh` 里的 key）。失败先重跑一次，区分「模型抖动/超时」和「面板真的坏了」。
+
+## 单独跑某一套
+
+```bash
+node scripts/ui-llm.mjs                      # 默认 127.0.0.1:18700
+node scripts/ui-apm.mjs http://127.0.0.1:18790
+python3 scripts/gt-check.py                  # 数据可手算验收
+需要看截图时直接写 node 脚本用 scripts/pwlib.mjs 起浏览器
+```

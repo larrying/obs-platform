@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 全量 UI 回归：一屏汇总，失败会列出套件名
+# 全量 UI 回归（L2）。日常请用 ./scripts/check.sh --fast/--changed，见 docs/testing.md。
 set -uo pipefail
 cd "$(dirname "$0")/.."
 B=http://127.0.0.1:18700
