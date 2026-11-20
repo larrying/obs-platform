@@ -7,8 +7,18 @@ export PATH=$PATH:/home/admin/.local/go/bin
 # 本地密钥/模型配置（不进 git）
 if [ -f scripts/dev-env.sh ]; then . scripts/dev-env.sh; fi
 # 先写 build 戳，再构建：vite 会把它注入 __BUILD_ID__，与 /api/v1/meta 的 ui_build 必须同一个字符串
+# 磁盘守卫：Go 构建缓存会随频繁全量编译涨到十几 G，空间不足时先清掉再编
+avail_kb=$(df -P . | awk 'NR==2{print $4}')
+if [ "${avail_kb:-9999999}" -lt 4000000 ]; then
+  echo "[disk] 剩余 $((avail_kb/1024))MB < 4G，先清 Go 构建缓存"
+  go clean -cache 2>/dev/null || true
+fi
 SHA=$(git rev-parse --short HEAD 2>/dev/null || echo dev)
 printf '%s-%s' "$SHA" "$(date +%m-%d\ %H:%M)" > server/web/ui/build.txt
+# 清掉上一版产物：vite 的 outDir 里还有 build.txt，不能整目录清空，
+# 但 assets 必须清 —— 否则每次构建都留下一个新 hash 的 bundle，
+# 目录会涨到几百 M，并被 go:embed 打进二进制（曾把 bin/obs 撑到 518M）。
+rm -rf server/web/ui/assets
 npx vite build >/dev/null
 go build -o bin/obs ./server/cmd/obs
 pkill -x obs 2>/dev/null || true

@@ -220,19 +220,23 @@ export default function Shell() {
       <header className="topbar">
         <div className="brand" title={`build ${typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : 'dev'}`}><i />Obs Platform</div>
         <div className="topbar-right">
-          {envs.length > 1 && (
-            <label className="envpick" title="切换数据源：每个环境是独立实例，数据互不可见">
-              <span>环境</span>
-              <select value={curEnv || (envs.find(e => e.local)?.name ?? '')}
-                onChange={e => { setCurrentEnv(e.target.value); location.reload(); }}>
-                {envs.map(e => (
-                  <option key={e.name} value={e.name} disabled={!e.reachable}>
-                    {e.name}{e.reachable ? '' : '（不可达）'}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
+          {/* 环境选择器常驻：单环境时禁用并说明如何配置，避免“入口去哪了” */}
+          <label className={'envpick' + (envs.length > 1 ? '' : ' single')}
+            title={envs.length > 1
+              ? '切换数据源：每个环境是独立实例，数据互不可见'
+              : '当前只有一个环境。用 OBS_ENVS 配置 dev/test/prod 的实例地址后即可切换（见 docs/operations.md）'}>
+            <span>环境</span>
+            <select value={curEnv || (envs.find(e => e.local)?.name ?? '')}
+              disabled={envs.length <= 1}
+              onChange={e => { setCurrentEnv(e.target.value); location.reload(); }}>
+              {envs.length === 0 && <option value="">未配置</option>}
+              {envs.map(e => (
+                <option key={e.name} value={e.name} disabled={!e.reachable}>
+                  {e.name}{e.reachable ? '' : '（不可达）'}
+                </option>
+              ))}
+            </select>
+          </label>
           <label className="syspick" title="业务系统作用域（来自 service.namespace / obs.system）">
             <span>系统</span>
             <select value={sysSel} onChange={e => setSys(e.target.value)}>

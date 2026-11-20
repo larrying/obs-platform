@@ -84,3 +84,21 @@ python3 scripts/gt-check.py                  # 数据可手算验收
 ## 截图产物
 
 历史截图归档在 `docs/screenshots/`；新的临时截图请输出到 `/tmp`，不要留在仓库根目录。
+
+## 磁盘（很容易被忽视）
+
+`--full` 全套回归 + pre-commit 钩子会反复全量编译，`~/.cache/go-build` 会涨到 **十几 G**；前端产物如果不在构建前清理，`server/web/ui/assets` 会累积几百 M，并被 `go:embed` 打进二进制（曾出现 `bin/obs` 518M）。
+
+已做的防护：
+
+- `scripts/rebuild.sh` 构建前 `rm -rf server/web/ui/assets`（`build.txt` 在 assets 之外，不受影响）
+- `scripts/rebuild.sh` 剩余空间 < 4G 时自动 `go clean -cache`
+- 临时截图一律写 `/tmp`（`ui-theme` 已改）
+
+手动急救：
+
+```bash
+go clean -cache                 # 通常一次释放 10-19G
+rm -rf /tmp/.org.chromium.* /tmp/playwright_chromiumdev_profile-* /tmp/pw-mcp
+npm cache clean --force
+```

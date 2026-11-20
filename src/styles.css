@@ -916,3 +916,4 @@ body.tv-mode .dash-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   background: var(--surface); color: var(--t1); font-size: 12px; padding: 0 6px;
 }
 .envpick select:hover { border-color: var(--primary); }
+.envpick.single select { opacity: .6; cursor: not-allowed; }
