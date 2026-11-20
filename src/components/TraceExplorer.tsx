@@ -360,7 +360,7 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
             const hist = JSON.parse(localStorage.getItem('obs:queryHistory') ?? '[]') as string[];
             localStorage.setItem('obs:queryHistory', JSON.stringify([q, ...hist.filter(x => x !== q)].slice(0, 10)));
           }}>运行</button>
-          <select className="btn" style={{ height: 24 }} defaultValue="" onChange={e => { if (e.target.value) setQ(e.target.value); }}>
+          <select className="btn q-history" style={{ height: 24 }} defaultValue="" onChange={e => { if (e.target.value) setQ(e.target.value); }}>
             <option value="">历史</option>
             {(JSON.parse(localStorage.getItem('obs:queryHistory') ?? '[]') as string[]).map(h => <option key={h} value={h}>{h}</option>)}
           </select>
@@ -408,120 +408,6 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
           <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => { setQ(''); setActive([]); }}>清空</button>
         </div>
       )}
-      <div className="viewsbar">
-        <button className={'btn' + (panel === 'hotspots' ? ' btn-primary' : ' btn-ghost')} style={{ height: 26 }} onClick={() => setPanel(p => p === 'hotspots' ? '' : 'hotspots')}>热点</button>
-        <button className={'btn' + (panel === 'exceptions' ? ' btn-primary' : ' btn-ghost')} style={{ height: 26 }} onClick={() => setPanel(p => p === 'exceptions' ? '' : 'exceptions')}>异常聚类</button>
-        <button className={'btn' + (panel === 'latency' ? ' btn-primary' : ' btn-ghost')} style={{ height: 26 }} onClick={() => setPanel(p => p === 'latency' ? '' : 'latency')}>延迟分布</button>
-        <span className="spacer" />
-        {live && <span className="dim" style={{ fontSize: 11 }}>LIVE · 每 3 秒刷新</span>}
-      </div>
-      {panel === 'latency' && (
-        <div className="pad" style={{ paddingTop: 8 }}>
-          <Card title="延迟分布" sub="点柱形把时长范围写入查询（对齐旧版 duration 刷选）">
-            {dist.length === 0 ? <Empty main="没有延迟分布" why="窗口内没有链路" /> : (
-              <div className="hbars">
-                {dist.map(b => {
-                  const max = Math.max(1, ...dist.map(x => x.count));
-                  return (
-                    <div key={b.from_ms} className="hbar" style={{ cursor: 'pointer' }} title={`${b.from_ms}–${b.to_ms}ms · ${b.count} 条`}
-                      onClick={() => setQ(`duration:>=${b.from_ms} duration:<${b.to_ms}`)}>
-                      <span className="hbar-label">{b.from_ms}ms</span>
-                      <span className="hbar-track"><i className="hbar-fill" style={{ width: `${(b.count / max) * 100}%` }} /></span>
-                      <span className="hbar-val">{nf(b.count)}</span>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </Card>
-        </div>
-      )}
-      {panel === 'hotspots' && (
-        <div className="pad" style={{ paddingTop: 8 }}>
-          <Card title="热点（按自身耗时）" sub={`最近 30 分钟 · 采样 120 条慢链路 · 合计 ${hotTotal} ms`}>
-            {!hot ? <SkeletonRows n={3} /> : (
-              <div className="grid2">
-                {([['operation', '操作'], ['tool', '工具'], ['model', '模型'], ['service', '服务']] as const).map(([k, label]) => (
-                  <div key={k}>
-                    <div className="dim" style={{ fontSize: 11, marginBottom: 4 }}>{label}</div>
-                    {(hot[k] ?? []).slice(0, 8).map(x => (
-                      <div key={x.key} className="row" style={{ justifyContent: 'space-between', fontSize: 12, padding: '3px 0' }}>
-                        <span className="mono" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '70%' }}>{x.key || '(空)'}</span>
-                        <span className="tnum">{Math.round(x.self_ms)} ms · {x.count} 次</span>
-                      </div>
-                    ))}
-                    {(hot[k] ?? []).length === 0 && <div className="dim" style={{ fontSize: 12 }}>暂无</div>}
-                  </div>
-                ))}
-              </div>
-            )}
-          </Card>
-        </div>
-      )}
-      {panel === 'exceptions' && (
-        <div className="pad" style={{ paddingTop: 8 }}>
-          <Card title="异常聚类" sub={`${exc.length} 类 · 窗口 ${win}`}>
-            {exc.length === 0 ? <Empty main="没有异常" why="窗口内没有错误 span" /> : (
-              <Table dense cols={[
-                { key: 'type', label: '类型' },
-                { key: 'message', label: '消息' },
-                { key: 'service', label: '服务', render: r => String(r.service ?? '—') },
-                { key: 'tool', label: '工具', render: r => String(r.tool ?? '—') },
-                { key: 'count', label: '次数', right: true, sortable: true, render: r => nf(Number(r.count)) },
-                { key: 'last_ms', label: '最近', render: r => (Number(r.last_ms) ? new Date(Number(r.last_ms)).toLocaleTimeString('zh-CN', { hour12: false }) : '—') },
-                { key: 'trace_id', label: '样例链路', render: r => (r.trace_id ? <a className="mono" onClick={e => { e.stopPropagation(); nav('/trace/' + r.trace_id); }}>{String(r.trace_id).slice(0, 12)}</a> : '—') },
-              ]} rows={exc as unknown as Record<string, unknown>[]} />
-            )}
-          </Card>
-        </div>
-      )}
-
-
-      <div className="exchart">
-        {range && (
-          <div className="row" style={{ gap: 8, marginBottom: 4 }}>
-            <span className="pill plain">已选时段 {new Date(range.from).toLocaleTimeString('zh-CN', { hour12: false })}–{new Date(range.to).toLocaleTimeString('zh-CN', { hour12: false })}</span>
-            <button className="btn btn-ghost" style={{ height: 22 }} onClick={() => setRange(null)}>清除时段</button>
-          </div>
-        )}
-        <div className="dim" style={{ fontSize: 11, marginBottom: 2, paddingLeft: 2 }}>
-          曲线：{pts.length > 1 ? `${new Date(pts[0].ts_ms).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })}–${new Date(pts[pts.length - 1].ts_ms).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })}` : '—'} · 分面计数按链路
-        </div>
-        <div style={{ position: 'relative', cursor: 'crosshair', width: '100%' }} title="拖拽框选时间窗，点击选单桶"
-          onMouseDown={e => {
-            const box = (e.currentTarget as HTMLDivElement).getBoundingClientRect();
-            setBrush({ x0: (e.clientX - box.left) / box.width, x1: (e.clientX - box.left) / box.width });
-          }}
-          onMouseMove={e => {
-            if (!brush) return;
-            const box = (e.currentTarget as HTMLDivElement).getBoundingClientRect();
-            setBrush({ ...brush, x1: (e.clientX - box.left) / box.width });
-          }}
-          onMouseUp={() => {
-            if (!brush || pts.length < 2) { setBrush(null); return; }
-            const a = Math.min(brush.x0, brush.x1), b = Math.max(brush.x0, brush.x1);
-            const t0 = pts[0].ts_ms, t1 = pts[pts.length - 1].ts_ms;
-            if (Math.abs(b - a) < 0.01) {
-              const ts = t0 + (t1 - t0) * ((a + b) / 2);
-              setRange({ from: Math.round(ts - 150000), to: Math.round(ts + 150000) });
-            } else {
-              setRange({ from: Math.round(t0 + (t1 - t0) * a), to: Math.round(t0 + (t1 - t0) * b) });
-            }
-            setBrush(null);
-          }}
-          onMouseLeave={() => setBrush(null)}>
-          {brush && <div style={{ position: 'absolute', top: 0, bottom: 0, left: `${Math.min(brush.x0, brush.x1) * 100}%`, width: `${Math.abs(brush.x1 - brush.x0) * 100}%`, background: 'rgba(0,108,194,.12)', borderLeft: '1px solid var(--primary)', borderRight: '1px solid var(--primary)', pointerEvents: 'none', zIndex: 2 }} />}
-          <Chart height={160} range={range ?? (pts.length > 1
-            // 图的时间轴跟数据走：6h 窗口里只有最近 15 分钟有数据时，
-            // 按整窗口画会把柱子全挤到最右边、刻度与柱错位。
-            ? { from: pts[0].ts_ms - 60_000, to: pts[pts.length - 1].ts_ms + 60_000 }
-            : winToRange(win))} series={[
-            { name: 'span', points: hist.map(p => ({ ts: p.ts, value: p.value })), chart: 'bar', color: '#a78bd8' },
-            { name: '错误', points: errs.map(p => ({ ts: p.ts, value: p.value })), chart: 'bar', color: '#ec354b' },
-          ]} />
-        </div>
-      </div>
-
       {selected.size > 0 && (
         <div className="viewsbar" style={{ background: '#eef4ff' }}>
           <span style={{ fontSize: 12 }}>已选 {selected.size} 条</span>
@@ -548,6 +434,119 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
         <Facets groups={facets} total={facetTotal} unit="条链路" onToggle={toggle}
           onExclude={(g, v) => { setActive(a => a.filter(t => t !== `${g}:${v}`)); setQ(qs => `${qs} -${g}:${v}`.trim()); }} />
         <div className="maincol">
+        <div className="viewsbar">
+          <button className={'btn' + (panel === 'hotspots' ? ' btn-primary' : ' btn-ghost')} style={{ height: 26 }} onClick={() => setPanel(p => p === 'hotspots' ? '' : 'hotspots')}>热点</button>
+          <button className={'btn' + (panel === 'exceptions' ? ' btn-primary' : ' btn-ghost')} style={{ height: 26 }} onClick={() => setPanel(p => p === 'exceptions' ? '' : 'exceptions')}>异常聚类</button>
+          <button className={'btn' + (panel === 'latency' ? ' btn-primary' : ' btn-ghost')} style={{ height: 26 }} onClick={() => setPanel(p => p === 'latency' ? '' : 'latency')}>延迟分布</button>
+          <span className="spacer" />
+          {live && <span className="dim" style={{ fontSize: 11 }}>LIVE · 每 3 秒刷新</span>}
+        </div>
+        {panel === 'latency' && (
+          <div className="pad" style={{ paddingTop: 8 }}>
+            <Card title="延迟分布" sub="点柱形把时长范围写入查询（对齐旧版 duration 刷选）">
+              {dist.length === 0 ? <Empty main="没有延迟分布" why="窗口内没有链路" /> : (
+                <div className="hbars">
+                  {dist.map(b => {
+                    const max = Math.max(1, ...dist.map(x => x.count));
+                    return (
+                      <div key={b.from_ms} className="hbar" style={{ cursor: 'pointer' }} title={`${b.from_ms}–${b.to_ms}ms · ${b.count} 条`}
+                        onClick={() => setQ(`duration:>=${b.from_ms} duration:<${b.to_ms}`)}>
+                        <span className="hbar-label">{b.from_ms}ms</span>
+                        <span className="hbar-track"><i className="hbar-fill" style={{ width: `${(b.count / max) * 100}%` }} /></span>
+                        <span className="hbar-val">{nf(b.count)}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </Card>
+          </div>
+        )}
+        {panel === 'hotspots' && (
+          <div className="pad" style={{ paddingTop: 8 }}>
+            <Card title="热点（按自身耗时）" sub={`最近 30 分钟 · 采样 120 条慢链路 · 合计 ${hotTotal} ms`}>
+              {!hot ? <SkeletonRows n={3} /> : (
+                <div className="grid2">
+                  {([['operation', '操作'], ['tool', '工具'], ['model', '模型'], ['service', '服务']] as const).map(([k, label]) => (
+                    <div key={k}>
+                      <div className="dim" style={{ fontSize: 11, marginBottom: 4 }}>{label}</div>
+                      {(hot[k] ?? []).slice(0, 8).map(x => (
+                        <div key={x.key} className="row" style={{ justifyContent: 'space-between', fontSize: 12, padding: '3px 0' }}>
+                          <span className="mono" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '70%' }}>{x.key || '(空)'}</span>
+                          <span className="tnum">{Math.round(x.self_ms)} ms · {x.count} 次</span>
+                        </div>
+                      ))}
+                      {(hot[k] ?? []).length === 0 && <div className="dim" style={{ fontSize: 12 }}>暂无</div>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+          </div>
+        )}
+        {panel === 'exceptions' && (
+          <div className="pad" style={{ paddingTop: 8 }}>
+            <Card title="异常聚类" sub={`${exc.length} 类 · 窗口 ${win}`}>
+              {exc.length === 0 ? <Empty main="没有异常" why="窗口内没有错误 span" /> : (
+                <Table dense cols={[
+                  { key: 'type', label: '类型' },
+                  { key: 'message', label: '消息' },
+                  { key: 'service', label: '服务', render: r => String(r.service ?? '—') },
+                  { key: 'tool', label: '工具', render: r => String(r.tool ?? '—') },
+                  { key: 'count', label: '次数', right: true, sortable: true, render: r => nf(Number(r.count)) },
+                  { key: 'last_ms', label: '最近', render: r => (Number(r.last_ms) ? new Date(Number(r.last_ms)).toLocaleTimeString('zh-CN', { hour12: false }) : '—') },
+                  { key: 'trace_id', label: '样例链路', render: r => (r.trace_id ? <a className="mono" onClick={e => { e.stopPropagation(); nav('/trace/' + r.trace_id); }}>{String(r.trace_id).slice(0, 12)}</a> : '—') },
+                ]} rows={exc as unknown as Record<string, unknown>[]} />
+              )}
+            </Card>
+          </div>
+        )}
+
+
+        <div className="exchart">
+          {range && (
+            <div className="row" style={{ gap: 8, marginBottom: 4 }}>
+              <span className="pill plain">已选时段 {new Date(range.from).toLocaleTimeString('zh-CN', { hour12: false })}–{new Date(range.to).toLocaleTimeString('zh-CN', { hour12: false })}</span>
+              <button className="btn btn-ghost" style={{ height: 22 }} onClick={() => setRange(null)}>清除时段</button>
+            </div>
+          )}
+          <div className="dim" style={{ fontSize: 11, marginBottom: 2, paddingLeft: 2 }}>
+            曲线：{pts.length > 1 ? `${new Date(pts[0].ts_ms).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })}–${new Date(pts[pts.length - 1].ts_ms).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })}` : '—'} · 分面计数按链路
+          </div>
+          <div style={{ position: 'relative', cursor: 'crosshair', width: '100%' }} title="拖拽框选时间窗，点击选单桶"
+            onMouseDown={e => {
+              const box = (e.currentTarget as HTMLDivElement).getBoundingClientRect();
+              setBrush({ x0: (e.clientX - box.left) / box.width, x1: (e.clientX - box.left) / box.width });
+            }}
+            onMouseMove={e => {
+              if (!brush) return;
+              const box = (e.currentTarget as HTMLDivElement).getBoundingClientRect();
+              setBrush({ ...brush, x1: (e.clientX - box.left) / box.width });
+            }}
+            onMouseUp={() => {
+              if (!brush || pts.length < 2) { setBrush(null); return; }
+              const a = Math.min(brush.x0, brush.x1), b = Math.max(brush.x0, brush.x1);
+              const t0 = pts[0].ts_ms, t1 = pts[pts.length - 1].ts_ms;
+              if (Math.abs(b - a) < 0.01) {
+                const ts = t0 + (t1 - t0) * ((a + b) / 2);
+                setRange({ from: Math.round(ts - 150000), to: Math.round(ts + 150000) });
+              } else {
+                setRange({ from: Math.round(t0 + (t1 - t0) * a), to: Math.round(t0 + (t1 - t0) * b) });
+              }
+              setBrush(null);
+            }}
+            onMouseLeave={() => setBrush(null)}>
+            {brush && <div style={{ position: 'absolute', top: 0, bottom: 0, left: `${Math.min(brush.x0, brush.x1) * 100}%`, width: `${Math.abs(brush.x1 - brush.x0) * 100}%`, background: 'rgba(0,108,194,.12)', borderLeft: '1px solid var(--primary)', borderRight: '1px solid var(--primary)', pointerEvents: 'none', zIndex: 2 }} />}
+            <Chart height={160} range={range ?? (pts.length > 1
+              // 图的时间轴跟数据走：6h 窗口里只有最近 15 分钟有数据时，
+              // 按整窗口画会把柱子全挤到最右边、刻度与柱错位。
+              ? { from: pts[0].ts_ms - 60_000, to: pts[pts.length - 1].ts_ms + 60_000 }
+              : winToRange(win))} series={[
+              { name: 'span', points: hist.map(p => ({ ts: p.ts, value: p.value })), chart: 'bar', color: '#a78bd8' },
+              { name: '错误', points: errs.map(p => ({ ts: p.ts, value: p.value })), chart: 'bar', color: '#ec354b' },
+            ]} />
+          </div>
+        </div>
           <div className="groupbar">
             <span className="dim" style={{ fontSize: 11.5 }}>分组</span>
             <div className="seg">

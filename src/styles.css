@@ -125,10 +125,10 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
 .split { display: flex; min-height: 0; }
 .facets { width: var(--w-facet); flex: 0 0 var(--w-facet); border-right: 1px solid var(--line); padding: 4px 0 24px; overflow-y: auto; }
 .facet-group > h5 {
-  margin: 0; height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 12px;
+  margin: 0; height: 26px; display: flex; align-items: center; gap: 6px; padding: 0 12px;
   font-size: 11px; font-weight: 600; color: var(--t2); background: var(--surface-2); border-bottom: 1px solid var(--line);
 }
-.facet-row { height: 30px; display: flex; align-items: center; gap: 6px; padding: 0 12px; font-size: 12px; cursor: pointer; }
+.facet-row { height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 12px; font-size: 12px; cursor: pointer; }
 .facet-row:hover { background: var(--surface-3); }
 .facet-row .c { margin-left: auto; color: var(--t3); font-variant-numeric: tabular-nums; }
 .maincol { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -258,7 +258,8 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
 .menu-label { font-size: 11px; color: var(--t3); padding: 6px 10px 2px; }
 .menu-foot { padding: 8px 10px; font-size: 11px; color: var(--t3); border-top: 1px solid var(--line); margin-top: 4px; }
 
-.facet-search { padding: 8px 12px; border-bottom: 1px solid var(--line); }
+/* 分面搜索框吸顶：分面多时滚动列表，搜索框始终可用 */
+.facet-search { padding: 8px 12px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--surface); z-index: 2; }
 .facet-search input { width: 100%; height: 28px; border: 1px solid var(--line-2); border-radius: var(--r); padding: 0 8px; font-size: 12px; outline: 0; }
 .facet-search input:focus { border-color: var(--primary); }
 .facet-meta { display: flex; align-items: center; justify-content: space-between; font-size: 11px; margin-top: 6px; }
@@ -834,14 +835,17 @@ body.tv-mode .dash-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
 /* 链路页顶部的分布图：原来直接贴在页面上、和下面的分面/表格没有边界，
    看起来像错位；收进一张浅卡片里，和时间轴、图例、表格分开。 */
-.exchart { margin: 0 12px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); padding: 6px 8px 4px; }
+.exchart { margin: 0 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); padding: 6px 8px 4px; }
 .exchart .dim { line-height: 1.4; }
 
 /* 查询行在 1280/1100 下会被时间范围挤扁：「查询」换行、提示按钮被压在
    时间范围下面。窄屏让输入框独占一行，提示只在宽屏出现。 */
 .q-label { white-space: nowrap; }
 .q-hint { flex: 0 0 auto; }
-@media (max-width: 1240px) {
-  .q-hint { display: none; }
+@media (max-width: 1360px) {
+  /* 1280 宽度下「运行/历史/时间范围」挤在一行会互相压住（历史被时间范围盖掉） */
+  .q-hint, .q-history { display: none; }
+}
+@media (max-width: 1180px) {
   .qbox { flex: 1 1 100%; }
 }

@@ -104,6 +104,7 @@ func (d *DB) PruneKeep(ctx context.Context, keepMs int64, vacuum, dryRun bool) (
 		rep.Metrics = count("SELECT COUNT(*) FROM metrics_1m WHERE bucket_ms < ?")
 		rep.TraceRollup = count("SELECT COUNT(*) FROM trace_1m WHERE bucket_ms < ?")
 		rep.ToolRollup = count("SELECT COUNT(*) FROM tool_1m WHERE bucket_ms < ?")
+		rep.EvalScores = count("SELECT COUNT(*) FROM eval_scores WHERE ts_ms < ?")
 		rep.BytesAfter = rep.BytesBefore
 		rep.DurationMs = time.Since(start).Milliseconds()
 		return rep, nil
@@ -146,6 +147,20 @@ func (d *DB) PruneKeep(ctx context.Context, keepMs int64, vacuum, dryRun bool) (
 	}
 	if rep.ToolRollup, err = del("DELETE FROM tool_1m WHERE bucket_ms IN (SELECT bucket_ms FROM tool_1m WHERE bucket_ms < ? LIMIT 20000)"); err != nil {
 		return rep, fmt.Errorf("prune tool_1m: %w", err)
+	}
+	// 链路被裁掉后，评分记录还留着就会变成“孤儿分数”：
+	// 评估页显示 240 条、当前数据其实只有 120 条，越积越离谱。
+	if rep.EvalScores, err = del("DELETE FROM eval_scores WHERE id IN (SELECT id FROM eval_scores WHERE ts_ms < ? LIMIT 5000)"); err != nil {
+		return rep, fmt.Errorf("prune eval_scores: %w", err)
+	}
+	// 孤儿评分：链路已经被裁掉（或历史遗留），但分数还在，评估页会凭空多出一倍。
+	if n, err := d.w.ExecContext(ctx, `DELETE FROM eval_scores WHERE id IN (
+		SELECT s.id FROM eval_scores s
+		WHERE s.trace_id <> '' AND NOT EXISTS (SELECT 1 FROM traces t WHERE t.trace_id = s.trace_id)
+		LIMIT 5000)`); err == nil {
+		if k, _ := n.RowsAffected(); k > 0 {
+			rep.EvalScores += k
+		}
 	}
 
 	// rollup_min_seen 指向最早保留的分钟：否则 worker 会从已被删除的时间点开始补算

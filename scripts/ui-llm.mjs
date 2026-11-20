@@ -17,11 +17,11 @@ chk('概览 p95 = ' + ov.p95 + 'ms', t.includes((ov.p95/1000).toFixed(2)+'s')||t
 
 // 2) LLM 链路
 await b.nav(B+'/#/llm/traces'); await sleep(2500);
-const kpi=await b.ev(`[...document.querySelectorAll('.kpi')].map(k=>k.innerText.replace(/\\n/g,' '))`);
-const kstr=(kpi||[]).join(' | ');
-chk('LLM 链路 KPI 调用 = 20', /调用\s*20\b/.test(kstr) || kstr.includes('调用 20'), kstr);
-chk('LLM 链路 KPI Token = 3000', kstr.includes('3000'), kstr);
-chk('LLM 链路 KPI 成本与接口一致', kstr.includes('$'+ov.cost_usd.toFixed(4)), `api=${ov.cost_usd} kpi=${kstr}`);
+// 顶部 5 个 KPI 卡片已压成一行统计（省 83px 给列表），断言读这行
+const kstr=String(await b.ev(`document.querySelector('.llm-stats')?.innerText.replace(/\\s+/g,' ')||''`));
+chk('LLM 链路统计条 条数 = 20', /^20 条/.test(kstr), kstr);
+chk('LLM 链路统计条 Token = 3000', kstr.includes('3000 Token'), kstr);
+chk('LLM 链路统计条 成本与接口一致', kstr.includes('$'+ov.cost_usd.toFixed(4)), `api=${ov.cost_usd} kpi=${kstr}`);
 const rows=await b.ev(`document.querySelectorAll('.tbl tbody tr').length`);
 chk('LLM 链路列表 20 行', rows===20, rows);
 const sessLink=await b.ev(`(()=>{const a=document.querySelector('.tbl tbody tr a, .tbl tbody tr .link');return a? a.textContent.trim():''})()`);

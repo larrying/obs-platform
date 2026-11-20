@@ -416,7 +416,7 @@ func printPruneReport(r store.PruneReport) {
 	}
 	fmt.Printf("keep=%-5s  %s\n", time.Duration(r.KeepMs)*time.Millisecond, mode)
 	fmt.Printf("  spans        %10d\n  traces       %10d\n  sessions     %10d\n", r.Spans, r.Traces, r.Sessions)
-	fmt.Printf("  metrics_1m   %10d\n  trace_1m     %10d\n  tool_1m      %10d\n", r.Metrics, r.TraceRollup, r.ToolRollup)
+	fmt.Printf("  metrics_1m   %10d\n  trace_1m     %10d\n  tool_1m      %10d\n  eval_scores  %10d\n", r.Metrics, r.TraceRollup, r.ToolRollup, r.EvalScores)
 	fmt.Printf("  size         %s -> %s%s\n", mb(r.BytesBefore), mb(r.BytesAfter), map[bool]string{true: "  (VACUUMed)", false: ""}[r.Vacuumed])
 	fmt.Printf("  took         %d ms\n", r.DurationMs)
 	if r.DryRun {

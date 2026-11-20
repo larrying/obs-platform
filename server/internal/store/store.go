@@ -478,6 +478,7 @@ type PruneReport struct {
 	Metrics     int64 `json:"metrics_1m"`
 	TraceRollup int64 `json:"trace_1m"`
 	ToolRollup  int64 `json:"tool_1m"`
+	EvalScores  int64 `json:"eval_scores"`
 	BytesBefore int64 `json:"bytes_before"`
 	BytesAfter  int64 `json:"bytes_after"`
 	Vacuumed    bool  `json:"vacuumed"`
