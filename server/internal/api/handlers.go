@@ -63,6 +63,7 @@ func (s *Server) handleNativeIngest(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	s.applySystemDefaults(r.Context(), spans)
 	res := s.pipe.Enqueue(spans)
 	out := map[string]any{
 		"accepted":     res.Accepted + res.Spooled,

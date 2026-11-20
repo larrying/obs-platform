@@ -54,8 +54,8 @@ func (d *DB) SaveEvalScores(ctx context.Context, list []store.EvalScore) error {
 	defer tx.Rollback()
 	st, err := tx.PrepareContext(ctx, `INSERT INTO eval_scores
 		(run_id, trace_id, span_id, evaluator, score, label, reasoning, source, ts_ms,
-		 threshold, service, agent, model, prompt_version, app)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+		 threshold, service, agent, model, prompt_version, app, system)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
 	if err != nil {
 		return err
 	}
@@ -70,7 +70,7 @@ func (d *DB) SaveEvalScores(ctx context.Context, list []store.EvalScore) error {
 		}
 		if _, err := st.ExecContext(ctx, s.RunID, s.TraceID, s.SpanID, s.Evaluator,
 			s.Score, s.Label, s.Reasoning, s.Source, s.TsMs,
-			th, s.Service, s.Agent, s.Model, s.PromptVersion, s.App); err != nil {
+			th, s.Service, s.Agent, s.Model, s.PromptVersion, s.App, s.System); err != nil {
 			return err
 		}
 	}
@@ -286,7 +286,7 @@ func (d *DB) SpansByTraceIDs(ctx context.Context, ids []string) ([]*model.Span, 
 		ph[i] = "?"
 		args[i] = id
 	}
-	q := `SELECT tenant, env, trace_id, span_id, parent_id, session_id, user_id, service, agent,
+	q := `SELECT tenant, env, system, trace_id, span_id, parent_id, session_id, user_id, service, agent,
 		name, kind, start_ms, end_ms, duration_ms, status, error_type, error_msg, gen_ai_system,
 		model, input_tokens, output_tokens, cost_usd, finish_reason, tool_name, prompt_name,
 		prompt_version, retry_count, cache_hit, attrs, input_preview, output_preview, events
@@ -301,7 +301,7 @@ func (d *DB) SpansByTraceIDs(ctx context.Context, ids []string) ([]*model.Span, 
 		s := &model.Span{}
 		var attrs, events string
 		var cacheHit int
-		if err := rows.Scan(&s.Tenant, &s.Env, &s.TraceID, &s.SpanID, &s.ParentID, &s.SessionID,
+		if err := rows.Scan(&s.Tenant, &s.Env, &s.System, &s.TraceID, &s.SpanID, &s.ParentID, &s.SessionID,
 			&s.UserID, &s.Service, &s.Agent, &s.Name, &s.Kind, &s.StartMs, &s.EndMs,
 			&s.DurationMs, &s.Status, &s.ErrorType, &s.ErrorMsg, &s.GenAISystem, &s.Model,
 			&s.InputTokens, &s.OutputTokens, &s.CostUSD, &s.FinishReason, &s.ToolName,
@@ -385,7 +385,7 @@ func (d *DB) edgesRollup(ctx context.Context, f store.Filter) ([]store.Edge, err
 }
 
 // EvalScores lists scores for one evaluator (failedOnly = score < 0.7).
-func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, fromMs, toMs int64, limit int, app string) ([]store.EvalScore, error) {
+func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, fromMs, toMs int64, limit int, app, system string) ([]store.EvalScore, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
@@ -398,6 +398,10 @@ func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, 
 	if app != "" {
 		q += " AND COALESCE(NULLIF(app,''),'') = ?"
 		args = append(args, app)
+	}
+	if system != "" {
+		q += " AND COALESCE(NULLIF(system,''),'') = ?"
+		args = append(args, system)
 	}
 	// 时间窗必须生效：之前忽略 from，页面显示的是“全库最新 100 条”，
 	// 和页面上选的时间窗对不上（用户看到 100 条，实际窗口内 120 条）。

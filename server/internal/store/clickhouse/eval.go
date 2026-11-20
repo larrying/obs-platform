@@ -270,7 +270,7 @@ func (d *DB) Edges(ctx context.Context, f store.Filter) ([]store.Edge, error) {
 }
 
 // EvalScores lists scores for one evaluator (ClickHouse).
-func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, fromMs, toMs int64, limit int, app string) ([]store.EvalScore, error) {
+func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, fromMs, toMs int64, limit int, app, system string) ([]store.EvalScore, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}

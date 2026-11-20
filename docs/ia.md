@@ -194,3 +194,12 @@ APM
 | 页面 | 列表（请求/错误率/吞吐/上下游/p95/成本/占比，可「仅看有错误」）→ 详情（链路 / 失败链路 / 资源 Endpoint / 错误聚类 / 依赖 / 日志） | 清单（应用 / 所属服务 / 调用 / 错误率 / p95 / Token / 成本 / 评估通过率 / 模型）+ 三个深链（链路 / 成本 / 评估） |
 | 关联 | 列表里 LLM 服务带徽标 → `?service=`；详情顶部「LLM 应用 →」；详情卡片列出该服务的应用 | 应用行 → `?query=ml_app:<app>`；评估页可按应用过滤 |
 | 不做什么 | 不再有 LLM tab（信息归 LLM 应用） | 不做 RED 排障大页（那是 APM 的职责） |
+
+
+## 业务系统（system）
+
+- 来源优先级：`obs.system` > `service.namespace`（OTel 标准）> `sys` > `service → system` 映射表（平台维护）> `unknown`
+- 存储：`spans/traces/metrics_1m/eval_scores` 的 `system` 列 + `(system, start_ms)` 索引
+- 口径：**应用主键是 `(system, app)`**，两个系统里同名的应用是两行（否则调用数/成本/评估会合并）
+- 查询：DSL `system:` / `sys:` / `namespace:`；`/applications?system=`；分面「系统」
+- 映射表：`GET|POST /api/v1/service-systems`（支持 `items[]` 批量导入，用于环境间同步）

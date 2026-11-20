@@ -75,6 +75,10 @@ func Open(path string, readConns, cacheKiB int, busy time.Duration) (*DB, error)
 		"ALTER TABLE spans ADD COLUMN app TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE traces ADD COLUMN app TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE eval_scores ADD COLUMN app TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE spans ADD COLUMN system TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE traces ADD COLUMN system TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE metrics_1m ADD COLUMN system TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE eval_scores ADD COLUMN system TEXT NOT NULL DEFAULT ''",
 	} {
 		_, _ = w.Exec(m) // 列已存在时报错，忽略
 	}
@@ -201,18 +205,18 @@ func (d *DB) Close() error {
 // ---------------------------------------------------------------------------
 
 const insertSpanSQL = `INSERT OR IGNORE INTO spans (
- tenant, env, team, trace_id, span_id, parent_id, session_id, user_id,
+ tenant, env, system, team, trace_id, span_id, parent_id, session_id, user_id,
  service, agent, app, name, kind, start_ms, end_ms, duration_ms, status,
  error_type, error_msg, gen_ai_system, model, input_tokens, output_tokens,
  cost_usd, finish_reason, tool_name, prompt_name, prompt_version,
  retry_count, cache_hit, attrs, input_preview, output_preview, events, ingested_ms
-) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
 
 const upsertTraceSQL = `INSERT INTO traces (
- trace_id, tenant, env, team, service, agent, app, name, session_id, user_id,
+ trace_id, tenant, env, system, team, service, agent, app, name, session_id, user_id,
  start_ms, end_ms, duration_ms, span_count, error_count, input_tokens,
  output_tokens, cost_usd, status, models, tools, is_root, updated_ms
-) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT(trace_id) DO UPDATE SET
  start_ms     = MIN(traces.start_ms, excluded.start_ms),
  end_ms       = MAX(traces.end_ms, excluded.end_ms),
@@ -232,6 +236,7 @@ ON CONFLICT(trace_id) DO UPDATE SET
                      WHEN traces.tools='' THEN excluded.tools
                      WHEN instr(traces.tools, excluded.tools)>0 THEN traces.tools
                      ELSE traces.tools || ',' || excluded.tools END,
+ system       = CASE WHEN excluded.system<>'' THEN excluded.system ELSE traces.system END,
  service      = CASE WHEN excluded.is_root=1 THEN excluded.service ELSE traces.service END,
  agent        = CASE WHEN excluded.is_root=1 THEN excluded.agent ELSE traces.agent END,
  name         = CASE WHEN excluded.is_root=1 THEN excluded.name ELSE traces.name END,
@@ -258,14 +263,14 @@ ON CONFLICT(tenant, session_id) DO UPDATE SET
  updated_ms   = excluded.updated_ms`
 
 type traceAgg struct {
-	tenant, env, team, service, agent, app, name, sessionID, userID string
-	startMs, endMs                                                  int64
-	spans, errors                                                   int64
-	inTok, outTok                                                   int64
-	cost                                                            float64
-	status                                                          string
-	models, tools                                                   map[string]struct{}
-	isRoot                                                          int
+	tenant, env, system, team, service, agent, app, name, sessionID, userID string
+	startMs, endMs                                                          int64
+	spans, errors                                                           int64
+	inTok, outTok                                                           int64
+	cost                                                                    float64
+	status                                                                  string
+	models, tools                                                           map[string]struct{}
+	isRoot                                                                  int
 }
 
 type sessionAgg struct {
@@ -304,7 +309,7 @@ func (d *DB) InsertSpans(ctx context.Context, spans []*model.Span) error {
 			cacheHit = 1
 		}
 		res, err := ins.ExecContext(ctx,
-			s.Tenant, s.Env, attrString(s.Attrs, "team"), s.TraceID, s.SpanID, s.ParentID,
+			s.Tenant, s.Env, s.System, attrString(s.Attrs, "team"), s.TraceID, s.SpanID, s.ParentID,
 			s.SessionID, s.UserID, s.Service, s.Agent, s.App, s.Name, string(s.Kind),
 			s.StartMs, s.EndMs, s.DurationMs, string(s.Status),
 			s.ErrorType, s.ErrorMsg, s.GenAISystem, s.Model, s.InputTokens, s.OutputTokens,
@@ -322,7 +327,7 @@ func (d *DB) InsertSpans(ctx context.Context, spans []*model.Span) error {
 		a := traces[s.TraceID]
 		if a == nil {
 			a = &traceAgg{
-				tenant: s.Tenant, env: s.Env, team: attrString(s.Attrs, "team"),
+				tenant: s.Tenant, env: s.Env, system: s.System, team: attrString(s.Attrs, "team"),
 				service: s.Service, agent: s.Agent, app: s.App, name: s.Name,
 				sessionID: s.SessionID, userID: s.UserID,
 				startMs: s.StartMs, endMs: s.EndMs, status: string(s.Status),
@@ -352,6 +357,9 @@ func (d *DB) InsertSpans(ctx context.Context, spans []*model.Span) error {
 		if a.app == "" && s.App != "" {
 			a.app = s.App
 		}
+		if a.system == "" && s.System != "" {
+			a.system = s.System
+		}
 		if s.IsRoot() {
 			a.isRoot = 1
 			a.service, a.agent, a.name = s.Service, s.Agent, s.Name
@@ -360,6 +368,9 @@ func (d *DB) InsertSpans(ctx context.Context, spans []*model.Span) error {
 			}
 			a.sessionID, a.userID = s.SessionID, s.UserID
 			a.tenant, a.env = s.Tenant, s.Env
+			if s.System != "" {
+				a.system = s.System
+			}
 		}
 		if s.Status == model.StatusError {
 			a.status = "error"
@@ -420,7 +431,7 @@ func (d *DB) InsertSpans(ctx context.Context, spans []*model.Span) error {
 		} else if status == "unset" {
 			status = "ok"
 		}
-		if _, err := ut.ExecContext(ctx, id, a.tenant, a.env, a.team, a.service, a.agent, a.app,
+		if _, err := ut.ExecContext(ctx, id, a.tenant, a.env, a.system, a.team, a.service, a.agent, a.app,
 			a.name, a.sessionID, a.userID, a.startMs, a.endMs, a.endMs-a.startMs,
 			a.spans, a.errors, a.inTok, a.outTok, a.cost, status,
 			strings.Join(keys(a.models), ","), strings.Join(keys(a.tools), ","),
@@ -495,6 +506,9 @@ func whereSpans(f store.Filter) (string, []any) {
 	}
 	if f.Env != "" {
 		add("env = ?", f.Env)
+	}
+	if f.System != "" {
+		add("system = ?", f.System)
 	}
 	if f.Team != "" {
 		add("team = ?", f.Team)
@@ -628,6 +642,9 @@ func whereTraces(f store.Filter) (string, []any) {
 	if f.Env != "" {
 		add("env = ?", f.Env)
 	}
+	if f.System != "" {
+		add("system = ?", f.System)
+	}
 	if f.Team != "" {
 		add("team = ?", f.Team)
 	}
@@ -730,7 +747,7 @@ func (d *DB) ListTraces(ctx context.Context, f store.Filter) ([]model.TraceSumma
 			WHERE s.trace_id = traces.trace_id AND s.kind = 'llm'
 			ORDER BY s.start_ms DESC LIMIT 1), '')`
 	}
-	q := fmt.Sprintf(`SELECT tenant, env, trace_id, service, agent, COALESCE(NULLIF(app,''), service), name, session_id, user_id,
+	q := fmt.Sprintf(`SELECT tenant, env, system, trace_id, service, agent, COALESCE(NULLIF(app,''), service), name, session_id, user_id,
 		start_ms, end_ms, duration_ms, span_count, error_count, input_tokens, output_tokens,
 		cost_usd, status, models, tools%s
 		FROM traces WHERE %s ORDER BY %s %s LIMIT ? OFFSET ?`, preview,
@@ -744,7 +761,7 @@ func (d *DB) ListTraces(ctx context.Context, f store.Filter) ([]model.TraceSumma
 	for rows.Next() {
 		var t model.TraceSummary
 		var models, tools string
-		dest := []any{&t.Tenant, &t.Env, &t.TraceID, &t.Service, &t.Agent, &t.App, &t.Name,
+		dest := []any{&t.Tenant, &t.Env, &t.System, &t.TraceID, &t.Service, &t.Agent, &t.App, &t.Name,
 			&t.SessionID, &t.UserID, &t.StartMs, &t.EndMs, &t.DurationMs, &t.SpanCount,
 			&t.ErrorCount, &t.InputTokens, &t.OutputTokens, &t.CostUSD, &t.Status,
 			&models, &tools}
@@ -911,7 +928,7 @@ func (d *DB) ListSpans(ctx context.Context, f store.Filter) ([]*model.Span, int6
 	if f.Desc {
 		dir = "DESC"
 	}
-	q := `SELECT tenant, env, trace_id, span_id, parent_id, session_id, user_id, service, agent,
+	q := `SELECT tenant, env, system, trace_id, span_id, parent_id, session_id, user_id, service, agent,
 		name, kind, start_ms, end_ms, duration_ms, status, error_type, error_msg, gen_ai_system,
 		model, input_tokens, output_tokens, cost_usd, finish_reason, tool_name, prompt_name,
 		prompt_version, retry_count, cache_hit, attrs, input_preview, output_preview, events
@@ -926,7 +943,7 @@ func (d *DB) ListSpans(ctx context.Context, f store.Filter) ([]*model.Span, int6
 		s := &model.Span{}
 		var attrs, events string
 		var cacheHit int
-		if err := rows.Scan(&s.Tenant, &s.Env, &s.TraceID, &s.SpanID, &s.ParentID, &s.SessionID,
+		if err := rows.Scan(&s.Tenant, &s.Env, &s.System, &s.TraceID, &s.SpanID, &s.ParentID, &s.SessionID,
 			&s.UserID, &s.Service, &s.Agent, &s.Name, &s.Kind, &s.StartMs, &s.EndMs,
 			&s.DurationMs, &s.Status, &s.ErrorType, &s.ErrorMsg, &s.GenAISystem, &s.Model,
 			&s.InputTokens, &s.OutputTokens, &s.CostUSD, &s.FinishReason, &s.ToolName,

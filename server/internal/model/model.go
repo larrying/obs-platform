@@ -41,8 +41,11 @@ type Event struct {
 // Span is a single unit of agent work: an LLM call, a tool invocation, a
 // retrieval step or a nested agent/chain.
 type Span struct {
-	Tenant   string `json:"tenant"`
-	Env      string `json:"env"`
+	Tenant string `json:"tenant"`
+	Env    string `json:"env"`
+	// System 是业务系统（如「S支付平台」「S动卡空间」），来自 obs.system /
+	// service.namespace / sys，缺失时由 service→system 映射表补齐。
+	System   string `json:"system"`
 	TraceID  string `json:"trace_id"`
 	SpanID   string `json:"span_id"`
 	ParentID string `json:"parent_span_id"`
@@ -50,8 +53,8 @@ type Span struct {
 	SessionID string `json:"session_id"`
 	UserID    string `json:"user_id"`
 
-	Service string   `json:"service"`
-	Agent   string   `json:"agent"`
+	Service string `json:"service"`
+	Agent   string `json:"agent"`
 	// App 是 Datadog 的 ml_app：一个“LLM 应用”，可以跨多个 service，
 	// 一个 service 也可以承载多个应用。由 ml_app / gen_ai.app.name / agent / service 派生。
 	App  string   `json:"app"`
@@ -131,6 +134,7 @@ func (s *Span) Normalize(now time.Time) {
 type TraceSummary struct {
 	Tenant       string   `json:"tenant"`
 	Env          string   `json:"env"`
+	System       string   `json:"system"`
 	TraceID      string   `json:"trace_id"`
 	Service      string   `json:"service"`
 	Agent        string   `json:"agent"`

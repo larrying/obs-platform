@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """用可手算的期望值核对 /api/v1 聚合结果。"""
-import json, sys, urllib.request, statistics, collections
+import json, sys, urllib.request, urllib.parse, statistics, collections
 
 B = (sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:18700").rstrip("/")
 res = []
@@ -9,7 +9,9 @@ def chk(name, ok, detail=""):
     print(("PASS  " if ok else "FAIL  ") + name + ("" if ok else "  · " + str(detail)))
 
 def get(path):
-    with urllib.request.urlopen(B + "/api/v1" + path, timeout=30) as r:
+    # 查询里可能带中文（system:S支付平台），必须 percent-encode
+    safe = urllib.parse.quote(path, safe="/?=&:%")
+    with urllib.request.urlopen(B + "/api/v1" + safe, timeout=30) as r:
         return json.load(r)
 
 DURS = [1000 + i * 100 for i in range(20)]
@@ -154,6 +156,25 @@ chk("确定性数据集应 100% 通过", passed == len(scores), f"{passed}/{len(
 chk("评估带归因（service/model/prompt_version）",
     all(s["service"] and s["model"] and s["prompt_version"] for s in scores),
     scores[0] if scores else None)
+
+# ---------- 业务系统（service.namespace）与 (system, app) 复合键 ----------
+# 数据集：llm-bot → S支付平台（12 条），search-bot → S动卡空间（8 条）
+pay = get("/traces?from=6h&limit=1&query=system:S支付平台")["total"]
+card = get("/traces?from=6h&limit=1&query=system:S动卡空间")["total"]
+chk("系统过滤：S支付平台 = 12", pay == 12, pay)
+chk("系统过滤：S动卡空间 = 8", card == 8, card)
+chk("两个系统之和 = 20", pay + card == 20, f"{pay}+{card}")
+apps_all = get("/applications?from=6h")["applications"]
+chk("应用按 (系统, 应用) 分行",
+    sorted((a.get("system") or "", a["app"]) for a in apps_all) == [("S动卡空间", "search-bot"), ("S支付平台", "llm-bot")],
+    [(a.get("system"), a["app"]) for a in apps_all])
+pay_apps = get("/applications?from=6h&system=S支付平台")["applications"]
+chk("按系统过滤应用清单只含该系统的应用",
+    len(pay_apps) == 1 and pay_apps[0]["requests"] == 12, pay_apps)
+facet_sys = {f["field"]: f for f in get("/facets?from=6h&scope=trace")["facets"]}.get("system")
+chk("分面含系统且 12/8",
+    facet_sys is not None and {i["value"]: i["count"] for i in facet_sys["items"]} == {"S支付平台": 12, "S动卡空间": 8},
+    facet_sys)
 
 bad = [n for n, ok in res if not ok]
 print(f"\n{len(res)-len(bad)}/{len(res)} passed" + ("" if not bad else "\nFAILED: " + ", ".join(bad)))

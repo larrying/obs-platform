@@ -137,6 +137,8 @@ func (s *Server) handleOTLPHTTP(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusRequestEntityTooLarge, "too many spans in one request")
 		return
 	}
+	// 没有 obs.system / service.namespace 的服务，用平台映射表补业务系统
+	s.applySystemDefaults(r.Context(), spans)
 	res := s.pipe.Enqueue(spans)
 	s.recordOTLPResult(w, res, enc)
 }

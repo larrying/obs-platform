@@ -3,6 +3,7 @@
 
 20 条链路 / 每条 3 span（agent + llm + tool）/ 60 span
 服务:   llm-bot 12 条, search-bot 8 条
+系统:   S支付平台 12 条(llm-bot), S动卡空间 8 条(search-bot)
 模型:   gpt-4o 8 条, qwen-max 7 条, claude-3-5-sonnet 5 条
 token:  每条 llm span 输入 100 / 输出 50 → 每条 150, 合计 3000
 耗时:   第 i 条 = 1000 + i*100 ms (i=0..19) → 1000..2900, 最近秩 p95 = 2800
@@ -15,6 +16,8 @@ OTLP = (sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:14320").rstrip("
 BASE_MS = int(time.time() * 1000) - 20 * 60 * 1000   # 20 分钟前的整点，避免跨窗口边界抖动
 
 SERVICES = ["llm-bot"] * 12 + ["search-bot"] * 8
+# 业务系统（service.namespace）：两个服务属于不同系统，用于验证系统维度与隔离
+SYSTEMS = {"llm-bot": "S支付平台", "search-bot": "S动卡空间"}
 MODELS = ["gpt-4o"] * 8 + ["qwen-max"] * 7 + ["claude-3-5-sonnet"] * 5
 ERR = {3, 9, 15}
 
@@ -77,6 +80,8 @@ for k in range(20):
     body = {"resourceSpans": [{
         "resource": {"attributes": [
             {"key": "service.name", "value": s(svc)},
+            # 业务系统：OTel 标准字段 service.namespace（S支付平台 / S动卡空间）
+            {"key": "service.namespace", "value": s(SYSTEMS[svc])},
             {"key": "deployment.environment.name", "value": s("prod")}]},
         "scopeSpans": [{"scope": {"name": "gt"}, "spans": spans}]}]}
     req = urllib.request.Request(OTLP + "/v1/traces", data=json.dumps(body).encode(),

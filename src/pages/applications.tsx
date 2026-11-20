@@ -72,6 +72,7 @@ export default function Applications() {
               rowTone={r => (r.error_rate > 10 ? 'bad' : r.error_rate > 3 ? 'warn' : 'ok')}
               onRow={r => nav('/llm/traces?query=' + encodeURIComponent(`ml_app:${r.app}`))}
               cols={[
+                { key: 'system', label: '系统', render: r => <span className="dim">{r.system || '—'}</span> },
                 { key: 'app', label: '应用', render: r => <b className="mono">{r.app}</b> },
                 { key: 'services', label: '所属服务', render: r => <span className="dim">{(r.services ?? []).slice(0, 2).join(', ') || '—'}</span> },
                 { key: 'requests', label: '调用', right: true, sortable: true, render: r => nf(r.requests) },

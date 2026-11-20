@@ -13,11 +13,13 @@ import (
 // 老数据 app 为空时按 service 兜底。
 func (d *DB) Applications(ctx context.Context, f store.Filter) ([]store.AppStat, error) {
 	w, args := whereTraces(f)
-	q := `SELECT COALESCE(NULLIF(app,''), service) k, COUNT(*),
+	// 应用主键是 (system, app)：两个系统里都叫 support-bot 的应用必须是两行，
+	// 否则会把两边的调用/成本/评估合成一个（用户看到的数字就错了）。
+	q := `SELECT COALESCE(NULLIF(system,''),'') sys, COALESCE(NULLIF(app,''), service) k, COUNT(*),
 		COALESCE(SUM(CASE WHEN error_count>0 THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(input_tokens+output_tokens),0), COALESCE(SUM(cost_usd),0),
 		GROUP_CONCAT(DISTINCT service), GROUP_CONCAT(DISTINCT models)
-		FROM traces WHERE ` + w + ` GROUP BY k ORDER BY 2 DESC LIMIT 200`
+		FROM traces WHERE ` + w + ` GROUP BY sys, k ORDER BY 3 DESC LIMIT 200`
 	rows, err := d.r.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
@@ -28,7 +30,7 @@ func (d *DB) Applications(ctx context.Context, f store.Filter) ([]store.AppStat,
 	for rows.Next() {
 		var a store.AppStat
 		var services, models string
-		if err := rows.Scan(&a.App, &a.Requests, &a.Errors, &a.Tokens, &a.Cost, &services, &models); err != nil {
+		if err := rows.Scan(&a.System, &a.App, &a.Requests, &a.Errors, &a.Tokens, &a.Cost, &services, &models); err != nil {
 			return nil, err
 		}
 		a.Services = splitNonEmpty(services)
@@ -36,7 +38,7 @@ func (d *DB) Applications(ctx context.Context, f store.Filter) ([]store.AppStat,
 		if a.Requests > 0 {
 			a.ErrorRate = float64(a.Errors) / float64(a.Requests) * 100
 		}
-		index[a.App] = len(out)
+		index[a.System+"\x1f"+a.App] = len(out)
 		out = append(out, a)
 	}
 	if err := rows.Err(); err != nil {
@@ -46,9 +48,9 @@ func (d *DB) Applications(ctx context.Context, f store.Filter) ([]store.AppStat,
 	// 精确 p95（按应用）
 	pw, pargs := whereTraces(clampRaw(f, 24*3600_000))
 	pq := `WITH x AS (
-		SELECT COALESCE(NULLIF(app,''), service) k, duration_ms v,
-		       ROW_NUMBER() OVER (PARTITION BY COALESCE(NULLIF(app,''), service) ORDER BY duration_ms) rn,
-		       COUNT(*) OVER (PARTITION BY COALESCE(NULLIF(app,''), service)) n
+		SELECT COALESCE(NULLIF(system,''),'')||char(31)||COALESCE(NULLIF(app,''), service) k, duration_ms v,
+		       ROW_NUMBER() OVER (PARTITION BY COALESCE(NULLIF(system,''),'')||char(31)||COALESCE(NULLIF(app,''), service) ORDER BY duration_ms) rn,
+		       COUNT(*) OVER (PARTITION BY COALESCE(NULLIF(system,''),'')||char(31)||COALESCE(NULLIF(app,''), service)) n
 		FROM traces WHERE ` + pw + `
 	) SELECT k, MAX(CASE WHEN rn <= (n*95+99)/100 THEN v END) FROM x GROUP BY k`
 	if prows, err := d.r.QueryContext(ctx, pq, pargs...); err == nil {
@@ -65,7 +67,7 @@ func (d *DB) Applications(ctx context.Context, f store.Filter) ([]store.AppStat,
 	}
 
 	// 评估通过率：eval_scores 通过 trace 归属到应用
-	eq := `SELECT COALESCE(NULLIF(t.app,''), t.service) k, COUNT(*),
+	eq := `SELECT COALESCE(NULLIF(t.system,''),'')||char(31)||COALESCE(NULLIF(t.app,''), t.service) k, COUNT(*),
 		SUM(CASE WHEN s.score >= COALESCE(NULLIF(s.threshold,0),0.7) THEN 1 ELSE 0 END)
 		FROM eval_scores s JOIN traces t ON t.trace_id = s.trace_id
 		WHERE s.ts_ms >= ? AND s.ts_ms <= ? GROUP BY k`

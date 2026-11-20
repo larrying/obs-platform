@@ -339,6 +339,7 @@ export interface FacetItem { label: string; count: number; on?: boolean; rate?: 
 const FIELD_LABEL: Record<string, string> = {
   service: '服务', agent: 'Agent', model: '模型', tool: '工具', kind: '类型',
   status: '状态', env: '环境', provider: '供应商', prompt: 'Prompt', tenant: '租户', name: '名称',
+  system: '系统',
 };
 
 export interface FacetGroup { title: string; label?: string; items: FacetItem[] }

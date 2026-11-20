@@ -9,7 +9,7 @@ export interface AOverview {
   by_kind?: Row[]; by_model?: Row[]; by_tool?: Row[]; by_status?: Row[];
 }
 export interface ATrace {
-  trace_id: string; service: string; agent: string; app?: string; name: string; session_id: string; user_id: string;
+  trace_id: string; service: string; agent: string; app?: string; system?: string; name: string; session_id: string; user_id: string;
   preview_in?: string; preview_out?: string;
   start_ms: number; end_ms: number; duration_ms: number; span_count: number; error_count: number;
   input_tokens: number; output_tokens: number; cost_usd: number; status: string; models?: string[]; tools?: string[];
@@ -193,7 +193,8 @@ export interface AAnnotationItem {
 export interface AAnnotationQueue { queue: string; pending: number; done: number; total: number }
 
 export interface AApplication {
-  app: string; requests: number; errors: number; error_rate: number; p95: number;
+  app: string;
+  system?: string; requests: number; errors: number; error_rate: number; p95: number;
   tokens: number; cost_usd: number; services?: string[]; models?: string[];
   evals: number; eval_passed: number; eval_pass_rate: number;
 }

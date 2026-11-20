@@ -19,6 +19,8 @@ var ErrNotFound = errors.New("not found")
 type Filter struct {
 	Tenant string
 	Env    string
+	// System 是业务系统（S支付平台…），与 service/app 是不同的维度。
+	System string
 	Team   string
 
 	Service string
@@ -188,6 +190,7 @@ type FacetItem struct {
 // TableStat is used by the platform view to show storage growth.
 // AppStat 是一个 LLM 应用（ml_app）的请求级统计。
 type AppStat struct {
+	System       string   `json:"system"`
 	App          string   `json:"app"`
 	Requests     int64    `json:"requests"`
 	Errors       int64    `json:"errors"`
@@ -371,7 +374,7 @@ type Store interface {
 	// EvalSeries buckets evaluation scores over time (pass rate trend).
 	EvalSeries(ctx context.Context, fromMs, toMs, stepMs int64) ([]EvalPoint, error)
 	// EvalScores lists scores for one evaluator (failedOnly = score < threshold).
-	EvalScores(ctx context.Context, evaluator string, failedOnly bool, fromMs, toMs int64, limit int, app string) ([]EvalScore, error)
+	EvalScores(ctx context.Context, evaluator string, failedOnly bool, fromMs, toMs int64, limit int, app, system string) ([]EvalScore, error)
 	// EvalScoresCount counts scores in a window (so the page can say "120 条"
 	// instead of silently showing the first 100).
 	EvalScoresCount(ctx context.Context, fromMs, toMs int64, app string) (int64, error)

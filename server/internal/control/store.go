@@ -118,6 +118,10 @@ CREATE TABLE IF NOT EXISTS service_types (
   name TEXT PRIMARY KEY, type TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'observed',
   updated_ms INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS service_systems (
+  service TEXT PRIMARY KEY, system TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'manual',
+  updated_ms INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS annotation_items (
   id TEXT PRIMARY KEY, tenant TEXT NOT NULL DEFAULT 'default',
   queue TEXT NOT NULL, trace_id TEXT NOT NULL, service TEXT NOT NULL DEFAULT '',
@@ -573,5 +577,69 @@ func (s *Store) UpsertServiceType(ctx context.Context, name, typ, source string,
 		VALUES (?,?,?,?)
 		ON CONFLICT(name) DO UPDATE SET type=excluded.type, source=excluded.source, updated_ms=excluded.updated_ms`,
 		name, typ, source, now)
+	return err
+}
+
+// ---------------------------------------------------------------------------
+// service → system 映射：给「不改造埋点」的老服务补业务系统维度。
+// 摄入侧只读快照（10s 缓存），写侧走 API，支持 JSON 导入导出。
+// ---------------------------------------------------------------------------
+
+// ServiceSystem 是一条映射。
+type ServiceSystem struct {
+	Service   string `json:"service"`
+	System    string `json:"system"`
+	Source    string `json:"source"` // manual | imported
+	UpdatedMs int64  `json:"updated_ms"`
+}
+
+func (s *Store) ListServiceSystems(ctx context.Context) ([]ServiceSystem, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT service, system, source, updated_ms FROM service_systems ORDER BY system, service`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ServiceSystem{}
+	for rows.Next() {
+		var r ServiceSystem
+		if err := rows.Scan(&r.Service, &r.System, &r.Source, &r.UpdatedMs); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// Map 返回 service → system 的只读快照（摄入热路径用）。
+func (s *Store) ServiceSystemMap(ctx context.Context) (map[string]string, error) {
+	list, err := s.ListServiceSystems(ctx)
+	if err != nil {
+		return nil, err
+	}
+	m := make(map[string]string, len(list))
+	for _, r := range list {
+		if r.Service != "" && r.System != "" {
+			m[r.Service] = r.System
+		}
+	}
+	return m, nil
+}
+
+func (s *Store) UpsertServiceSystem(ctx context.Context, service, system, source string) error {
+	if service == "" || system == "" {
+		return fmt.Errorf("service 与 system 都必填")
+	}
+	if source == "" {
+		source = "manual"
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO service_systems (service, system, source, updated_ms)
+		VALUES (?,?,?,?)
+		ON CONFLICT(service) DO UPDATE SET system=excluded.system, source=excluded.source, updated_ms=excluded.updated_ms`,
+		service, system, source, time.Now().UnixMilli())
+	return err
+}
+
+func (s *Store) DeleteServiceSystem(ctx context.Context, service string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM service_systems WHERE service = ?`, service)
 	return err
 }

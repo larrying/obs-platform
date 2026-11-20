@@ -9,7 +9,7 @@ import { Card, Chart, ColumnChooser, Drawer, Empty, Facets, Field, Modal, ms, nf
 import type { FacetGroup } from '../ui';
 import { useAutoRefresh } from '../hooks';
 
-const FACET_FIELDS = new Set(['service', 'kind', 'model', 'agent', 'status', 'tool', 'prompt', 'provider', 'env', 'tenant']);
+const FACET_FIELDS = new Set(['service', 'system', 'kind', 'model', 'agent', 'status', 'tool', 'prompt', 'provider', 'env', 'tenant']);
 interface HotItem { key: string; self_ms: number; count: number }
 const ALL_COLS = [
   { key: 'trace_id', label: '链路 ID' }, { key: 'service', label: '服务' }, { key: 'agent', label: 'Agent' }, { key: 'app', label: '应用' },
@@ -611,6 +611,7 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
                 { key: 'service', label: '服务' },
                 ...(hasLlm ? [{ key: 'agent', label: 'Agent' }] : []),
                 ...(isLlm ? [
+                  { key: 'system', label: '系统', render: (r: ATrace) => <span className="dim">{r.system || '—'}</span> },
                   { key: 'app', label: '应用', render: (r: ATrace) => <span className="mono">{r.app || r.service}</span> },
                   { key: 'models', label: '模型', render: (r: ATrace) => <span className="mono dim">{(r.models ?? []).slice(0, 2).join(', ') || '—'}</span> },
                   { key: 'session_id', label: '会话', render: (r: ATrace) => (r.session_id ? <a className="mono">{r.session_id.slice(-8)}</a> : <span className="dim">—</span>) },

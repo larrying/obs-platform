@@ -49,9 +49,10 @@ type Server struct {
 	engine          *alert.Engine
 	notifier        *alert.Notifier
 	eval            *eval.Worker
-	rcCache         sync.Map // key -> cachedRootCause
-	srcTests        sync.Map // data source id -> last test result
-	respCache       sync.Map // url -> cachedPayload (dashboard aggregates)
+	rcCache         sync.Map    // key -> cachedRootCause
+	srcTests        sync.Map    // data source id -> last test result
+	sysCache        systemCache // service → system 映射（10s 缓存）
+	respCache       sync.Map    // url -> cachedPayload (dashboard aggregates)
 	ai              *ai.Client
 	aiDeep          *ai.Client
 	ctl             *control.Store
@@ -550,6 +551,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/evaluations/scores", s.handleEvalScores)
 	// 标注队列：入队 / 列表 / 判定（人工复核结论回写）
 	s.mux.HandleFunc("GET /api/v1/applications", s.handleApplications)
+	s.mux.HandleFunc("GET /api/v1/service-systems", s.handleServiceSystems)
+	s.mux.HandleFunc("POST /api/v1/service-systems", s.handleServiceSystems)
 	s.mux.HandleFunc("GET /api/v1/service-types", s.handleServiceTypes)
 	s.mux.HandleFunc("POST /api/v1/service-types", s.handleServiceTypes)
 	s.mux.HandleFunc("GET /api/v1/annotations", s.handleAnnotations)

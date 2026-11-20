@@ -67,6 +67,18 @@ func appName(spanAttrs, res map[string]any, agent, service string) string {
 	return service
 }
 
+// systemName 取业务系统（S支付平台 / S动卡空间）。
+// 优先级：obs.system（显式覆盖）> service.namespace（OTel 标准）> sys。
+// 都缺失时留空，交给 service→system 映射表补齐；绝不从服务名猜测。
+func systemName(res map[string]any) string {
+	for _, k := range []string{"obs.system", "service.namespace", "sys"} {
+		if v := str(res, k, ""); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
 func buildSpan(sp rawSpan, res map[string]any, tenant, env string, now time.Time) *model.Span {
 	s := &model.Span{
 		Tenant:     str(res, "obs.tenant", tenant),
@@ -75,6 +87,7 @@ func buildSpan(sp rawSpan, res map[string]any, tenant, env string, now time.Time
 		SpanID:     sp.SpanID,
 		ParentID:   sp.ParentID,
 		Service:    str(res, "service.name", "unknown"),
+		System:     systemName(res),
 		Agent:      agentName(sp.Attrs, res),
 		Name:       sp.Name,
 		StartMs:    int64(sp.StartNs / 1_000_000),
@@ -87,6 +100,10 @@ func buildSpan(sp rawSpan, res map[string]any, tenant, env string, now time.Time
 	}
 	for k, v := range sp.Attrs {
 		s.Attrs[k] = v
+	}
+	// 有些 SDK 把 service.namespace 写成 span 属性（而不是 resource），同样认
+	if s.System == "" {
+		s.System = firstNonEmpty(attrStr(s.Attrs, "obs.system"), attrStr(s.Attrs, "service.namespace"), attrStr(s.Attrs, "sys"))
 	}
 	applyGenAIAttrs(s)
 	if s.StartMs == 0 {
@@ -418,6 +435,9 @@ func ParseSpansJSON(body []byte, tenant, env string, now time.Time) ([]*model.Sp
 		}
 		if s.Env == "" {
 			s.Env = env
+		}
+		if s.System == "" {
+			s.System = firstNonEmpty(attrStr(s.Attrs, "obs.system"), attrStr(s.Attrs, "service.namespace"), attrStr(s.Attrs, "sys"))
 		}
 		s.Normalize(now)
 	}
