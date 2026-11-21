@@ -279,7 +279,7 @@ func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, 
 	}
 	b := &q{}
 	b.write("SELECT run_id, trace_id, span_id, evaluator, score, label, reasoning, source, ts_ms," +
-		" threshold, service, agent, model, prompt_version FROM obs.eval_scores")
+		" threshold, service, agent, model, prompt_version, app, system FROM obs.eval_scores")
 	var where []string
 	if fromMs > 0 {
 		where = append(where, "ts_ms >= "+b.i(fromMs))
@@ -292,6 +292,12 @@ func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, 
 	}
 	if failedOnly {
 		where = append(where, "score < 0.7")
+	}
+	if app != "" {
+		where = append(where, "app = "+b.s(app))
+	}
+	if system != "" && system != "-" {
+		where = append(where, "system = "+b.s(system))
 	}
 	if len(where) > 0 {
 		b.write(" WHERE " + strings.Join(where, " AND "))

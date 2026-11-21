@@ -264,3 +264,36 @@ func (d *DB) observedServiceSystems(ctx context.Context, f store.Filter) ([]stor
 	})
 	return out, err
 }
+
+// tracesBreakdown：按 traces 表聚合某个维度（service/system/app/agent/env/status）。
+// 成本/调用数都是链路口径；p95 用最近秩（与 SQLite 的 ceil(0.95n) 一致）。
+func (d *DB) tracesBreakdown(ctx context.Context, f store.Filter, field string, limit int) ([]model.BreakdownRow, error) {
+	col, ok := map[string]string{
+		"service": "service", "system": "system", "app": "app",
+		"agent": "agent", "env": "env", "status": "status",
+	}[strings.ToLower(field)]
+	if !ok {
+		return nil, fmt.Errorf("unsupported trace breakdown field %q", field)
+	}
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	b := &q{}
+	b.write("SELECT " + col + " AS k, count() AS c, countIf(error_count > 0) AS e," +
+		" sum(input_tokens + output_tokens) AS tok, sum(cost_usd) AS cost," +
+		" arrayElement(arraySort(groupArray(duration_ms)), toUInt32(ceil(0.95 * count()))) AS p95" +
+		" FROM traces FINAL")
+	traceWhere(b, f)
+	b.write(fmt.Sprintf(" GROUP BY k ORDER BY c DESC LIMIT %d", limit))
+	out := []model.BreakdownRow{}
+	err := d.queryJSON(ctx, b.String(), b.argsList(), func(row map[string]jsonRaw) error {
+		n := rawInt(row, "c")
+		r := model.BreakdownRow{
+			Key: rawString(row, "k"), Count: n, Errors: rawInt(row, "e"),
+			Tokens: rawInt(row, "tok"), CostUSD: rawFloat(row, "cost"), P95: rawFloat(row, "p95"),
+		}
+		out = append(out, r)
+		return nil
+	})
+	return out, err
+}

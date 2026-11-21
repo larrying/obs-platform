@@ -815,7 +815,7 @@ var _ store.Store = (*DB)(nil)
 // TracesBreakdown falls back to the span breakdown on ClickHouse (the traces
 // table there is derived; span rows carry the same service dimension).
 func (d *DB) TracesBreakdown(ctx context.Context, f store.Filter, field string, limit int) ([]model.BreakdownRow, error) {
-	return d.Breakdown(ctx, f, field)
+	return d.tracesBreakdown(ctx, f, field, limit)
 }
 
 // TracesFacets counts traces per facet value. ClickHouse 上直接按 traces 表扫，
@@ -851,7 +851,7 @@ func (d *DB) TracesFacets(ctx context.Context, f store.Filter) ([]store.Facet, e
 }
 
 func (d *DB) AgentBreakdown(ctx context.Context, f store.Filter) ([]model.BreakdownRow, error) {
-	return d.Breakdown(ctx, f, "agent")
+	return d.tracesBreakdown(ctx, f, "agent", 100)
 }
 
 // Applications：ClickHouse 侧按 app 聚合（app 列在 CH 里由 span 属性派生，
