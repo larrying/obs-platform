@@ -399,7 +399,10 @@ func (d *DB) Overview(ctx context.Context, f store.Filter) (*model.Overview, err
 	sb.write("SELECT uniqExact(session_id) AS n FROM traces FINAL WHERE session_id != ''")
 	traceWhere(sb, f)
 	var sess int64
-	_ = d.queryOne(ctx, sb.String(), sb.argsList(), &sess)
+	_ = d.queryJSON(ctx, sb.String(), sb.argsList(), func(row map[string]jsonRaw) error {
+		sess = rawInt(row, "n")
+		return nil
+	})
 	o.Sessions = sess
 	return o, nil
 }
@@ -638,8 +641,22 @@ func (d *DB) Analytics(ctx context.Context, f store.Filter, dims []string, metri
 		cols = append(cols, c)
 	}
 	b := &q{}
+	// 维度自带类型语义：按 model/prompt 分组只算 LLM 调用，按 tool 只算工具调用。
+	// 否则根 span 也带 model，会把同一次调用算两遍（8 条链路显示 16 次）。
+	if f.Kind == "" {
+		for _, d0 := range dims {
+			switch strings.ToLower(d0) {
+			case "model", "prompt":
+				b.write("")
+				f.Kind = "llm"
+			case "tool":
+				f.Kind = "tool"
+			}
+		}
+	}
 	b.write("SELECT " + strings.Join(cols, ", ") + ", sum(cnt) AS c, sum(errors) AS e, sum(sum_dur) AS sd," +
-		" sum(sum_in+sum_out) AS tok, sum(cost) AS cost" +
+		" sum(sum_in+sum_out) AS tok, sum(cost) AS cost," +
+		" quantileMerge(0.95)(dur95) AS p95" +
 		" FROM metrics_1m WHERE bucket >= " + bucketMin(b, f.FromMs) + " AND bucket <= " + bucketMin(b, f.ToMs))
 	d.rollupDims(b, f, true)
 	b.write(" GROUP BY " + strings.Join(cols, ", ") + " ORDER BY 2 DESC LIMIT 200")
@@ -651,6 +668,7 @@ func (d *DB) Analytics(ctx context.Context, f store.Filter, dims []string, metri
 			keys[i] = rawString(row, c)
 		}
 		r := model.BreakdownRow{Key: strings.Join(keys, " · ")}
+		r.P95 = rawFloat(row, "p95")
 		r.Count = rawInt(row, "c")
 		r.Errors = rawInt(row, "e")
 		r.Tokens = rawInt(row, "tok")

@@ -119,7 +119,8 @@ CREATE TABLE IF NOT EXISTS obs.metrics_1m
     sum_in     SimpleAggregateFunction(sum, Int64),
     sum_out    SimpleAggregateFunction(sum, Int64),
     cost       SimpleAggregateFunction(sum, Float64),
-    dur        AggregateFunction(quantile(0.5), Int64)
+    dur        AggregateFunction(quantile(0.5), Int64),
+    dur95      AggregateFunction(quantile(0.95), Int64)
 )
 ENGINE = AggregatingMergeTree
 PARTITION BY toDate(bucket)
@@ -131,7 +132,7 @@ SELECT toStartOfMinute(toDateTime(start_ms / 1000)) AS bucket,
        tenant, env, system, app, service, agent, kind, model, gen_ai_system AS provider, prompt_name AS prompt, status,
        count() AS cnt, countIf(status = 'error') AS errors, sum(duration_ms) AS sum_dur,
        sum(input_tokens) AS sum_in, sum(output_tokens) AS sum_out, sum(cost_usd) AS cost,
-       quantileState(0.5)(duration_ms) AS dur
+       quantileState(0.5)(duration_ms) AS dur, quantileState(0.95)(duration_ms) AS dur95
 FROM obs.spans GROUP BY bucket, tenant, env, system, app, service, agent, kind, model, provider, prompt, status;
 
 CREATE TABLE IF NOT EXISTS obs.tool_1m
