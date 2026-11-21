@@ -482,7 +482,7 @@ func (d *DB) Series(ctx context.Context, f store.Filter, stepMs int64) ([]model.
 	b := &q{}
 	b.write(fmt.Sprintf("SELECT toUnixTimestamp(toStartOfInterval(bucket, INTERVAL %d SECOND)) AS t, sum(cnt) AS c, sum(errors) AS e,"+
 		" sum(sum_in+sum_out) AS tok, sum(cost) AS cost, quantileExactMerge(0.5)(dur) AS p50,"+
-		" quantileExactMerge(0.95)(dur) AS p95, quantileExactMerge(0.99)(dur) AS p99"+
+		" quantileExactMerge(0.95)(dur95) AS p95, quantileExactMerge(0.99)(dur) AS p99"+
 		" FROM metrics_1m WHERE bucket >= ", stepSec) + bucketMin(b, f.FromMs) + " AND bucket <= " + bucketMin(b, f.ToMs))
 	d.rollupDims(b, f, true)
 	b.write(" GROUP BY t ORDER BY t")
@@ -508,10 +508,18 @@ var chDims = map[string]string{
 }
 
 func (d *DB) Breakdown(ctx context.Context, f store.Filter, field string) ([]model.BreakdownRow, error) {
+	// 维度自带类型语义：按 model/prompt 分组只统计 LLM 调用（根 span 也带 model，
+	// 不过滤会把 8 次调用算成 16 次）。
+	if f.Kind == "" {
+		switch field {
+		case "model", "prompt":
+			f.Kind = "llm"
+		}
+	}
 	if field == "tool" {
 		b := &q{}
 		b.write("SELECT tool AS k, sum(cnt) AS c, sum(errors) AS e, sum(sum_dur) AS sd, 0 AS tok," +
-			" sum(cost) AS cost, quantileExactMerge(0.95)(dur) AS p95" +
+			" sum(cost) AS cost, quantileExactMerge(0.95)(dur95) AS p95" +
 			" FROM tool_1m WHERE bucket >= " + bucketMin(b, f.FromMs) + " AND bucket <= " + bucketMin(b, f.ToMs))
 		if f.Tenant != "" {
 			b.write(" AND tenant = " + b.s(f.Tenant))
@@ -531,11 +539,33 @@ func (d *DB) Breakdown(ctx context.Context, f store.Filter, field string) ([]mod
 	}
 	b := &q{}
 	b.write("SELECT " + col + " AS k, sum(cnt) AS c, sum(errors) AS e, sum(sum_dur) AS sd," +
-		" sum(sum_in+sum_out) AS tok, sum(cost) AS cost, quantileExactMerge(0.95)(dur) AS p95" +
+		" sum(sum_in+sum_out) AS tok, sum(cost) AS cost, quantileExactMerge(0.95)(dur95) AS p95" +
 		" FROM metrics_1m WHERE bucket >= " + bucketMin(b, f.FromMs) + " AND bucket <= " + bucketMin(b, f.ToMs))
 	d.rollupDims(b, f, true)
 	b.write(" GROUP BY k ORDER BY 2 DESC LIMIT 50")
-	return d.scanBreakdown(ctx, b, false)
+	rows, err := d.scanBreakdown(ctx, b, false)
+	if err != nil {
+		return nil, err
+	}
+	// p95 用 spans 的最近秩覆盖：CH 的 quantileExact 是 0.95*(n-1) 插值，
+	// 与 SQLite 的 ceil(0.95n) 最近秩会差一档（2700 vs 2600）。
+	pb := &q{}
+	pb.write("SELECT " + col + " AS k, arrayElement(arraySort(groupArray(duration_ms))," +
+		" toUInt32(ceil(0.95 * count()))) AS p95 FROM spans WHERE start_ms >= " + pb.i(f.FromMs) +
+		" AND start_ms <= " + pb.i(f.ToMs))
+	d.rollupDims(pb, f, true)
+	pb.write(" GROUP BY k")
+	byKey := map[string]float64{}
+	_ = d.queryJSON(ctx, pb.String(), pb.argsList(), func(row map[string]jsonRaw) error {
+		byKey[rawString(row, "k")] = rawFloat(row, "p95")
+		return nil
+	})
+	for i := range rows {
+		if v, ok := byKey[rows[i].Key]; ok {
+			rows[i].P95 = v
+		}
+	}
+	return rows, nil
 }
 
 func (d *DB) scanBreakdown(ctx context.Context, b *q, tool bool) ([]model.BreakdownRow, error) {
@@ -608,6 +638,9 @@ func (d *DB) facets(ctx context.Context, f store.Filter, field string) ([]store.
 	col, ok := chDims[field]
 	if !ok {
 		return nil, fmt.Errorf("unsupported facet %q", field)
+	}
+	if f.Kind == "" && (field == "model" || field == "prompt") {
+		f.Kind = "llm"
 	}
 	b := &q{}
 	b.write("SELECT " + col + " AS v, sum(cnt) AS c, sum(errors) AS e FROM metrics_1m WHERE bucket >= " +
