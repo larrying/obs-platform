@@ -2,7 +2,6 @@ package clickhouse
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"time"
 
@@ -94,6 +93,10 @@ func (d *DB) scanScores(ctx context.Context, b *q) ([]store.EvalScore, error) {
 			Score: rawFloat(row, "score"), Label: rawString(row, "label"),
 			Reasoning: rawString(row, "reasoning"), Source: rawString(row, "source"),
 			TsMs: rawInt(row, "ts_ms"),
+			Threshold: rawFloat(row, "threshold"), Service: rawString(row, "service"),
+			Agent: rawString(row, "agent"), Model: rawString(row, "model"),
+			PromptVersion: rawString(row, "prompt_version"), App: rawString(row, "app"),
+			System: rawString(row, "system"),
 		})
 		return nil
 	}); err != nil {
@@ -342,15 +345,22 @@ func (d *DB) ScoresForTraces(ctx context.Context, traceIDs []string) ([]store.Ev
 
 // EvalScoresCount counts scores in a window (ClickHouse).
 func (d *DB) EvalScoresCount(ctx context.Context, fromMs, toMs int64, app, system string) (int64, error) {
-	q := "SELECT count() AS c FROM obs.eval_scores WHERE 1=1"
+	b := &q{}
+	b.write("SELECT count() AS c FROM obs.eval_scores WHERE 1=1")
 	if fromMs > 0 {
-		q += fmt.Sprintf(" AND ts_ms >= %d", fromMs)
+		b.write(" AND ts_ms >= " + b.i(fromMs))
 	}
 	if toMs > fromMs {
-		q += fmt.Sprintf(" AND ts_ms < %d", toMs)
+		b.write(" AND ts_ms < " + b.i(toMs))
+	}
+	if app != "" {
+		b.write(" AND app = " + b.s(app))
+	}
+	if system != "" && system != "-" {
+		b.write(" AND system = " + b.s(system))
 	}
 	var n int64
-	err := d.queryJSON(ctx, q, nil, func(row map[string]jsonRaw) error {
+	err := d.queryJSON(ctx, b.String(), b.argsList(), func(row map[string]jsonRaw) error {
 		n = rawInt(row, "c")
 		return nil
 	})
