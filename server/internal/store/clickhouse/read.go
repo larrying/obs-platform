@@ -396,8 +396,9 @@ func (d *DB) Overview(ctx context.Context, f store.Filter) (*model.Overview, err
 	}
 	// 会话数 = 窗口内不同 session_id 的链路数（与 SQLite 同口径）
 	sb := &q{}
-	sb.write("SELECT uniqExact(session_id) AS n FROM traces FINAL WHERE session_id != ''")
+	sb.write("SELECT uniqExact(session_id) AS n FROM traces FINAL")
 	traceWhere(sb, f)
+	sb.write(" AND session_id != ''")
 	var sess int64
 	_ = d.queryJSON(ctx, sb.String(), sb.argsList(), func(row map[string]jsonRaw) error {
 		sess = rawInt(row, "n")
@@ -413,6 +414,18 @@ func (d *DB) rollupDims(b *q, f store.Filter, includeKind bool) {
 	}
 	if f.Env != "" {
 		b.write(" AND env = " + b.s(f.Env))
+	}
+	// system/app 是 AI 可观测的作用域维度，rollup 查询必须带上，
+	// 否则切系统后趋势/分组仍是全部系统的数字。
+	if f.System != "" {
+		if f.System == "-" {
+			b.write(" AND system = " + b.s(""))
+		} else {
+			b.write(" AND system = " + b.s(f.System))
+		}
+	}
+	if f.App != "" {
+		b.write(" AND app = " + b.s(f.App))
 	}
 	if f.Service != "" {
 		b.write(" AND service = " + b.s(f.Service))
@@ -441,6 +454,18 @@ func (d *DB) traceDims(b *q, f store.Filter) {
 	if f.Env != "" {
 		b.write(" AND env = " + b.s(f.Env))
 	}
+	// system/app 是 AI 可观测的作用域维度，rollup 查询必须带上，
+	// 否则切系统后趋势/分组仍是全部系统的数字。
+	if f.System != "" {
+		if f.System == "-" {
+			b.write(" AND system = " + b.s(""))
+		} else {
+			b.write(" AND system = " + b.s(f.System))
+		}
+	}
+	if f.App != "" {
+		b.write(" AND app = " + b.s(f.App))
+	}
 	if f.Service != "" {
 		b.write(" AND service = " + b.s(f.Service))
 	}
@@ -456,8 +481,8 @@ func (d *DB) Series(ctx context.Context, f store.Filter, stepMs int64) ([]model.
 	stepSec := stepMs / 1000
 	b := &q{}
 	b.write(fmt.Sprintf("SELECT toUnixTimestamp(toStartOfInterval(bucket, INTERVAL %d SECOND)) AS t, sum(cnt) AS c, sum(errors) AS e,"+
-		" sum(sum_in+sum_out) AS tok, sum(cost) AS cost, quantileMerge(0.5)(dur) AS p50,"+
-		" quantileMerge(0.95)(dur) AS p95, quantileMerge(0.99)(dur) AS p99"+
+		" sum(sum_in+sum_out) AS tok, sum(cost) AS cost, quantileExactMerge(0.5)(dur) AS p50,"+
+		" quantileExactMerge(0.95)(dur) AS p95, quantileExactMerge(0.99)(dur) AS p99"+
 		" FROM metrics_1m WHERE bucket >= ", stepSec) + bucketMin(b, f.FromMs) + " AND bucket <= " + bucketMin(b, f.ToMs))
 	d.rollupDims(b, f, true)
 	b.write(" GROUP BY t ORDER BY t")
@@ -486,7 +511,7 @@ func (d *DB) Breakdown(ctx context.Context, f store.Filter, field string) ([]mod
 	if field == "tool" {
 		b := &q{}
 		b.write("SELECT tool AS k, sum(cnt) AS c, sum(errors) AS e, sum(sum_dur) AS sd, 0 AS tok," +
-			" sum(cost) AS cost, quantileMerge(0.95)(dur) AS p95" +
+			" sum(cost) AS cost, quantileExactMerge(0.95)(dur) AS p95" +
 			" FROM tool_1m WHERE bucket >= " + bucketMin(b, f.FromMs) + " AND bucket <= " + bucketMin(b, f.ToMs))
 		if f.Tenant != "" {
 			b.write(" AND tenant = " + b.s(f.Tenant))
@@ -506,7 +531,7 @@ func (d *DB) Breakdown(ctx context.Context, f store.Filter, field string) ([]mod
 	}
 	b := &q{}
 	b.write("SELECT " + col + " AS k, sum(cnt) AS c, sum(errors) AS e, sum(sum_dur) AS sd," +
-		" sum(sum_in+sum_out) AS tok, sum(cost) AS cost, quantileMerge(0.95)(dur) AS p95" +
+		" sum(sum_in+sum_out) AS tok, sum(cost) AS cost, quantileExactMerge(0.95)(dur) AS p95" +
 		" FROM metrics_1m WHERE bucket >= " + bucketMin(b, f.FromMs) + " AND bucket <= " + bucketMin(b, f.ToMs))
 	d.rollupDims(b, f, true)
 	b.write(" GROUP BY k ORDER BY 2 DESC LIMIT 50")
@@ -656,7 +681,7 @@ func (d *DB) Analytics(ctx context.Context, f store.Filter, dims []string, metri
 	}
 	b.write("SELECT " + strings.Join(cols, ", ") + ", sum(cnt) AS c, sum(errors) AS e, sum(sum_dur) AS sd," +
 		" sum(sum_in+sum_out) AS tok, sum(cost) AS cost," +
-		" quantileMerge(0.95)(dur95) AS p95" +
+		" quantileExactMerge(0.95)(dur95) AS p95" +
 		" FROM metrics_1m WHERE bucket >= " + bucketMin(b, f.FromMs) + " AND bucket <= " + bucketMin(b, f.ToMs))
 	d.rollupDims(b, f, true)
 	b.write(" GROUP BY " + strings.Join(cols, ", ") + " ORDER BY 2 DESC LIMIT 200")

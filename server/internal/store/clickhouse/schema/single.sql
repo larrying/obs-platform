@@ -119,8 +119,8 @@ CREATE TABLE IF NOT EXISTS obs.metrics_1m
     sum_in     SimpleAggregateFunction(sum, Int64),
     sum_out    SimpleAggregateFunction(sum, Int64),
     cost       SimpleAggregateFunction(sum, Float64),
-    dur        AggregateFunction(quantile(0.5), Int64),
-    dur95      AggregateFunction(quantile(0.95), Int64)
+    dur        AggregateFunction(quantileExact(0.5), Int64),
+    dur95      AggregateFunction(quantileExact(0.95), Int64)
 )
 ENGINE = AggregatingMergeTree
 PARTITION BY toDate(bucket)
@@ -132,7 +132,7 @@ SELECT toStartOfMinute(toDateTime(start_ms / 1000)) AS bucket,
        tenant, env, system, app, service, agent, kind, model, gen_ai_system AS provider, prompt_name AS prompt, status,
        count() AS cnt, countIf(status = 'error') AS errors, sum(duration_ms) AS sum_dur,
        sum(input_tokens) AS sum_in, sum(output_tokens) AS sum_out, sum(cost_usd) AS cost,
-       quantileState(0.5)(duration_ms) AS dur, quantileState(0.95)(duration_ms) AS dur95
+       quantileExactState(0.5)(duration_ms) AS dur, quantileExactState(0.95)(duration_ms) AS dur95
 FROM obs.spans GROUP BY bucket, tenant, env, system, app, service, agent, kind, model, provider, prompt, status;
 
 CREATE TABLE IF NOT EXISTS obs.tool_1m
@@ -145,7 +145,7 @@ CREATE TABLE IF NOT EXISTS obs.tool_1m
     errors   SimpleAggregateFunction(sum, UInt64),
     sum_dur  SimpleAggregateFunction(sum, Int64),
     cost     SimpleAggregateFunction(sum, Float64),
-    dur      AggregateFunction(quantile(0.5), Int64)
+    dur      AggregateFunction(quantileExact(0.5), Int64)
 )
 ENGINE = AggregatingMergeTree
 PARTITION BY toDate(bucket)
@@ -155,7 +155,7 @@ TTL bucket + INTERVAL 400 DAY;
 CREATE MATERIALIZED VIEW IF NOT EXISTS obs.tool_1m_mv TO obs.tool_1m AS
 SELECT toStartOfMinute(toDateTime(start_ms / 1000)) AS bucket, tenant, env, tool_name AS tool,
        count() AS cnt, countIf(status = 'error') AS errors, sum(duration_ms) AS sum_dur,
-       sum(cost_usd) AS cost, quantileState(0.5)(duration_ms) AS dur
+       sum(cost_usd) AS cost, quantileExactState(0.5)(duration_ms) AS dur
 FROM obs.spans WHERE kind = 'tool' AND tool_name <> ''
 GROUP BY bucket, tenant, env, tool;
 
@@ -173,7 +173,7 @@ CREATE TABLE IF NOT EXISTS obs.trace_1m
     sum_in   SimpleAggregateFunction(sum, Int64),
     sum_out  SimpleAggregateFunction(sum, Int64),
     cost     SimpleAggregateFunction(sum, Float64),
-    dur      AggregateFunction(quantile(0.5), Int64)
+    dur      AggregateFunction(quantileExact(0.5), Int64)
 )
 ENGINE = AggregatingMergeTree
 PARTITION BY toDate(bucket)
@@ -185,7 +185,7 @@ CREATE MATERIALIZED VIEW IF NOT EXISTS obs.trace_1m_mv TO obs.trace_1m AS
 SELECT toStartOfMinute(toDateTime(start_ms / 1000)) AS bucket, tenant, env, system, app, service, status,
        count() AS cnt, countIf(status = 'error') AS errors,
        sum(input_tokens) AS sum_in, sum(output_tokens) AS sum_out, sum(cost_usd) AS cost,
-       quantileState(0.5)(duration_ms) AS dur
+       quantileExactState(0.5)(duration_ms) AS dur
 FROM obs.spans WHERE parent_id = ''
 GROUP BY bucket, tenant, env, system, app, service, status;
 
