@@ -361,65 +361,46 @@ func (d *DB) ListSpans(ctx context.Context, f store.Filter) ([]*model.Span, int6
 
 func (d *DB) Overview(ctx context.Context, f store.Filter) (*model.Overview, error) {
 	o := &model.Overview{FromMs: f.FromMs, ToMs: f.ToMs}
-	// span totals from metrics_1m
+	// span 总量来自 metrics_1m（span 口径）
 	b := &q{}
-	b.write("SELECT sum(cnt), sum(errors), sum(sum_in), sum(sum_out), sum(cost) FROM metrics_1m WHERE bucket >= " +
-		bucketMin(b, f.FromMs) + " AND bucket <= " + bucketMin(b, f.ToMs))
+	b.write("SELECT sum(cnt) FROM metrics_1m WHERE bucket >= " + bucketMin(b, f.FromMs) + " AND bucket <= " + bucketMin(b, f.ToMs))
 	d.rollupDims(b, f, true)
-	var inTok, outTok int64
-	if err := d.queryOne(ctx, b.String(), b.argsList(), &o.Spans, &o.Errors, &inTok, &outTok, &o.CostUSD); err != nil {
+	if err := d.queryOne(ctx, b.String(), b.argsList(), &o.Spans); err != nil {
 		return nil, err
 	}
-	o.Tokens = inTok + outTok
-	// latency from agent spans
-	lb := &q{}
-	lb.write("SELECT quantileMerge(0.5)(dur), quantileMerge(0.95)(dur), quantileMerge(0.99)(dur) FROM metrics_1m WHERE kind = 'agent' AND bucket >= " +
-		bucketMin(lb, f.FromMs) + " AND bucket <= " + bucketMin(lb, f.ToMs))
-	d.rollupDims(lb, f, true)
-	if err := d.queryOne(ctx, lb.String(), lb.argsList(), &o.P50, &o.P95, &o.P99); err != nil {
-		return nil, err
-	}
-	// trace counts from trace_1m
+	// 链路/错误/token/成本/分位来自 traces（链路口径，与 SQLite 一致）
 	tb := &q{}
-	tb.write("SELECT sum(cnt), sum(errors) FROM trace_1m WHERE bucket >= " +
-		bucketMin(tb, f.FromMs) + " AND bucket <= " + bucketMin(tb, f.ToMs))
-	d.traceDims(tb, f)
-	var errs int64
-	if err := d.queryOne(ctx, tb.String(), tb.argsList(), &o.Traces, &errs); err != nil {
+	tb.write("SELECT count() AS c, countIf(error_count > 0) AS e, sum(input_tokens + output_tokens) AS tok," +
+		" sum(cost_usd) AS cost," +
+		" arrayElement(arraySort(groupArray(duration_ms)), toUInt32(ceil(0.50 * count()))) AS p50," +
+		" arrayElement(arraySort(groupArray(duration_ms)), toUInt32(ceil(0.95 * count()))) AS p95," +
+		" arrayElement(arraySort(groupArray(duration_ms)), toUInt32(ceil(0.99 * count()))) AS p99 FROM traces FINAL")
+	traceWhere(tb, f)
+	var traces, errs int64
+	if err := d.queryJSON(ctx, tb.String(), tb.argsList(), func(row map[string]jsonRaw) error {
+		traces = rawInt(row, "c")
+		errs = rawInt(row, "e")
+		o.Tokens = rawInt(row, "tok")
+		o.CostUSD = rawFloat(row, "cost")
+		o.P50 = rawFloat(row, "p50")
+		o.P95 = rawFloat(row, "p95")
+		o.P99 = rawFloat(row, "p99")
+		return nil
+	}); err != nil {
 		return nil, err
 	}
+	o.Traces = traces
 	o.Errors = errs
-	if o.Traces > 0 {
-		o.ErrorRate = float64(o.Errors) / float64(o.Traces) * 100
-		o.SuccessRate = 100 - o.ErrorRate
-		o.AvgCost = o.CostUSD / float64(o.Traces)
+	if traces > 0 {
+		o.ErrorRate = float64(errs) / float64(traces) * 100
 	}
-	// sessions
+	// 会话数 = 窗口内不同 session_id 的链路数（与 SQLite 同口径）
 	sb := &q{}
-	sb.write("SELECT count(), avg(turns) FROM (SELECT session_id, sum(turns) AS turns, min(start_ms) AS s, max(end_ms) AS e FROM sessions_1m WHERE 1=1")
-	if f.Tenant != "" {
-		sb.write(" AND tenant = " + sb.s(f.Tenant))
-	}
-	sb.write(" GROUP BY session_id HAVING e >= " + sb.i(f.FromMs) + " AND s <= " + sb.i(f.ToMs) + ")")
-	_ = d.queryOne(ctx, sb.String(), sb.argsList(), &o.Sessions, &o.AvgTurns)
-	// tool success
-	tlb := &q{}
-	tlb.write("SELECT sum(cnt), sum(errors) FROM tool_1m WHERE bucket >= " +
-		bucketMin(tlb, f.FromMs) + " AND bucket <= " + bucketMin(tlb, f.ToMs))
-	if f.Tenant != "" {
-		tlb.write(" AND tenant = " + tlb.s(f.Tenant))
-	}
-	if f.Env != "" {
-		tlb.write(" AND env = " + tlb.s(f.Env))
-	}
-	if f.Tool != "" {
-		tlb.write(" AND tool = " + tlb.s(f.Tool))
-	}
-	var toolCnt, toolErr int64
-	_ = d.queryOne(ctx, tlb.String(), tlb.argsList(), &toolCnt, &toolErr)
-	if toolCnt > 0 {
-		o.ToolSuccessRate = float64(toolCnt-toolErr) / float64(toolCnt) * 100
-	}
+	sb.write("SELECT uniqExact(session_id) AS n FROM traces FINAL WHERE session_id != ''")
+	traceWhere(sb, f)
+	var sess int64
+	_ = d.queryOne(ctx, sb.String(), sb.argsList(), &sess)
+	o.Sessions = sess
 	return o, nil
 }
 
@@ -754,10 +735,13 @@ func (d *DB) SLO(ctx context.Context, f store.Filter, target float64) (*model.SL
 func (d *DB) ListSessions(ctx context.Context, f store.Filter) ([]model.Session, int64, error) {
 	f.Normalize()
 	b := &q{}
-	b.write("SELECT session_id, anyMerge(user_id) AS user_id, anyMerge(agent) AS agent," +
-		" min(start_ms) AS s, max(end_ms) AS e, sum(turns) AS turns, sum(traces) AS traces," +
-		" sum(errors) AS errors, sum(sum_in) AS sum_in, sum(sum_out) AS sum_out, sum(cost) AS cost" +
-		" FROM sessions_1m WHERE 1=1")
+	// 会话从 traces 聚合：token/成本/错误都在链路行上（sessions_1m 的 MV
+	// 只能看到带 session_id 的根 span，子 span 的 token 会丢）。
+	b.write("SELECT session_id, any(user_id) AS user_id, any(agent) AS agent," +
+		" min(start_ms) AS s, max(end_ms) AS e, count() AS turns, count() AS traces," +
+		" countIf(error_count > 0) AS errors, sum(input_tokens) AS sum_in," +
+		" sum(output_tokens) AS sum_out, sum(cost_usd) AS cost" +
+		" FROM traces FINAL WHERE session_id != ''")
 	if f.Tenant != "" {
 		b.write(" AND tenant = " + b.s(f.Tenant))
 	}

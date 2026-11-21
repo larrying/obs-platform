@@ -158,6 +158,7 @@ func (d *DB) tracesForEval(ctx context.Context, evaluator string, fromMs int64, 
 			Agent: rawString(row, "agent"), Name: rawString(row, "name"),
 			SessionID: rawString(row, "session_id"), UserID: rawString(row, "user_id"),
 			Tenant: rawString(row, "tenant"), Env: rawString(row, "env"),
+			System: rawString(row, "system"), App: rawString(row, "app"),
 			StartMs: rawInt(row, "first_ms"), EndMs: rawInt(row, "last_ms"),
 			SpanCount: rawInt(row, "span_count"), ErrorCount: rawInt(row, "error_count"),
 			InputTokens: rawInt(row, "in_tok"), OutputTokens: rawInt(row, "out_tok"),
@@ -165,6 +166,11 @@ func (d *DB) tracesForEval(ctx context.Context, evaluator string, fromMs int64, 
 			Tools: nonEmpty(rawStrings(row, "tools")),
 		}
 		t.DurationMs = t.EndMs - t.StartMs
+		if t.Models == nil {
+			if m := rawString(row, "model"); m != "" {
+				t.Models = []string{m}
+			}
+		}
 		out = append(out, t)
 		return nil
 	}); err != nil {
@@ -218,6 +224,7 @@ func (d *DB) SpansByTraceIDs(ctx context.Context, ids []string) ([]*model.Span, 
 	if err := d.queryJSON(ctx, b.String(), b.argsList(), func(row map[string]jsonRaw) error {
 		s := &model.Span{
 			Tenant: rawString(row, "tenant"), Env: rawString(row, "env"),
+			System: rawString(row, "system"), App: rawString(row, "app"),
 			TraceID: rawString(row, "trace_id"), SpanID: rawString(row, "span_id"),
 			ParentID: rawString(row, "parent_id"), SessionID: rawString(row, "session_id"),
 			UserID: rawString(row, "user_id"), Service: rawString(row, "service"),
@@ -277,8 +284,11 @@ func (d *DB) Edges(ctx context.Context, f store.Filter) ([]store.Edge, error) {
 
 // EvalScores lists scores for one evaluator (ClickHouse).
 func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, fromMs, toMs int64, limit int, app, system string) ([]store.EvalScore, error) {
-	if limit <= 0 || limit > 500 {
+	if limit <= 0 {
 		limit = 100
+	}
+	if limit > 500 {
+		limit = 500
 	}
 	b := &q{}
 	b.write("SELECT run_id, trace_id, span_id, evaluator, score, label, reasoning, source, ts_ms," +
