@@ -59,6 +59,9 @@ func (d *DB) SaveEvalScores(ctx context.Context, list []store.EvalScore) error {
 			"run_id": s.RunID, "trace_id": s.TraceID, "span_id": s.SpanID,
 			"evaluator": s.Evaluator, "score": s.Score, "label": s.Label,
 			"reasoning": s.Reasoning, "source": s.Source, "ts_ms": ts,
+			"threshold": s.Threshold, "service": s.Service, "agent": s.Agent,
+			"model": s.Model, "prompt_version": s.PromptVersion,
+			"app": s.App, "system": s.System,
 		})
 	}
 	return d.insertRows(ctx, "eval_scores",

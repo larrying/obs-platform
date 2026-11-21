@@ -307,6 +307,8 @@ func rawStrings(m map[string]json.RawMessage, k string) []string {
 type spanRow struct {
 	Tenant        string  `json:"tenant"`
 	Env           string  `json:"env"`
+	System        string  `json:"system"`
+	App           string  `json:"app"`
 	Team          string  `json:"team"`
 	TraceID       string  `json:"trace_id"`
 	SpanID        string  `json:"span_id"`
@@ -341,7 +343,7 @@ type spanRow struct {
 	IngestedMs    int64   `json:"ingested_ms"`
 }
 
-const spanColumns = "tenant, env, team, trace_id, span_id, parent_id, session_id, user_id, service, agent, name, kind, start_ms, end_ms, duration_ms, status, error_type, error_msg, gen_ai_system, model, input_tokens, output_tokens, cost_usd, finish_reason, tool_name, prompt_name, prompt_version, retry_count, cache_hit, attrs, input_preview, output_preview, events, ingested_ms"
+const spanColumns = "tenant, env, system, app, team, trace_id, span_id, parent_id, session_id, user_id, service, agent, name, kind, start_ms, end_ms, duration_ms, status, error_type, error_msg, gen_ai_system, model, input_tokens, output_tokens, cost_usd, finish_reason, tool_name, prompt_name, prompt_version, retry_count, cache_hit, attrs, input_preview, output_preview, events, ingested_ms"
 
 // InsertSpans appends a batch. async_insert keeps the writer responsive while
 // ClickHouse batches parts server-side.
@@ -359,7 +361,7 @@ func (d *DB) InsertSpans(ctx context.Context, spans []*model.Span) error {
 			cache = 1
 		}
 		row := spanRow{
-			Tenant: s.Tenant, Env: s.Env, Team: attrStr(s.Attrs, "team"),
+			Tenant: s.Tenant, Env: s.Env, System: s.System, App: s.App, Team: attrStr(s.Attrs, "team"),
 			TraceID: s.TraceID, SpanID: s.SpanID, ParentID: s.ParentID,
 			SessionID: s.SessionID, UserID: s.UserID, Service: s.Service, Agent: s.Agent,
 			Name: s.Name, Kind: string(s.Kind), StartMs: s.StartMs, EndMs: s.EndMs,
@@ -384,7 +386,11 @@ func (d *DB) InsertSpans(ctx context.Context, spans []*model.Span) error {
 		sql = fmt.Sprintf("INSERT INTO spans (%s) FORMAT JSONEachRow\n%s", spanColumns, buf.String())
 		_, err = d.post(ctx, sql, nil)
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	// 链路级聚合（列表/应用/系统/分面都读它）
+	return d.upsertTraces(ctx, spans)
 }
 
 func attrStr(m map[string]any, k string) string {

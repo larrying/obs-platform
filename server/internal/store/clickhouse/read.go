@@ -20,83 +20,9 @@ func bucketMin(b *q, ms int64) string {
 
 func (d *DB) ListTraces(ctx context.Context, f store.Filter) ([]model.TraceSummary, int64, error) {
 	f.Normalize()
-	// One pass over spans, grouped by trace. Trace-level conditions are applied
-	// in HAVING over aggregates — filtering spans first would give wrong
-	// semantics (e.g. "-status:error" would keep the healthy spans of failing
-	// traces and count them as matches).
-	agg := "SELECT trace_id," +
-		" argMin(service, start_ms) AS service, argMin(agent, start_ms) AS agent," +
-		" argMin(name, start_ms) AS name, argMin(session_id, start_ms) AS session_id," +
-		" argMin(user_id, start_ms) AS user_id, argMin(tenant, start_ms) AS tenant," +
-		" argMin(env, start_ms) AS env, min(start_ms) AS first_ms, max(end_ms) AS last_ms," +
-		" count() AS span_count, sum(if(status = 'error', 1, 0)) AS error_count," +
-		" sum(input_tokens) AS in_tok, sum(output_tokens) AS out_tok, sum(cost_usd) AS cost," +
-		" groupUniqArray(model) AS models, groupUniqArray(tool_name) AS tools," +
-		" groupUniqArray(kind) AS kinds, any(input_preview) AS prev" +
-		" FROM spans WHERE 1=1"
-
-	wb := &q{}
-	wb.write(agg)
-	d.traceScanWhere(wb, f)
-	having := d.traceHaving(wb, f)
-	wb.write(" GROUP BY trace_id")
-	if having != "" {
-		wb.write(" HAVING " + having)
-	}
-	totalSQL := "SELECT count() FROM (" + wb.String() + ")"
-
-	var total int64
-	if err := d.queryOne(ctx, totalSQL, wb.argsList(), &total); err != nil {
-		return nil, 0, err
-	}
-
-	lb := &q{}
-	lb.write(agg)
-	d.traceScanWhere(lb, f)
-	hv := d.traceHaving(lb, f)
-	lb.write(" GROUP BY trace_id")
-	if hv != "" {
-		lb.write(" HAVING " + hv)
-	}
-	orderCol := "first_ms"
-	switch f.OrderBy {
-	case "duration_ms":
-		orderCol = "max(duration_ms)"
-	case "cost_usd":
-		orderCol = "sum(cost)"
-	case "span_count":
-		orderCol = "count()"
-	}
-	dir := "DESC"
-	if f.DescSet && !f.Desc {
-		dir = "ASC"
-	}
-	lb.write(" ORDER BY " + orderCol + " " + dir + " LIMIT " + lb.i(int64(f.Limit)) + " OFFSET " + lb.i(int64(f.Offset)))
-
-	out := make([]model.TraceSummary, 0, f.Limit)
-	if err := d.queryJSON(ctx, lb.String(), lb.argsList(), func(row map[string]jsonRaw) error {
-		t := model.TraceSummary{
-			TraceID: rawString(row, "trace_id"), Service: rawString(row, "service"),
-			Agent: rawString(row, "agent"), Name: rawString(row, "name"),
-			SessionID: rawString(row, "session_id"), UserID: rawString(row, "user_id"),
-			Tenant: rawString(row, "tenant"), Env: rawString(row, "env"),
-			StartMs: rawInt(row, "first_ms"), EndMs: rawInt(row, "last_ms"),
-			SpanCount: rawInt(row, "span_count"), ErrorCount: rawInt(row, "error_count"),
-			InputTokens: rawInt(row, "in_tok"), OutputTokens: rawInt(row, "out_tok"),
-			CostUSD: rawFloat(row, "cost"),
-			Models:  nonEmpty(rawStrings(row, "models")), Tools: nonEmpty(rawStrings(row, "tools")),
-		}
-		t.DurationMs = t.EndMs - t.StartMs
-		t.Status = model.StatusOK
-		if t.ErrorCount > 0 {
-			t.Status = model.StatusError
-		}
-		out = append(out, t)
-		return nil
-	}); err != nil {
-		return nil, 0, err
-	}
-	return out, total, nil
+	// 读链路级表（应用层已按 trace 聚合），不再对 spans 做 GROUP BY：
+	// 后者在亿级数据下是秒级→分钟级的差别，而且容易把 span 数当成链路数。
+	return d.traceRows(ctx, f, f.Limit, f.Offset)
 }
 
 func nonEmpty(in []string) []string {
@@ -895,21 +821,35 @@ func (d *DB) TracesBreakdown(ctx context.Context, f store.Filter, field string, 
 // TracesFacets counts traces per facet value. ClickHouse 上直接按 traces 表扫，
 // 语义与 SQLite 实现一致（一次调用只算一条链路，不按 span 重复计数）。
 func (d *DB) TracesFacets(ctx context.Context, f store.Filter) ([]store.Facet, error) {
-	// 复用 span 侧的分面实现会重复计数（agent/llm/tool 三个 span），
-	// 这里退化为 service/status 两个最关键的维度：宁可少给，不给错数。
-	out := make([]store.Facet, 0, 2)
-	for _, fld := range []string{"service", "status"} {
-		fc, err := d.Facet(ctx, f, fld)
-		if err != nil {
-			return nil, err
+	// 链路口径分面：读 traces 表（一行一条链路），维度覆盖 AI 可观测需要的全部字段。
+	// 之前只给 service/status，是因为在 spans 上分组会把 3 个 span 算成 3 条链路。
+	fields := []string{"service", "system", "app", "agent", "env", "status", "model", "tool"}
+	out := make([]store.Facet, 0, len(fields))
+	for _, fld := range fields {
+		b := &q{}
+		col := "service"
+		switch fld {
+		case "model":
+			col = "arrayJoin(splitByChar(',', models))"
+		case "tool":
+			col = "arrayJoin(splitByChar(',', tools))"
+		default:
+			col = fld
 		}
-		out = append(out, fc)
+		b.write("SELECT " + col + " AS v, count() AS c, countIf(error_count > 0) AS e FROM traces FINAL")
+		traceWhere(b, f)
+		b.write(" GROUP BY v HAVING v != '' ORDER BY c DESC LIMIT 20")
+		fcs, err := d.scanFacet(ctx, b, fld)
+		if err != nil || len(fcs) == 0 {
+			continue
+		}
+		if len(fcs[0].Items) > 0 {
+			out = append(out, fcs[0])
+		}
 	}
 	return out, nil
 }
 
-// AgentBreakdown：ClickHouse 侧没有 traces 汇总表，退化为按 agent span 聚合
-// （token/成本可能为 0）。SQLite 是默认驱动，生产用 CH 时需要补 trace 级汇总。
 func (d *DB) AgentBreakdown(ctx context.Context, f store.Filter) ([]model.BreakdownRow, error) {
 	return d.Breakdown(ctx, f, "agent")
 }
@@ -917,22 +857,41 @@ func (d *DB) AgentBreakdown(ctx context.Context, f store.Filter) ([]model.Breakd
 // Applications：ClickHouse 侧按 app 聚合（app 列在 CH 里由 span 属性派生，
 // 未派生时按 service 兜底）。评估通过率暂不聚合，前端会显示「—」。
 func (d *DB) Applications(ctx context.Context, f store.Filter) ([]store.AppStat, error) {
-	rows, err := d.AgentBreakdown(ctx, f)
+	apps, err := d.applicationsFromTraces(ctx, f)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]store.AppStat, 0, len(rows))
-	for _, r := range rows {
-		a := store.AppStat{App: r.Key, Requests: r.Count, Errors: r.Errors, Tokens: r.Tokens, Cost: r.CostUSD, P95: r.P95}
-		if r.Count > 0 {
-			a.ErrorRate = float64(r.Errors) / float64(r.Count) * 100
-		}
-		out = append(out, a)
+	// 评估通过率：eval_scores 通过 trace_id 归属到应用
+	b := &q{}
+	b.write("SELECT t.system AS sys, t.app AS a, count() AS n," +
+		" countIf(s.score >= s.threshold) AS passed" +
+		" FROM eval_scores s INNER JOIN traces t FINAL ON t.trace_id = s.trace_id")
+	b.write(" WHERE s.ts_ms >= " + b.i(f.FromMs) + " AND s.ts_ms <= " + b.i(f.ToMs))
+	if f.System != "" && f.System != "-" {
+		b.write(" AND t.system = " + b.s(f.System))
 	}
-	return out, nil
+	b.write(" GROUP BY sys, a")
+	idx := map[string]int{}
+	for i, a := range apps {
+		idx[a.System+"\x1f"+a.App] = i
+	}
+	err = d.queryJSON(ctx, b.String(), b.argsList(), func(row map[string]jsonRaw) error {
+		k := rawString(row, "sys") + "\x1f" + rawString(row, "a")
+		if i, ok := idx[k]; ok {
+			apps[i].Evals = rawInt(row, "n")
+			apps[i].EvalPassed = rawInt(row, "passed")
+			if apps[i].Evals > 0 {
+				apps[i].EvalPassRate = float64(apps[i].EvalPassed) / float64(apps[i].Evals) * 100
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return apps, nil // 评估表问题不影响应用清单
+	}
+	return apps, nil
 }
 
-// ObservedServiceSystems stub：ClickHouse 后端未实现（SQLite 主路径已支持）。
 func (d *DB) ObservedServiceSystems(ctx context.Context, f store.Filter) ([]store.SvcSys, error) {
 	return nil, nil
 }

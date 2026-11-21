@@ -22,6 +22,8 @@ CREATE TABLE IF NOT EXISTS obs.spans
     user_id         String DEFAULT '',
     service         LowCardinality(String) DEFAULT '',
     agent           LowCardinality(String) DEFAULT '',
+    app             LowCardinality(String) DEFAULT '',
+    system          LowCardinality(String) DEFAULT '',
     name            LowCardinality(String) DEFAULT '',
     kind            LowCardinality(String) DEFAULT 'other',
     start_ms        Int64,
@@ -60,6 +62,41 @@ ALTER TABLE obs.spans ADD PROJECTION IF NOT EXISTS by_time (
 ALTER TABLE obs.spans MATERIALIZE PROJECTION by_time;
 
 -- ---------------------------------------------------------------------------
+-- 链路级表：由应用层按 trace 聚合后 upsert（与 SQLite 的 upsertTraceSQL 同口径）。
+-- 列表/应用清单/系统维度都读它，避免每次扫 spans 分组。
+-- ReplacingMergeTree(version)：同 trace 的多次写入按 version 覆盖；读取用 FINAL。
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS obs.traces
+(
+    tenant        LowCardinality(String) DEFAULT 'default',
+    env           LowCardinality(String) DEFAULT 'prod',
+    system        LowCardinality(String) DEFAULT '',
+    trace_id      String,
+    service       LowCardinality(String) DEFAULT '',
+    agent         LowCardinality(String) DEFAULT '',
+    app           LowCardinality(String) DEFAULT '',
+    name          LowCardinality(String) DEFAULT '',
+    session_id    String DEFAULT '',
+    user_id       String DEFAULT '',
+    start_ms      Int64,
+    end_ms        Int64,
+    duration_ms   Int64,
+    span_count    UInt32 DEFAULT 0,
+    error_count   UInt32 DEFAULT 0,
+    input_tokens  Int64 DEFAULT 0,
+    output_tokens Int64 DEFAULT 0,
+    cost_usd      Float64 DEFAULT 0,
+    status        LowCardinality(String) DEFAULT 'unset',
+    models        String DEFAULT '',
+    tools         String DEFAULT '',
+    version       Int64
+)
+ENGINE = ReplacingMergeTree(version)
+PARTITION BY toDate(start_ms / 1000)
+ORDER BY (tenant, trace_id)
+TTL toDateTime(start_ms / 1000) + INTERVAL 30 DAY;
+
+-- ---------------------------------------------------------------------------
 -- 1-minute rollups (dashboards read only these)
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS obs.metrics_1m
@@ -69,6 +106,8 @@ CREATE TABLE IF NOT EXISTS obs.metrics_1m
     env        LowCardinality(String),
     service    LowCardinality(String),
     agent      LowCardinality(String),
+    app        LowCardinality(String),
+    system     LowCardinality(String),
     kind       LowCardinality(String),
     model      LowCardinality(String),
     provider   LowCardinality(String),
@@ -84,16 +123,16 @@ CREATE TABLE IF NOT EXISTS obs.metrics_1m
 )
 ENGINE = AggregatingMergeTree
 PARTITION BY toDate(bucket)
-ORDER BY (tenant, service, agent, kind, model, provider, prompt, status, bucket)
+ORDER BY (tenant, system, app, service, agent, kind, model, provider, prompt, status, bucket)
 TTL bucket + INTERVAL 400 DAY;
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS obs.metrics_1m_mv TO obs.metrics_1m AS
 SELECT toStartOfMinute(toDateTime(start_ms / 1000)) AS bucket,
-       tenant, env, service, agent, kind, model, gen_ai_system AS provider, prompt_name AS prompt, status,
+       tenant, env, system, app, service, agent, kind, model, gen_ai_system AS provider, prompt_name AS prompt, status,
        count() AS cnt, countIf(status = 'error') AS errors, sum(duration_ms) AS sum_dur,
        sum(input_tokens) AS sum_in, sum(output_tokens) AS sum_out, sum(cost_usd) AS cost,
        quantileState(0.5)(duration_ms) AS dur
-FROM obs.spans GROUP BY bucket, tenant, env, service, agent, kind, model, provider, prompt, status;
+FROM obs.spans GROUP BY bucket, tenant, env, system, app, service, agent, kind, model, provider, prompt, status;
 
 CREATE TABLE IF NOT EXISTS obs.tool_1m
 (
@@ -124,6 +163,8 @@ CREATE TABLE IF NOT EXISTS obs.trace_1m
     bucket   DateTime,
     tenant   LowCardinality(String),
     env      LowCardinality(String),
+    system   LowCardinality(String),
+    app      LowCardinality(String),
     service  LowCardinality(String),
     status   LowCardinality(String),
     cnt      SimpleAggregateFunction(sum, UInt64),
@@ -135,17 +176,17 @@ CREATE TABLE IF NOT EXISTS obs.trace_1m
 )
 ENGINE = AggregatingMergeTree
 PARTITION BY toDate(bucket)
-ORDER BY (tenant, env, service, status, bucket)
+ORDER BY (tenant, env, system, app, service, status, bucket)
 TTL bucket + INTERVAL 400 DAY;
 
 -- One row per trace (root span = parent_id ''): trace list comes from here.
 CREATE MATERIALIZED VIEW IF NOT EXISTS obs.trace_1m_mv TO obs.trace_1m AS
-SELECT toStartOfMinute(toDateTime(start_ms / 1000)) AS bucket, tenant, env, service, status,
+SELECT toStartOfMinute(toDateTime(start_ms / 1000)) AS bucket, tenant, env, system, app, service, status,
        count() AS cnt, countIf(status = 'error') AS errors,
        sum(input_tokens) AS sum_in, sum(output_tokens) AS sum_out, sum(cost_usd) AS cost,
        quantileState(0.5)(duration_ms) AS dur
 FROM obs.spans WHERE parent_id = ''
-GROUP BY bucket, tenant, env, service, status;
+GROUP BY bucket, tenant, env, system, app, service, status;
 
 -- Session rollup (multi-turn view)
 CREATE TABLE IF NOT EXISTS obs.sessions_1m
@@ -212,7 +253,14 @@ CREATE TABLE IF NOT EXISTS obs.eval_scores
 (
     run_id String, trace_id String, span_id String, evaluator LowCardinality(String),
     score Float64, label LowCardinality(String), reasoning String,
-    source LowCardinality(String), ts_ms Int64
+    source LowCardinality(String), ts_ms Int64,
+    threshold Float64 DEFAULT 0.7,
+    service LowCardinality(String) DEFAULT '',
+    agent LowCardinality(String) DEFAULT '',
+    model LowCardinality(String) DEFAULT '',
+    prompt_version LowCardinality(String) DEFAULT '',
+    app LowCardinality(String) DEFAULT '',
+    system LowCardinality(String) DEFAULT ''
 )
 ENGINE = MergeTree PARTITION BY toDate(ts_ms / 1000) ORDER BY (evaluator, ts_ms);
 
