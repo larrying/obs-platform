@@ -138,6 +138,8 @@ func main() {
 		SlowThresholdMs: cfg.Eval.SlowThresholdMs, SamplePercent: 100,
 	}, judge)
 	srv.SetEval(evalWorker)
+	// 首启灌演示数据（空库 + OBS_DEMO_SEED=1 时）
+	srv.SeedDemoIfNeeded(ctx)
 	if cfg.Role == "all" || cfg.Role == "query" {
 		evalWorker.LogStart()
 		go evalWorker.Run(ctx)

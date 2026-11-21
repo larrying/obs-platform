@@ -39,6 +39,8 @@ type Config struct {
 	EnvName string      `yaml:"env_name"`
 	// EnvLabel 是本实例环境的展示名（如「生产环境」），id 仍是 EnvName
 	EnvLabel string `yaml:"env_label"`
+	// DemoSeed 首次启动且库为空时灌演示数据（docker compose 默认打开）
+	DemoSeed bool `yaml:"demo_seed"`
 }
 
 // EnvConfig 描述一个环境的上游实例。
@@ -389,6 +391,9 @@ func (c *Config) applyEnv() {
 	}
 	if v := os.Getenv("OBS_ENV_LABEL"); v != "" {
 		c.EnvLabel = v
+	}
+	if v := os.Getenv("OBS_DEMO_SEED"); v == "1" || v == "true" {
+		c.DemoSeed = true
 	}
 	// 门户的上游清单：OBS_ENVS="dev=http://10.0.0.1:18700#tok,test=http://...#tok,prod=http://..."
 	if v := os.Getenv("OBS_ENVS"); v != "" {
