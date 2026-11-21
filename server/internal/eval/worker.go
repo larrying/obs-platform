@@ -273,6 +273,9 @@ func (w *Worker) run(ctx context.Context, batch int) Summary {
 		sum.Runs = append(sum.Runs, *run)
 		sum.Scored += total
 	}
+	if len(sum.Errors) > 0 {
+		log.Printf("eval worker: %d 个错误，首个：%s", len(sum.Errors), sum.Errors[0])
+	}
 	return sum
 }
 

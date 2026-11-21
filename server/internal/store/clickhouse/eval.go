@@ -64,7 +64,8 @@ func (d *DB) SaveEvalScores(ctx context.Context, list []store.EvalScore) error {
 		})
 	}
 	return d.insertRows(ctx, "eval_scores",
-		"run_id,trace_id,span_id,evaluator,score,label,reasoning,source,ts_ms", rows)
+		"run_id,trace_id,span_id,evaluator,score,label,reasoning,source,ts_ms,"+
+			"threshold,service,agent,model,prompt_version,app,system", rows)
 }
 
 func (d *DB) ScoresForTrace(ctx context.Context, traceID string) ([]store.EvalScore, error) {
@@ -143,6 +144,8 @@ func (d *DB) tracesForEval(ctx context.Context, evaluator string, fromMs int64, 
 	}
 	b := &q{}
 	b.write("SELECT trace_id, argMin(service, start_ms) AS service, argMin(agent, start_ms) AS agent," +
+		" argMin(app, start_ms) AS app, argMin(system, start_ms) AS system," +
+		" argMin(model, start_ms) AS model_one, argMin(prompt_version, start_ms) AS pv_one," +
 		" argMin(name, start_ms) AS name, argMin(session_id, start_ms) AS session_id," +
 		" argMin(user_id, start_ms) AS user_id, argMin(tenant, start_ms) AS tenant, argMin(env, start_ms) AS env," +
 		" min(start_ms) AS first_ms, max(end_ms) AS last_ms, count() AS span_count," +
