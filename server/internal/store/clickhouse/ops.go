@@ -542,8 +542,56 @@ func (d *DB) VerifyRollup(ctx context.Context, hours int) int { return 0 }
 
 // SaveWebhookDelivery / ListWebhookDeliveries live in SQLite (control-plane
 // style data); the ClickHouse driver keeps them in memory-free no-ops.
-func (d *DB) SaveWebhookDelivery(ctx context.Context, w store.WebhookDelivery) error { return nil }
+func (d *DB) SaveWebhookDelivery(ctx context.Context, w store.WebhookDelivery) error {
+	rows := []any{map[string]any{
+		"id": w.ID, "alert_id": w.AlertID, "fingerprint": w.Fingerprint, "event": w.Event,
+		"attempt": w.Attempt, "code": w.Code, "error": w.Error, "ts_ms": w.TsMs, "payload": w.Payload,
+	}}
+	return d.insertRows(ctx, "webhook_deliveries",
+		"id,alert_id,fingerprint,event,attempt,code,error,ts_ms,payload", rows)
+}
 
 func (d *DB) ListWebhookDeliveries(ctx context.Context, limit int) ([]store.WebhookDelivery, error) {
-	return nil, nil
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	b := &q{}
+	b.write("SELECT id, alert_id, fingerprint, event, attempt, code, error, ts_ms, payload" +
+		" FROM webhook_deliveries ORDER BY ts_ms DESC LIMIT " + b.i(int64(limit)))
+	out := []store.WebhookDelivery{}
+	err := d.queryJSON(ctx, b.String(), b.argsList(), func(row map[string]jsonRaw) error {
+		out = append(out, store.WebhookDelivery{
+			ID: rawInt(row, "id"), AlertID: rawString(row, "alert_id"),
+			Fingerprint: rawString(row, "fingerprint"), Event: rawString(row, "event"),
+			Attempt: int(rawInt(row, "attempt")), Code: int(rawInt(row, "code")),
+			Error: rawString(row, "error"), TsMs: rawInt(row, "ts_ms"),
+			Payload: rawString(row, "payload"),
+		})
+		return nil
+	})
+	return out, err
+}
+
+// ApplyRetention 把保留期落到 CH 的 TTL 上（schema 里的 TTL 是默认值）。
+func (d *DB) ApplyRetention(ctx context.Context, contentDays, metaDays int) error {
+	if contentDays <= 0 {
+		contentDays = 7
+	}
+	if metaDays <= 0 {
+		metaDays = 30
+	}
+	stmts := []string{
+		fmt.Sprintf("ALTER TABLE obs.spans MODIFY TTL toDateTime(start_ms / 1000) + INTERVAL %d DAY", metaDays),
+		fmt.Sprintf("ALTER TABLE obs.spans MODIFY COLUMN input_preview String DEFAULT '' CODEC(ZSTD(3)) TTL toDateTime(start_ms / 1000) + INTERVAL %d DAY", contentDays),
+		fmt.Sprintf("ALTER TABLE obs.spans MODIFY COLUMN output_preview String DEFAULT '' CODEC(ZSTD(3)) TTL toDateTime(start_ms / 1000) + INTERVAL %d DAY", contentDays),
+		fmt.Sprintf("ALTER TABLE obs.spans MODIFY COLUMN events String DEFAULT '[]' CODEC(ZSTD(3)) TTL toDateTime(start_ms / 1000) + INTERVAL %d DAY", contentDays),
+		fmt.Sprintf("ALTER TABLE obs.traces MODIFY TTL toDateTime(start_ms / 1000) + INTERVAL %d DAY", metaDays),
+		fmt.Sprintf("ALTER TABLE obs.eval_scores MODIFY TTL toDateTime(ts_ms / 1000) + INTERVAL %d DAY", metaDays),
+	}
+	for _, s := range stmts {
+		if _, err := d.post(ctx, s, nil); err != nil {
+			return err
+		}
+	}
+	return nil
 }

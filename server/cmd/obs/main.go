@@ -114,6 +114,28 @@ func main() {
 		log.Fatalf("storage: %v", err)
 	}
 	defer st.Close()
+	// ClickHouse 的 TTL 在 schema 里是默认值：这里按配置的保留期覆盖，
+	// 否则 OBS_RETENTION_KEEP 对 CH 后端不生效（数据永远留 30/400 天）。
+	if cfg.Storage.Driver == "clickhouse" {
+		if r, ok := st.(interface {
+			ApplyRetention(context.Context, int, int) error
+		}); ok {
+			// Keep（如 6h/7d）优先；换成天数给 CH 的 TTL 用
+			days := cfg.Retention.MetadataDays
+			if cfg.Retention.Keep != "" {
+				if d, err := time.ParseDuration(cfg.Retention.Keep); err == nil && d > 0 {
+					days = int(d.Hours()/24) + 1
+				}
+			}
+			content := cfg.Retention.ContentDays
+			if content > days {
+				content = days
+			}
+			if err := r.ApplyRetention(context.Background(), content, days); err != nil {
+				log.Printf("clickhouse retention: %v", err)
+			}
+		}
+	}
 	selfCheck(cfg, st)
 
 	costs := cost.New(cfg.Ingest.CostTable)

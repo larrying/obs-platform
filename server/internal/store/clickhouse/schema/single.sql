@@ -233,6 +233,14 @@ CREATE TABLE IF NOT EXISTS obs.problems
 )
 ENGINE = ReplacingMergeTree(last_ms) ORDER BY id;
 
+CREATE TABLE IF NOT EXISTS obs.webhook_deliveries
+(
+    id Int64, alert_id String, fingerprint String, event LowCardinality(String),
+    attempt Int32, code Int32, error String, ts_ms Int64, payload String
+)
+ENGINE = MergeTree PARTITION BY toDate(ts_ms / 1000) ORDER BY (ts_ms, id)
+TTL toDateTime(ts_ms / 1000) + INTERVAL 30 DAY;
+
 CREATE TABLE IF NOT EXISTS obs.audit_log
 (
     ts_ms Int64, user LowCardinality(String), role LowCardinality(String),
