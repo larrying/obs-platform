@@ -594,8 +594,10 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
             </div>
           )}
           {loading && <div className="pad"><SkeletonRows n={8} /></div>}
-          {!loading && rows.length === 0 && <Empty main="没有匹配的链路" why="清空查询条件或换一个时间范围" action={<button className="btn" onClick={() => { setQ(''); setActive([]); }}>清空筛选</button>} />}
-          {!loading && rows.length > 0 && (
+          {!loading && !groupBy && !panel && rows.length === 0 && <Empty main="没有匹配的链路" why="清空查询条件或换一个时间范围" action={<button className="btn" onClick={() => { setQ(''); setActive([]); }}>清空筛选</button>} />}
+          {/* 分组视图 / 异常聚类面板打开时隐藏明细列表：它们已经表达了列表内容，
+              三块同时纵向堆叠会把彼此挤到只剩几十 px（实测列表曾只剩 72px）。 */}
+          {!loading && !groupBy && !panel && rows.length > 0 && (
             <Table<ATrace>
               dense
               sort={sort}
@@ -655,7 +657,7 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
               )}
             />
           )}
-          {!loading && total > 0 && (
+          {!loading && !groupBy && !panel && total > 0 && (
             <div className="pager">
               <span className="dim">第 {page + 1} / {Math.max(1, Math.ceil(total / pageSize))} 页 · 共 {nf(total)} 条</span>
               <span className="spacer" />
