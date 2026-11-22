@@ -584,6 +584,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/applications", s.handleApplications)
 	s.mux.HandleFunc("GET /api/v1/envs", s.handleEnvs)
 	s.mux.HandleFunc("GET /api/v1/systems", s.handleSystems)
+	s.mux.HandleFunc("GET /api/v1/service-apps", s.handleServiceApps)
+	s.mux.HandleFunc("POST /api/v1/service-apps", s.handleServiceApps)
 	s.mux.HandleFunc("GET /api/v1/service-systems", s.handleServiceSystems)
 	s.mux.HandleFunc("POST /api/v1/service-systems", s.handleServiceSystems)
 	s.mux.HandleFunc("GET /api/v1/service-types", s.handleServiceTypes)

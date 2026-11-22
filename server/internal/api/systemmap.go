@@ -51,6 +51,8 @@ func (c *systemCache) get(ctx context.Context, s *Server) map[string]string {
 // 1) 没有系统名 → 用 service→system 映射表补名字；
 // 2) 有名字 → 查注册表换成 id（没有就自动登记，id 由名字稳定派生）。
 func (s *Server) applySystemDefaults(ctx context.Context, spans []*model.Span) {
+	// 应用映射：没有上报 ml_app 的服务（app 退化成服务名）按 service→app 映射归到应用
+	s.applyAppDefaults(ctx, spans)
 	needSvc, needID := false, false
 	for _, sp := range spans {
 		if sp.System == "" {
@@ -193,4 +195,102 @@ func (s *Server) handleSystems(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"systems": list})
+}
+
+// ---------------------------------------------------------------------------
+// service → app 映射（没有上报 ml_app 的服务，靠它归到应用）
+// ---------------------------------------------------------------------------
+
+var appMapCache struct {
+	mu sync.RWMutex
+	at time.Time
+	val map[string]string
+}
+
+func (s *Server) serviceAppMap(ctx context.Context) map[string]string {
+	c := &appMapCache
+	c.mu.RLock()
+	if time.Since(c.at) < 10*time.Second && c.val != nil {
+		v := c.val
+		c.mu.RUnlock()
+		return v
+	}
+	c.mu.RUnlock()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if s.ctl == nil {
+		return c.val
+	}
+	m, err := s.ctl.ServiceAppMap(ctx)
+	if err != nil {
+		return c.val
+	}
+	c.val, c.at = m, time.Now()
+	return c.val
+}
+
+// applyAppDefaults 给“app 还是服务名”的 span 应用映射表。
+func (s *Server) applyAppDefaults(ctx context.Context, spans []*model.Span) {
+	need := false
+	for _, sp := range spans {
+		if sp.App == "" || sp.App == sp.Service {
+			need = true
+			break
+		}
+	}
+	if !need {
+		return
+	}
+	m := s.serviceAppMap(ctx)
+	if len(m) == 0 {
+		return
+	}
+	for _, sp := range spans {
+		if (sp.App == "" || sp.App == sp.Service) && m[sp.Service] != "" {
+			sp.App = m[sp.Service]
+		}
+	}
+}
+
+// GET/POST /api/v1/service-apps
+func (s *Server) handleServiceApps(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		list, err := s.ctl.ListServiceApps(r.Context())
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		writeJSON(w, 200, map[string]any{"mappings": list})
+		return
+	}
+	var in struct {
+		Service string `json:"service"`
+		App     string `json:"app"`
+		Delete  bool   `json:"delete"`
+		Items   []struct {
+			Service string `json:"service"`
+			App     string `json:"app"`
+		} `json:"items"`
+	}
+	if err := decodeJSON(r, &in); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	ctx := r.Context()
+	for _, it := range in.Items {
+		_ = s.ctl.UpsertServiceApp(ctx, strings.TrimSpace(it.Service), strings.TrimSpace(it.App), "imported")
+	}
+	if in.Service != "" {
+		if in.Delete {
+			_ = s.ctl.DeleteServiceApp(ctx, in.Service)
+		} else if err := s.ctl.UpsertServiceApp(ctx, strings.TrimSpace(in.Service), strings.TrimSpace(in.App), "manual"); err != nil {
+			writeErr(w, 400, err.Error())
+			return
+		}
+	}
+	appMapCache.mu.Lock()
+	appMapCache.at = time.Time{}
+	appMapCache.mu.Unlock()
+	list, _ := s.ctl.ListServiceApps(ctx)
+	writeJSON(w, 200, map[string]any{"mappings": list})
 }
