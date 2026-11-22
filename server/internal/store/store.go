@@ -254,6 +254,44 @@ type AIInvestigation struct {
 	CreatedBy    string  `json:"created_by"`
 }
 
+// AITokenSpend is one model call paid for by the platform itself (copilot
+// chat, eval judge). It is booked apart from tenant traffic on purpose: what
+// running Obs costs must never be attributed to a customer.
+type AITokenSpend struct {
+	Caller    string // CallerCopilotChat | CallerEvalJudge
+	Model     string
+	TokensIn  int64
+	TokensOut int64
+	TsMs      int64
+}
+
+// AITokenSpendRow is one (caller, model) bucket of the platform's own AI bill.
+// Cost is not stored: it is priced on read with the same table used for spans.
+type AITokenSpendRow struct {
+	Caller    string `json:"caller"`
+	Model     string `json:"model"`
+	Calls     int64  `json:"calls"`
+	TokensIn  int64  `json:"tokens_in"`
+	TokensOut int64  `json:"tokens_out"`
+}
+
+// Callers of the platform's own model calls (self-cost attribution keys).
+const (
+	CallerCopilotChat = "copilot_chat"
+	CallerEvalJudge   = "eval_judge"
+)
+
+// AIQualityStats is what the AI-semantic alert rules evaluate over one window:
+// evaluation pass rate, spans the ingest redactor marked as PII, and LLM
+// truncation. One aggregate per window keeps each rule to a single scan.
+type AIQualityStats struct {
+	EvalTotal  int64
+	EvalPassed int64
+	PIISpans   int64
+	LLMCalls   int64
+	Truncated  int64 // finish_reason = "length"
+}
+
 // Problem is an automatically detected issue (Datadog "Insights",
 // Dynatrace "Problems").
 type Problem struct {
@@ -439,6 +477,13 @@ type Store interface {
 	SaveAIInvestigation(ctx context.Context, inv *AIInvestigation) error
 	GetAIInvestigation(ctx context.Context, id string) (*AIInvestigation, error)
 	ListAIInvestigations(ctx context.Context, limit int) ([]AIInvestigation, error)
+	// RecordAITokenSpend books one platform-paid model call (copilot chat, eval
+	// judge); AITokenSpendByCaller aggregates them per (caller, model).
+	RecordAITokenSpend(ctx context.Context, s AITokenSpend) error
+	AITokenSpendByCaller(ctx context.Context, fromMs, toMs int64) ([]AITokenSpendRow, error)
+	// AIQualityStats aggregates the signals behind the AI-semantic alert rules
+	// (eval pass rate, PII-redacted spans, LLM truncation).
+	AIQualityStats(ctx context.Context, f Filter) (AIQualityStats, error)
 
 	// SetProblemStatus transitions a problem (ack/close) and records the time.
 	SetProblemStatus(ctx context.Context, id, status string, atMs int64) error

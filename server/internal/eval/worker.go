@@ -65,6 +65,14 @@ func NewWorker(st store.Store, cfg Config, j *Judge) *Worker {
 	w.rules = RuleEvaluators(cfg.SlowThresholdMs)
 	if j != nil {
 		w.judges = LLMJudgeEvaluators(j)
+		// Judge tokens are the platform's own AI bill (not tenant traffic):
+		// book them so /api/v1/platform/self-cost can report it.
+		j.SetUsage(func(model string, tokensIn, tokensOut int64) {
+			_ = st.RecordAITokenSpend(context.Background(), store.AITokenSpend{
+				Caller: store.CallerEvalJudge, Model: model,
+				TokensIn: tokensIn, TokensOut: tokensOut, TsMs: time.Now().UnixMilli(),
+			})
+		})
 	}
 	return w
 }

@@ -6,12 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/obsplatform/obs/server/internal/ai"
+	"github.com/obsplatform/obs/server/internal/cost"
 	"github.com/obsplatform/obs/server/internal/store"
 )
 
@@ -64,6 +67,98 @@ func (s *Server) handleAIStatus(w http.ResponseWriter, r *http.Request) {
 		"model":    s.cfg.AI.Model,
 		"policy":   s.cfg.AI.DataPolicy,
 		"base_url": s.cfg.AI.BaseURL,
+	})
+}
+
+// selfCost is GET /api/v1/platform/self-cost: the tokens and money Obs spent on
+// its own model calls (copilot assistant, eval judge), not the tenants'.
+type selfCost struct {
+	FromMs    int64            `json:"from_ms"`
+	ToMs      int64            `json:"to_ms"`
+	TokensIn  int64            `json:"tokens_in"`
+	TokensOut int64            `json:"tokens_out"`
+	CostUSD   float64          `json:"cost_usd"`
+	ByCaller  []selfCostCaller `json:"by_caller"`
+}
+
+type selfCostCaller struct {
+	Caller    string  `json:"caller"`
+	Calls     int64   `json:"calls"`
+	TokensIn  int64   `json:"tokens_in"`
+	TokensOut int64   `json:"tokens_out"`
+	CostUSD   float64 `json:"cost_usd"`
+}
+
+// buildSelfCost prices the stored (caller, model) buckets with the same table
+// span cost uses and folds them per caller. Cost is not stored: a price change
+// must re-price history instead of leaving stale dollars behind.
+func buildSelfCost(rows []store.AITokenSpendRow, prices *cost.Table, fromMs, toMs int64) selfCost {
+	out := selfCost{FromMs: fromMs, ToMs: toMs, ByCaller: []selfCostCaller{}}
+	idx := make(map[string]int, len(rows))
+	for _, row := range rows {
+		var usd float64
+		if prices != nil {
+			usd = prices.Compute(row.Model, row.TokensIn, row.TokensOut)
+		}
+		out.TokensIn += row.TokensIn
+		out.TokensOut += row.TokensOut
+		out.CostUSD += usd
+		i, ok := idx[row.Caller]
+		if !ok {
+			i = len(out.ByCaller)
+			idx[row.Caller] = i
+			out.ByCaller = append(out.ByCaller, selfCostCaller{Caller: row.Caller})
+		}
+		c := &out.ByCaller[i]
+		c.Calls += row.Calls
+		c.TokensIn += row.TokensIn
+		c.TokensOut += row.TokensOut
+		c.CostUSD += usd
+	}
+	out.CostUSD = round6(out.CostUSD)
+	for i := range out.ByCaller {
+		out.ByCaller[i].CostUSD = round6(out.ByCaller[i].CostUSD)
+	}
+	return out
+}
+
+// round6 keeps sub-cent spend readable (a copilot turn costs fractions of a
+// cent, so two decimals would flatten every figure to 0.00).
+func round6(v float64) float64 { return math.Round(v*1e6) / 1e6 }
+
+// handleSelfCost reports the platform's own AI bill over the last 24h (or
+// ?hours=N). Separate from /api/v1/platform/cost, which answers “what do my
+// tenants' traces cost”.
+func (s *Server) handleSelfCost(w http.ResponseWriter, r *http.Request) {
+	now := time.Now().UnixMilli()
+	from := now - 24*3600_000
+	if v := r.URL.Query().Get("hours"); v != "" {
+		if h, err := strconv.Atoi(v); err == nil && h > 0 && h <= 24*30 {
+			from = now - int64(h)*3600_000
+		}
+	}
+	rows, err := s.st.AITokenSpendByCaller(r.Context(), from, now)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, buildSelfCost(rows, s.costs, from, now))
+}
+
+// recordCopilotSpend books one assistant model call to the platform's own AI
+// spend. The request context is detached: the answer is already on the wire
+// when we write, and a stream the client closed must not lose paid tokens.
+func (s *Server) recordCopilotSpend(ctx context.Context, model string, tokensIn, tokensOut int) {
+	if tokensIn == 0 && tokensOut == 0 {
+		return
+	}
+	if model == "" {
+		model = s.cfg.AI.Model
+	}
+	_ = s.st.RecordAITokenSpend(context.WithoutCancel(ctx), store.AITokenSpend{
+		Caller: store.CallerCopilotChat, Model: model,
+		TokensIn: int64(tokensIn), TokensOut: int64(tokensOut),
+		TsMs: time.Now().UnixMilli(),
 	})
 }
 
@@ -220,6 +315,7 @@ func (s *Server) runChat(ctx context.Context, w http.ResponseWriter, r *http.Req
 		}
 		promptTok += res.PromptTok
 		outputTok += res.OutputTok
+		s.recordCopilotSpend(ctx, res.Model, res.PromptTok, res.OutputTok)
 
 		if len(res.ToolCalls) == 0 {
 			content := res.Content
@@ -239,6 +335,7 @@ func (s *Server) runChat(ctx context.Context, w http.ResponseWriter, r *http.Req
 				if res2, err2 := s.ai.CompleteWithToolsMax(ctx, msgs, nil, tokenBudget); err2 == nil {
 					promptTok += res2.PromptTok
 					outputTok += res2.OutputTok
+					s.recordCopilotSpend(ctx, res2.Model, res2.PromptTok, res2.OutputTok)
 					if a2, e2 := parseChatAnswer(res2.Content, pack); e2 == nil {
 						ans, verr = a2, nil
 					}

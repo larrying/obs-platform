@@ -921,3 +921,32 @@ body.tv-mode .dash-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 /* 链路页的分析面板（热点/异常聚类/延迟分布）：限高 + 内部滚动，
    否则「延迟分布」382px 会把下面的列表整个顶出屏幕。 */
 .panelbox { max-height: 190px; overflow: auto; }
+
+/* ---------- 平台设置页（AI 模型 / 接入指南 / 话题规则） ---------- */
+/* 一页多张卡片的纵向排布：卡片本身没有外边距，堆在一起会贴边 */
+.stack { display: flex; flex-direction: column; gap: 10px; }
+.settings-col { display: flex; flex-direction: column; gap: 10px; max-width: 720px; }
+.pillrow { display: inline-flex; align-items: center; gap: 6px; }
+/* 表格内联编辑：行高 32，输入框要比 .input 默认的 34 矮一点 */
+.tbl td .input { height: 28px; padding: 0 8px; font-size: 12.5px; }
+.step-list { margin: 0; padding-left: 20px; font-size: 13px; line-height: 1.75; color: var(--t2); }
+.step-list li { margin-bottom: 2px; }
+.notelist { margin: 8px 0 0; padding-left: 18px; font-size: 11.5px; line-height: 1.7; color: var(--t3); }
+.notelist li { margin-bottom: 2px; }
+.notelist code { color: var(--t2); }
+/* 代码块：标题行常驻（含复制按钮），正文限高内部滚动 —— 接入片段都很长 */
+.codeblock { border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; background: var(--surface); }
+.codeblock + .codeblock { margin-top: 8px; }
+.codeblock-head { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 6px 0 12px; background: var(--surface-2); border-bottom: 1px solid var(--line); font-size: 12px; }
+.codeblock .cb-name { font-weight: 600; color: var(--t1); }
+.codeblock pre { margin: 0; padding: 10px 12px; max-height: 380px; overflow: auto; font-family: var(--mono); font-size: 12px; line-height: 1.6; color: var(--t1); }
+/* 连通性测试结果：左侧色条表达成败，颜色只从 token 取（不写死 hex） */
+.testbox { display: flex; gap: 8px; align-items: flex-start; margin-top: 12px; padding: 8px 10px; border: 1px solid var(--line); border-left: 3px solid var(--line-2); border-radius: var(--r); font-size: 12.5px; }
+.testbox.ok { border-left-color: var(--ok); }
+.testbox.bad { border-left-color: var(--bad); }
+/* 可编辑规则表：列宽固定，避免输入框被内容挤成一条 */
+.tbl td.col-topic { width: 16%; }
+.tbl td.col-sub { width: 13%; }
+.tbl td.col-words { width: 46%; }
+.tbl td.col-name { width: 22%; }
+.tbl td.col-regex { width: 40%; }

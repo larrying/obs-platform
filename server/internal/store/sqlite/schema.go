@@ -191,6 +191,18 @@ CREATE TABLE IF NOT EXISTS ai_investigations (
 );
 CREATE INDEX IF NOT EXISTS ix_ai_created ON ai_investigations(created_ms);
 
+-- 平台自己的模型账单（copilot 问答、评估 judge）。刻意不写进 spans：
+-- 那是我们的成本，不是租户流量，混在一起会让租户成本对不上。
+CREATE TABLE IF NOT EXISTS ai_token_spend (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts_ms      INTEGER NOT NULL,
+  caller     TEXT    NOT NULL DEFAULT '',
+  model      TEXT    NOT NULL DEFAULT '',
+  tokens_in  INTEGER NOT NULL DEFAULT 0,
+  tokens_out INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS ix_ai_spend_ts ON ai_token_spend(ts_ms);
+
 CREATE TABLE IF NOT EXISTS eval_runs (
   id          TEXT PRIMARY KEY,
   tenant      TEXT NOT NULL DEFAULT 'default',

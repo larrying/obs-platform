@@ -129,6 +129,25 @@ export interface ASession {
   traces: number; error_count: number; input_tokens: number; output_tokens: number; cost_usd: number; satisfaction: number;
 }
 
+// ---------- 平台设置：AI 模型 / 话题规则 / PII 规则 ----------
+// 三组配置都是平台级（不是某个时间窗的数据视图），GET 取当前值、POST 整体覆盖。
+export interface AAiConfig { enabled: boolean; base_url: string; model: string; api_key_set: boolean }
+/** /ai/test 的结果：测试会真发一次请求，失败时必须给出原因而不是只说“失败”。 */
+export interface AAiTest { ok: boolean; latency_ms: number; error?: string; model?: string; reply?: string }
+export interface ATopicRule { topic: string; sub: string; words: string[] }
+export interface APiiPattern { name: string; regex: string }
+export interface APiiRules { patterns: APiiPattern[]; enabled: boolean }
+
+/**
+ * 接口还没上线（这一版后端没注册路由）与真实故障要分开报：
+ * 前者显示“暂未就绪”，后者显示错误 + 重试。get()/post() 的错误文本以状态码开头，
+ * errText() 会把状态码抹掉，所以判断必须用原始 message。
+ */
+export function apiMissing(e: unknown): boolean {
+  const s = e instanceof Error ? e.message : String(e);
+  return /^(404|405|501)\b/.test(s);
+}
+
 const BASE = '/api/v1';
 
 // 多环境门户：选中某个环境后，所有 API 请求自动带 ?env=，
@@ -329,5 +348,16 @@ export const agentApi = {
   pipeline: () => get<APipeline>('/platform/pipeline'),
   catalog: () => get<{ agent: Row[]; model: Row[]; prompt: Row[]; service: Row[]; tool: Row[] }>('/platform/catalog'),
   keys: () => get<{ mode: string; note: string }>('/keys'),
+  // 平台 › AI 模型设置：base_url/model/api_key/enabled + 连通性测试
+  aiConfig: () => get<AAiConfig>('/ai/config'),
+  // api_key 只在填了新值时才下发：空值表示“保持已配置的密钥不变”
+  saveAiConfig: (x: { enabled: boolean; base_url: string; model: string; api_key?: string }) =>
+    post<AAiConfig>('/ai/config', x),
+  testAi: () => post<AAiTest>('/ai/test', {}),
+  // AI 可观测 › 话题规则 / PII 规则（话题聚类与脱敏共用这份配置）
+  topicRules: () => get<{ rules: ATopicRule[] }>('/topic-rules'),
+  saveTopicRules: (rules: ATopicRule[]) => post<{ rules: ATopicRule[] }>('/topic-rules', { rules }),
+  piiRules: () => get<APiiRules>('/pii-rules'),
+  savePiiRules: (x: { patterns: APiiPattern[]; enabled: boolean }) => post<APiiRules>('/pii-rules', x),
   experiments: () => get<{ experiments: AExperiment[] | null }>('/experiments'),
 };

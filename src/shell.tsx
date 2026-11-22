@@ -26,6 +26,7 @@ const GROUPS: { title: string; icon: 'grid' | 'layers' | 'search' | 'gear'; item
     ['/quality?tab=prompts', 'Prompt 管理'],
     ['/quality?tab=experiments', '实验'],
     ['/annotations', '标注队列'],
+    ['/llm/topic-rules', '话题规则'],
   ] },
   { title: 'APM', icon: 'layers', items: [
     // 「服务」= 全部服务（页内可切 LLM/普通）；LLM 专属视图在 AI 可观测下
@@ -50,12 +51,14 @@ const GROUPS: { title: string; icon: 'grid' | 'layers' | 'search' | 'gear'; item
     ['/alerts?tab=channels', '告警投递'],
     ['/events', '事件'],
   ] },
-  // 平台：4 个独立页面，一页一件事（原来 7 个 tab 被 6 个菜单项切碎）
+  // 平台：6 个独立页面，一页一件事（原来 7 个 tab 被 6 个菜单项切碎）
   { title: '平台', icon: 'gear', items: [
     ['/datasources', '接入与数据源'],
+    ['/llm/onboarding', 'AI 接入指南'],
     ['/cost', '成本与用量'],
     ['/platform/storage', '存储与保留'],
     ['/platform/access', '访问与审计'],
+    ['/settings/ai', 'AI 模型设置'],
   ] },
 ];
 
@@ -194,6 +197,9 @@ export default function Shell() {
     { group: '页面', label: '事件', hint: '/events', run: () => nav('/events') },
     { group: '页面', label: 'SLO', hint: '/slo', run: () => nav('/slo') },
     { group: '页面', label: '数据源', hint: '/datasources', run: () => nav('/datasources') },
+    { group: '页面', label: 'AI 接入指南', hint: '/llm/onboarding', run: () => nav('/llm/onboarding') },
+    { group: '页面', label: '话题规则', hint: '/llm/topic-rules', run: () => nav('/llm/topic-rules') },
+    { group: '页面', label: 'AI 模型设置', hint: '/settings/ai', run: () => nav('/settings/ai') },
     { group: '页面', label: '平台', hint: '/platform', run: () => nav('/platform') },
   ];
 

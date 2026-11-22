@@ -499,37 +499,13 @@ func (s *Server) handlePatterns(w http.ResponseWriter, r *http.Request) {
 }
 
 // classify returns (topic, subtopic). Rules are ordered by specificity.
+// 规则来自控制面（topic_rules.go，10s 缓存），默认值与历史硬编码清单一致。
 func classify(text string) (string, string) {
 	t := strings.ToLower(text)
-	rules := []struct {
-		topic string
-		sub   string
-		words []string
-	}{
-		// 先匹配“更具体”的意图，再回落到大类；顺序即优先级。
-		{"购买/咨询", "竞品对比", []string{"竞品", "对比", "比较", "versus", "vs ", "优势", "difference"}},
-		{"购买/咨询", "报价/折扣", []string{"多少钱", "价格", "报价", "折扣", "优惠", "discount", "quote", "pricing", "一年多少", "费用"}},
-		{"购买/咨询", "能否退货", []string{"能退", "可以退", "退吗", "七天无理由"}},
-		{"退款/售后", "退款申请", []string{"退款", "退钱", "refund", "到账"}},
-		{"退款/售后", "退货", []string{"退货", "换货", "exchange", "寄回"}},
-		{"订单", "查订单", []string{"订单", "order", "物流", "快递", "发货", "shipping", "单号"}},
-		{"订单", "取消/改单", []string{"取消", "cancel", "改地址", "修改地址"}},
-		{"支付/发票", "发票", []string{"发票", "invoice", "开票", "抬头", "税号"}},
-		{"支付/发票", "支付失败", []string{"支付", "付款", "payment", "扣款", "扣费"}},
-		{"账号", "登录", []string{"登录", "login", "sign in", "密码", "password", "验证码"}},
-		{"账号", "注册", []string{"注册", "register", "sign up"}},
-		{"商品", "库存/规格", []string{"库存", "有货", "stock", "规格", "颜色", "尺码"}},
-		{"研发支持", "代码评审", []string{"pr", "pull request", "代码评审", "review", "diff"}},
-		{"研发支持", "安全排查", []string{"注入", "sql 注入", "xss", "漏洞", "权限", "越权", "security"}},
-		{"研发支持", "线上故障", []string{"502", "503", "504", "超时", "timeout", "空指针", "npe", "崩溃", "crash", "线上报", "定位"}},
-		{"研发支持", "性能问题", []string{"p99", "p95", "慢", "延迟", "latency", "性能", "优化"}},
-		{"技术支持", "报错排查", []string{"报错", "error", "异常", "500", "失败"}},
-		{"技术支持", "使用咨询", []string{"怎么用", "如何", "how to", "help", "教程", "文档"}},
-	}
-	for _, r := range rules {
-		for _, w := range r.words {
+	for _, r := range activeTopicRules() {
+		for _, w := range r.Words {
 			if strings.Contains(t, w) {
-				return r.topic, r.sub
+				return r.Topic, r.Sub
 			}
 		}
 	}

@@ -437,18 +437,24 @@ func (p *Pipeline) spoolSize() int64 {
 // ---------------------------------------------------------------------------
 
 // Redactor applies ordered regex rules. Rules are intentionally conservative:
-// false positives are cheaper than leaking customer data.
+// false positives are cheaper than leaking customer data. Rules can be swapped
+// at runtime (the control plane owns the operator-editable patterns), so the
+// rule slice is read under a lock — ingest rewrites span previews concurrently.
 type Redactor struct {
-	rules []redactRule
+	mu    sync.RWMutex
+	rules []RedactRule
 }
 
-type redactRule struct {
-	name string
-	re   *regexp.Regexp
-	repl string
+// RedactRule is one named redaction pattern. Name is reported downstream as an
+// obs.pii_redacted kind, so the pii_leak evaluator can still tell that the
+// original text carried PII.
+type RedactRule struct {
+	Name string
+	Re   *regexp.Regexp
+	Repl string
 }
 
-var defaultRules = []redactRule{
+var defaultRules = []RedactRule{
 	{"email", regexp.MustCompile(`[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}`), "[EMAIL]"},
 	{"cn_id", regexp.MustCompile(`\b[1-9]\d{5}(19|20)\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])\d{3}[0-9Xx]\b`), "[ID_CARD]"},
 	{"cn_phone", regexp.MustCompile(`\b1[3-9]\d{9}\b`), "[PHONE]"},
@@ -461,6 +467,25 @@ var defaultRules = []redactRule{
 
 func NewRedactor() *Redactor { return &Redactor{rules: defaultRules} }
 
+// DefaultRedactRules returns a copy of the built-in set. The control plane
+// merges the operator's patterns with it without mutating the package default.
+func DefaultRedactRules() []RedactRule {
+	out := make([]RedactRule, len(defaultRules))
+	copy(out, defaultRules)
+	return out
+}
+
+// SetRules replaces the active rule set (control-plane edit). An empty slice
+// turns redaction off; callers that want the built-ins must pass them in.
+func (r *Redactor) SetRules(rules []RedactRule) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	r.rules = rules
+	r.mu.Unlock()
+}
+
 func (r *Redactor) Apply(s string) string {
 	out, _ := r.ApplyKinds(s)
 	return out
@@ -472,14 +497,25 @@ func (r *Redactor) ApplyKinds(s string) (string, []string) {
 	if s == "" || r == nil {
 		return s, nil
 	}
+	r.mu.RLock()
+	rules := r.rules
+	r.mu.RUnlock()
 	var kinds []string
-	for _, rule := range r.rules {
-		if rule.re.MatchString(s) {
-			kinds = append(kinds, rule.name)
-			s = rule.re.ReplaceAllString(s, rule.repl)
+	for _, rule := range rules {
+		if rule.Re.MatchString(s) {
+			kinds = append(kinds, rule.Name)
+			s = rule.Re.ReplaceAllString(s, rule.Repl)
 		}
 	}
 	return s, kinds
+}
+
+// SetRedactorRules swaps the ingest redaction rules (control-plane edit).
+func (p *Pipeline) SetRedactorRules(rules []RedactRule) {
+	if p == nil || p.redactor == nil {
+		return
+	}
+	p.redactor.SetRules(rules)
 }
 
 // ApplyToAttrs redacts every string value in the attribute map (mutates).

@@ -442,6 +442,40 @@ func (s *Store) GetSetting(ctx context.Context, key string) (string, bool) {
 	return v, true
 }
 
+// Setting keys for the runtime-editable documents. They are JSON blobs in the
+// settings table, so a UI edit needs no schema migration and lands in the same
+// control file the rest of the configured objects already live in.
+const (
+	SettingPrices     = "prices"
+	SettingAIConfig   = "ai_config"
+	SettingTopicRules = "topic_rules"
+	SettingPIIRules   = "pii_rules"
+)
+
+// GetJSONSetting decodes the document stored under key. ok is false when the
+// key was never written, so callers can fall back to their own defaults instead
+// of persisting an empty document.
+func (s *Store) GetJSONSetting(ctx context.Context, key string, v any) (bool, error) {
+	raw, ok := s.GetSetting(ctx, key)
+	if !ok || strings.TrimSpace(raw) == "" {
+		return false, nil
+	}
+	if err := json.Unmarshal([]byte(raw), v); err != nil {
+		return false, fmt.Errorf("setting %s: %w", key, err)
+	}
+	return true, nil
+}
+
+// SetJSONSetting writes v as JSON. Replacing the document (not merging) keeps
+// the running server and the stored value from drifting apart.
+func (s *Store) SetJSONSetting(ctx context.Context, key string, v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return s.SetSetting(ctx, key, string(b))
+}
+
 // ---------------------------------------------------------------------------
 // 标注队列（Annotation Queues）
 //

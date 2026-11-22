@@ -21,6 +21,7 @@ import Quality from './pages/quality';
 import Cost from './pages/cost';
 import StoragePage from './pages/storage';
 import Access from './pages/access';
+import AISettings from './pages/aisettings';
 import Topology from './pages/topology';
 import Slo from './pages/slo';
 import ExperimentPage from './pages/experiment';
@@ -28,6 +29,8 @@ import ProblemPage from './pages/problem';
 import Compare from './pages/compare';
 import AlertPage from './pages/alert';
 import LLMTraces from './pages/llmtraces';
+import LLMOnboarding from './pages/llmonboarding';
+import TopicRules from './pages/topicrules';
 import Annotations from './pages/annotations';
 import DataSources from './pages/datasources';
 import Events from './pages/events';
@@ -56,6 +59,8 @@ const router = createHashRouter([
       { path: 'sessions/:id', element: <SessionPage /> },
       { path: 'traces', element: <Traces /> },
       { path: 'llm/traces', element: <LLMTraces /> },
+      { path: 'llm/onboarding', element: <LLMOnboarding /> },
+      { path: 'llm/topic-rules', element: <TopicRules /> },
       { path: 'patterns', element: <Patterns /> },
       { path: 'logs', element: <Logs /> },
       { path: 'logs/patterns', element: <LogPatterns /> },
@@ -81,6 +86,7 @@ const router = createHashRouter([
       { path: 'cost', element: <Cost /> },
       { path: 'platform/storage', element: <StoragePage /> },
       { path: 'platform/access', element: <Access /> },
+      { path: 'settings/ai', element: <AISettings /> },
       { path: 'topology', element: <Topology /> },
       { path: 'slo', element: <Slo /> },
       { path: '*', element: <Todo name="页面不存在" /> },

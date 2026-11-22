@@ -36,10 +36,19 @@ func New(st store.Store, n *Notifier) *Engine {
 
 // SeedDefaults installs a usable baseline rule set on a fresh install: an
 // alerts page with no rules is a dead end for a new operator.
+//
+// Rules are seeded one by one (not "only when the table is empty"): a new
+// default must reach installations that already have the older set, and an
+// operator's edits to existing rules must survive a restart, so only missing
+// IDs are inserted.
 func (e *Engine) SeedDefaults(ctx context.Context) {
-	rules, err := e.st.AlertRules(ctx, "")
-	if err != nil || len(rules) > 0 {
+	existing, err := e.st.AlertRules(ctx, "")
+	if err != nil {
 		return
+	}
+	have := make(map[string]bool, len(existing))
+	for i := range existing {
+		have[existing[i].ID] = true
 	}
 	defaults := []store.AlertRule{
 		{ID: "rule_error_rate", Name: "错误率过高", Metric: "error_rate", Comparator: ">",
@@ -55,13 +64,23 @@ func (e *Engine) SeedDefaults(ctx context.Context) {
 			Threshold: 60, WindowS: 900, ForS: 120, Severity: "warning", Enabled: true,
 			Scope: map[string]string{}},
 	}
+	defaults = append(defaults, aiDefaultRules...)
+	added := 0
 	for i := range defaults {
-		defaults[i].Tenant = "default"
-		if err := e.st.SaveAlertRule(ctx, &defaults[i]); err != nil {
-			log.Printf("alert: seed rule %s: %v", defaults[i].ID, err)
+		r := &defaults[i]
+		if have[r.ID] {
+			continue
 		}
+		r.Tenant = "default"
+		if err := e.st.SaveAlertRule(ctx, r); err != nil {
+			log.Printf("alert: seed rule %s: %v", r.ID, err)
+			continue
+		}
+		added++
 	}
-	log.Printf("alert: seeded %d default rules", len(defaults))
+	if added > 0 {
+		log.Printf("alert: seeded %d default rules", added)
+	}
 }
 
 func (e *Engine) Run(ctx context.Context) {
@@ -294,6 +313,8 @@ func (e *Engine) measure(ctx context.Context, r *store.AlertRule, now int64) (fl
 			return 0, "%", false, nil
 		}
 		return float64(errs) / float64(total) * 100, "%", true, nil
+	case "low_score_rate", "pii_leak_rate", "truncation_rate":
+		return e.measureAIQuality(ctx, r, f)
 	}
 	return 0, "", false, fmt.Errorf("unknown metric %q", r.Metric)
 }

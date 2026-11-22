@@ -133,6 +133,9 @@ func New(cfg *config.Config, st store.Store, pipe *ingest.Pipeline, costs *cost.
 	} else {
 		log.Printf("control plane unavailable: %v", err)
 	}
+	// 运行期可编辑的配置（价格表 / AI / 话题规则 / PII 规则）同样从控制面恢复：
+	// 不恢复的话，重启后页面里的修改会被 YAML 默认值悄悄覆盖。
+	s.applyPersistedRuntimeConfig(context.Background())
 	s.mux = http.NewServeMux()
 	s.routes()
 	return s
@@ -549,6 +552,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/platform/cost", s.handleCostBreakdown)
 	s.mux.HandleFunc("GET /api/v1/platform/catalog", s.handleCatalog)
 	s.mux.HandleFunc("GET /api/v1/platform/audit", s.handleAudit)
+	s.mux.HandleFunc("GET /api/v1/platform/self-cost", s.handleSelfCost)
 	s.mux.HandleFunc("POST /api/v1/login", s.handleLogin)
 	s.mux.HandleFunc("POST /api/v1/logout", s.handleLogout)
 	s.mux.HandleFunc("GET /api/v1/keys", s.handleKeyInfo)
@@ -594,6 +598,17 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/annotations", s.handleAnnotations)
 	s.mux.HandleFunc("POST /api/v1/annotations/{id}/decide", s.handleAnnotationDecide)
 	s.mux.HandleFunc("POST /api/v1/platform/rollup/verify", s.handleRollupVerify)
+
+	// 运行时编辑（持久化在控制面）：价格表 / AI 配置 / 话题规则 / PII 规则
+	s.mux.HandleFunc("GET /api/v1/prices", s.handlePrices)
+	s.mux.HandleFunc("POST /api/v1/prices", s.handlePrices)
+	s.mux.HandleFunc("GET /api/v1/ai/config", s.handleAIConfig)
+	s.mux.HandleFunc("POST /api/v1/ai/config", s.handleAIConfig)
+	s.mux.HandleFunc("POST /api/v1/ai/test", s.handleAITest)
+	s.mux.HandleFunc("GET /api/v1/topic-rules", s.handleTopicRules)
+	s.mux.HandleFunc("POST /api/v1/topic-rules", s.handleTopicRules)
+	s.mux.HandleFunc("GET /api/v1/pii-rules", s.handlePIIRules)
+	s.mux.HandleFunc("POST /api/v1/pii-rules", s.handlePIIRules)
 
 	s.mux.HandleFunc("GET /api/v1/experiments", s.handleExperiments)
 

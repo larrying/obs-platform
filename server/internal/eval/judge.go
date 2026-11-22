@@ -29,8 +29,9 @@ type JudgeConfig struct {
 func (c JudgeConfig) Enabled() bool { return c.Mock || (c.BaseURL != "" && c.APIKey != "") }
 
 type Judge struct {
-	cfg    JudgeConfig
-	client *http.Client
+	cfg     JudgeConfig
+	client  *http.Client
+	onUsage func(model string, tokensIn, tokensOut int64)
 }
 
 func NewJudge(cfg JudgeConfig) *Judge {
@@ -42,6 +43,11 @@ func NewJudge(cfg JudgeConfig) *Judge {
 	}
 	return &Judge{cfg: cfg, client: &http.Client{Timeout: cfg.Timeout}}
 }
+
+// SetUsage wires the token accounting for judge calls. The judge is a model
+// call the platform pays for itself, so its usage must land in the self-cost
+// ledger next to the copilot assistant's.
+func (j *Judge) SetUsage(fn func(model string, tokensIn, tokensOut int64)) { j.onUsage = fn }
 
 type chatReq struct {
 	Model       string    `json:"model"`
@@ -58,6 +64,10 @@ type chatResp struct {
 			Content string `json:"content"`
 		} `json:"message"`
 	} `json:"choices"`
+	Usage struct {
+		PromptTokens     int `json:"prompt_tokens"`
+		CompletionTokens int `json:"completion_tokens"`
+	} `json:"usage"`
 	Error *struct {
 		Message string `json:"message"`
 	} `json:"error"`
@@ -109,6 +119,9 @@ func (j *Judge) Score(ctx context.Context, system, user string) (float64, string
 	}
 	if len(cr.Choices) == 0 {
 		return 0, "", "", fmt.Errorf("judge: empty response")
+	}
+	if j.onUsage != nil {
+		j.onUsage(j.cfg.Model, int64(cr.Usage.PromptTokens), int64(cr.Usage.CompletionTokens))
 	}
 	return parseVerdict(cr.Choices[0].Message.Content)
 }
