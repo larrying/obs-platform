@@ -917,3 +917,7 @@ body.tv-mode .dash-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 .envpick select:hover { border-color: var(--primary); }
 .envpick.single select { opacity: .6; cursor: not-allowed; }
+
+/* 链路页的分析面板（热点/异常聚类/延迟分布）：限高 + 内部滚动，
+   否则「延迟分布」382px 会把下面的列表整个顶出屏幕。 */
+.panelbox { max-height: 320px; overflow: auto; }

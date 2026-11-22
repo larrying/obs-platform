@@ -506,7 +506,7 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
         )}
 
 
-        <div className="exchart">
+        {!panel && <div className="exchart">
           {range && (
             <div className="row" style={{ gap: 8, marginBottom: 4 }}>
               <span className="pill plain">已选时段 {new Date(range.from).toLocaleTimeString('zh-CN', { hour12: false })}–{new Date(range.to).toLocaleTimeString('zh-CN', { hour12: false })}</span>
@@ -549,7 +549,7 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
               { name: '错误', points: errs.map(p => ({ ts: p.ts, value: p.value })), chart: 'bar', color: '#ec354b' },
             ]} />
           </div>
-        </div>
+        </div>}
           <div className="groupbar">
             <span className="dim" style={{ fontSize: 11.5 }}>分组</span>
             <div className="seg">
