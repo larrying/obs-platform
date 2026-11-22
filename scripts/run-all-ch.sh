@@ -17,6 +17,12 @@ OBS_RETENTION_KEEP=6h
 OBS_CH_PASSWORD=${CH_PASSWORD}
 ENV
 
+echo "[ch] 构建镜像（必须！否则跑的是上一次构建的二进制）…"
+GO_IMAGE=${GO_IMAGE:-golang:1.27-alpine}
+if ! docker images -q "$GO_IMAGE" | grep -q .; then GO_IMAGE=docker.1panel.live/library/golang:1.27-alpine; fi
+docker build --build-arg GO_IMAGE="$GO_IMAGE" -t "${OBS_IMAGE:-obs-platform:latest}" . >/dev/null 2>&1 || {
+  echo "镜像构建失败"; exit 1; }
+
 echo "[ch] 启动 ClickHouse + obs …"
 docker compose --env-file /tmp/ch-run.env down -v >/dev/null 2>&1
 docker compose --env-file /tmp/ch-run.env up -d >/dev/null 2>&1
