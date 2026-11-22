@@ -124,6 +124,10 @@ CREATE TABLE IF NOT EXISTS systems (
   id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, source TEXT NOT NULL DEFAULT 'auto',
   created_ms INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS service_apps (
+  service TEXT PRIMARY KEY, app TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'manual',
+  updated_ms INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS service_systems (
   service TEXT PRIMARY KEY, system TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'manual',
   updated_ms INTEGER NOT NULL
@@ -728,4 +732,60 @@ func (s *Store) SystemNameMap(ctx context.Context) (map[string]string, error) {
 		m[x.ID] = x.Name
 	}
 	return m, nil
+}
+
+// ServiceApp 是 service → app 的映射（没上报 ml_app 的服务，靠它归到应用）。
+type ServiceApp struct {
+	Service   string `json:"service"`
+	App       string `json:"app"`
+	Source    string `json:"source"`
+	UpdatedMs int64  `json:"updated_ms"`
+}
+
+func (s *Store) ListServiceApps(ctx context.Context) ([]ServiceApp, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT service, app, source, updated_ms FROM service_apps ORDER BY app, service`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []ServiceApp{}
+	for rows.Next() {
+		var r ServiceApp
+		if err := rows.Scan(&r.Service, &r.App, &r.Source, &r.UpdatedMs); err == nil {
+			out = append(out, r)
+		}
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) ServiceAppMap(ctx context.Context) (map[string]string, error) {
+	list, err := s.ListServiceApps(ctx)
+	if err != nil {
+		return nil, err
+	}
+	m := make(map[string]string, len(list))
+	for _, r := range list {
+		if r.Service != "" && r.App != "" {
+			m[r.Service] = r.App
+		}
+	}
+	return m, nil
+}
+
+func (s *Store) UpsertServiceApp(ctx context.Context, service, app, source string) error {
+	if service == "" || app == "" {
+		return fmt.Errorf("service 与 app 都必填")
+	}
+	if source == "" {
+		source = "manual"
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO service_apps (service, app, source, updated_ms)
+		VALUES (?,?,?,?) ON CONFLICT(service) DO UPDATE SET app=excluded.app, source=excluded.source, updated_ms=excluded.updated_ms`,
+		service, app, source, time.Now().UnixMilli())
+	return err
+}
+
+func (s *Store) DeleteServiceApp(ctx context.Context, service string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM service_apps WHERE service = ?`, service)
+	return err
 }

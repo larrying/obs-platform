@@ -1187,6 +1187,16 @@ func (d *DB) ListSessions(ctx context.Context, f store.Filter) ([]model.Session,
 		c = append(c, "agent = ?")
 		a = append(a, f.Agent)
 	}
+	// 系统作用域：sessions 表没有 system 列，用同一批链路的 session_id 反查，
+	// 否则切系统后会话数/轮次仍是全局的（和链路/应用口径不一致）。
+	if f.System != "" {
+		if f.System == "-" {
+			c = append(c, "session_id IN (SELECT DISTINCT session_id FROM traces WHERE COALESCE(system,'') = '' AND session_id <> '')")
+		} else {
+			c = append(c, "session_id IN (SELECT DISTINCT session_id FROM traces WHERE system = ? AND session_id <> '')")
+			a = append(a, f.System)
+		}
+	}
 	w := strings.Join(c, " AND ")
 	var total int64
 	if err := d.r.QueryRowContext(ctx, "SELECT COUNT(*) FROM sessions WHERE "+w, a...).Scan(&total); err != nil {

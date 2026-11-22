@@ -850,6 +850,13 @@ func (d *DB) ListSessions(ctx context.Context, f store.Filter) ([]model.Session,
 	if f.Tenant != "" {
 		b.write(" AND tenant = " + b.s(f.Tenant))
 	}
+	if f.System != "" {
+		if f.System == "-" {
+			b.write(" AND system = " + b.s(""))
+		} else {
+			b.write(" AND system = " + b.s(f.System))
+		}
+	}
 	b.write(" GROUP BY session_id HAVING e >= " + b.i(f.FromMs) + " AND s <= " + b.i(f.ToMs))
 	if f.UserID != "" {
 		b.write(" AND anyMerge(user_id) = " + b.s(f.UserID))
