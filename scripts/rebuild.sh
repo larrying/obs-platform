@@ -2,7 +2,7 @@
 # 一次到位：前端产物 → embed 进 Go 二进制 → 重启服务
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export OBS_RETENTION_KEEP=${OBS_RETENTION_KEEP:-3h}
+export OBS_RETENTION_KEEP=${OBS_RETENTION_KEEP:-7d}
 export PATH=$PATH:/home/admin/.local/go/bin
 # 本地密钥/模型配置（不进 git）
 if [ -f scripts/dev-env.sh ]; then . scripts/dev-env.sh; fi

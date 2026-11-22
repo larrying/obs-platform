@@ -436,6 +436,16 @@ func (d *DB) where(b *q, f store.Filter, hasRange bool) {
 	if f.Env != "" {
 		b.write(" AND env = " + b.s(f.Env))
 	}
+	if f.System != "" {
+		if f.System == "-" {
+			b.write(" AND system = " + b.s(""))
+		} else {
+			b.write(" AND system = " + b.s(f.System))
+		}
+	}
+	if f.App != "" {
+		b.write(" AND app = " + b.s(f.App))
+	}
 	if f.Team != "" {
 		b.write(" AND team = " + b.s(f.Team))
 	}

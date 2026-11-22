@@ -50,6 +50,16 @@ func (d *DB) traceScanWhere(b *q, f store.Filter) {
 	if f.Env != "" {
 		b.write(" AND spans.env = " + b.s(f.Env))
 	}
+	if f.System != "" {
+		if f.System == "-" {
+			b.write(" AND spans.system = " + b.s(""))
+		} else {
+			b.write(" AND spans.system = " + b.s(f.System))
+		}
+	}
+	if f.App != "" {
+		b.write(" AND spans.app = " + b.s(f.App))
+	}
 	if len(f.TraceIDs) > 0 {
 		b.write(" AND spans.trace_id IN (")
 		for i, id := range f.TraceIDs {
