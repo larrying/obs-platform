@@ -274,9 +274,27 @@ func (d *DB) GetTrace(ctx context.Context, tenant, traceID string) (*model.Trace
 		sum.InputTokens += s.InputTokens
 		sum.OutputTokens += s.OutputTokens
 		sum.CostUSD += s.CostUSD
+		if sum.System == "" && s.System != "" {
+			sum.System = s.System
+		}
+		if sum.App == "" && s.App != "" {
+			sum.App = s.App
+		}
+		if sum.Tenant == "" && s.Tenant != "" {
+			sum.Tenant = s.Tenant
+		}
 		if s.IsRoot() {
 			sum.Service, sum.Agent, sum.Name = s.Service, s.Agent, s.Name
 			sum.SessionID, sum.UserID, sum.Env = s.SessionID, s.UserID, s.Env
+			if s.System != "" {
+				sum.System = s.System
+			}
+			if s.App != "" {
+				sum.App = s.App
+			}
+			if s.Tenant != "" {
+				sum.Tenant = s.Tenant
+			}
 		}
 		if s.Model != "" {
 			models[s.Model] = struct{}{}
@@ -314,7 +332,7 @@ func (d *DB) ListSpans(ctx context.Context, f store.Filter) ([]*model.Span, int6
 		return nil, 0, err
 	}
 	b := &q{}
-	b.write("SELECT tenant, env, trace_id, span_id, parent_id, session_id, user_id, service, agent," +
+	b.write("SELECT tenant, env, system, app, trace_id, span_id, parent_id, session_id, user_id, service, agent," +
 		" name, kind, start_ms, end_ms, duration_ms, status, error_type, error_msg, gen_ai_system," +
 		" model, input_tokens, output_tokens, cost_usd, finish_reason, tool_name, prompt_name," +
 		" prompt_version, retry_count, cache_hit, attrs, input_preview, output_preview, events" +
@@ -329,6 +347,7 @@ func (d *DB) ListSpans(ctx context.Context, f store.Filter) ([]*model.Span, int6
 	if err := d.queryJSON(ctx, b.String(), b.argsList(), func(row map[string]jsonRaw) error {
 		s := &model.Span{
 			Tenant: rawString(row, "tenant"), Env: rawString(row, "env"),
+			System: rawString(row, "system"), App: rawString(row, "app"),
 			TraceID: rawString(row, "trace_id"), SpanID: rawString(row, "span_id"),
 			ParentID: rawString(row, "parent_id"), SessionID: rawString(row, "session_id"),
 			UserID: rawString(row, "user_id"), Service: rawString(row, "service"),

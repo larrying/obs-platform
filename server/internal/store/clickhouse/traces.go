@@ -220,7 +220,8 @@ func (d *DB) applicationsFromTraces(ctx context.Context, f store.Filter) ([]stor
 	b := &q{}
 	b.write("SELECT system AS sys, app AS a, count() AS req, countIf(error_count > 0) AS errs," +
 		" sum(input_tokens + output_tokens) AS tok, sum(cost_usd) AS cost," +
-		" quantile(0.95)(duration_ms) AS p95, groupUniqArray(service) AS svcs, groupUniqArray(models) AS mds" +
+		" arrayElement(arraySort(groupArray(duration_ms)), toUInt32(ceil(0.95 * count()))) AS p95," +
+		" groupUniqArray(service) AS svcs, groupUniqArray(models) AS mds" +
 		" FROM traces FINAL")
 	traceWhere(b, f)
 	b.write(" GROUP BY sys, a ORDER BY req DESC LIMIT 200")
