@@ -445,7 +445,7 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
           {live && <span className="dim" style={{ fontSize: 11 }}>LIVE · 每 3 秒刷新</span>}
         </div>
         {panel === 'latency' && (
-          <div className="pad" style={{ paddingTop: 8 }}>
+          <div className="pad panelbox" style={{ paddingTop: 8 }}>
             <Card title="延迟分布" sub="点柱形把时长范围写入查询（对齐旧版 duration 刷选）">
               {dist.length === 0 ? <Empty main="没有延迟分布" why="窗口内没有链路" /> : (
                 <div className="hbars">
@@ -466,7 +466,7 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
           </div>
         )}
         {panel === 'hotspots' && (
-          <div className="pad" style={{ paddingTop: 8 }}>
+          <div className="pad panelbox" style={{ paddingTop: 8 }}>
             <Card title="热点（按自身耗时）" sub={`最近 30 分钟 · 采样 120 条慢链路 · 合计 ${hotTotal} ms`}>
               {!hot ? <SkeletonRows n={3} /> : (
                 <div className="grid2">
@@ -488,7 +488,7 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
           </div>
         )}
         {panel === 'exceptions' && (
-          <div className="pad" style={{ paddingTop: 8 }}>
+          <div className="pad panelbox" style={{ paddingTop: 8 }}>
             <Card title="异常聚类" sub={`${exc.length} 类 · 窗口 ${win}`}>
               {exc.length === 0 ? <Empty main="没有异常" why="窗口内没有错误 span" /> : (
                 <Table dense cols={[
@@ -594,10 +594,10 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
             </div>
           )}
           {loading && <div className="pad"><SkeletonRows n={8} /></div>}
-          {!loading && !groupBy && !panel && rows.length === 0 && <Empty main="没有匹配的链路" why="清空查询条件或换一个时间范围" action={<button className="btn" onClick={() => { setQ(''); setActive([]); }}>清空筛选</button>} />}
+          {!loading && !groupBy && rows.length === 0 && <Empty main="没有匹配的链路" why="清空查询条件或换一个时间范围" action={<button className="btn" onClick={() => { setQ(''); setActive([]); }}>清空筛选</button>} />}
           {/* 分组视图 / 异常聚类面板打开时隐藏明细列表：它们已经表达了列表内容，
               三块同时纵向堆叠会把彼此挤到只剩几十 px（实测列表曾只剩 72px）。 */}
-          {!loading && !groupBy && !panel && rows.length > 0 && (
+          {!loading && !groupBy && rows.length > 0 && (
             <Table<ATrace>
               dense
               sort={sort}
@@ -657,7 +657,7 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
               )}
             />
           )}
-          {!loading && !groupBy && !panel && total > 0 && (
+          {!loading && !groupBy && total > 0 && (
             <div className="pager">
               <span className="dim">第 {page + 1} / {Math.max(1, Math.ceil(total / pageSize))} 页 · 共 {nf(total)} 条</span>
               <span className="spacer" />
