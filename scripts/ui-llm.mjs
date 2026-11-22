@@ -52,9 +52,9 @@ chk('应用 p95 精确 2.10s', appTxt.includes('2.10s'), appTxt.match(/\d\.\d\ds
 // 4) 会话
 await b.nav(B+'/#/sessions'); await sleep(2000);
 const sessTxt=await text();
-chk('会话 5 个', sessTxt.includes('5 个会话'), '');
+chk('会话 3 个（当前系统的会话，系统作用域已生效）', sessTxt.includes('3 个会话'), sessTxt.slice(0,80));
 const turns = await b.ev(`[...document.querySelectorAll('.tbl tbody tr')].map(tr=>tr.children[3]?.textContent.trim())`);
-chk('会话表 轮次列全为 4', (turns||[]).length===5 && turns.every(v=>v==='4'), JSON.stringify(turns));
+chk('会话表 轮次列全为 4', (turns||[]).length===3 && turns.every(v=>v==='4'), JSON.stringify(turns));
 const sessCost = await b.ev(`[...document.querySelectorAll('.tbl tbody tr')].map(tr=>tr.children[6]?.textContent.trim())`);
 chk('会话表 成本非 0', (sessCost||[]).every(v=>v && v!=='$0.0000'), JSON.stringify(sessCost));
 
