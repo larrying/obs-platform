@@ -296,5 +296,15 @@ func (d *DB) tracesBreakdown(ctx context.Context, f store.Filter, field string, 
 		out = append(out, r)
 		return nil
 	})
+	// 占比必须和明细一起算：成本页/服务页的「占比」列在 CH 上曾全是 0.0%
+	var total int64
+	for i := range out {
+		total += out[i].Count
+	}
+	if total > 0 {
+		for i := range out {
+			out[i].Share = float64(out[i].Count) / float64(total) * 100
+		}
+	}
 	return out, err
 }
