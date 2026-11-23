@@ -212,14 +212,24 @@ export function TimeRange({ value, onChange, extra, editable = false }: { value:
       </span>
     );
   }
+  // 关闭方式：Esc / 点击菜单外部（document 级 mousedown，避免遮罩层级与冒泡问题）
+  const boxRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    const onDown = (e: MouseEvent) => {
+      const el = boxRef.current;
+      if (el && !el.contains(e.target as Node)) setOpen(false);
+    };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    document.addEventListener('mousedown', onDown, true);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.removeEventListener('mousedown', onDown, true);
+    };
   }, [open]);
   return (
-    <div className="row" style={{ gap: 6, position: 'relative' }}>
+    <div className="row" ref={boxRef} style={{ gap: 6, position: 'relative' }}>
       <button className="btn timerange" onClick={() => setOpen(o => !o)} aria-haspopup="menu" aria-expanded={open}
         title={`当前时间范围：${label}`}>
         <span className="tr-label">{label}</span><span className="tr-caret">▾</span>
@@ -227,7 +237,6 @@ export function TimeRange({ value, onChange, extra, editable = false }: { value:
       {extra}
       {open && (
         <>
-          <div style={{ position: 'fixed', inset: 0, zIndex: 60 }} onClick={() => setOpen(false)} />
           <div className="menu timerange-menu" role="menu" style={{ position: 'absolute', top: 34, right: 0, zIndex: 61, width: 280 }}>
             {RANGE_OPTS.map(([k, l]) => (
               <button key={k} className={'menu-item' + (k === v ? ' on' : '')} role="menuitemradio" aria-checked={k === v}

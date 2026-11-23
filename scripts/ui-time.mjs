@@ -22,11 +22,11 @@ for (const [name, base, kpiIdx] of [
   ['会话','/#/sessions',1],
 ]) {
   await b.nav(B+base); await sleep(2400);
-  const opened = await b.ev(`(()=>{const x=[...document.querySelectorAll('.seg button')].find(t=>t.textContent.includes('自定义'));if(!x)return 'no';x.click();return 'ok'})()`);
+  const opened = await b.ev(`(()=>{const t=document.querySelector('.topbar .timerange');if(!t)return 'no';t.click();return 'ok'})()`);
   chk(`${name} 有「自定义」时间入口`, opened==='ok', opened);
   await sleep(400);
   const fmt = ms => { const d=new Date(ms); const p=n=>String(n).padStart(2,'0'); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
-  await b.ev(`(()=>{const ins=[...document.querySelectorAll('input[type=datetime-local]')];if(ins.length<2)return 0;const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
+  await b.ev(`(()=>{const ins=[...document.querySelectorAll('.timerange-menu input[type=datetime-local]')];if(ins.length<2)return 0;const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
     set.call(ins[0], ${JSON.stringify(fmt(from))}); ins[0].dispatchEvent(new Event('input',{bubbles:true}));
     set.call(ins[1], ${JSON.stringify(fmt(to))}); ins[1].dispatchEvent(new Event('input',{bubbles:true}));return 1})()`);
   await b.ev(`(()=>{const btn=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='应用');btn&&btn.click();return 1})()`);
