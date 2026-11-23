@@ -139,7 +139,7 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
       if (e.key === 'x' && cursor >= 0 && rows[cursor]) { e.preventDefault(); const id = rows[cursor].trace_id; setSelected(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; }); }
       if (e.key === 'a' && !(e.metaKey || e.ctrlKey)) { e.preventDefault(); setSelected(new Set(rows.map(r => r.trace_id))); }
       if (e.key === 'Escape') { setSelected(new Set()); setCursor(-1); (document.activeElement as HTMLElement)?.blur(); }
-      if (e.key === 'Enter' && cursor >= 0 && rows[cursor]) { e.preventDefault(); nav('/trace/' + rows[cursor].trace_id); }
+      if (e.key === 'Enter' && cursor >= 0 && rows[cursor]) { e.preventDefault(); nav('/trace/' + rows[cursor].trace_id + (isLlm ? '?type=llm' : '')); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -499,7 +499,7 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
                   { key: 'tool', label: '工具', render: r => String(r.tool ?? '—') },
                   { key: 'count', label: '次数', right: true, sortable: true, render: r => nf(Number(r.count)) },
                   { key: 'last_ms', label: '最近', render: r => (Number(r.last_ms) ? new Date(Number(r.last_ms)).toLocaleTimeString('zh-CN', { hour12: false }) : '—') },
-                  { key: 'trace_id', label: '样例链路', render: r => (r.trace_id ? <a className="mono" onClick={e => { e.stopPropagation(); nav('/trace/' + r.trace_id); }}>{String(r.trace_id).slice(0, 12)}</a> : '—') },
+                  { key: 'trace_id', label: '样例链路', render: r => (r.trace_id ? <a className="mono" onClick={e => { e.stopPropagation(); nav('/trace/' + r.trace_id + (isLlm ? '?type=llm' : '')); }}>{String(r.trace_id).slice(0, 12)}</a> : '—') },
                 ]} rows={exc as unknown as Record<string, unknown>[]} />
               )}
             </Card>
@@ -676,7 +676,7 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
               <Drawer title={<span className="mono" style={{ fontSize: 12 }}>{t.trace_id}</span>} onClose={() => setExpanded('')} width={560}>
               <div className="pad">
                 <Card title="链路摘要" sub={`${t.span_count} span · ${t.error_count} 错误`}
-                  right={<button className="btn btn-primary" onClick={() => nav('/trace/' + t.trace_id)}>打开瀑布 →</button>}>
+                  right={<button className="btn btn-primary" onClick={() => nav('/trace/' + t.trace_id + (isLlm ? '?type=llm' : ''))}>打开瀑布 →</button>}>
                   <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
                     {(t.models ?? []).map(m => <TagChip key={m} k="model" v={m} />)}
                     {(t.tools ?? []).slice(0, 6).map(x => <TagChip key={x} k="tool" v={x} />)}
