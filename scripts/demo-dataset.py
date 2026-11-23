@@ -30,6 +30,15 @@ CATALOG = [
     ("S数据中台", "data-hub", "data-bot", "deepseek-r1"),
 ]
 
+PROMPTS = [
+    "问题{n}：怎么退款？订单还没发货",
+    "问题{n}：发票怎么开？需要公司抬头",
+    "问题{n}：卡丢了怎么办，能线上挂失吗",
+    "问题{n}：你们的利率和同行比有什么优势",
+    "问题{n}：额度怎么提升，需要什么材料",
+    "问题{n}：这个月账单为什么多了 30 块",
+    "问题{n}：我手机号 13800001234，麻烦帮我改一下绑定",
+]
 S = lambda v: {"stringValue": v}
 N = lambda v: {"intValue": str(v)}
 
@@ -74,7 +83,7 @@ for si in range(min(SYSTEMS_N, len(CATALOG))):
                 "gen_ai.request.model": S(model),
                 "gen_ai.usage.input_tokens": N(120 + k * 10),
                 "gen_ai.usage.output_tokens": N(60 + k * 5),
-                "gen_ai.response.finish_reasons": {"arrayValue": {"values": [{"stringValue": "stop"}]}},
+                "gen_ai.response.finish_reasons": {"arrayValue": {"values": [{"stringValue": "length" if k % 9 == 0 else "stop"}]}},
                 "ml_app": S(app),
             }, kind=2, status=err),
             span(tid, kid, rid, "tool.lookup", base + dur - 200, 120, {

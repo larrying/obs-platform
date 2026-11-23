@@ -193,29 +193,69 @@ export function winMs(w: string) {
 }
 
 /** TimeRange：列表页统一的时间窗切换（同一套档位、同一套样式）。 */
+/**
+ * 时间范围：紧凑下拉（≈150px），不再用 6 个常驻按钮。
+ * 常驻按钮在中文标签下要占 520px（实测），换页时眼睛还要找位置；
+ * 下拉固定宽度、位置稳定，面板里给 5 个预设 + 自定义区间。
+ */
 export function TimeRange({ value, onChange, extra }: { value: string; onChange: (v: string) => void; extra?: ReactNode }) {
   const v = normWin(value);
   const abs = absRange(value);
   const [open, setOpen] = useState(false);
+  const label = abs ? absLabel(value) : (RANGE_OPTS.find(([k]) => k === v)?.[1] ?? v);
   return (
     <div className="row" style={{ gap: 6, position: 'relative' }}>
-      <div className="seg" role="group" aria-label="时间范围">
-        {RANGE_OPTS.map(([k, label]) => (
-          <button key={k} className={k === v ? 'on' : ''} onClick={() => onChange(k)} aria-pressed={k === v}>{label}</button>
-        ))}
-        {/* 「自定义」入口文字固定：绝对范围只作为旁边的标签显示。
-            否则一旦保存过自定义范围，入口就变成「11-18 09:00 → 10:30」，
-            用户/脚本都找不到“自定义”这个入口了。 */}
-        <button className={abs ? 'on' : ''} onClick={() => setOpen(o => !o)} aria-pressed={!!abs}>
-          {abs ? `自定义 · ${absLabel(value)}` : '自定义'}
-        </button>
-      </div>
+      <button className="btn timerange" onClick={() => setOpen(o => !o)} aria-haspopup="menu" aria-expanded={open}
+        title={`当前时间范围：${label}`}>
+        <span className="tr-label">{label}</span><span className="tr-caret">▾</span>
+      </button>
       {extra}
       {open && (
-        <CustomRange from={abs?.from} to={abs?.to}
-          onClose={() => setOpen(false)}
-          onApply={(f, t) => { onChange(makeAbsWin(f, t)); setOpen(false); }} />
+        <>
+          <div style={{ position: 'fixed', inset: 0, zIndex: 60 }} onClick={() => setOpen(false)} />
+          <div className="menu timerange-menu" role="menu" style={{ position: 'absolute', top: 34, right: 0, zIndex: 61, width: 280 }}>
+            {RANGE_OPTS.map(([k, l]) => (
+              <button key={k} className={'menu-item' + (k === v ? ' on' : '')} role="menuitemradio" aria-checked={k === v}
+                onClick={() => { onChange(k); setOpen(false); }}>
+                <span>{l}</span>{k === v && <span className="dim">✓</span>}
+              </button>
+            ))}
+            <div className="menu-sep" />
+            <CustomRangeInline from={abs?.from} to={abs?.to}
+              onApply={(f, t) => { onChange(makeAbsWin(f, t)); setOpen(false); }} />
+          </div>
+        </>
       )}
+    </div>
+  );
+}
+
+/** 下拉里的自定义区间（内联，不再弹第二层）。 */
+function CustomRangeInline({ from, to, onApply }: { from?: number; to?: number; onApply: (f: number, t: number) => void }) {
+  const toLocal = (ms: number) => {
+    const d = new Date(ms); const p = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+  };
+  const now = Date.now();
+  const [f, setF] = useState(toLocal(from ?? now - 3600_000));
+  const [t, setT] = useState(toLocal(to ?? now));
+  const [err, setErr] = useState('');
+  const apply = () => {
+    const fMs = new Date(f).getTime(), tMs = new Date(t).getTime();
+    if (!isFinite(fMs) || !isFinite(tMs)) { setErr('请填写完整时间'); return; }
+    if (tMs <= fMs) { setErr('结束时间必须晚于开始时间'); return; }
+    if (tMs - fMs > 31 * 86400_000) { setErr('单次最多查询 31 天'); return; }
+    onApply(Math.floor(fMs / 60_000) * 60_000, Math.ceil(tMs / 60_000) * 60_000);
+  };
+  return (
+    <div style={{ padding: '6px 8px 8px' }}>
+      <div className="dim" style={{ fontSize: 11, marginBottom: 4 }}>自定义区间</div>
+      <input className="input" type="datetime-local" value={f} onChange={e => { setF(e.target.value); setErr(''); }} style={{ marginBottom: 4 }} />
+      <input className="input" type="datetime-local" value={t} onChange={e => { setT(e.target.value); setErr(''); }} />
+      {err && <div style={{ color: 'var(--bad)', fontSize: 11, marginTop: 4 }}>{err}</div>}
+      <div className="row" style={{ justifyContent: 'flex-end', marginTop: 6 }}>
+        <button className="btn btn-primary" style={{ height: 24 }} onClick={apply}>应用</button>
+      </div>
     </div>
   );
 }

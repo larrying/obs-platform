@@ -3,9 +3,9 @@ import { agentApi } from './data/agentApi';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { CommandPalette, Modal, type Cmd } from './ui';
 import Copilot from './components/Copilot';
-import { setTheme, useTheme } from './ui';
+import { setTheme, TimeRange, useTheme } from './ui';
 import { IcChevron, IcCommand, IcGear, IcGrid, IcLayers, IcMoon, IcSearch, IcSun } from './icons';
-import { setAutoRefresh, useAutoRefreshSetting } from './hooks';
+import { setAutoRefresh, useAutoRefreshSetting, useGlobalWin } from './hooks';
 import { currentEnv, currentSystem, setCurrentEnv, setCurrentSystem } from './data/agentApi';
 import { useSystems } from './data/systems';
 
@@ -80,6 +80,8 @@ function detailGroupFor(path: string, q: URLSearchParams): string {
 export default function Shell() {
   const theme = useTheme();
   const arOn = useAutoRefreshSetting();
+  // 顶栏是时间范围的唯一真源（B+）：页面里只显示只读标签
+  const [winTop, setWinTop] = useGlobalWin('6h');
   const loc = useLocation();
   // 全局「系统」作用域：写进 ?system=，页面按需消费（应用清单/链路查询/成本）
   const sp0 = new URLSearchParams(loc.search);
@@ -246,6 +248,9 @@ export default function Shell() {
         <div className="brand" title={`build ${typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : 'dev'}`}><i />Obs Platform</div>
         <div className="topbar-right">
           {/* 环境选择器常驻：单环境时禁用并说明如何配置，避免“入口去哪了” */}
+          <label className="winpick" title="全局时间范围（所有页面共用）">
+            <TimeRange value={winTop} onChange={setWinTop} />
+          </label>
           <label className={'envpick' + (envs.length > 1 ? '' : ' single')}
             title={envs.length > 1
               ? '切换数据源：每个环境是独立实例，数据互不可见'
