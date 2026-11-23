@@ -205,13 +205,8 @@ export function TimeRange({ value, onChange, extra, editable = false }: { value:
   const label = abs ? absLabel(value) : (RANGE_OPTS.find(([k]) => k === v)?.[1] ?? v);
   // 页面里只显示"当前窗口"的只读标签：唯一的时间入口在顶栏，
   // 否则同一页会出现两个可点入口（实测成本/会话等页确实有两个）。
-  if (!editable) {
-    return (
-      <span className="chip win-chip" title={`当前时间范围：${label}（在顶栏切换）`}>
-        {label}
-      </span>
-    );
-  }
+  // 时间范围只在顶栏保留一个入口；页面里不再重复展示（你的反馈：重复且占地方）
+  if (!editable) return extra ? <>{extra}</> : null;
   // 关闭方式：Esc / 点击菜单外部（document 级 mousedown，避免遮罩层级与冒泡问题）
   const boxRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
