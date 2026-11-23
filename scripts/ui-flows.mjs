@@ -70,6 +70,31 @@ await sleep(1300);
 const dtext = await b.ev(`(()=>{const d=document.querySelector('.drawer');return d? d.innerText.replace(/\\n/g,' ').slice(0,240):'(none)'})()`);
 chk('评分行 → 抽屉含理由与阈值', r==='ok' && /理由/.test(String(dtext)) && /\/ *\d/.test(String(dtext)), String(dtext).slice(0,120));
 
+
+// A9 时间窗全局保持（LLM 应用选 7 天 → 换菜单仍是 7 天）
+await b.nav(B+'/#/llm/apps'); await sleep(2400);
+await b.ev(`(()=>{const x=[...document.querySelectorAll('.seg button')].find(t=>t.textContent.includes('过去 7 天'));x&&x.click();return 1})()`);
+await sleep(1500);
+await b.nav(B+'/#/cost'); await sleep(2200);
+const costWin = await b.ev(`(()=>{const segs=[...document.querySelectorAll('.seg')];
+  for(const s of segs){const on=[...s.querySelectorAll('button.on')].map(t=>t.textContent.trim());
+    if(on.some(t=>/过去|自定义/.test(t))) return on.join('|');} return '(none)'})()`);
+chk('时间窗跨页面保持（成本页仍是过去 7 天）', /过去 7 天/.test(String(costWin)), String(costWin));
+await b.nav(B+'/#/llm/traces'); await sleep(2200);
+const trWin = await b.ev(`(()=>{const segs=[...document.querySelectorAll('.seg')];
+  for(const s of segs){const on=[...s.querySelectorAll('button.on')].map(t=>t.textContent.trim());
+    if(on.some(t=>/过去|自定义/.test(t))) return on.join('|');} return '(none)'})()`);
+chk('时间窗跨页面保持（LLM 链路仍是过去 7 天）', /过去 7 天/.test(String(trWin)), String(trWin));
+
+// A10 LLM 链路打开瀑布后仍归属 AI 可观测
+const tid = await b.ev(`fetch('/api/v1/traces?from=24h&limit=1').then(r=>r.json()).then(j=>j.traces[0].trace_id)`);
+await b.nav(B+'/#/trace/'+tid+'?type=llm'); await sleep(2200);
+const grpLLM = await b.ev(`([...document.querySelectorAll('.rail-group.active .rail-l1')].map(x=>x.textContent.trim())[0])||''`);
+chk('LLM 链路 → 瀑布：菜单仍属 AI 可观测', /AI \u53ef\u89c2\u6d4b/.test(String(grpLLM)), String(grpLLM));
+await b.nav(B+'/#/trace/'+tid); await sleep(2000);
+const grpAPM = await b.ev(`([...document.querySelectorAll('.rail-group.active .rail-l1')].map(x=>x.textContent.trim())[0])||''`);
+chk('无 type 的详情：菜单归 APM', /APM/.test(String(grpAPM)), String(grpAPM));
+
 const bad=res.filter(([,ok])=>!ok);
 console.log(`\n${res.length-bad.length}/${res.length} passed`);
 b.close(); process.exit(bad.length?1:0);
