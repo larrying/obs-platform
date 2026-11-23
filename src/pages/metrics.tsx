@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { series as mockSeries } from '../data/mock';
 import { Card, Chart, Empty, Kpi, PageWrap, Pill, Table, TimeRange, TitleRow, toast, winToRange } from '../ui';
+import { useGlobalWin } from '../hooks';
 
 interface Q { id: number; expr: string; agg: string; metric: string; group: string; color: string }
 
@@ -22,7 +23,7 @@ const GRAPH: [string, string][] = [['line', '折线'], ['area', '面积'], ['bar
 const GROUP_BY = ['', 'service', 'pod', 'host', 'model'];
 
 export default function Metrics() {
-  const [win, setWin] = useState('1h');
+  const [win, setWin] = useGlobalWin('1h');
   const [graph, setGraph] = useState<'line' | 'area' | 'bars'>('line');
   const [qs, setQs] = useState<Q[]>([
     { id: 1, expr: '', agg: 'avg', metric: 'http.server.request.duration', group: 'service', color: COLORS[0] },

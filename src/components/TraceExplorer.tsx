@@ -160,10 +160,10 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
       return;
     }
     const spq = sp.get('query') ?? '';
-    const spw = sp.get('win') ?? '6h';
+    const spw = sp.get('win'); // URL 没带 win 时不要写入默认值，否则会覆盖全局偏好
     const f = Number(sp.get('from')), t = Number(sp.get('to'));
     if (spq !== q) setQ(spq);
-    if (spw !== win) setWin(spw);
+    if (spw && spw !== win) setWin(spw);
     const nextRange = f > 0 && t > f ? { from: f, to: t } : null;
     if (JSON.stringify(nextRange) !== JSON.stringify(range)) setRange(nextRange);
   }, [sp]); // eslint-disable-line react-hooks/exhaustive-deps
