@@ -203,8 +203,11 @@ export function TimeRange({ value, onChange, extra }: { value: string; onChange:
         {RANGE_OPTS.map(([k, label]) => (
           <button key={k} className={k === v ? 'on' : ''} onClick={() => onChange(k)} aria-pressed={k === v}>{label}</button>
         ))}
+        {/* 「自定义」入口文字固定：绝对范围只作为旁边的标签显示。
+            否则一旦保存过自定义范围，入口就变成「11-18 09:00 → 10:30」，
+            用户/脚本都找不到“自定义”这个入口了。 */}
         <button className={abs ? 'on' : ''} onClick={() => setOpen(o => !o)} aria-pressed={!!abs}>
-          {abs ? absLabel(value) : '自定义'}
+          {abs ? `自定义 · ${absLabel(value)}` : '自定义'}
         </button>
       </div>
       {extra}

@@ -1,6 +1,7 @@
 import { start } from './pwlib.mjs';
 const B=(process.argv[2]||'http://127.0.0.1:18700').replace(/\/$/,'');
-const b=await start(); const res=[];
+const b=await start();
+await b.ev(`localStorage.removeItem('obs:win')`); const res=[];
 const poll=async(fn,ms=15000,step=400)=>{const t0=Date.now();while(Date.now()-t0<ms){if(await fn())return true;await sleep(step);}return false;};
 const chk=(n,ok,d='')=>{res.push([n,ok]);console.log((ok?'PASS  ':'FAIL  ')+n+(ok?'':'  · '+d));};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
