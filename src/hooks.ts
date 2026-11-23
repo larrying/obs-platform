@@ -42,6 +42,11 @@ export function useUrlState<T extends Record<string, string>>(defaults: T) {
     for (const k of Object.keys(defaults)) {
       const v = sp.get(k);
       if (v != null && v !== '') out[k as keyof T] = v as T[keyof T];
+      // win 是全局偏好：URL 没带时用上次选择（换菜单不再回到 6 小时）
+      else if (k === 'win') {
+        const g = readGlobalWin();
+        if (g) out[k as keyof T] = g as T[keyof T];
+      }
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -59,6 +64,7 @@ export function useUrlState<T extends Record<string, string>>(defaults: T) {
       for (const [k, v] of Object.entries(patch)) {
         if (v == null || v === '' || v === (defaults as Record<string, string>)[k]) next.delete(k);
         else next.set(k, String(v));
+        if (k === 'win' && v) persistWin(String(v));
       }
       return next;
     }, { replace: true });
