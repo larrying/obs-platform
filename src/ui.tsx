@@ -198,11 +198,26 @@ export function winMs(w: string) {
  * 常驻按钮在中文标签下要占 520px（实测），换页时眼睛还要找位置；
  * 下拉固定宽度、位置稳定，面板里给 5 个预设 + 自定义区间。
  */
-export function TimeRange({ value, onChange, extra }: { value: string; onChange: (v: string) => void; extra?: ReactNode }) {
+export function TimeRange({ value, onChange, extra, editable = false }: { value: string; onChange: (v: string) => void; extra?: ReactNode; editable?: boolean }) {
   const v = normWin(value);
   const abs = absRange(value);
   const [open, setOpen] = useState(false);
   const label = abs ? absLabel(value) : (RANGE_OPTS.find(([k]) => k === v)?.[1] ?? v);
+  // 页面里只显示"当前窗口"的只读标签：唯一的时间入口在顶栏，
+  // 否则同一页会出现两个可点入口（实测成本/会话等页确实有两个）。
+  if (!editable) {
+    return (
+      <span className="chip win-chip" title={`当前时间范围：${label}（在顶栏切换）`}>
+        {label}
+      </span>
+    );
+  }
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
   return (
     <div className="row" style={{ gap: 6, position: 'relative' }}>
       <button className="btn timerange" onClick={() => setOpen(o => !o)} aria-haspopup="menu" aria-expanded={open}

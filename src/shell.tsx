@@ -249,7 +249,7 @@ export default function Shell() {
         <div className="topbar-right">
           {/* 环境选择器常驻：单环境时禁用并说明如何配置，避免“入口去哪了” */}
           <label className="winpick" title="全局时间范围（所有页面共用）">
-            <TimeRange value={winTop} onChange={setWinTop} />
+            <TimeRange value={winTop} onChange={setWinTop} editable />
           </label>
           <label className={'envpick' + (envs.length > 1 ? '' : ' single')}
             title={envs.length > 1
