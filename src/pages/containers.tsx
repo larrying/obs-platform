@@ -1,3 +1,4 @@
+import { useGlobalWin } from '../hooks';
 // 容器：Datadog Containers 的最小等价（mock；等 Prometheus/cAdvisor 接入后替换）
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -10,7 +11,7 @@ import { AskAI } from '../components/AskAI';
 export default function Containers() {
   const { name } = useParams();
   const nav = useNavigate();
-  const [win, setWin] = useState('6h');
+  const [win, setWin] = useGlobalWin('6h');
   const pts = useMemo(() => series('ctr_cpu', win, 46, 18, [0, 100], '%'), [win]);
   const [facets, setFacets] = useState<Record<string, string[]>>({});
   const [tab, setTab] = useState('overview');

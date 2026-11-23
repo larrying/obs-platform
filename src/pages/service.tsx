@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { useHashTab } from '../hooks';
+import { useHashTab, useGlobalWin } from '../hooks';
 import { SERVICE_DEPS, logs as mockLogs } from '../data/mock';
 import { agentApi, type AMap, type ATrace, type Row, type SeriesPoint } from '../data/agentApi';
 import { Card, Chart, Empty, Kpi, ms, nf, PageWrap, pct, Pill, SkeletonRows, Table, TabRow, TimeRange, TitleRow, ts, usd, p95Text, NextSteps } from '../ui';
@@ -11,7 +11,7 @@ export default function ServicePage() {
   const nav = useNavigate();
   const [sp] = useSearchParams();
   const type = sp.get('type') === 'llm' ? 'llm' : sp.get('type') === 'standard' ? 'standard' : '';
-  const [win, setWin] = useState('6h');
+  const [win, setWin] = useGlobalWin('6h');
   const [tab, setTab] = useHashTab('traces');
   // LLM 维度：模型分布 / 工具失败 / token 效率 / prompt 版本（真实接口，窗口一致）
   const [endpoints, setEndpoints] = useState<Row[]>([]);

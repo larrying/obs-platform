@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { agentApi, type AApplication } from '../data/agentApi';
 import { sysName, useSystems } from '../data/systems';
-import { errText, useUrlState } from '../hooks';
+import { errText, useUrlState, useGlobalWin } from '../hooks';
 import { Card, Empty, ErrorState, Kpi, NextSteps, PageWrap, Pill, SkeletonRows, Table, TimeRange, TitleRow, ms, nf, pct, usd } from '../ui';
 
 export default function Applications() {
@@ -12,7 +12,8 @@ export default function Applications() {
   const nav = useNavigate();
   const [sp] = useSearchParams();
   const sysParam = sp.get('system') ?? '';
-  const [u, setU] = useUrlState({ win: '6h', service: '' });
+  const [gwin] = useGlobalWin('6h');
+  const [u, setU] = useUrlState({ win: gwin, service: '' });
   const win = u.win;
   const [rows, setRows] = useState<AApplication[]>([]);
   const [loading, setLoading] = useState(true);

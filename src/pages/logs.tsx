@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { logs as mockLogs, logHistogram, templateOf, type LogRow } from '../data/mock';
-import { useUrlState } from '../hooks';
+import { useUrlState, useGlobalWin } from '../hooks';
 import { AskAI } from '../components/AskAI';
 import { Card, Drawer, Empty, Facets, Histogram, PageWrap, Pill, ResultsHeader, Table, TagChip, TimeRange, TitleRow, ts, tsFull, winToRange } from '../ui';
 import type { FacetGroup } from '../ui';
@@ -9,7 +9,8 @@ const IDX: [string, string][] = [['all', '全部'], ['doris', 'Doris'], ['es', '
 
 export default function Logs() {
   // 筛选全部进 URL：刷新不丢、可分享、可后退（之前只在 useState 里）
-  const [u, setU] = useUrlState({ win: '1h', q: '', group: 'fields', idx: 'all', pattern: '', trace: '' });
+  const [gwin] = useGlobalWin('1h');
+  const [u, setU] = useUrlState({ win: gwin, q: '', group: 'fields', idx: 'all', pattern: '', trace: '' });
   const win = u.win;
   const q = u.q;
   const group = u.group;

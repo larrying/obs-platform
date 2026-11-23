@@ -1,3 +1,4 @@
+import { useGlobalWin } from '../hooks';
 // 资源页：主机 / 容器 / 数据库 / 中间件共用一套「资源清单 + 资源详情」模板。
 //
 // 设计约束（上一轮 review 的结论）：
@@ -67,7 +68,7 @@ function applicable(spec: DomainSpec) {
 export default function MetricPage({ kind }: { kind: Kind }) {
   const { name } = useParams();
   const nav = useNavigate();
-  const [win, setWin] = useState('6h');
+  const [win, setWin] = useGlobalWin('6h');
   const [sel, setSel] = useState<string>('');
   const spec = DOMAINS[kind];
   const inst = useMemo(() => instanceSeries(spec, win), [spec, win]);

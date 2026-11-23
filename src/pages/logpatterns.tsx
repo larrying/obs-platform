@@ -1,5 +1,6 @@
+import { useMemo } from 'react';
+import { useGlobalWin } from '../hooks';
 // 日志模式：Datadog Log Patterns 的等价（按模板聚类，而不是逐条看）
-import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Card, Chart, Empty, Kpi, PageWrap, Pill, Table, TimeRange, TitleRow, nf, pct } from '../ui';
 import { logHistogram, logs, templateOf } from '../data/mock';
@@ -8,7 +9,7 @@ interface Pattern { id: string; template: string; count: number; errors: number;
 
 export default function LogPatterns() {
   const nav = useNavigate();
-  const [win, setWin] = useState('6h');
+  const [win, setWin] = useGlobalWin('6h');
   const rows = useMemo(() => {
     const all = logs(win, 400);
     const bucket = new Map<string, { count: number; errors: number; svcs: Set<string>; sample: string }>();

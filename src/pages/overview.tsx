@@ -2,12 +2,12 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agentApi, type AOverview, type AProblem, type Row, type SeriesPoint } from '../data/agentApi';
 import { Card, Chart, Empty, Kpi, ms, nf, PageWrap, pct, Pill, SkeletonRows, Table, TimeRange, TitleRow, usd, winToRange } from '../ui';
-import { useAutoRefresh } from '../hooks';
+import { useAutoRefresh, useGlobalWin } from '../hooks';
 
 
 export default function Overview() {
   const nav = useNavigate();
-  const [win, setWin] = useState('6h');
+  const [win, setWin] = useGlobalWin('6h');
   const [ov, setOv] = useState<AOverview | null>(null);
   const [pts, setPts] = useState<SeriesPoint[]>([]);
   const [probs, setProbs] = useState<AProblem[]>([]);

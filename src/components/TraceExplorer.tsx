@@ -7,7 +7,7 @@ import { SavedViews, type SavedView, SAVED_KEY } from './SavedViews';
 import { agentApi, winParams, type AScore, type ATrace, type SeriesPoint } from '../data/agentApi';
 import { Card, Chart, ColumnChooser, Drawer, Empty, Facets, Field, Modal, ms, nf, PageWrap, Pill, Select, SkeletonRows, Table, TagChip, TimeRange, TitleRow, toast, ts, usd, winToRange } from '../ui';
 import type { FacetGroup } from '../ui';
-import { useAutoRefresh } from '../hooks';
+import { useAutoRefresh, useGlobalWin } from '../hooks';
 import { sysName } from '../data/systems';
 
 // system 由顶栏全局作用域控制，不再作为分面（避免“点了另一个系统却是空列表”）
@@ -35,7 +35,8 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
   // 顶栏「系统」作用域：URL 带 system= 且查询里没有 system: 时自动补上，
   // 保证从应用清单/成本页点过来仍作用于同一个系统。
   const sysParam = sp.get('system') ?? '';
-  const [win, setWin] = useState(sp.get('win') ?? '6h');
+  // 时间窗是全局偏好：URL 显式 ?win= 优先，其次沿用上一次选择
+  const [win, setWin] = useGlobalWin('6h');
   const [q, setQ] = useState(sp.get('query') ?? (profile === 'llm' ? 'ml_app:*' : ''));
   const [tick, setTick] = useState(0);
   const [rows, setRows] = useState<ATrace[]>([]);

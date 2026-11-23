@@ -3,6 +3,34 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 
+const WIN_KEY = 'obs:win';
+function readGlobalWin(): string {
+  try { return localStorage.getItem(WIN_KEY) || ''; } catch { return ''; }
+}
+export function persistWin(v: string) {
+  try { if (v) localStorage.setItem(WIN_KEY, v); } catch { /* ignore */ }
+}
+
+/** 全局时间窗（跨页面保持）。未显式传 ?win= 时，用上一次选择，默认 fallback。 */
+export function useGlobalWin(fallback = '6h'): [string, (v: string) => void] {
+  const [sp, setSp] = useSearchParams();
+  const fromUrl = sp.get('win');
+  const [win, setWin] = useState<string>(fromUrl || readGlobalWin() || fallback);
+  useEffect(() => {
+    const next = sp.get('win');
+    if (next && next !== win) setWin(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sp]);
+  const set = useCallback((v: string) => {
+    setWin(v);
+    persistWin(v);
+    const next = new URLSearchParams(sp);
+    next.set('win', v);
+    setSp(next, { replace: true });
+  }, [setSp, sp]);
+  return [win, set];
+}
+
 export function useUrlState<T extends Record<string, string>>(defaults: T) {
   const [sp, setSp] = useSearchParams();
   // defaults 通常是行内字面量（每次渲染都是新对象）。若把它当依赖，state 每次渲染
@@ -18,6 +46,12 @@ export function useUrlState<T extends Record<string, string>>(defaults: T) {
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sp, dkey]);
+
+  // win 是全局偏好：任何页面改动都记下来，换菜单后仍保持
+  useEffect(() => {
+    const w = (sp.get('win') ?? '') as string;
+    if (w) persistWin(w);
+  }, [sp]);
 
   const set = useCallback((patch: Partial<T>) => {
     setSp(prev => {
