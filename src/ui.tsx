@@ -198,6 +198,13 @@ export function winMs(w: string) {
  * 常驻按钮在中文标签下要占 520px（实测），换页时眼睛还要找位置；
  * 下拉固定宽度、位置稳定，面板里给 5 个预设 + 自定义区间。
  */
+export function winLabel(w: string): string {
+  const abs = absRange(w);
+  if (abs) return absLabel(w);
+  const k = normWin(w);
+  return RANGE_OPTS.find(([x]) => x === k)?.[1] ?? w;
+}
+
 export function TimeRange({ value, onChange, extra, editable = false }: { value: string; onChange: (v: string) => void; extra?: ReactNode; editable?: boolean }) {
   const v = normWin(value);
   const abs = absRange(value);

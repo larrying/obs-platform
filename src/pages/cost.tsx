@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { agentApi, type ACost, type Row, type SeriesPoint } from '../data/agentApi';
 import { errText, useGlobalWin } from '../hooks';
 import { sysName, useSystems } from '../data/systems';
-import { Card, Chart, Empty, ErrorState, Kpi, NextSteps, PageWrap, pct, Pill, SkeletonRows, Table, TimeRange, TitleRow, nf, ts, usd, winToRange } from '../ui';
+import { Card, Chart, Empty, ErrorState, Kpi, NextSteps, PageWrap, pct, Pill, SkeletonRows, Table, TimeRange, TitleRow, nf, ts, usd, winToRange, winLabel } from '../ui';
 
 type Dim = 'Agent' | '模型' | '服务' | '应用' | '系统';
 
@@ -64,12 +64,12 @@ export default function Cost() {
           ))}
         </div>
         <span className="spacer" />
-        <span className="dim" style={{ fontSize: 11.5 }}>成本 = Σ(模型单价 × token)，窗口 {win}</span>
+        <span className="dim" style={{ fontSize: 11.5 }}>成本 = Σ(模型单价 × token)，窗口 {winLabel(win)}</span>
       </div>
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
         {err && <Card title="加载失败"><ErrorState msg={err} onRetry={() => setWin(win)} /></Card>}
         <div className="kpis" style={{ marginBottom: 10 }}>
-          <Kpi label="总成本" value={usd(total)} foot={`${win} 窗口 · 价目表计费`} />
+          <Kpi label="总成本" value={usd(total)} foot={`${winLabel(win)} · 价目表计费`} />
           <Kpi label="调用" value={nf(calls)} foot={`按 ${dim} 汇总`} />
           <Kpi label="Token" value={nf(tokens)} foot="输入 + 输出" />
           <Kpi label="最贵" value={top?.key ?? '—'} foot={top ? `${usd(Number(top.cost_usd ?? 0))} · ${pct(Number(top.share ?? 0))}` : ''} />
