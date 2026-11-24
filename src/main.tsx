@@ -11,10 +11,10 @@ import TracePage from './pages/trace';
 import Sessions from './pages/sessions';
 import SessionPage from './pages/session';
 import Traces from './pages/traces';
-import Patterns from './pages/patterns';
+import LlmTopics from './pages/llm-topics';
 import Logs from './pages/logs';
-import MetricPage from './pages/metric';
-import Metrics from './pages/metrics';
+import InfraDetail from './pages/infra-detail';
+import MetricsExplorer from './pages/metrics-explorer';
 import Problems from './pages/problems';
 import Alerts from './pages/alerts';
 import Quality from './pages/quality';
@@ -61,7 +61,7 @@ const router = createHashRouter([
       { path: 'llm/traces', element: <LLMTraces /> },
       { path: 'llm/onboarding', element: <LLMOnboarding /> },
       { path: 'llm/topic-rules', element: <TopicRules /> },
-      { path: 'patterns', element: <Patterns /> },
+      { path: 'patterns', element: <LlmTopics /> },
       { path: 'logs', element: <Logs /> },
       { path: 'logs/patterns', element: <LogPatterns /> },
       { path: 'logs/pipelines', element: <LogPipelines /> },
@@ -70,12 +70,12 @@ const router = createHashRouter([
       { path: 'events', element: <Events /> },
       { path: 'containers', element: <Containers /> },
       { path: 'containers/:name', element: <Containers /> },
-      { path: 'metrics', element: <Metrics /> },
-      { path: 'metric', element: <Metrics /> },
-      { path: 'hosts', element: <MetricPage kind="host" /> },
-      { path: 'hosts/:name', element: <MetricPage kind="host" /> },
-      { path: 'databases', element: <MetricPage kind="db" /> },
-      { path: 'middleware', element: <MetricPage kind="middleware" /> },
+      { path: 'metrics', element: <MetricsExplorer /> },
+      { path: 'metric', element: <MetricsExplorer /> },
+      { path: 'hosts', element: <InfraDetail kind="host" /> },
+      { path: 'hosts/:name', element: <InfraDetail kind="host" /> },
+      { path: 'databases', element: <InfraDetail kind="db" /> },
+      { path: 'middleware', element: <InfraDetail kind="middleware" /> },
       { path: 'problems', element: <Problems /> },
       { path: 'problems/compare', element: <Compare /> },
       { path: 'problems/:id', element: <ProblemPage /> },

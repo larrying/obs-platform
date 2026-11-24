@@ -14,3 +14,10 @@ server/web/ui/assets/
 
 # 本地密钥
 dev-env.sh
+
+# 临时产物（截图 / 构建缓存 / 测试库）
+/tsconfig.tsbuildinfo
+/*.png
+/data/*/
+/data/*.log
+/dist/
