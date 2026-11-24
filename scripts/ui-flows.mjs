@@ -71,20 +71,18 @@ const dtext = await b.ev(`(()=>{const d=document.querySelector('.drawer');return
 chk('评分行 → 抽屉含理由与阈值', r==='ok' && /理由/.test(String(dtext)) && /\/ *\d/.test(String(dtext)), String(dtext).slice(0,120));
 
 
-// A9 时间窗全局保持（LLM 应用选 7 天 → 换菜单仍是 7 天）
+// A9 时间窗全局保持（顶栏唯一入口：选 7 天 → 换页面仍是 7 天）
 await b.nav(B+'/#/llm/apps'); await sleep(2400);
-await b.ev(`(()=>{const x=[...document.querySelectorAll('.seg button')].find(t=>t.textContent.includes('过去 7 天'));x&&x.click();return 1})()`);
-await sleep(1500);
+await b.ev(`(()=>{const t=document.querySelector('.topbar .timerange');if(!t)return 0;t.click();return 1})()`);
+await sleep(500);
+await b.ev(`(()=>{const x=[...document.querySelectorAll('.timerange-menu .tr-chip')].find(i=>/过去 7 天/.test(i.innerText));x&&x.click();return 1})()`);
+await sleep(1800);
+const winText = async () => b.ev(`document.querySelector('.topbar .timerange')?.innerText.replace(/\\s+/g,' ').trim()||'(none)'`);
+chk('顶栏时间窗切到过去 7 天', /7 天/.test(String(await winText())), await winText());
 await b.nav(B+'/#/cost'); await sleep(2200);
-const costWin = await b.ev(`(()=>{const segs=[...document.querySelectorAll('.seg')];
-  for(const s of segs){const on=[...s.querySelectorAll('button.on')].map(t=>t.textContent.trim());
-    if(on.some(t=>/过去|自定义/.test(t))) return on.join('|');} return '(none)'})()`);
-chk('时间窗跨页面保持（成本页仍是过去 7 天）', /过去 7 天/.test(String(costWin)), String(costWin));
+chk('时间窗跨页面保持（成本页仍是过去 7 天）', /7 天/.test(String(await winText())), await winText());
 await b.nav(B+'/#/llm/traces'); await sleep(2200);
-const trWin = await b.ev(`(()=>{const segs=[...document.querySelectorAll('.seg')];
-  for(const s of segs){const on=[...s.querySelectorAll('button.on')].map(t=>t.textContent.trim());
-    if(on.some(t=>/过去|自定义/.test(t))) return on.join('|');} return '(none)'})()`);
-chk('时间窗跨页面保持（LLM 链路仍是过去 7 天）', /过去 7 天/.test(String(trWin)), String(trWin));
+chk('时间窗跨页面保持（LLM 链路仍是过去 7 天）', /7 天/.test(String(await winText())), await winText());
 
 // A10 LLM 链路打开瀑布后仍归属 AI 可观测
 const tid = await b.ev(`fetch('/api/v1/traces?from=24h&limit=1').then(r=>r.json()).then(j=>j.traces[0].trace_id)`);
