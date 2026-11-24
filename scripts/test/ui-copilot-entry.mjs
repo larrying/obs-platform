@@ -1,5 +1,5 @@
 // 内嵌「问 AI」入口回归：每页都能把当前对象交给助手（提示词带对象信息 + 页面事实）
-import { start } from './pwlib.mjs';
+import { start } from '../pwlib.mjs';
 const B=(process.argv[2]||'http://127.0.0.1:18700').replace(/\/$/,'');
 const b=await start(); const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const res=[]; const chk=(n,ok,d='')=>{res.push([n,ok]);console.log((ok?'PASS  ':'FAIL  ')+n+(ok?'':'  · '+d));};

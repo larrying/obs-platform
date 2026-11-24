@@ -13,7 +13,7 @@ OBS_ENV_NAME=dev OBS_TOKEN=devtok OBS_SQLITE_PATH=./data/dev/obs.db \
 for _ in $(seq 1 40); do curl -sf --max-time 2 -o /dev/null http://127.0.0.1:18790/healthz && break; sleep 0.5; done
 # dev 里放几条自己的数据，切过去能看出差异
 for i in 1 2 3 4 5; do
-  timeout 10 python3 scripts/send-span.py http://127.0.0.1:14330 dev-demo-svc "S支付平台" dev-app dev >/dev/null 2>&1 || true
+  timeout 10 python3 scripts/demo/send-span.py http://127.0.0.1:14330 dev-demo-svc "S支付平台" dev-app dev >/dev/null 2>&1 || true
 done
 
 OBS_ENV_NAME=prod OBS_SQLITE_PATH=./data/portal/obs.db \

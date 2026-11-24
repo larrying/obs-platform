@@ -29,7 +29,7 @@ docker compose --env-file /tmp/ch-run.env up -d >/dev/null 2>&1
 for _ in $(seq 1 90); do curl -sf --max-time 2 -o /dev/null "$B/healthz" && break; sleep 2; done
 
 echo "[ch] 灌确定性数据 …"
-python3 scripts/gt-dataset.py "$OTLP" >/dev/null
+python3 scripts/test/gt-dataset.py "$OTLP" >/dev/null
 # 等 rollup / 评估出分（CH 侧评估 worker 15s 一轮）
 for _ in $(seq 1 30); do
   n=$(docker exec obs-clickhouse clickhouse-client --password "$CH_PASSWORD" -q "SELECT count() FROM obs.eval_scores" 2>/dev/null)
@@ -38,18 +38,18 @@ for _ in $(seq 1 30); do
 done
 
 fail=0
-run(){ printf '%-20s ' "$1"; out=$(timeout 900 node "scripts/$1.mjs" "$B" 2>&1); echo "$(echo "$out" | tail -1)"
+run(){ printf '%-20s ' "$1"; out=$(timeout 900 node "scripts/test/$1.mjs" "$B" 2>&1); echo "$(echo "$out" | tail -1)"
   bad=$(echo "$out" | grep -E '^FAIL|失败: \[' | head -2)
   [ -n "$bad" ] && { echo "  ↳ $bad"; fail=$((fail+1)); }; }
 
 printf '%-20s ' "gt-check"
-if out=$(python3 scripts/gt-check.py "$B" 2>&1); then echo "$(echo "$out" | tail -1)"; else
+if out=$(python3 scripts/test/gt-check.py "$B" 2>&1); then echo "$(echo "$out" | tail -1)"; else
   echo "FAIL"; echo "$out" | grep -E "^FAIL" | head -6; fail=$((fail+1)); fi
 
 for f in ui-nav ui-llm ui-apm ui-infra ui-logs ui-time ui-flows ui-flows2 ui-annotations ui-theme ui-ux-audit ui-system; do run "$f"; done
 
 printf '%-20s ' "system-check"
-if out=$(python3 scripts/system-check.py "$B" "${OTLP}" 2>&1); then echo "$(echo "$out" | tail -1)"; else
+if out=$(python3 scripts/test/system-check.py "$B" "${OTLP}" 2>&1); then echo "$(echo "$out" | tail -1)"; else
   echo "FAIL"; echo "$out" | grep -E "^FAIL" | head -3; fail=$((fail+1)); fi
 
 echo "----------------------------------------"

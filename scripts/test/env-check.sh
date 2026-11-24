@@ -28,13 +28,13 @@ for _ in $(seq 1 40); do
   sleep 0.5
 done
 
-python3 scripts/gt-dataset.py http://127.0.0.1:14330 >/dev/null 2>&1
+python3 scripts/test/gt-dataset.py http://127.0.0.1:14330 >/dev/null 2>&1
 # dev 额外 3 条，用于区分环境（23 vs 20）
 # dev 额外 3 条，用于区分环境（23 vs 20）
 # 发送要重试：单次偶发失败会让 23 变成 22，断言就假红
 for i in 1 2 3; do
   for try in 1 2 3; do
-    timeout 10 python3 scripts/send-span.py http://127.0.0.1:14330 dev-only-svc "" "" dev >/dev/null 2>&1 && break
+    timeout 10 python3 scripts/demo/send-span.py http://127.0.0.1:14330 dev-only-svc "" "" dev >/dev/null 2>&1 && break
     sleep 0.5
   done
 done

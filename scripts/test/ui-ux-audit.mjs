@@ -1,5 +1,5 @@
 // 全菜单 UX 走查：每页检查标题 / 下一步指引 / 禁用按钮是否有说明 / console 错误 / AI 助手上下文
-import { start } from './pwlib.mjs';
+import { start } from '../pwlib.mjs';
 const B=(process.argv[2]||'http://127.0.0.1:18700').replace(/\/$/,'');
 const b=await start(); const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const res=[]; const chk=(n,ok,d='')=>{res.push([n,ok]);console.log((ok?'PASS  ':'FAIL  ')+n+(ok?'':'  · '+d));};

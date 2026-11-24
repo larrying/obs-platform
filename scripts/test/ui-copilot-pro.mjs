@@ -1,5 +1,5 @@
 // AI 助手进阶回归：快捷键 / 响应式 / 实体 chip / Markdown / 模型模式动作 / 写操作 / 长回答折叠
-import { start } from './pwlib.mjs';
+import { start } from '../pwlib.mjs';
 const B=(process.argv[2]||'http://127.0.0.1:18700').replace(/\/$/,'');
 const b=await start(); const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const res=[]; const chk=(n,ok,d='')=>{res.push([n,ok]);console.log((ok?'PASS  ':'FAIL  ')+n+(ok?'':'  · '+d));};

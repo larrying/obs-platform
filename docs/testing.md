@@ -75,9 +75,9 @@ L2 只在三种情况跑：
 ## 单独跑某一套
 
 ```bash
-node scripts/ui-llm.mjs                      # 默认 127.0.0.1:18700
-node scripts/ui-apm.mjs http://127.0.0.1:18790
-python3 scripts/gt-check.py                  # 数据可手算验收
+node scripts/test/ui-llm.mjs                      # 默认 127.0.0.1:18700
+node scripts/test/ui-apm.mjs http://127.0.0.1:18790
+python3 scripts/test/gt-check.py                  # 数据可手算验收
 需要看截图时直接写 node 脚本用 scripts/pwlib.mjs 起浏览器
 ```
 

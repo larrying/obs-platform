@@ -1,5 +1,5 @@
 // AI 助手真实模型回归：状态/模型名、SSE 回答（非离线）、工具步骤、引用可点
-import { start } from './pwlib.mjs';
+import { start } from '../pwlib.mjs';
 const B=(process.argv[2]||'http://127.0.0.1:18700').replace(/\/$/,'');
 const b=await start(); const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const res=[]; const chk=(n,ok,d='')=>{res.push([n,ok]);console.log((ok?'PASS  ':'FAIL  ')+n+(ok?'':'  · '+d));};

@@ -1,5 +1,5 @@
 // AI 助手体验回归：上下文 / 空态建议 / 分析步骤 / 引用跳转 / 跟随提问 / Esc 收起
-import { start } from './pwlib.mjs';
+import { start } from '../pwlib.mjs';
 const B=(process.argv[2]||'http://127.0.0.1:18700').replace(/\/$/,'');
 const b=await start(); const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const res=[]; const chk=(n,ok,d='')=>{res.push([n,ok]);console.log((ok?'PASS  ':'FAIL  ')+n+(ok?'':'  · '+d));};

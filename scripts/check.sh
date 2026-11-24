@@ -50,7 +50,7 @@ if out=$(go test ./server/... 2>&1); then echo "ok"; else echo "FAIL"; echo "$ou
 [ "$FRESH" = 0 ] && fresh_hint "$B"
 
 step "gt-check（数据可手算）"
-if out=$(python3 scripts/gt-check.py "$B" 2>&1); then echo "$(echo "$out" | tail -1)"; else echo "FAIL"; echo "$out" | grep -E "^FAIL" | head -8; fail=$((fail+1)); fi
+if out=$(python3 scripts/test/gt-check.py "$B" 2>&1); then echo "$(echo "$out" | tail -1)"; else echo "FAIL"; echo "$out" | grep -E "^FAIL" | head -8; fail=$((fail+1)); fi
 
 if [ "$MODE" = fast ]; then
   echo "----------------------------------------"
@@ -114,7 +114,7 @@ fi
 echo "[changed] 跑 ${#suites[@]} 个套件：${suites[*]}"
 for s in "${suites[@]}"; do
   step "$s"
-  out=$(timeout 900 node "scripts/$s.mjs" "$B" 2>&1)
+  out=$(timeout 900 node "scripts/test/$s.mjs" "$B" 2>&1)
   echo "$(echo "$out" | tail -1)"
   bad=$(echo "$out" | grep -E '^FAIL|失败: \[' | head -2)
   if [ -n "$bad" ]; then echo "  ↳ $bad"; fail=$((fail+1)); fi

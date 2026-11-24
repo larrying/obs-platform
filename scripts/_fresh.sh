@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 「干净实例 + 确定性数据」公共逻辑，被 run-all.sh 和 check.sh 共用。
 # 用法：. scripts/_fresh.sh  然后调用 fresh_reset
-# 依赖：仓库根目录、bin/obs 已构建、scripts/gt-dataset.py
+# 依赖：仓库根目录、bin/obs 已构建、scripts/test/gt-dataset.py
 fresh_reset() {
   echo "[fresh] 重建干净实例 + 灌确定性数据"
   pkill -x obs 2>/dev/null || true
@@ -15,7 +15,7 @@ fresh_reset() {
     curl -sf -o /dev/null http://127.0.0.1:18700/healthz && break
     sleep 0.5
   done
-  python3 scripts/gt-dataset.py http://127.0.0.1:14320 >/dev/null
+  python3 scripts/test/gt-dataset.py http://127.0.0.1:14320 >/dev/null
   fresh_test_env
   # 等 rollup 追上 + 评估 worker 出分（否则聚合类断言会读到半成品）
   sleep 40
@@ -35,11 +35,11 @@ fresh_test_env() {
   # 5 个系统 × 5 条链路，这样切到 test 后系统选择器里能看到多个系统。
   for i in 1 2 3 4 5; do
     for try in 1 2 3; do
-      timeout 10 python3 scripts/send-span.py http://127.0.0.1:14350 test-only-svc "S测试系统" test-app test >/dev/null 2>&1 && break
+      timeout 10 python3 scripts/demo/send-span.py http://127.0.0.1:14350 test-only-svc "S测试系统" test-app test >/dev/null 2>&1 && break
       sleep 0.4
     done
   done
-  timeout 60 python3 scripts/demo-dataset.py http://127.0.0.1:14350 --systems 5 --per-sys 5 >/dev/null 2>&1 || true
+  timeout 60 python3 scripts/demo/demo-dataset.py http://127.0.0.1:14350 --systems 5 --per-sys 5 >/dev/null 2>&1 || true
   sleep 3
 }
 

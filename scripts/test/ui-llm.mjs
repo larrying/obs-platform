@@ -1,4 +1,4 @@
-import { start } from './pwlib.mjs';
+import { start } from '../pwlib.mjs';
 const B=(process.argv[2]||'http://127.0.0.1:18700').replace(/\/$/,'');
 const b=await start();
 await b.ev(`localStorage.removeItem('obs:win')`); const res=[];

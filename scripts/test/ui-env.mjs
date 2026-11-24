@@ -1,6 +1,6 @@
 // 多环境门户 UI 回归：切环境 = 换数据源（不是前端过滤），数字必须来自另一套实例
 // 前置：scripts/test-env.sh（test:18792，5 条数据）+ 门户 :18700 配 OBS_ENVS
-import { start } from './pwlib.mjs';
+import { start } from '../pwlib.mjs';
 const B = (process.argv[2] || 'http://127.0.0.1:18700').replace(/\/$/, '');
 const b = await start(); const sleep = ms => new Promise(r => setTimeout(r, ms));
 const res = []; const chk = (n, ok, d = '') => { res.push([n, ok]); console.log((ok ? 'PASS  ' : 'FAIL  ') + n + (ok ? '' : '  · ' + d)); };

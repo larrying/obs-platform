@@ -1,4 +1,4 @@
-import { start } from './pwlib.mjs';
+import { start } from '../pwlib.mjs';
 const b=await start(); const B='http://127.0.0.1:18700';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const routes=[

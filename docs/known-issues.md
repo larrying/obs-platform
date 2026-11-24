@@ -54,8 +54,8 @@ SQLite 版实测：**spans ≤ 70 万、库 ≤ 500MB** 时全部接口亚秒；
 
 ## 2026-11-18 · AI 可观测三轮验收（确定性数据 + Playwright）
 
-用 `scripts/gt-dataset.py`（20 条链路 / 60 span，数字可手算）+ `scripts/gt-check.py`（43 条断言）
-+ `scripts/ui-llm.mjs`（22 条 UI 断言）做回归。修掉的口径/交互问题：
+用 `scripts/test/gt-dataset.py`（20 条链路 / 60 span，数字可手算）+ `scripts/test/gt-check.py`（43 条断言）
++ `scripts/test/ui-llm.mjs`（22 条 UI 断言）做回归。修掉的口径/交互问题：
 
 | 问题 | 现象 | 修复 |
 |---|---|---|
@@ -97,7 +97,7 @@ SQLite 版实测：**spans ≤ 70 万、库 ≤ 500MB** 时全部接口亚秒；
 | 队列统计口径 | — | 统计基于**全部状态**（筛「待复核」时不会显示共 0 条） |
 
 新接口：`GET /api/v1/annotations?queue=&status=`（items + queues 统计）、`POST /api/v1/annotations`、
-`POST /api/v1/annotations/{id}/decide`。回归：`scripts/ui-annotations.mjs`（7 条）。
+`POST /api/v1/annotations/{id}/decide`。回归：`scripts/test/ui-annotations.mjs`（7 条）。
 
 ## 2026-11-18 · UI/UX 三轮 review（Playwright 实测）
 
@@ -117,12 +117,12 @@ SQLite 版实测：**spans ≤ 70 万、库 ≤ 500MB** 时全部接口亚秒；
 > 关键修复：一次错误的 CSS 替换删掉了 63 个样式类（tree-row/pager/hbar/link/chip…），
 > 已用 `git checkout` 恢复并用「类名使用 vs 定义」脚本复查（现缺失 0）。
 
-### R2 全菜单交互走查（117 条断言，`scripts/ui-ux-audit.mjs`）
+### R2 全菜单交互走查（117 条断言，`scripts/test/ui-ux-audit.mjs`）
 - 每页断言：有标题 / 有下一步指引或可操作内容 / **禁用按钮必须有 tooltip** / AI 助手可唤起且带中文上下文；
 - 修掉：分页「上一页/下一页」禁用无说明、告警投递「发送测试」禁用无说明、
   告警投递空态无出口（已加「去配置 Webhook / 看告警记录」）、审计脚本把 `?tab=deliveries` 写成错 tab（实际是 `channels`）。
 
-### R3 AI 助手重构（`src/components/Copilot.tsx` + cp2 CSS，`scripts/ui-copilot.mjs`）
+### R3 AI 助手重构（`src/components/Copilot.tsx` + cp2 CSS，`scripts/test/ui-copilot.mjs`）
 - 面板：460px、渐变标识、模型/离线徽标、**上下文条**（页面中文名 + 筛选条件）、清空/收起、Esc 关闭；
 - 空态：按当前页面给出 3 条「可以问什么」（带解释）+「从这里去」快捷动作（每页 2 个）；
 - 消息：用户/AI 气泡 + 头像、可复制、失败可重试、**分析步骤可折叠**（工具 + 耗时）、
@@ -146,8 +146,8 @@ SQLite 版实测：**spans ≤ 70 万、库 ≤ 500MB** 时全部接口亚秒；
 | 打开行为 | 只预填 | 内嵌按钮预填针对该对象的问题；面板按钮保持"预填可改"，`send:true` 时可直发 |
 | 关闭 | 只能点 ✕ | ✕ / Esc；点引用或动作跳转后自动收起 |
 
-回归：`scripts/ui-copilot.mjs`（9 条）、`scripts/ui-copilot-entry.mjs`（7 条，逐个内嵌入口）、
-`scripts/ui-ux-audit.mjs`（117 条）。
+回归：`scripts/test/ui-copilot.mjs`（9 条）、`scripts/test/ui-copilot-entry.mjs`（7 条，逐个内嵌入口）、
+`scripts/test/ui-ux-audit.mjs`（117 条）。
 
 ## 2026-11-19 · 真实模型 + 深色主题（三轮 review）
 
@@ -169,7 +169,7 @@ SQLite 版实测：**spans ≤ 70 万、库 ≤ 500MB** 时全部接口亚秒；
 - 同时修：成本图小额 Y 轴刻度全是 `0.0`（`axf` 在 peak<1 时保留 3 位小数）；
 - 深色下关键文本对比度实测 6.0–15.8（AA 通过）。
 
-回归：`scripts/ui-theme.mjs`（6 条）、`scripts/ui-ai-model.mjs`（8 条），
+回归：`scripts/test/ui-theme.mjs`（6 条）、`scripts/test/ui-ai-model.mjs`（8 条），
 其余 11 套 UI 断言 + `gt-check` 全绿。
 
 ## 2026-11-19 · AI 助手 P1 项（三轮 loop）
@@ -187,5 +187,5 @@ SQLite 版实测：**spans ≤ 70 万、库 ≤ 500MB** 时全部接口亚秒；
 
 去重：同一链路同时出现在 refs 和 req.ID 时，「加入标注队列」只出现一次。
 
-回归：新增 `scripts/ui-copilot-pro.mjs`（10 条，连跑 3 次全绿）；`ui-copilot`、`ui-copilot-entry`、
+回归：新增 `scripts/test/ui-copilot-pro.mjs`（10 条，连跑 3 次全绿）；`ui-copilot`、`ui-copilot-entry`、
 `ui-ai-model`、`ui-ux-audit`、`ui-theme` 及 9 套页面断言 + `gt-check` 全绿。
