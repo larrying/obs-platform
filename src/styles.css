@@ -960,3 +960,13 @@ body.tv-mode .dash-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .menu-item:hover { background: var(--surface-2); }
 .menu-item.on { color: var(--primary); font-weight: 600; }
 .menu-sep { height: 1px; background: var(--line); margin: 6px 4px; }
+
+/* 时间下拉：两列宫格 + 带标签的自定义输入（340px，高度从 309 降到 ~230） */
+.tr-head { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 8px; font-size: 12px; font-weight: 600; color: var(--t2); }
+.tr-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.tr-chip { height: 30px; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--surface); color: var(--t1); font-size: 12px; cursor: pointer; }
+.tr-chip:hover { border-color: var(--primary); color: var(--primary); }
+.tr-chip.on { border-color: var(--primary); background: rgba(0,108,194,.08); color: var(--primary); font-weight: 600; }
+.tr-custom { padding: 0 4px 2px; }
+.tr-field { display: grid; grid-template-columns: 32px 1fr; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 11.5px; color: var(--t3); }
+.tr-field .input { height: 28px; }

@@ -21,8 +21,8 @@ chk('页面内不再重复展示时间控件', c2===1, `${c2} 个`);
 // 2) 预设 5 个 + 选中标记
 await openMenu();
 const items=await b.ev(`[...document.querySelectorAll('.timerange-menu .menu-item')].map(x=>x.innerText.replace(/\\s+/g,' ').trim())`);
-chk('菜单含 5 个预设', items.length===5, JSON.stringify(items));
-chk('当前窗口有选中标记', items.some(t=>/✓/.test(t)), JSON.stringify(items));
+chk('菜单含 5 个预设 + 今天/昨天', items.length===7, JSON.stringify(items));
+chk('当前窗口有选中态', (await b.ev(`document.querySelectorAll('.timerange-menu .tr-chip.on').length`))===1, JSON.stringify(items));
 
 // 3) 选 7 天 → 标签/URL/数据窗口一致
 await b.ev(`(()=>{const x=[...document.querySelectorAll('.timerange-menu .menu-item')].find(i=>/过去 7 天/.test(i.innerText));x&&x.click();return 1})()`);

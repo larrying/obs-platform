@@ -202,13 +202,17 @@ export function TimeRange({ value, onChange, extra, editable = false }: { value:
   const v = normWin(value);
   const abs = absRange(value);
   const [open, setOpen] = useState(false);
-  const label = abs ? absLabel(value) : (RANGE_OPTS.find(([k]) => k === v)?.[1] ?? v);
-  // 页面里只显示"当前窗口"的只读标签：唯一的时间入口在顶栏，
-  // 否则同一页会出现两个可点入口（实测成本/会话等页确实有两个）。
-  // 时间范围只在顶栏保留一个入口；页面里不再重复展示（你的反馈：重复且占地方）
-  if (!editable) return extra ? <>{extra}</> : null;
-  // 关闭方式：Esc / 点击菜单外部（document 级 mousedown，避免遮罩层级与冒泡问题）
   const boxRef = useRef<HTMLDivElement>(null);
+  const SHORT: Record<string, string> = { '15m': '15 分钟', '1h': '1 小时', '6h': '6 小时', '24h': '24 小时', '7d': '7 天' };
+  const fullLabel = abs ? absLabel(value) : (RANGE_OPTS.find(([k]) => k === v)?.[1] ?? v);
+  // 按钮只显示短标签（6h / 24h / 7d），自定时显示区间（超长省略，title 看全）
+  const shortLabel = abs
+    ? `${new Date(abs.from).toLocaleString('zh-CN', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })} → ${new Date(abs.to).toLocaleString('zh-CN', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}`
+    : (SHORT[v] ?? v);
+
+  // 时间范围只在顶栏保留一个入口；页面里不再重复展示
+  if (!editable) return extra ? <>{extra}</> : null;
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
@@ -223,41 +227,51 @@ export function TimeRange({ value, onChange, extra, editable = false }: { value:
       document.removeEventListener('mousedown', onDown, true);
     };
   }, [open]);
+
+  const dayStart = (offsetDays = 0) => {
+    const d = new Date();
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate() - offsetDays).getTime();
+  };
+  const pick = (k: string) => { onChange(k); setOpen(false); };
+
   return (
     <div className="row" ref={boxRef} style={{ gap: 6, position: 'relative' }}>
       <button className="btn timerange" onClick={() => setOpen(o => !o)} aria-haspopup="menu" aria-expanded={open}
-        title={`当前时间范围：${label}`}>
-        <span className="tr-label">{label}</span><span className="tr-caret">▾</span>
+        aria-label={`时间范围：${fullLabel}`} title={`时间范围：${fullLabel}（点击切换）`}>
+        <span className="tr-label">{shortLabel}</span><span className="tr-caret">▾</span>
       </button>
       {extra}
       {open && (
-        <>
-          <div className="menu timerange-menu" role="menu" style={{ position: 'absolute', top: 34, right: 0, zIndex: 61, width: 280 }}>
-            {RANGE_OPTS.map(([k, l]) => (
-              <button key={k} className={'menu-item' + (k === v ? ' on' : '')} role="menuitemradio" aria-checked={k === v}
-                onClick={() => { onChange(k); setOpen(false); }}>
-                <span>{l}</span>{k === v && <span className="dim">✓</span>}
-              </button>
-            ))}
-            <div className="menu-sep" />
-            <CustomRangeInline from={abs?.from} to={abs?.to}
-              onApply={(f, t) => { onChange(makeAbsWin(f, t)); setOpen(false); }} />
+        <div className="menu timerange-menu" role="menu" style={{ position: 'absolute', top: 34, right: 0, zIndex: 61, width: 340 }}>
+          <div className="tr-head">
+            <span>时间范围</span>
+            <span className="dim" style={{ fontSize: 11 }} title={fullLabel}>{fullLabel}</span>
           </div>
-        </>
+          <div className="tr-grid">
+            {RANGE_OPTS.map(([k, l]) => (
+              <button key={k} className={'tr-chip menu-item' + (k === v ? ' on' : '')} role="menuitemradio" aria-checked={k === v}
+                onClick={() => pick(k)}>{l}</button>
+            ))}
+            <button className="tr-chip menu-item" role="menuitem" onClick={() => { const t = Date.now(); onChange(makeAbsWin(dayStart(0), t)); setOpen(false); }}>今天</button>
+            <button className="tr-chip menu-item" role="menuitem" onClick={() => { onChange(makeAbsWin(dayStart(1), dayStart(0) - 1000)); setOpen(false); }}>昨天</button>
+          </div>
+          <div className="menu-sep" />
+          <CustomRangeInline from={abs?.from} to={abs?.to}
+            onApply={(f, t) => { onChange(makeAbsWin(f, t)); setOpen(false); }} onCancel={() => setOpen(false)} />
+        </div>
       )}
     </div>
   );
 }
 
-/** 下拉里的自定义区间（内联，不再弹第二层）。 */
-function CustomRangeInline({ from, to, onApply }: { from?: number; to?: number; onApply: (f: number, t: number) => void }) {
+/** 下拉里的自定义区间：起止各带标签（原生 datetime-local 的日历弹层），应用/取消。 */
+function CustomRangeInline({ from, to, onApply, onCancel }: { from?: number; to?: number; onApply: (f: number, t: number) => void; onCancel?: () => void }) {
   const toLocal = (ms: number) => {
     const d = new Date(ms); const p = (n: number) => String(n).padStart(2, '0');
     return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
   };
-  const now = Date.now();
-  const [f, setF] = useState(toLocal(from ?? now - 3600_000));
-  const [t, setT] = useState(toLocal(to ?? now));
+  const [f, setF] = useState(toLocal(from ?? Date.now() - 3600_000));
+  const [t, setT] = useState(toLocal(to ?? Date.now()));
   const [err, setErr] = useState('');
   const apply = () => {
     const fMs = new Date(f).getTime(), tMs = new Date(t).getTime();
@@ -267,22 +281,23 @@ function CustomRangeInline({ from, to, onApply }: { from?: number; to?: number; 
     onApply(Math.floor(fMs / 60_000) * 60_000, Math.ceil(tMs / 60_000) * 60_000);
   };
   return (
-    <div style={{ padding: '6px 8px 8px' }}>
-      <div className="dim" style={{ fontSize: 11, marginBottom: 4 }}>自定义区间</div>
-      <input className="input" type="datetime-local" value={f} onChange={e => { setF(e.target.value); setErr(''); }} style={{ marginBottom: 4 }} />
-      <input className="input" type="datetime-local" value={t} onChange={e => { setT(e.target.value); setErr(''); }} />
+    <div className="tr-custom">
+      <div className="tr-head" style={{ padding: '2px 0 6px' }}><span>自定义区间</span></div>
+      <label className="tr-field"><span>开始</span>
+        <input className="input" type="datetime-local" value={f} onChange={e => { setF(e.target.value); setErr(''); }} />
+      </label>
+      <label className="tr-field"><span>结束</span>
+        <input className="input" type="datetime-local" value={t} onChange={e => { setT(e.target.value); setErr(''); }} />
+      </label>
       {err && <div style={{ color: 'var(--bad)', fontSize: 11, marginTop: 4 }}>{err}</div>}
-      <div className="row" style={{ justifyContent: 'flex-end', marginTop: 6 }}>
-        <button className="btn btn-primary" style={{ height: 24 }} onClick={apply}>应用</button>
+      <div className="row" style={{ justifyContent: 'flex-end', gap: 6, marginTop: 8 }}>
+        <button className="btn btn-ghost" style={{ height: 26 }} onClick={() => onCancel?.()}>取消</button>
+        <button className="btn btn-primary" style={{ height: 26 }} onClick={apply}>应用</button>
       </div>
     </div>
   );
 }
 
-/**
- * 精确时间范围选择（Datadog 的 "from … to …"）。
- * 之前只有 15m/1h/6h/24h/7d 五个档位，排查事故时“昨天 22:13 到 22:41”根本选不出来。
- */
 export function CustomRange({ from, to, onApply, onClose }: {
   from?: number; to?: number; onApply: (from: number, to: number) => void; onClose: () => void;
 }) {
