@@ -2,7 +2,7 @@
 # 起一个 test 环境实例（18792 / OTLP 14350-14351），供门户顶栏「环境」切换演示与测试。
 # 数据落在 data/test/，与 prod 完全隔离。
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 fuser -k 18792/tcp >/dev/null 2>&1 || true
 sleep 1
 mkdir -p data/test

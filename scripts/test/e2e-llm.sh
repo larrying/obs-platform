@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # LLM 开箱即用自检：起一个干净实例 → 发 OTLP → 验证所有 LLM 读路径 → 清理
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 export PATH=$PATH:/home/admin/.local/go/bin
 
 HTTP_PORT=${HTTP_PORT:-18790}

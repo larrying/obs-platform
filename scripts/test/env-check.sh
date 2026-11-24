@@ -2,7 +2,7 @@
 # 多环境门户验收：起一个 dev 实例 + 一个 prod 门户，验证代理/隔离/鉴权/不可达。
 # 端口固定 18790(dev) / 18791(portal)，与主实例 18700 互不干扰。
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 fail=0
 ok()   { printf 'PASS  %s\n' "$1"; }
 bad()  { printf 'FAIL  %s  · %s\n' "$1" "${2:-}"; fail=$((fail+1)); }

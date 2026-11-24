@@ -2,7 +2,7 @@
 # 本地演示多环境门户：dev 实例(18790) + 门户(18791)。
 # 门户本机是 prod，上游多一个 dev；test 故意指向不存在的端口，用来看“不可达”提示。
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 fuser -k 18790/tcp 18791/tcp >/dev/null 2>&1 || true
 sleep 1
 mkdir -p data/dev data/portal
