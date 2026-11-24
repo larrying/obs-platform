@@ -242,16 +242,22 @@ export function TimeRange({ value, onChange, extra, editable = false }: { value:
       </button>
       {extra}
       {open && (
-        <div className="menu timerange-menu" role="menu" style={{ position: 'absolute', top: 34, right: 0, zIndex: 61, width: 340 }}>
+        <div className="menu timerange-menu" role="menu" style={{ position: 'absolute', top: 32, left: 0, right: 'auto', zIndex: 61, width: 340, maxWidth: 'calc(100vw - 24px)' }}>
           <div className="tr-head">
             <span>时间范围</span>
             <span className="dim" style={{ fontSize: 11 }} title={fullLabel}>{fullLabel}</span>
           </div>
+          <div className="tr-group-label">相对时间</div>
           <div className="tr-grid">
-            {RANGE_OPTS.map(([k, l]) => (
-              <button key={k} className={'tr-chip menu-item' + (k === v ? ' on' : '')} role="menuitemradio" aria-checked={k === v}
-                onClick={() => pick(k)}>{l}</button>
+            {RANGE_OPTS.map(([k, l], i) => (
+              <button key={k} className={'tr-chip menu-item' + (k === v ? ' on' : '') + (i === RANGE_OPTS.length - 1 ? ' span2' : '')}
+                role="menuitemradio" aria-checked={k === v} onClick={() => pick(k)}>
+                <span>{l}</span>{k === v && <span className="tr-check" aria-hidden>✓</span>}
+              </button>
             ))}
+          </div>
+          <div className="tr-group-label">快捷</div>
+          <div className="tr-grid">
             <button className="tr-chip menu-item" role="menuitem" onClick={() => { const t = Date.now(); onChange(makeAbsWin(dayStart(0), t)); setOpen(false); }}>今天</button>
             <button className="tr-chip menu-item" role="menuitem" onClick={() => { onChange(makeAbsWin(dayStart(1), dayStart(0) - 1000)); setOpen(false); }}>昨天</button>
           </div>

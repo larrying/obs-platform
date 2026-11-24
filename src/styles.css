@@ -970,3 +970,12 @@ body.tv-mode .dash-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .tr-custom { padding: 0 4px 2px; }
 .tr-field { display: grid; grid-template-columns: 32px 1fr; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 11.5px; color: var(--t3); }
 .tr-field .input { height: 28px; }
+
+/* 时间下拉视觉修正：与顶栏控件同高、分组标题、选中勾、跨列补齐 */
+.timerange { height: 30px; font-size: 12.5px; }
+.tr-group-label { font-size: 10.5px; color: var(--t3); letter-spacing: .04em; padding: 8px 4px 4px; }
+.tr-chip { display: flex; align-items: center; justify-content: space-between; padding: 0 10px; }
+.tr-chip.span2 { grid-column: span 2; }
+.tr-check { color: var(--primary); font-size: 11px; margin-left: 6px; }
+.tr-field { grid-template-columns: 34px 1fr; }
+.tr-field > span { line-height: 28px; }
