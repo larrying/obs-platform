@@ -1,3 +1,5 @@
+> 部署只使用本文件与仓库根目录的 `Dockerfile` / `docker-compose*.yml`；`server/legacy/` 下的旧 compose/helm 已归档，不要使用。
+
 # 部署（Docker Compose）
 
 ## 1. 最小起步（SQLite，无外部依赖）
