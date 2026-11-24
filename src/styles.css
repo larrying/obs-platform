@@ -1031,3 +1031,29 @@ body.tv-mode .dash-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .facet-group > h5, .menu-label, .kbd, .tab-count { font-size: var(--fs-sm) !important; }
 .tbl td, .tbl tbody td, .tbl td .mono { font-size: 12px !important; }
 .tbl thead th { font-size: 12px !important; }
+
+/* ---------- 可读性调整：中文在 12px 以下明显吃力，整体上调一档 ---------- */
+:root { --fs-lg: 17px; --fs-body: 15px; --fs-ui: 13.5px; --fs-sm: 12px; --h-ctl: 32px; }
+html { font-size: 15px; }
+body { font-size: 14.5px; line-height: 1.6; }
+/* 控件 */
+.btn, .seg, .select, select.btn, .syspick select, .envpick select, .timerange, .input { height: var(--h-ctl); font-size: var(--fs-ui); }
+.seg button, .tab, .menu-item, .qx, .tr-chip { font-size: var(--fs-ui); }
+.qbox input { font-size: var(--fs-body); }
+/* 表格：13px 是中文可读下限 */
+.tbl td, .tbl tbody td, .tbl td .mono { font-size: 13px !important; }
+.tbl thead th { font-size: 13px !important; font-weight: 600; }
+/* 卡片与 KPI */
+.card-title { font-size: var(--fs-lg); }
+.card-sub { font-size: 12.5px !important; }
+.kpi-label { font-size: 12.5px; }
+.kpi-value { font-size: 22px; }
+.kpi-foot { font-size: 12px !important; }
+/* 说明/脚注：11 → 12，别再压到看不清 */
+.dim, .facet-meta, .tr-group-label, .menu-label, .kbd, .facet-group > h5, .nx-label { font-size: var(--fs-sm) !important; }
+[style*="font-size: 11px"], [style*="font-size: 11.5px"], [style*="font-size: 10px"], [style*="font-size: 10.5px"] { font-size: var(--fs-sm) !important; }
+[style*="font-size: 12px"], [style*="font-size: 13px"] { font-size: 12.5px !important; }
+/* 侧栏与顶栏 */
+.rail-l1 { font-size: 13.5px; }
+.rail-l2 { font-size: 13px; }
+.topbar-right .btn, .syspick select, .envpick select, .timerange { font-size: 13px; }
