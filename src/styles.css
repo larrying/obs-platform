@@ -973,7 +973,7 @@ body.tv-mode .dash-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
 /* 时间下拉视觉修正：与顶栏控件同高、分组标题、选中勾、跨列补齐 */
 .timerange { height: 30px; font-size: 12.5px; }
-.tr-group-label { font-size: 10.5px; color: var(--t3); letter-spacing: .04em; padding: 8px 4px 4px; }
+ .tr-group-label { font-size: 11px; color: var(--t3); letter-spacing: .04em; padding: 8px 4px 4px; }
 .tr-chip { display: flex; align-items: center; justify-content: space-between; padding: 0 10px; }
 .tr-chip.span2 { grid-column: span 2; }
 .tr-check { color: var(--primary); font-size: 11px; margin-left: 6px; }
@@ -993,7 +993,7 @@ body.tv-mode .dash-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 /* 时间下拉收紧：面板 264px、行高 26、字号 12，整体更接近原生菜单密度 */
 .timerange-menu { width: 264px !important; padding: 6px 8px 8px !important; }
 .timerange-menu .tr-head { padding: 2px 2px 6px; font-size: 11.5px; }
-.timerange-menu .tr-group-label { padding: 6px 2px 4px; font-size: 10.5px; }
+.timerange-menu .tr-group-label { padding: 6px 2px 4px; font-size: 11px; }
 .timerange-menu .tr-grid { gap: 3px; }
 .timerange-menu .tr-grid.tr-pair { gap: 4px; }
 .timerange-menu .tr-chip { height: 26px; font-size: 12px; padding: 0 8px; border-radius: 4px; }
@@ -1002,3 +1002,32 @@ body.tv-mode .dash-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .timerange-menu .tr-field > span { line-height: 26px; font-size: 11px; }
 .timerange-menu .menu-sep { margin: 4px 2px; }
 .tr-custom-entry { justify-content: space-between; border-style: dashed; color: var(--primary); }
+
+/* ---------- 字体阶梯与控件尺寸统一（10/10.5/11/11.5 与 12/12.5/13 收敛） ---------- */
+:root { --fs-lg: 16px; --fs-body: 14px; --fs-ui: 12.5px; --fs-sm: 11px; --h-ctl: 30px; }
+/* 控件：按钮/分段/输入/下拉/时间选择器统一 30px + 12.5px */
+.btn, .seg, .select, select.btn, .syspick select, .envpick select, .timerange { height: var(--h-ctl); font-size: var(--fs-ui); }
+.seg button, .tab, .menu-item, .qx { font-size: var(--fs-ui); }
+.input { height: var(--h-ctl); font-size: var(--fs-ui); }
+.qbox input { font-size: var(--fs-body); }
+/* 小字号统一到 11px */
+.card-sub, .kpi-foot, .facet-meta, .tr-group-label, .dim[style*="font-size: 11"], .hint, .nx-label { font-size: var(--fs-sm); }
+/* 中等标签统一 12px（pill/chip/表头） */
+.pill, .chip { font-size: 11px; }
+.tbl thead th { font-size: 12px; }
+/* 盒子内居中：KPI 数值/脚注行高取整除，避免偏上 0.8px */
+.kpi-value { line-height: 1.2; }
+.kpi-foot { line-height: 1.45; }
+.tr-chip, .tr-head { font-size: 12px; }
+.tr-field .input { font-size: var(--fs-ui); }
+/* 表头排序箭头别抢眼 */
+.tbl thead th [aria-hidden], .tbl thead th svg { opacity: .55; }
+/* 内联字号也归一（组件里散落的 10/10.5/11.5/13 全部收敛） */
+[style*="font-size: 11.5px"], [style*="font-size: 10.5px"], [style*="font-size: 10px"], [style*="font-size: 11px"] { font-size: var(--fs-sm) !important; }
+[style*="font-size: 13px"], [style*="font-size: 12px"] { font-size: var(--fs-ui) !important; }
+.tbl td, .tbl tbody td { font-size: 12px; }
+.menu-label { font-size: var(--fs-sm); }
+/* 收尾：剩余 10/10.5/13 的类逐一归位（CSS 无法按计算字号选择，只能点名） */
+.facet-group > h5, .menu-label, .kbd, .tab-count { font-size: var(--fs-sm) !important; }
+.tbl td, .tbl tbody td, .tbl td .mono { font-size: 12px !important; }
+.tbl thead th { font-size: 12px !important; }
