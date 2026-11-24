@@ -51,8 +51,6 @@ export default function Applications() {
             <button className="lnk" onClick={() => setU({ service: '' })}>清除</button>
           </>
         )}
-        <span className="spacer" />
-        <span className="dim" style={{ fontSize: 11.5 }}>应用 = ml_app 维度，可跨多个服务；点行看链路/成本/评估</span>
       </div>
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
         {err && <Card title="加载失败"><ErrorState msg={err} onRetry={() => setTick(t => t + 1)} /></Card>}

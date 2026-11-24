@@ -209,13 +209,13 @@ export function TimeRange({ value, onChange, extra, editable = false }: { value:
   const v = normWin(value);
   const abs = absRange(value);
   const [open, setOpen] = useState(false);
+  const [custom, setCustom] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
-  const SHORT: Record<string, string> = { '15m': '15 分钟', '1h': '1 小时', '6h': '6 小时', '24h': '24 小时', '7d': '7 天' };
   const fullLabel = abs ? absLabel(value) : (RANGE_OPTS.find(([k]) => k === v)?.[1] ?? v);
   // 按钮只显示短标签（6h / 24h / 7d），自定时显示区间（超长省略，title 看全）
   const shortLabel = abs
     ? `${new Date(abs.from).toLocaleString('zh-CN', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })} → ${new Date(abs.to).toLocaleString('zh-CN', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}`
-    : (SHORT[v] ?? v);
+    : (RANGE_OPTS.find(([k]) => k === v)?.[1] ?? v);
 
   // 时间范围只在顶栏保留一个入口；页面里不再重复展示
   if (!editable) return extra ? <>{extra}</> : null;
@@ -257,20 +257,29 @@ export function TimeRange({ value, onChange, extra, editable = false }: { value:
           <div className="tr-group-label">相对时间</div>
           <div className="tr-grid">
             {RANGE_OPTS.map(([k, l], i) => (
-              <button key={k} className={'tr-chip menu-item' + (k === v ? ' on' : '') + (i === RANGE_OPTS.length - 1 ? ' span2' : '')}
+              <button key={k} className={'tr-chip menu-item' + (k === v ? ' on' : '')}
                 role="menuitemradio" aria-checked={k === v} onClick={() => pick(k)}>
                 <span>{l}</span>{k === v && <span className="tr-check" aria-hidden>✓</span>}
               </button>
             ))}
           </div>
           <div className="tr-group-label">快捷</div>
-          <div className="tr-grid">
+          <div className="tr-grid tr-pair">
             <button className="tr-chip menu-item" role="menuitem" onClick={() => { const t = Date.now(); onChange(makeAbsWin(dayStart(0), t)); setOpen(false); }}>今天</button>
             <button className="tr-chip menu-item" role="menuitem" onClick={() => { onChange(makeAbsWin(dayStart(1), dayStart(0) - 1000)); setOpen(false); }}>昨天</button>
           </div>
           <div className="menu-sep" />
-          <CustomRangeInline from={abs?.from} to={abs?.to}
-            onApply={(f, t) => { onChange(makeAbsWin(f, t)); setOpen(false); }} onCancel={() => setOpen(false)} />
+          {/* 两段式：默认只显示一行入口，点开才出现起止时间，避免面板一打开就塞两个输入框 */}
+          {!custom ? (
+            <button className="tr-chip menu-item tr-custom-entry" role="menuitem"
+              onClick={() => setCustom(true)}>
+              <span>自定义区间…</span><span className="dim" style={{ fontSize: 11 }}>{abs ? absLabel(value) : ''}</span>
+            </button>
+          ) : (
+            <CustomRangeInline from={abs?.from} to={abs?.to}
+              onApply={(f, t) => { onChange(makeAbsWin(f, t)); setOpen(false); setCustom(false); }}
+              onCancel={() => setCustom(false)} />
+          )}
         </div>
       )}
     </div>

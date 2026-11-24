@@ -3,7 +3,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useHashTab, useGlobalWin } from '../hooks';
 import { SERVICE_DEPS, logs as mockLogs } from '../data/mock';
 import { agentApi, type AMap, type ATrace, type Row, type SeriesPoint } from '../data/agentApi';
-import { Card, Chart, Empty, Kpi, ms, nf, PageWrap, pct, Pill, SkeletonRows, Table, TabRow, TimeRange, TitleRow, ts, usd, p95Text, NextSteps } from '../ui';
+import { Card, Chart, Empty, Kpi, ms, nf, PageWrap, pct, Pill, SkeletonRows, Table, TabRow, TitleRow, ts, usd, p95Text, NextSteps } from '../ui';
 
 
 export default function ServicePage() {
@@ -11,7 +11,7 @@ export default function ServicePage() {
   const nav = useNavigate();
   const [sp] = useSearchParams();
   const type = sp.get('type') === 'llm' ? 'llm' : sp.get('type') === 'standard' ? 'standard' : '';
-  const [win, setWin] = useGlobalWin('6h');
+  const [win] = useGlobalWin('6h');
   const [tab, setTab] = useHashTab('traces');
   // LLM 维度：模型分布 / 工具失败 / token 效率 / prompt 版本（真实接口，窗口一致）
   const [endpoints, setEndpoints] = useState<Row[]>([]);
@@ -111,9 +111,6 @@ export default function ServicePage() {
           <button className="btn" onClick={() => nav('/apps' + (type ? '?type=' + type : ''))}>返回列表</button>
         </>}
       />
-      <div className="queryrow">
-        <TimeRange value={win} onChange={setWin} />
-      </div>
       <div className="statusbar">
         <span style={{ background: 'var(--bad)', flexGrow: Math.max(1, row?.errors ?? 0) }}>错误 {nf(row?.errors ?? 0)}</span>
         <span style={{ background: 'var(--ok)', flexGrow: Math.max(1, (row?.count ?? 1) - (row?.errors ?? 0)) }}>正常 {nf((row?.count ?? 0) - (row?.errors ?? 0))}</span>
