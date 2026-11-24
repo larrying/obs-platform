@@ -1,7 +1,0 @@
-apiVersion: v2
-name: obs
-description: Obs Platform — Agent 可观测平台（采集/查询/诊断/评估）
-type: application
-version: 0.1.0
-appVersion: "0.1.0"
-keywords: [ai, agent, observability, otel, llm]

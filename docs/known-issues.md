@@ -189,3 +189,7 @@ SQLite 版实测：**spans ≤ 70 万、库 ≤ 500MB** 时全部接口亚秒；
 
 回归：新增 `scripts/test/ui-copilot-pro.mjs`（10 条，连跑 3 次全绿）；`ui-copilot`、`ui-copilot-entry`、
 `ui-ai-model`、`ui-ux-audit`、`ui-theme` 及 9 套页面断言 + `gt-check` 全绿。
+
+## 历史文件考古
+
+旧项目 `agentobs` 的设计文档与部署模板（compose/helm）已在 2026-11 清理。需要时从 git 历史取：`git log --diff-filter=D -- 'docs/legacy/*' 'server/legacy/*'`，或 `git show <commit>:<path>`。当前唯一入口见 `docs/deploy.md` 与 `docs/ia.md`。
