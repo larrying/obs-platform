@@ -102,3 +102,15 @@ go clean -cache                 # 通常一次释放 10-19G
 rm -rf /tmp/.org.chromium.* /tmp/playwright_chromiumdev_profile-* /tmp/pw-mcp
 npm cache clean --force
 ```
+
+## 语义方言等价性（Phoenix / Langfuse）
+
+```bash
+python3 scripts/demo/gt-semconv.py http://127.0.0.1:14320 gen_ai gen_ai
+python3 scripts/demo/gt-semconv.py http://127.0.0.1:14320 phoenix phoenix
+python3 scripts/demo/gt-semconv.py http://127.0.0.1:14320 langfuse langfuse
+python3 scripts/test/semconv-equiv.py
+```
+
+同一份语义数据（服务/模型/token/错误/会话/耗时）用三种属性方言各发一遍，
+`/traces`、`/breakdown` 的数字必须完全一致 —— 这是「别名层」没有改变口径的硬证据。
