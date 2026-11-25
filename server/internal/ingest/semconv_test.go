@@ -124,3 +124,42 @@ func itoa(v int64) string {
 	}
 	return string(b)
 }
+
+// Langfuse（v3 OTLP）属性：GENERATION→llm、session/user、ERROR 级别→失败、
+// langfuse.observation.input/output→预览。
+func TestLangfuseAttributes(t *testing.T) {
+	attrs := map[string]any{
+		"langfuse.observation.type":  "GENERATION",
+		"langfuse.observation.level": "ERROR",
+		"langfuse.session.id":        "lf-sess-1",
+		"langfuse.user.id":           "lf-user-1",
+		"langfuse.environment":       "prod",
+		"langfuse.prompt.name":       "refund-bot",
+		"langfuse.prompt.version":    "v3",
+		"langfuse.observation.input": "用户：怎么退款",
+		"langfuse.observation.output": "已受理",
+		"gen_ai.request.model":       "gpt-4o",
+		"gen_ai.usage.input_tokens":  120,
+		"gen_ai.usage.output_tokens": 30,
+	}
+	s := parseOne(t, attrs, 0, nil)
+	if s.Kind != model.KindLLM {
+		t.Fatalf("kind = %v, want llm", s.Kind)
+	}
+	if s.SessionID != "lf-sess-1" || s.UserID != "lf-user-1" {
+		t.Fatalf("session/user = %q/%q", s.SessionID, s.UserID)
+	}
+	if s.Status != model.StatusError {
+		t.Fatalf("status = %v, want error (level=ERROR)", s.Status)
+	}
+	if s.PromptName != "refund-bot" || s.PromptVersion != "v3" {
+		t.Fatalf("prompt = %q/%q", s.PromptName, s.PromptVersion)
+	}
+	if s.InputPreview == "" || s.OutputPreview == "" {
+		t.Fatalf("preview empty: %q/%q", s.InputPreview, s.OutputPreview)
+	}
+	if s.Model != "gpt-4o" || s.InputTokens != 120 || s.OutputTokens != 30 {
+		t.Fatalf("model/tokens = %q/%d/%d", s.Model, s.InputTokens, s.OutputTokens)
+	}
+
+}

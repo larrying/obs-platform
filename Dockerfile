@@ -7,9 +7,15 @@ ARG GO_IMAGE=golang:1.27-alpine
 FROM ${GO_IMAGE} AS build
 WORKDIR /src
 COPY go.mod go.sum ./
-RUN go mod download
+# Go 模块缓存与编译缓存挂在 BuildKit 缓存中，不写进镜像层（否则每次构建固化 ~255MB 层）。
+# 需要 BuildKit（Docker 23+ 默认启用）；清理缓存用 `docker builder prune`。
+RUN --mount=type=cache,target=/go/pkg/mod,sharing=locked \
+    --mount=type=cache,target=/root/.cache/go-build,sharing=locked \
+    go mod download
 COPY server ./server
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/obs ./server/cmd/obs
+RUN --mount=type=cache,target=/go/pkg/mod,sharing=locked \
+    --mount=type=cache,target=/root/.cache/go-build,sharing=locked \
+    CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/obs ./server/cmd/obs
 
 FROM alpine:3.20
 RUN apk add --no-cache ca-certificates tzdata curl && adduser -D -u 10001 obs

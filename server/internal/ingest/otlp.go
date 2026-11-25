@@ -82,7 +82,7 @@ func systemName(res map[string]any) string {
 func buildSpan(sp rawSpan, res map[string]any, tenant, env string, now time.Time) *model.Span {
 	s := &model.Span{
 		Tenant:     str(res, "obs.tenant", tenant),
-		Env:        firstNonEmpty(str(res, "deployment.environment.name", ""), str(res, "deployment.environment", str(res, "obs.env", env))),
+		Env:        firstNonEmpty(str(res, "deployment.environment.name", ""), str(res, "deployment.environment", str(res, "langfuse.environment", str(res, "obs.env", env)))),
 		TraceID:    sp.TraceID,
 		SpanID:     sp.SpanID,
 		ParentID:   sp.ParentID,
@@ -213,10 +213,10 @@ func applyGenAIAttrs(s *model.Span) {
 		aUsageCompletionTokens, aLLMTokenCompletion, aAIUsageOutput, aAIUsageCompletionTokens)
 	s.FinishReason = get(semconv.GenAIResponseFinishReasonsKey, aGenAIResponseFinishReason, aLLMFinishReason, aAIResponseFinishReason)
 	s.ToolName = get(semconv.GenAIToolNameKey, aToolName, aToolNameLegacy, aAIToolName)
-	s.PromptName = get(semconv.GenAIPromptNameKey, aPromptName, aPromptNameLegacy)
-	s.PromptVersion = get(aGenAIPromptVersion, aPromptVersion)
-	s.SessionID = get(semconv.GenAIConversationIDKey, aSessionID, aConversationID, aMLAppSessionID)
-	s.UserID = get(aUserID, aEnduserID, aGenAIUserID, aMLAppUserID)
+	s.PromptName = get(semconv.GenAIPromptNameKey, aPromptName, aPromptNameLegacy, aLangfusePrompt)
+	s.PromptVersion = get(aGenAIPromptVersion, aPromptVersion, aLangfusePromptVer)
+	s.SessionID = get(semconv.GenAIConversationIDKey, aSessionID, aConversationID, aMLAppSessionID, aLangfuseSession)
+	s.UserID = get(aUserID, aEnduserID, aGenAIUserID, aMLAppUserID, aLangfuseUser)
 	// OTel 的 gen_ai.input.messages/output.messages 是结构化数组，
 	// 不是字符串；get() 取不到，导致很多 SDK 的输入/输出预览是空的。
 
@@ -305,12 +305,22 @@ const (
 	aLLMTokenPrompt        = attribute.Key("llm.token_count.prompt")
 	aLLMTokenCompletion    = attribute.Key("llm.token_count.completion")
 	aOpenInferenceSpanKind = attribute.Key("openinference.span.kind")
-	aAIModelID             = attribute.Key("ai.model.id")
-	aAIUsageInput          = attribute.Key("ai.usage.inputTokens")
-	aAIUsageOutput         = attribute.Key("ai.usage.outputTokens")
-	aAIOperationID         = attribute.Key("ai.operationId")
-	aAIToolName            = attribute.Key("ai.toolCall.name")
-	aSystemInstructions    = attribute.Key("gen_ai.system_instructions")
+	// Langfuse（v3 OTLP）私有属性：会话/用户/观测类型/级别/输入输出/环境/prompt
+	aLangfuseSession    = attribute.Key("langfuse.session.id")
+	aLangfuseUser       = attribute.Key("langfuse.user.id")
+	aLangfuseType       = attribute.Key("langfuse.observation.type")
+	aLangfuseLevel      = attribute.Key("langfuse.observation.level")
+	aLangfuseInput      = attribute.Key("langfuse.observation.input")
+	aLangfuseOutput     = attribute.Key("langfuse.observation.output")
+	aLangfuseEnv        = attribute.Key("langfuse.environment")
+	aLangfusePrompt     = attribute.Key("langfuse.prompt.name")
+	aLangfusePromptVer  = attribute.Key("langfuse.prompt.version")
+	aAIModelID          = attribute.Key("ai.model.id")
+	aAIUsageInput       = attribute.Key("ai.usage.inputTokens")
+	aAIUsageOutput      = attribute.Key("ai.usage.outputTokens")
+	aAIOperationID      = attribute.Key("ai.operationId")
+	aAIToolName         = attribute.Key("ai.toolCall.name")
+	aSystemInstructions = attribute.Key("gen_ai.system_instructions")
 	// Vercel AI SDK v4 的键名（与 v5 的 ai.usage.inputTokens 不同）
 	aAIUsagePromptTokens     = attribute.Key("ai.usage.promptTokens")
 	aAIUsageCompletionTokens = attribute.Key("ai.usage.completionTokens")
@@ -326,12 +336,12 @@ func inferKind(s *model.Span, get func(...string) string) model.SpanKind {
 	// gen_ai.operation.name 决定 span 类型：invoke_agent / execute_tool / chat…
 	// 之前所有带该属性的 span 都判成 LLM，导致 agent 根 span 不是 Agent，
 	// 会话轮次永远为 0、服务类型判定也跟着错。
-	switch strings.ToLower(get(string(aOpenInferenceSpanKind))) {
+	switch strings.ToLower(get(string(aOpenInferenceSpanKind), string(aLangfuseType))) {
 	case "agent":
 		return model.KindAgent
 	case "tool":
 		return model.KindTool
-	case "llm":
+	case "llm", "generation":
 		return model.KindLLM
 	case "chain":
 		return model.KindChain
@@ -419,8 +429,8 @@ func ParseSpansJSON(body []byte, tenant, env string, now time.Time) ([]*model.Sp
 			if s.OutputPreview == "" {
 				s.OutputPreview = messagesPreview(s.Attrs["gen_ai.output.messages"], []string{"assistant", "ai", "model"})
 			}
-			s.InputPreview = firstNonEmpty(s.InputPreview, attrStr(s.Attrs, "input"), attrStr(s.Attrs, "gen_ai.input.messages"))
-			s.OutputPreview = firstNonEmpty(s.OutputPreview, attrStr(s.Attrs, "output"), attrStr(s.Attrs, "gen_ai.output.messages"))
+			s.InputPreview = firstNonEmpty(s.InputPreview, attrStr(s.Attrs, "input"), attrStr(s.Attrs, "gen_ai.input.messages"), attrStr(s.Attrs, string(aLangfuseInput)))
+			s.OutputPreview = firstNonEmpty(s.OutputPreview, attrStr(s.Attrs, "output"), attrStr(s.Attrs, "gen_ai.output.messages"), attrStr(s.Attrs, string(aLangfuseOutput)))
 			s.Kind = inferKind(s, func(keys ...string) string {
 				for _, k := range keys {
 					if v := attrStr(s.Attrs, k); v != "" {
@@ -438,6 +448,13 @@ func ParseSpansJSON(body []byte, tenant, env string, now time.Time) ([]*model.Sp
 		}
 		if s.System == "" {
 			s.System = firstNonEmpty(attrStr(s.Attrs, "obs.system"), attrStr(s.Attrs, "service.namespace"), attrStr(s.Attrs, "sys"))
+		}
+		// Langfuse 用 observation.level 表达失败（ERROR/WARNING/DEFAULT）
+		if strings.EqualFold(attrStr(s.Attrs, string(aLangfuseLevel)), "error") && s.Status != model.StatusError {
+			s.Status = model.StatusError
+			if s.ErrorType == "" {
+				s.ErrorType = "langfuse_error"
+			}
 		}
 		s.Normalize(now)
 	}

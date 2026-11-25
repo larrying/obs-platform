@@ -6,7 +6,10 @@
 // cost accounting, quality evaluation and multi-tenant operation.
 package model
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // SpanKind classifies an agent span. Values map onto the "agent execution"
 // model rather than plain RPC tracing.
@@ -111,6 +114,36 @@ func (s *Span) Normalize(now time.Time) {
 	}
 	if s.Status == "" {
 		s.Status = StatusUnset
+	}
+	// Langfuse 把输入输出放在 langfuse.observation.input/output（trace 级在 trace.*）：
+	// 不补这一段，接入 Langfuse 的链路在列表/瀑布里看不到 prompt 与回答。
+	if s.Attrs != nil {
+		if s.InputPreview == "" {
+			for _, k := range []string{"langfuse.observation.input", "langfuse.trace.input"} {
+				if v, ok := s.Attrs[k].(string); ok && v != "" {
+					s.InputPreview = v
+					break
+				}
+			}
+		}
+		if s.OutputPreview == "" {
+			for _, k := range []string{"langfuse.observation.output", "langfuse.trace.output"} {
+				if v, ok := s.Attrs[k].(string); ok && v != "" {
+					s.OutputPreview = v
+					break
+				}
+			}
+		}
+	}
+	// Langfuse 用 observation.level 表达失败（ERROR/WARNING/DEFAULT）：
+	// 不映射的话，Langfuse 接入的失败链路在错误率里永远是 0。
+	if s.Status != StatusError && s.Attrs != nil {
+		if lv, ok := s.Attrs["langfuse.observation.level"].(string); ok && strings.EqualFold(lv, "error") {
+			s.Status = StatusError
+			if s.ErrorType == "" {
+				s.ErrorType = "langfuse_error"
+			}
+		}
 	}
 	if s.StartMs == 0 {
 		s.StartMs = now.UnixMilli()
