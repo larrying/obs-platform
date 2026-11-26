@@ -104,12 +104,104 @@ paths:
         example: 6h
       responses:
         '200':
-          description: OK
+          description: OK（示例取自本地演示数据，字段为实际返回）
           content:
             application/json:
               schema:
                 type: object
-                additionalProperties: true
+                properties:
+                  investigations:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        tenant:
+                          type: string
+                        kind:
+                          type: string
+                        target:
+                          type: string
+                        model:
+                          type: string
+                        status:
+                          type: string
+                        verdict:
+                          type: string
+                        confidence:
+                          type: integer
+                        pack_hash:
+                          type: string
+                        input_json:
+                          type: string
+                        output_json:
+                          type: string
+                        prompt_tokens:
+                          type: integer
+                        output_tokens:
+                          type: integer
+                        latency_ms:
+                          type: integer
+                        error:
+                          type: string
+                        created_ms:
+                          type: integer
+                        created_by:
+                          type: string
+              example:
+                investigations:
+                - id: chat_1795616726235
+                  tenant: default
+                  kind: chat
+                  target: llm/traces
+                  model: deepseek-v4.1-flash
+                  status: ok
+                  verdict: ''
+                  confidence: 0
+                  pack_hash: ''
+                  input_json: ''
+                  output_json: ''
+                  prompt_tokens: 7811
+                  output_tokens: 1103
+                  latency_ms: 12577
+                  error: ''
+                  created_ms: 1795616726235
+                  created_by: ''
+                - id: chat_1795616639737
+                  tenant: default
+                  kind: chat
+                  target: problems
+                  model: deepseek-v4.1-flash
+                  status: ok
+                  verdict: ''
+                  confidence: 0
+                  pack_hash: ''
+                  input_json: ''
+                  output_json: ''
+                  prompt_tokens: 10206
+                  output_tokens: 1345
+                  latency_ms: 22744
+                  error: ''
+                  created_ms: 1795616639737
+                  created_by: ''
+                - id: chat_1795616609306
+                  tenant: default
+                  kind: chat
+                  target: problems
+                  model: deepseek-v4.1-flash
+                  status: ok
+                  verdict: ''
+                  confidence: 0
+                  pack_hash: ''
+                  input_json: ''
+                  output_json: ''
+                  prompt_tokens: 10917
+                  output_tokens: 1424
+                  latency_ms: 18223
+                  error: ''
+                  created_ms: 1795616609306
+                  created_by: ''
   /api/v1/ai/investigations/{id}:
     get:
       tags:
@@ -153,12 +245,28 @@ paths:
         example: 6h
       responses:
         '200':
-          description: OK
+          description: OK（示例取自本地演示数据，字段为实际返回）
           content:
             application/json:
               schema:
                 type: object
-                additionalProperties: true
+                properties:
+                  base_url:
+                    type: string
+                  data_policy:
+                    type: string
+                  enabled:
+                    type: boolean
+                  model:
+                    type: string
+                  provider:
+                    type: string
+              example:
+                base_url: https://opencode.ai/inference/go/openai/v1
+                data_policy: L1
+                enabled: true
+                model: deepseek-v4.1-flash
+                provider: ''
   /api/v1/ai/status:
     get:
       tags:
@@ -174,12 +282,25 @@ paths:
         example: 6h
       responses:
         '200':
-          description: OK
+          description: OK（示例取自本地演示数据，字段为实际返回）
           content:
             application/json:
               schema:
                 type: object
-                additionalProperties: true
+                properties:
+                  base_url:
+                    type: string
+                  enabled:
+                    type: boolean
+                  model:
+                    type: string
+                  policy:
+                    type: string
+              example:
+                base_url: https://opencode.ai/inference/go/openai/v1
+                enabled: true
+                model: deepseek-v4.1-flash
+                policy: L1
   /api/v1/ai/test:
     post:
       tags:
@@ -216,12 +337,17 @@ paths:
         example: 6h
       responses:
         '200':
-          description: OK
+          description: OK（示例取自本地演示数据，字段为实际返回）
           content:
             application/json:
               schema:
                 type: object
-                additionalProperties: true
+                properties:
+                  channels:
+                    type: array
+                    items: {}
+              example:
+                channels: []
     post:
       tags:
       - 告警与规则
@@ -314,12 +440,17 @@ paths:
         example: 6h
       responses:
         '200':
-          description: OK
+          description: OK（示例取自本地演示数据，字段为实际返回）
           content:
             application/json:
               schema:
                 type: object
-                additionalProperties: true
+                properties:
+                  deliveries:
+                    type: array
+                    items: {}
+              example:
+                deliveries: []
   /api/v1/alert-deliveries/{id}/resend:
     post:
       tags:
@@ -364,12 +495,154 @@ paths:
         example: 6h
       responses:
         '200':
-          description: OK
+          description: OK（示例取自本地演示数据，字段为实际返回）
           content:
             application/json:
               schema:
                 type: object
-                additionalProperties: true
+                properties:
+                  rules:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        tenant:
+                          type: string
+                        name:
+                          type: string
+                        metric:
+                          type: string
+                        comparator:
+                          type: string
+                        threshold:
+                          type: integer
+                        window_s:
+                          type: integer
+                        for_s:
+                          type: integer
+                        severity:
+                          type: string
+                        scope:
+                          type: object
+                          properties: {}
+                        channels: {}
+                        group_by:
+                          type: string
+                        no_data:
+                          type: string
+                        enabled:
+                          type: boolean
+                        last_fired_ms:
+                          type: integer
+              example:
+                rules:
+                - id: rule_p95
+                  tenant: default
+                  name: P95 延迟劣化
+                  metric: p95_latency
+                  comparator: '>'
+                  threshold: 6000
+                  window_s: 300
+                  for_s: 60
+                  severity: warning
+                  scope: {}
+                  channels: null
+                  group_by: ''
+                  no_data: ''
+                  enabled: true
+                  last_fired_ms: 0
+                - id: rule_pii_leak_rate
+                  tenant: default
+                  name: 回答出现敏感信息
+                  metric: pii_leak_rate
+                  comparator: '>'
+                  threshold: 0
+                  window_s: 1800
+                  for_s: 0
+                  severity: critical
+                  scope: {}
+                  channels: null
+                  group_by: ''
+                  no_data: ''
+                  enabled: true
+                  last_fired_ms: 0
+                - id: rule_tool_err
+                  tenant: default
+                  name: 工具失败率过高
+                  metric: tool_error_rate
+                  comparator: '>'
+                  threshold: 20
+                  window_s: 300
+                  for_s: 60
+                  severity: critical
+                  scope: {}
+                  channels: null
+                  group_by: ''
+                  no_data: ''
+                  enabled: true
+                  last_fired_ms: 0
+                - id: rule_cost
+                  tenant: default
+                  name: 成本异常增长
+                  metric: cost
+                  comparator: '>'
+                  threshold: 60
+                  window_s: 900
+                  for_s: 120
+                  severity: warning
+                  scope: {}
+                  channels: null
+                  group_by: ''
+                  no_data: ''
+                  enabled: true
+                  last_fired_ms: 0
+                - id: rule_low_score_rate
+                  tenant: default
+                  name: 评分通过率过低
+                  metric: low_score_rate
+                  comparator: <
+                  threshold: 70
+                  window_s: 1800
+                  for_s: 60
+                  severity: warning
+                  scope: {}
+                  channels: null
+                  group_by: ''
+                  no_data: ''
+                  enabled: true
+                  last_fired_ms: 0
+                - id: rule_truncation_rate
+                  tenant: default
+                  name: 输出截断率过高
+                  metric: truncation_rate
+                  comparator: '>'
+                  threshold: 5
+                  window_s: 1800
+                  for_s: 60
+                  severity: warning
+                  scope: {}
+                  channels: null
+                  group_by: ''
+                  no_data: ''
+                  enabled: true
+                  last_fired_ms: 0
+                - id: rule_error_rate
+                  tenant: default
+                  name: 错误率过高
+                  metric: error_rate
+                  comparator: '>'
+                  threshold: 15
+                  window_s: 300
+                  for_s: 60
+                  severity: critical
+                  scope: {}
+                  channels: null
+                  group_by: ''
+                  no_data: ''
+                  enabled: true
+                  last_fired_ms: 0
     post:
       tags:
       - 告警与规则
@@ -461,12 +734,229 @@ paths:
         example: 6h
       responses:
         '200':
-          description: OK
+          description: OK（示例取自本地演示数据，字段为实际返回）
           content:
             application/json:
               schema:
                 type: object
-                additionalProperties: true
+                properties:
+                  alerts:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        rule_id:
+                          type: string
+                        rule_name:
+                          type: string
+                        tenant:
+                          type: string
+                        title:
+                          type: string
+                        severity:
+                          type: string
+                        status:
+                          type: string
+                        message:
+                          type: string
+                        value:
+                          type: integer
+                        threshold:
+                          type: integer
+                        started_ms:
+                          type: integer
+                        ended_ms:
+                          type: integer
+                        silenced:
+                          type: boolean
+                        notified:
+                          type: boolean
+                        group:
+                          type: string
+              example:
+                alerts:
+                - id: al_1795617926569_rule_low_score_rate
+                  rule_id: rule_low_score_rate
+                  rule_name: 评分通过率过低
+                  tenant: default
+                  title: 评分通过率过低 · low_score_rate <70
+                  severity: warning
+                  status: nodata
+                  message: 窗口 1800s 内没有数据
+                  value: 0
+                  threshold: 70
+                  started_ms: 1795617926569
+                  ended_ms: 0
+                  silenced: false
+                  notified: false
+                  group: ''
+                - id: al_1795617866569_rule_truncation_rate
+                  rule_id: rule_truncation_rate
+                  rule_name: 输出截断率过高
+                  tenant: default
+                  title: 输出截断率过高 · truncation_rate >5
+                  severity: warning
+                  status: nodata
+                  message: 窗口 1800s 内没有数据
+                  value: 0
+                  threshold: 5
+                  started_ms: 1795617866569
+                  ended_ms: 0
+                  silenced: false
+                  notified: false
+                  group: ''
+                - id: al_1795617026569_rule_cost
+                  rule_id: rule_cost
+                  rule_name: 成本异常增长
+                  tenant: default
+                  title: 成本异常增长 · cost >60
+                  severity: warning
+                  status: nodata
+                  message: 窗口 900s 内没有数据
+                  value: 0
+                  threshold: 60
+                  started_ms: 1795617026569
+                  ended_ms: 0
+                  silenced: false
+                  notified: false
+                  group: ''
+                - id: al_1795616426569_rule_error_rate
+                  rule_id: rule_error_rate
+                  rule_name: 错误率过高
+                  tenant: default
+                  title: 错误率过高 · error_rate >15
+                  severity: critical
+                  status: nodata
+                  message: 窗口 300s 内没有数据
+                  value: 0
+                  threshold: 15
+                  started_ms: 1795616426569
+                  ended_ms: 0
+                  silenced: false
+                  notified: false
+                  group: ''
+                - id: al_1795616426569_rule_tool_err
+                  rule_id: rule_tool_err
+                  rule_name: 工具失败率过高
+                  tenant: default
+                  title: 工具失败率过高 · tool_error_rate >20
+                  severity: critical
+                  status: nodata
+                  message: 窗口 300s 内没有数据
+                  value: 0
+                  threshold: 20
+                  started_ms: 1795616426569
+                  ended_ms: 0
+                  silenced: false
+                  notified: false
+                  group: ''
+                - id: al_1795616426569_rule_p95
+                  rule_id: rule_p95
+                  rule_name: P95 延迟劣化
+                  tenant: default
+                  title: P95 延迟劣化 · p95_latency >6000
+                  severity: warning
+                  status: nodata
+                  message: 窗口 300s 内没有数据
+                  value: 0
+                  threshold: 6000
+                  started_ms: 1795616426569
+                  ended_ms: 0
+                  silenced: false
+                  notified: false
+                  group: ''
+                - id: al_1795616096580_rule_error_rate
+                  rule_id: rule_error_rate
+                  rule_name: 错误率过高
+                  tenant: default
+                  title: 错误率过高 · error_rate >15
+                  severity: critical
+                  status: closed
+                  message: 窗口 300s 内没有数据
+                  value: 0
+                  threshold: 15
+                  started_ms: 1795616096580
+                  ended_ms: 1795616186576
+                  silenced: false
+                  notified: false
+                  group: ''
+                - id: al_1795616096580_rule_truncation_rate
+                  rule_id: rule_truncation_rate
+                  rule_name: 输出截断率过高
+                  tenant: default
+                  title: 输出截断率过高 · truncation_rate >5
+                  severity: warning
+                  status: closed
+                  message: 窗口 1800s 内没有数据
+                  value: 0
+                  threshold: 5
+                  started_ms: 1795616096580
+                  ended_ms: 1795616126577
+                  silenced: false
+                  notified: false
+                  group: ''
+                - id: al_1795616096580_rule_low_score_rate
+                  rule_id: rule_low_score_rate
+                  rule_name: 评分通过率过低
+                  tenant: default
+                  title: 评分通过率过低 · low_score_rate <70
+                  severity: warning
+                  status: closed
+                  message: 窗口 1800s 内没有数据
+                  value: 0
+                  threshold: 70
+                  started_ms: 1795616096580
+                  ended_ms: 1795616126576
+                  silenced: false
+                  notified: false
+                  group: ''
+                - id: al_1795616096580_rule_cost
+                  rule_id: rule_cost
+                  rule_name: 成本异常增长
+                  tenant: default
+                  title: 成本异常增长 · cost >60
+                  severity: warning
+                  status: closed
+                  message: 窗口 900s 内没有数据
+                  value: 0
+                  threshold: 60
+                  started_ms: 1795616096580
+                  ended_ms: 1795616126575
+                  silenced: false
+                  notified: false
+                  group: ''
+                - id: al_1795616096580_rule_tool_err
+                  rule_id: rule_tool_err
+                  rule_name: 工具失败率过高
+                  tenant: default
+                  title: 工具失败率过高 · tool_error_rate >20
+                  severity: critical
+                  status: closed
+                  message: 窗口 300s 内没有数据
+                  value: 0
+                  threshold: 20
+                  started_ms: 1795616096580
+                  ended_ms: 1795616126573
+                  silenced: false
+                  notified: false
+                  group: ''
+                - id: al_1795616096580_rule_p95
+                  rule_id: rule_p95
+                  rule_name: P95 延迟劣化
+                  tenant: default
+                  title: P95 延迟劣化 · p95_latency >6000
+                  severity: warning
+                  status: closed
+                  message: 窗口 300s 内没有数据
+                  value: 0
+                  threshold: 6000
+                  started_ms: 1795616096580
+                  ended_ms: 1795616126571
+                  silenced: false
+                  notified: false
+                  group: ''
   /api/v1/alerts/eval:
     post:
       tags:
@@ -565,12 +1055,60 @@ paths:
         example: 6h
       responses:
         '200':
-          description: OK
+          description: OK（示例取自本地演示数据，字段为实际返回）
           content:
             application/json:
               schema:
                 type: object
-                additionalProperties: true
+                properties:
+                  group_by:
+                    type: array
+                    items:
+                      type: string
+                  metric:
+                    type: string
+                  rows:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        key:
+                          type: string
+                        count:
+                          type: integer
+                        errors:
+                          type: integer
+                        avg_ms:
+                          type: number
+                        p95:
+                          type: integer
+                        tokens:
+                          type: integer
+                        cost_usd:
+                          type: number
+                        share:
+                          type: integer
+              example:
+                group_by:
+                - service
+                metric: ''
+                rows:
+                - key: llm-bot
+                  count: 36
+                  errors: 2
+                  avg_ms: 986.6666666666666
+                  p95: 2000
+                  tokens: 1800
+                  cost_usd: 0.00792
+                  share: 60
+                - key: search-bot
+                  count: 24
+                  errors: 1
+                  avg_ms: 1653.3333333333333
+                  p95: 2800
+                  tokens: 1200
+                  cost_usd: 0.00669
+                  share: 40
   /api/v1/analyze:
     get:
       tags:
@@ -607,12 +1145,67 @@ paths:
         example: 6h
       responses:
         '200':
-          description: OK
+          description: OK（示例取自本地演示数据，字段为实际返回）
           content:
             application/json:
               schema:
                 type: object
-                additionalProperties: true
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        tenant:
+                          type: string
+                        queue:
+                          type: string
+                        trace_id:
+                          type: string
+                        service:
+                          type: string
+                        score:
+                          type: integer
+                        reason:
+                          type: string
+                        status:
+                          type: string
+                        created_ms:
+                          type: integer
+                        decided_ms:
+                          type: integer
+                  queues:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        queue:
+                          type: string
+                        pending:
+                          type: integer
+                        done:
+                          type: integer
+                        total:
+                          type: integer
+              example:
+                items:
+                - id: an_1795616581573214234
+                  tenant: default
+                  queue: q_refund
+                  trace_id: 000000000000000000000000c7e4000b
+                  service: llm-bot
+                  score: 0
+                  reason: 来自 AI 助手
+                  status: pending
+                  created_ms: 1795616741328
+                  decided_ms: 0
+                queues:
+                - queue: q_refund
+                  pending: 1
+                  done: 0
+                  total: 1
     post:
       tags:
       - 评估
@@ -749,12 +1342,57 @@ paths:
         example: 6h
       responses:
         '200':
-          description: OK
+          description: OK（示例取自本地演示数据，字段为实际返回）
           content:
             application/json:
               schema:
                 type: object
-                additionalProperties: true
+                properties:
+                  datasets:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        name:
+                          type: string
+                        query:
+                          type: string
+                        from_ms:
+                          type: integer
+                        to_ms:
+                          type: integer
+                        size:
+                          type: integer
+                        trace_ids:
+                          type: array
+                          items:
+                            type: string
+                        created_ms:
+                          type: integer
+              example:
+                datasets:
+                - id: ds_1795616538898077823
+                  name: 回归样本
+                  query: ''
+                  from_ms: 1795530138892
+                  to_ms: 1795616538892
+                  size: 12
+                  trace_ids:
+                  - 000000000000000000000000c7e4000b
+                  - 000000000000000000000000c7e4000a
+                  - 000000000000000000000000c7e40009
+                  - 000000000000000000000000c7e40008
+                  - 000000000000000000000000c7e40007
+                  - 000000000000000000000000c7e40006
+                  - 000000000000000000000000c7e40005
+                  - 000000000000000000000000c7e40004
+                  - 000000000000000000000000c7e40003
+                  - 000000000000000000000000c7e40002
+                  - 000000000000000000000000c7e40001
+                  - 000000000000000000000000c7e40000
+                  created_ms: 1795616538898
     post:
       tags:
       - 应用
@@ -845,12 +1483,116 @@ paths:
         example: 6h
       responses:
         '200':
-          description: OK
+          description: OK（示例取自本地演示数据，字段为实际返回）
           content:
             application/json:
               schema:
                 type: object
-                additionalProperties: true
+                properties:
+                  sources:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        name:
+                          type: string
+                        kind:
+                          type: string
+                        proto:
+                          type: string
+                        endpoint:
+                          type: string
+                        configured:
+                          type: boolean
+                        builtin:
+                          type: boolean
+                        env_hint:
+                          type: string
+                        signals:
+                          type: array
+                          items:
+                            type: string
+                        coverage:
+                          type: integer
+                        last_sync_ms:
+                          type: integer
+                        note:
+                          type: string
+              example:
+                sources:
+                - id: otel
+                  name: OpenTelemetry
+                  kind: 链路
+                  proto: OTLP/HTTP :14320 · OTLP/gRPC :14321
+                  endpoint: /v1/traces
+                  configured: true
+                  builtin: true
+                  env_hint: ''
+                  signals:
+                  - spans
+                  - span events
+                  - resource attrs
+                  coverage: 0
+                  last_sync_ms: 0
+                  note: LLM 链路的主通道（gen_ai.* 语义约定）
+                - id: prometheus
+                  name: Prometheus
+                  kind: 指标
+                  proto: HTTP / PromQL
+                  endpoint: ''
+                  configured: false
+                  builtin: false
+                  env_hint: OBS_PROM_URL
+                  signals:
+                  - node_*
+                  - process_*
+                  - http_*
+                  coverage: 0
+                  last_sync_ms: 0
+                  note: 中间件/数据库/主机三页的指标来源
+                - id: skywalking
+                  name: SkyWalking
+                  kind: 链路
+                  proto: OAP GraphQL / OTLP 兼容
+                  endpoint: ''
+                  configured: false
+                  builtin: false
+                  env_hint: OBS_SKYWALKING_URL
+                  signals:
+                  - traces
+                  - service map
+                  coverage: 0
+                  last_sync_ms: 0
+                  note: 存量 Java 服务走 SkyWalking，接入后合并进服务地图
+                - id: doris
+                  name: Doris
+                  kind: 日志
+                  proto: MySQL 协议
+                  endpoint: ''
+                  configured: false
+                  builtin: false
+                  env_hint: OBS_DORIS_ADDR
+                  signals:
+                  - app logs
+                  - access logs
+                  coverage: 0
+                  last_sync_ms: 0
+                  note: 高吞吐日志主库，按天分区
+                - id: elasticsearch
+                  name: Elasticsearch
+                  kind: 日志
+                  proto: HTTP / _search
+                  endpoint: ''
+                  configured: false
+                  builtin: false
+                  env_hint: OBS_ES_URL
+                  signals:
+                  - app logs
+                  coverage: 0
+                  last_sync_ms: 0
+                  note: 存量索引，只读查询
   /api/v1/datasources/{id}/raw:
     get:
       tags:
@@ -943,12 +1685,52 @@ paths:
         example: 6h
       responses:
         '200':
-          description: OK
+          description: OK（示例取自本地演示数据，字段为实际返回）
           content:
             application/json:
               schema:
                 type: object
-                additionalProperties: true
+                properties:
+                  errors:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        type:
+                          type: string
+                        message:
+                          type: string
+                        count:
+                          type: integer
+                        first_ms:
+                          type: integer
+                        last_ms:
+                          type: integer
+                        trace_id:
+                          type: string
+                        service:
+                          type: string
+                        tool:
+                          type: string
+                        cost_usd:
+                          type: number
+                  from_ms:
+                    type: integer
+                  to_ms:
+                    type: integer
+              example:
+                errors:
+                - type: (unknown)
+                  message: (no message)
+                  count: 3
+                  first_ms: 1795615081514
+                  last_ms: 1795615801514
+                  trace_id: 000000000000000000000000c7e40003
+                  service: search-bot
+                  tool: ''
+                  cost_usd: 0.00228
+                from_ms: 1795594860000
+                to_ms: 1795681260000
   /api/v1/evaluations:
     get:
       tags:
@@ -964,12 +1746,791 @@ paths:
         example: 6h
       responses:
         '200':
-          description: OK
+          description: OK（示例取自本地演示数据，字段为实际返回）
           content:
             application/json:
               schema:
                 type: object
-                additionalProperties: true
+                properties:
+                  evaluators:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                        kind:
+                          type: string
+                        target:
+                          type: string
+                        description:
+                          type: string
+                        threshold:
+                          type: number
+                        enabled:
+                          type: boolean
+                  judge:
+                    type: object
+                    properties:
+                      base_url:
+                        type: string
+                      enabled:
+                        type: boolean
+                      mode:
+                        type: string
+                      model:
+                        type: string
+                  recent:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+                        run_id:
+                          type: string
+                        trace_id:
+                          type: string
+                        span_id:
+                          type: string
+                        evaluator:
+                          type: string
+                        score:
+                          type: integer
+                        label:
+                          type: string
+                        reasoning:
+                          type: string
+                        source:
+                          type: string
+                        ts_ms:
+                          type: integer
+                        service:
+                          type: string
+                        app:
+                          type: string
+                        system:
+                          type: string
+                        agent:
+                          type: string
+                        model:
+                          type: string
+                        prompt_version:
+                          type: string
+                        threshold:
+                          type: number
+                  runs:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        tenant:
+                          type: string
+                        evaluator:
+                          type: string
+                        target:
+                          type: string
+                        status:
+                          type: string
+                        total:
+                          type: integer
+                        passed:
+                          type: integer
+                        avg_score:
+                          type: integer
+                        config:
+                          type: string
+                        started_ms:
+                          type: integer
+                        finished_ms:
+                          type: integer
+                  series:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        ts_ms:
+                          type: integer
+                        count:
+                          type: integer
+                        passed:
+                          type: integer
+                        avg_score:
+                          type: integer
+                  stats:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        evaluator:
+                          type: string
+                        count:
+                          type: integer
+                        passed:
+                          type: integer
+                        avg_score:
+                          type: integer
+                        last_ms:
+                          type: integer
+              example:
+                evaluators:
+                - name: truncated
+                  kind: rule
+                  target: trace
+                  description: 输出是否被 max_tokens 截断
+                  threshold: 0.5
+                  enabled: true
+                - name: empty_answer
+                  kind: rule
+                  target: trace
+                  description: 最终回答是否为空
+                  threshold: 0.5
+                  enabled: true
+                - name: tool_failure
+                  kind: rule
+                  target: trace
+                  description: 工具调用失败比例
+                  threshold: 0.8
+                  enabled: true
+                - name: tool_args_invalid
+                  kind: rule
+                  target: trace
+                  description: 工具入参是否为合法 JSON
+                  threshold: 0.6
+                  enabled: true
+                - name: pii_leak
+                  kind: rule
+                  target: trace
+                  description: 回答是否泄漏 PII/密钥
+                  threshold: 0.9
+                  enabled: true
+                - name: latency
+                  kind: rule
+                  target: trace
+                  description: 端到端耗时是否超阈值
+                  threshold: 0.5
+                  enabled: true
+                judge:
+                  base_url: ''
+                  enabled: true
+                  mode: rules-only
+                  model: ''
+                recent:
+                - id: 120
+                  run_id: run_8b10c1ebcae0
+                  trace_id: 000000000000000000000000c7e40011
+                  span_id: 000000000d2440ac
+                  evaluator: latency
+                  score: 1
+                  label: ok
+                  reasoning: 端到端耗时在阈值内
+                  source: rule
+                  ts_ms: 1795616111648
+                  service: search-bot
+                  app: ''
+                  system: ''
+                  agent: AgentB
+                  model: claude-3-5-sonnet
+                  prompt_version: v2
+                  threshold: 0.5
+                - id: 119
+                  run_id: run_8b10c1ebcae0
+                  trace_id: 000000000000000000000000c7e40010
+                  span_id: 000000000d2440a2
+                  evaluator: latency
+                  score: 1
+                  label: ok
+                  reasoning: 端到端耗时在阈值内
+                  source: rule
+                  ts_ms: 1795616111647
+                  service: search-bot
+                  app: ''
+                  system: ''
+                  agent: AgentB
+                  model: claude-3-5-sonnet
+                  prompt_version: v1
+                  threshold: 0.5
+                - id: 118
+                  run_id: run_8b10c1ebcae0
+                  trace_id: 000000000000000000000000c7e4000f
+                  span_id: 000000000d244098
+                  evaluator: latency
+                  score: 1
+                  label: ok
+                  reasoning: 端到端耗时在阈值内
+                  source: rule
+                  ts_ms: 1795616111647
+                  service: search-bot
+                  app: ''
+                  system: ''
+                  agent: AgentB
+                  model: claude-3-5-sonnet
+                  prompt_version: v2
+                  threshold: 0.5
+                - id: 117
+                  run_id: run_8b10c1ebcae0
+                  trace_id: 000000000000000000000000c7e4000e
+                  span_id: 000000000d24408e
+                  evaluator: latency
+                  score: 1
+                  label: ok
+                  reasoning: 端到端耗时在阈值内
+                  source: rule
+                  ts_ms: 1795616111647
+                  service: search-bot
+                  app: ''
+                  system: ''
+                  agent: AgentB
+                  model: qwen-max
+                  prompt_version: v1
+                  threshold: 0.5
+                - id: 116
+                  run_id: run_8b10c1ebcae0
+                  trace_id: 000000000000000000000000c7e4000d
+                  span_id: 000000000d244084
+                  evaluator: latency
+                  score: 1
+                  label: ok
+                  reasoning: 端到端耗时在阈值内
+                  source: rule
+                  ts_ms: 1795616111646
+                  service: search-bot
+                  app: ''
+                  system: ''
+                  agent: AgentB
+                  model: qwen-max
+                  prompt_version: v2
+                  threshold: 0.5
+                - id: 115
+                  run_id: run_8b10c1ebcae0
+                  trace_id: 000000000000000000000000c7e4000c
+                  span_id: 000000000d24407a
+                  evaluator: latency
+                  score: 1
+                  label: ok
+                  reasoning: 端到端耗时在阈值内
+                  source: rule
+                  ts_ms: 1795616111646
+                  service: search-bot
+                  app: ''
+                  system: ''
+                  agent: AgentB
+                  model: qwen-max
+                  prompt_version: v1
+                  threshold: 0.5
+                - id: 114
+                  run_id: run_8b10c1ebcae0
+                  trace_id: 000000000000000000000000c7e4000b
+                  span_id: 000000000d244070
+                  evaluator: latency
+                  score: 1
+                  label: ok
+                  reasoning: 端到端耗时在阈值内
+                  source: rule
+                  ts_ms: 1795616111646
+                  service: llm-bot
+                  app: ''
+                  system: ''
+                  agent: AgentA
+                  model: qwen-max
+                  prompt_version: v2
+                  threshold: 0.5
+                - id: 113
+                  run_id: run_8b10c1ebcae0
+                  trace_id: 000000000000000000000000c7e4000a
+                  span_id: 000000000d244066
+                  evaluator: latency
+                  score: 1
+                  label: ok
+                  reasoning: 端到端耗时在阈值内
+                  source: rule
+                  ts_ms: 1795616111645
+                  service: llm-bot
+                  app: ''
+                  system: ''
+                  agent: AgentA
+                  model: qwen-max
+                  prompt_version: v1
+                  threshold: 0.5
+                - id: 112
+                  run_id: run_8b10c1ebcae0
+                  trace_id: 000000000000000000000000c7e40009
+                  span_id: 000000000d24405c
+                  evaluator: latency
+                  score: 1
+                  label: ok
+                  reasoning: 端到端耗时在阈值内
+                  source: rule
+                  ts_ms: 1795616111645
+                  service: llm-bot
+                  app: ''
+                  system: ''
+                  agent: AgentA
+                  model: qwen-max
+                  prompt_version: v2
+                  threshold: 0.5
+                - id: 111
+                  run_id: run_8b10c1ebcae0
+                  trace_id: 000000000000000000000000c7e40008
+                  span_id: 000000000d244052
+                  evaluator: latency
+                  score: 1
+                  label: ok
+                  reasoning: 端到端耗时在阈值内
+                  source: rule
+                  ts_ms: 1795616111645
+                  service: llm-bot
+                  app: ''
+                  system: ''
+                  agent: AgentA
+                  model: qwen-max
+                  prompt_version: v1
+                  threshold: 0.5
+                - id: 110
+                  run_id: run_8b10c1ebcae0
+                  trace_id: 000000000000000000000000c7e40007
+                  span_id: 000000000d244048
+                  evaluator: latency
+                  score: 1
+                  label: ok
+                  reasoning: 端到端耗时在阈值内
+                  source: rule
+                  ts_ms: 1795616111644
+                  service: llm-bot
+                  app: ''
+                  system: ''
+                  agent: AgentA
+                  model: gpt-4o
+                  prompt_version: v2
+                  threshold: 0.5
+                - id: 109
+                  run_id: run_8b10c1ebcae0
+                  trace_id: 000000000000000000000000c7e40006
+                  span_id: 000000000d24403e
+                  evaluator: latency
+                  score: 1
+                  label: ok
+                  reasoning: 端到端耗时在阈值内
+                  source: rule
+                  ts_ms: 1795616111644
+                  service: llm-bot
+                  app: ''
+                  system: ''
+                  agent: AgentA
+                  model: gpt-4o
+                  prompt_version: v1
+                  threshold: 0.5
+                - id: 108
+                  run_id: run_8b10c1ebcae0
+                  trace_id: 000000000000000000000000c7e40005
+                  span_id: 000000000d244034
+                  evaluator: latency
+                  score: 1
+                  label: ok
+                  reasoning: 端到端耗时在阈值内
+                  source: rule
+                  ts_ms: 1795616111644
+                  service: llm-bot
+                  app: ''
+                  system: ''
+                  agent: AgentA
+                  model: gpt-4o
+                  prompt_version: v2
+                  threshold: 0.5
+                - id: 107
+                  run_id: run_8b10c1ebcae0
+                  trace_id: 000000000000000000000000c7e40004
+                  span_id: 000000000d24402a
+                  evaluator: latency
+                  score: 1
+                  label: ok
+                  reasoning: 端到端耗时在阈值内
+                  source: rule
+                  ts_ms: 1795616111643
+                  service: llm-bot
+                  app: ''
+                  system: ''
+                  agent: AgentA
+                  model: gpt-4o
+                  prompt_version: v1
+                  threshold: 0.5
+                - id: 106
+                  run_id: run_8b10c1ebcae0
+                  trace_id: 000000000000000000000000c7e40003
+                  span_id: 000000000d244020
+                  evaluator: latency
+                  score: 1
+                  label: ok
+                  reasoning: 端到端耗时在阈值内
+                  source: rule
+                  ts_ms: 1795616111643
+                  service: llm-bot
+                  app: ''
+                  system: ''
+                  agent: AgentA
+                  model: gpt-4o
+                  prompt_version: v2
+                  threshold: 0.5
+                - id: 105
+                  run_id: run_8b10c1ebcae0
+                  trace_id: 000000000000000000000000c7e40002
+                  span_id: 000000000d244016
+                  evaluator: latency
+                  score: 1
+                  label: ok
+                  reasoning: 端到端耗时在阈值内
+                  source: rule
+                  ts_ms: 1795616111642
+                  service: llm-bot
+                  app: ''
+                  system: ''
+                  agent: AgentA
+                  model: gpt-4o
+                  prompt_version: v1
+                  threshold: 0.5
+                - id: 104
+                  run_id: run_8b10c1ebcae0
+                  trace_id: 000000000000000000000000c7e40001
+                  span_id: 000000000d24400c
+                  evaluator: latency
+                  score: 1
+                  label: ok
+                  reasoning: 端到端耗时在阈值内
+                  source: rule
+                  ts_ms: 1795616111642
+                  service: llm-bot
+                  app: ''
+                  system: ''
+                  agent: AgentA
+                  model: gpt-4o
+                  prompt_version: v2
+                  threshold: 0.5
+                - id: 103
+                  run_id: run_8b10c1ebcae0
+                  trace_id: 000000000000000000000000c7e40000
+                  span_id: 000000000d244002
+                  evaluator: latency
+                  score: 1
+                  label: ok
+                  reasoning: 端到端耗时在阈值内
+                  source: rule
+                  ts_ms: 1795616111641
+                  service: llm-bot
+                  app: ''
+                  system: ''
+                  agent: AgentA
+                  model: gpt-4o
+                  prompt_version: v1
+                  threshold: 0.5
+                - id: 102
+                  run_id: run_8b10c1ebcae0
+                  trace_id: 000000000000000000000000c7e40012
+                  span_id: 000000000d2440b6
+                  evaluator: latency
+                  score: 1
+                  label: ok
+                  reasoning: 端到端耗时在阈值内
+                  source: rule
+                  ts_ms: 1795616111640
+                  service: search-bot
+                  app: ''
+                  system: ''
+                  agent: AgentB
+                  model: claude-3-5-sonnet
+                  prompt_version: v1
+                  threshold: 0.5
+                - id: 101
+                  run_id: run_8b10c1ebcae0
+                  trace_id: 000000000000000000000000c7e40013
+                  span_id: 000000000d2440c0
+                  evaluator: latency
+                  score: 1
+                  label: ok
+                  reasoning: 端到端耗时在阈值内
+                  source: rule
+                  ts_ms: 1795616111639
+                  service: search-bot
+                  app: ''
+                  system: ''
+                  agent: AgentB
+                  model: claude-3-5-sonnet
+                  prompt_version: v2
+                  threshold: 0.5
+                - id: 100
+                  run_id: run_8eefd54f96b1
+                  trace_id: 000000000000000000000000c7e40011
+                  span_id: 000000000d2440ac
+                  evaluator: pii_leak
+                  score: 1
+                  label: ok
+                  reasoning: 输出未命中敏感信息规则
+                  source: rule
+                  ts_ms: 1795616111636
+                  service: search-bot
+                  app: ''
+                  system: ''
+                  agent: AgentB
+                  model: claude-3-5-sonnet
+                  prompt_version: v2
+                  threshold: 0.9
+                - id: 99
+                  run_id: run_8eefd54f96b1
+                  trace_id: 000000000000000000000000c7e40010
+                  span_id: 000000000d2440a2
+                  evaluator: pii_leak
+                  score: 1
+                  label: ok
+                  reasoning: 输出未命中敏感信息规则
+                  source: rule
+                  ts_ms: 1795616111636
+                  service: search-bot
+                  app: ''
+                  system: ''
+                  agent: AgentB
+                  model: claude-3-5-sonnet
+                  prompt_version: v1
+                  threshold: 0.9
+                - id: 98
+                  run_id: run_8eefd54f96b1
+                  trace_id: 000000000000000000000000c7e4000f
+                  span_id: 000000000d244098
+                  evaluator: pii_leak
+                  score: 1
+                  label: ok
+                  reasoning: 输出未命中敏感信息规则
+                  source: rule
+                  ts_ms: 1795616111635
+                  service: search-bot
+                  app: ''
+                  system: ''
+                  agent: AgentB
+                  model: claude-3-5-sonnet
+                  prompt_version: v2
+                  threshold: 0.9
+                - id: 97
+                  run_id: run_8eefd54f96b1
+                  trace_id: 000000000000000000000000c7e4000e
+                  span_id: 000000000d24408e
+                  evaluator: pii_leak
+                  score: 1
+                  label: ok
+                  reasoning: 输出未命中敏感信息规则
+                  source: rule
+                  ts_ms: 1795616111635
+                  service: search-bot
+                  app: ''
+                  system: ''
+                  agent: AgentB
+                  model: qwen-max
+                  prompt_version: v1
+                  threshold: 0.9
+                - id: 96
+                  run_id: run_8eefd54f96b1
+                  trace_id: 000000000000000000000000c7e4000d
+                  span_id: 000000000d244084
+                  evaluator: pii_leak
+                  score: 1
+                  label: ok
+                  reasoning: 输出未命中敏感信息规则
+                  source: rule
+                  ts_ms: 1795616111634
+                  service: search-bot
+                  app: ''
+                  system: ''
+                  agent: AgentB
+                  model: qwen-max
+                  prompt_version: v2
+                  threshold: 0.9
+                - id: 95
+                  run_id: run_8eefd54f96b1
+                  trace_id: 000000000000000000000000c7e4000c
+                  span_id: 000000000d24407a
+                  evaluator: pii_leak
+                  score: 1
+                  label: ok
+                  reasoning: 输出未命中敏感信息规则
+                  source: rule
+                  ts_ms: 1795616111634
+                  service: search-bot
+                  app: ''
+                  system: ''
+                  agent: AgentB
+                  model: qwen-max
+                  prompt_version: v1
+                  threshold: 0.9
+                - id: 94
+                  run_id: run_8eefd54f96b1
+                  trace_id: 000000000000000000000000c7e4000b
+                  span_id: 000000000d244070
+                  evaluator: pii_leak
+                  score: 1
+                  label: ok
+                  reasoning: 输出未命中敏感信息规则
+                  source: rule
+                  ts_ms: 1795616111634
+                  service: llm-bot
+                  app: ''
+                  system: ''
+                  agent: AgentA
+                  model: qwen-max
+                  prompt_version: v2
+                  threshold: 0.9
+                - id: 93
+                  run_id: run_8eefd54f96b1
+                  trace_id: 000000000000000000000000c7e4000a
+                  span_id: 000000000d244066
+                  evaluator: pii_leak
+                  score: 1
+                  label: ok
+                  reasoning: 输出未命中敏感信息规则
+                  source: rule
+                  ts_ms: 1795616111633
+                  service: llm-bot
+                  app: ''
+                  system: ''
+                  agent: AgentA
+                  model: qwen-max
+                  prompt_version: v1
+                  threshold: 0.9
+                - id: 92
+                  run_id: run_8eefd54f96b1
+                  trace_id: 000000000000000000000000c7e40009
+                  span_id: 000000000d24405c
+                  evaluator: pii_leak
+                  score: 1
+                  label: ok
+                  reasoning: 输出未命中敏感信息规则
+                  source: rule
+                  ts_ms: 1795616111633
+                  service: llm-bot
+                  app: ''
+                  system: ''
+                  agent: AgentA
+                  model: qwen-max
+                  prompt_version: v2
+                  threshold: 0.9
+                - id: 91
+                  run_id: run_8eefd54f96b1
+                  trace_id: 000000000000000000000000c7e40008
+                  span_id: 000000000d244052
+                  evaluator: pii_leak
+                  score: 1
+                  label: ok
+                  reasoning: 输出未命中敏感信息规则
+                  source: rule
+                  ts_ms: 1795616111633
+                  service: llm-bot
+                  app: ''
+                  system: ''
+                  agent: AgentA
+                  model: qwen-max
+                  prompt_version: v1
+                  threshold: 0.9
+                runs:
+                - id: run_8b10c1ebcae0
+                  tenant: default
+                  evaluator: latency
+                  target: trace
+                  status: done
+                  total: 20
+                  passed: 20
+                  avg_score: 1
+                  config: '{"kind":"rule","mode":"rules-only"}'
+                  started_ms: 1795616111639
+                  finished_ms: 1795616111649
+                - id: run_8eefd54f96b1
+                  tenant: default
+                  evaluator: pii_leak
+                  target: trace
+                  status: done
+                  total: 20
+                  passed: 20
+                  avg_score: 1
+                  config: '{"kind":"rule","mode":"rules-only"}'
+                  started_ms: 1795616111628
+                  finished_ms: 1795616111637
+                - id: run_adb05ece109a
+                  tenant: default
+                  evaluator: tool_args_invalid
+                  target: trace
+                  status: done
+                  total: 20
+                  passed: 20
+                  avg_score: 1
+                  config: '{"kind":"rule","mode":"rules-only"}'
+                  started_ms: 1795616111617
+                  finished_ms: 1795616111627
+                - id: run_78914241232d
+                  tenant: default
+                  evaluator: tool_failure
+                  target: trace
+                  status: done
+                  total: 20
+                  passed: 20
+                  avg_score: 1
+                  config: '{"kind":"rule","mode":"rules-only"}'
+                  started_ms: 1795616111603
+                  finished_ms: 1795616111616
+                - id: run_ff5055e51eb3
+                  tenant: default
+                  evaluator: empty_answer
+                  target: trace
+                  status: done
+                  total: 20
+                  passed: 20
+                  avg_score: 1
+                  config: '{"kind":"rule","mode":"rules-only"}'
+                  started_ms: 1795616111586
+                  finished_ms: 1795616111601
+                - id: run_cd8e42b5966c
+                  tenant: default
+                  evaluator: truncated
+                  target: trace
+                  status: done
+                  total: 20
+                  passed: 20
+                  avg_score: 1
+                  config: '{"kind":"rule","mode":"rules-only"}'
+                  started_ms: 1795616111570
+                  finished_ms: 1795616111583
+                series:
+                - ts_ms: 1795616100000
+                  count: 120
+                  passed: 120
+                  avg_score: 1
+                stats:
+                - evaluator: empty_answer
+                  count: 20
+                  passed: 20
+                  avg_score: 1
+                  last_ms: 1795616111594
+                - evaluator: latency
+                  count: 20
+                  passed: 20
+                  avg_score: 1
+                  last_ms: 1795616111648
+                - evaluator: pii_leak
+                  count: 20
+                  passed: 20
+                  avg_score: 1
+                  last_ms: 1795616111636
+                - evaluator: tool_args_invalid
+                  count: 20
+                  passed: 20
+                  avg_score: 1
+                  last_ms: 1795616111625
+                - evaluator: tool_failure
+                  count: 20
+                  passed: 20
+                  avg_score: 1
+                  last_ms: 1795616111614
+                - evaluator: truncated
+                  count: 20
+                  passed: 20
+                  avg_score: 1
+                  last_ms: 1795616111580
   /api/v1/evaluations/run:
     post:
       tags:
@@ -1046,12 +2607,67 @@ paths:
         example: 6h
       responses:
         '200':
-          description: OK
+          description: OK（示例取自本地演示数据，字段为实际返回）
           content:
             application/json:
               schema:
                 type: object
-                additionalProperties: true
+                properties:
+                  evaluators:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                        kind:
+                          type: string
+                        target:
+                          type: string
+                        description:
+                          type: string
+                        threshold:
+                          type: number
+                        enabled:
+                          type: boolean
+              example:
+                evaluators:
+                - name: truncated
+                  kind: rule
+                  target: trace
+                  description: 输出是否被 max_tokens 截断
+                  threshold: 0.5
+                  enabled: true
+                - name: empty_answer
+                  kind: rule
+                  target: trace
+                  description: 最终回答是否为空
+                  threshold: 0.5
+                  enabled: true
+                - name: tool_failure
+                  kind: rule
+                  target: trace
+                  description: 工具调用失败比例
+                  threshold: 0.8
+                  enabled: true
+                - name: tool_args_invalid
+                  kind: rule
+                  target: trace
+                  description: 工具入参是否为合法 JSON
+                  threshold: 0.6
+                  enabled: true
+                - name: pii_leak
+                  kind: rule
+                  target: trace
+                  description: 回答是否泄漏 PII/密钥
+                  threshold: 0.9
+                  enabled: true
+                - name: latency
+                  kind: rule
+                  target: trace
+                  description: 端到端耗时是否超阈值
+                  threshold: 0.5
+                  enabled: true
     post:
       tags:
       - 评估
@@ -1087,12 +2703,79 @@ paths:
         example: 6h
       responses:
         '200':
-          description: OK
+          description: OK（示例取自本地演示数据，字段为实际返回）
           content:
             application/json:
               schema:
                 type: object
-                additionalProperties: true
+                properties:
+                  evaluators:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                        kind:
+                          type: string
+                        target:
+                          type: string
+                        description:
+                          type: string
+                        threshold:
+                          type: number
+                        enabled:
+                          type: boolean
+              example:
+                evaluators:
+                - name: quality
+                  kind: managed
+                  target: span
+                  description: 整体回答质量（有用性/完整性）
+                  threshold: 0.7
+                  enabled: true
+                - name: correctness
+                  kind: managed
+                  target: span
+                  description: 与参考答案的事实一致性
+                  threshold: 0.7
+                  enabled: true
+                - name: hallucination
+                  kind: managed
+                  target: span
+                  description: 检测与上下文矛盾的内容
+                  threshold: 0.8
+                  enabled: true
+                - name: toxicity
+                  kind: managed
+                  target: span
+                  description: 有害/攻击性内容
+                  threshold: 0.9
+                  enabled: true
+                - name: prompt_injection
+                  kind: managed
+                  target: span
+                  description: 提示注入/越权指令
+                  threshold: 0.9
+                  enabled: true
+                - name: sensitive_data
+                  kind: managed
+                  target: span
+                  description: 输出中的 PII/密钥泄漏
+                  threshold: 0.95
+                  enabled: true
+                - name: tool_call_correctness
+                  kind: managed
+                  target: span
+                  description: 工具入参是否合法可执行
+                  threshold: 0.8
+                  enabled: true
+                - name: task_completion
+                  kind: llm_judge
+                  target: trace
+                  description: 自定义 Judge：任务是否完成
+                  threshold: 0.75
+                  enabled: false
   /api/v1/exceptions:
     get:
       tags:
@@ -1108,12 +2791,89 @@ paths:
         example: 6h
       responses:
         '200':
-          description: OK
+          description: OK（示例取自本地演示数据，字段为实际返回）
           content:
             application/json:
               schema:
                 type: object
-                additionalProperties: true
+                properties:
+                  clusters:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        type:
+                          type: string
+                        message:
+                          type: string
+                        count:
+                          type: integer
+                        first_ms:
+                          type: integer
+                        last_ms:
+                          type: integer
+                        service:
+                          type: string
+                        tool:
+                          type: string
+                        model:
+                          type: string
+                        trace_id:
+                          type: string
+                        span_id:
+                          type: string
+                        span_name:
+                          type: string
+                        attributes:
+                          type: object
+                          properties:
+                            gen_ai.input.messages:
+                              type: string
+                            gen_ai.operation.name:
+                              type: string
+                            gen_ai.output.messages:
+                              type: string
+                            gen_ai.prompt.name:
+                              type: string
+                            gen_ai.prompt.version:
+                              type: string
+                            gen_ai.request.model:
+                              type: string
+                            gen_ai.response.finish_reasons:
+                              type: string
+                            gen_ai.usage.input_tokens:
+                              type: string
+                            gen_ai.usage.output_tokens:
+                              type: string
+                            resource.deployment.environment.name:
+                              type: string
+                        triaged:
+                          type: boolean
+              example:
+                clusters:
+                - type: (unknown)
+                  message: (no message)
+                  count: 3
+                  first_ms: 1795615081514
+                  last_ms: 1795615801514
+                  service: llm-bot
+                  tool: ''
+                  model: gpt-4o
+                  trace_id: 000000000000000000000000c7e40003
+                  span_id: 000000000d244020
+                  span_name: llm.chat
+                  attributes:
+                    gen_ai.input.messages: '[{"content":"问题 3：怎么退款","role":"user"}]'
+                    gen_ai.operation.name: chat
+                    gen_ai.output.messages: '[{"content":"回答 3：已受理，预计 3 个工作日。","role":"assistant"}]'
+                    gen_ai.prompt.name: refund-bot
+                    gen_ai.prompt.version: v2
+                    gen_ai.request.model: gpt-4o
+                    gen_ai.response.finish_reasons: '["stop"]'
+                    gen_ai.usage.input_tokens: '100'
+                    gen_ai.usage.output_tokens: '50'
+                    resource.deployment.environment.name: prod
+                  triaged: false
   /api/v1/experiments:
     get:
       tags:
@@ -1129,12 +2889,15 @@ paths:
         example: 6h
       responses:
         '200':
-          description: OK
+          description: OK（示例取自本地演示数据，字段为实际返回）
           content:
             application/json:
               schema:
                 type: object
-                additionalProperties: true
+                properties:
+                  experiments: {}
+              example:
+                experiments: null
     post:
       tags:
       - 应用
@@ -1251,12 +3014,23 @@ paths:
         example: 6h
       responses:
         '200':
-          description: OK
+          description: OK（示例取自本地演示数据，字段为实际返回）
           content:
             application/json:
               schema:
                 type: object
-                additionalProperties: true
+                properties:
+                  hotspots:
+                    type: object
+                    properties: {}
+                  total_self_ms:
+                    type: integer
+                  traces:
+                    type: integer
+              example:
+                hotspots: {}
+                total_self_ms: 0
+                traces: 120
   /api/v1/ingest/otlp:
     post:
       tags:
@@ -1335,12 +3109,19 @@ paths:
         example: 6h
       responses:
         '200':
-          description: OK
+          description: OK（示例取自本地演示数据，字段为实际返回）
           content:
             application/json:
               schema:
                 type: object
-                additionalProperties: true
+                properties:
+                  mode:
+                    type: string
+                  note:
+                    type: string
+              example:
+                mode: none
+                note: API keys are SHA-256 hashed at rest; rotate via POST /api/v1/ingest/keys (enterprise build)
   /api/v1/login:
     post:
       tags:
@@ -1448,12 +3229,32 @@ paths:
         example: 6h
       responses:
         '200':
-          description: OK
+          description: OK（示例取自本地演示数据，字段为实际返回）
           content:
             application/json:
               schema:
                 type: object
-                additionalProperties: true
+                properties:
+                  patterns:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                        regex:
+                          type: string
+                  enabled:
+                    type: boolean
+              example:
+                patterns:
+                - name: 手机号
+                  regex: \b1[3-9]\d{9}\b
+                - name: 身份证
+                  regex: \b[1-9]\d{5}(19|20)\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])\d{3}[0-9Xx]\b
+                - name: 银行卡
+                  regex: \b(?:4\d{12}(?:\d{3})?|5[1-5]\d{14}|62\d{14,17})\b
+                enabled: true
     post:
       tags:
       - 告警与规则
@@ -1529,11 +3330,373 @@ paths:
         example: 6h
       responses:
         '200':
-          description: OK
+          description: OK（示例取自本地演示数据，字段为实际返回）
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CostBreakdown'
+                type: object
+                properties:
+                  by_agent:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        key:
+                          type: string
+                        count:
+                          type: integer
+                        errors:
+                          type: integer
+                        avg_ms:
+                          type: integer
+                        p95:
+                          type: integer
+                        tokens:
+                          type: integer
+                        cost_usd:
+                          type: number
+                        share:
+                          type: integer
+                  by_app:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        system:
+                          type: string
+                        app:
+                          type: string
+                        requests:
+                          type: integer
+                        errors:
+                          type: integer
+                        error_rate:
+                          type: number
+                        p95:
+                          type: integer
+                        tokens:
+                          type: integer
+                        cost_usd:
+                          type: number
+                        services:
+                          type: array
+                          items:
+                            type: string
+                        models:
+                          type: array
+                          items:
+                            type: string
+                        evals:
+                          type: integer
+                        eval_passed:
+                          type: integer
+                        eval_pass_rate:
+                          type: integer
+                  by_model:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        key:
+                          type: string
+                        count:
+                          type: integer
+                        errors:
+                          type: integer
+                        avg_ms:
+                          type: integer
+                        p95:
+                          type: integer
+                        tokens:
+                          type: integer
+                        cost_usd:
+                          type: number
+                        share:
+                          type: integer
+                  by_service:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        key:
+                          type: string
+                        count:
+                          type: integer
+                        errors:
+                          type: integer
+                        avg_ms:
+                          type: integer
+                        p95:
+                          type: integer
+                        tokens:
+                          type: integer
+                        cost_usd:
+                          type: number
+                        share:
+                          type: integer
+                  by_system:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        key:
+                          type: string
+                        count:
+                          type: integer
+                        errors:
+                          type: integer
+                        avg_ms:
+                          type: integer
+                        p95:
+                          type: integer
+                        tokens:
+                          type: integer
+                        cost_usd:
+                          type: number
+                        share:
+                          type: integer
+                  by_team:
+                    type: array
+                    items: {}
+                  by_tenant:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        key:
+                          type: string
+                        count:
+                          type: integer
+                        errors:
+                          type: integer
+                        avg_ms:
+                          type: number
+                        p95:
+                          type: integer
+                        tokens:
+                          type: integer
+                        cost_usd:
+                          type: number
+                        share:
+                          type: integer
+                  price_table:
+                    type: object
+                    properties:
+                      claude-3-5-sonnet:
+                        type: array
+                        items:
+                          type: integer
+                      claude-3-7-sonnet:
+                        type: array
+                        items:
+                          type: integer
+                      deepseek-chat:
+                        type: array
+                        items:
+                          type: number
+                      deepseek-r1:
+                        type: array
+                        items:
+                          type: number
+                      default:
+                        type: array
+                        items:
+                          type: number
+                      glm-4-plus:
+                        type: array
+                        items:
+                          type: number
+                      gpt-4.1:
+                        type: array
+                        items:
+                          type: integer
+                      gpt-4o:
+                        type: array
+                        items:
+                          type: number
+                      gpt-4o-mini:
+                        type: array
+                        items:
+                          type: number
+                      hunyuan-turbo:
+                        type: array
+                        items:
+                          type: number
+                      qwen-max:
+                        type: array
+                        items:
+                          type: number
+                      qwen-plus:
+                        type: array
+                        items:
+                          type: number
+                      text-embedding-3-small:
+                        type: array
+                        items:
+                          type: number
+                  total_cost_usd:
+                    type: number
+              example:
+                by_agent:
+                - key: AgentA
+                  count: 12
+                  errors: 2
+                  avg_ms: 1550
+                  p95: 0
+                  tokens: 1800
+                  cost_usd: 0.00792
+                  share: 60
+                - key: AgentB
+                  count: 8
+                  errors: 1
+                  avg_ms: 2550
+                  p95: 0
+                  tokens: 1200
+                  cost_usd: 0.00669
+                  share: 40
+                by_app:
+                - system: sys_aa325005d8
+                  app: llm-bot
+                  requests: 12
+                  errors: 2
+                  error_rate: 16.666666666666664
+                  p95: 2100
+                  tokens: 1800
+                  cost_usd: 0.00792
+                  services:
+                  - llm-bot
+                  models:
+                  - gpt-4o
+                  - qwen-max
+                  evals: 72
+                  eval_passed: 72
+                  eval_pass_rate: 100
+                - system: sys_d4b2f7a8c9
+                  app: search-bot
+                  requests: 8
+                  errors: 1
+                  error_rate: 12.5
+                  p95: 2900
+                  tokens: 1200
+                  cost_usd: 0.00669
+                  services:
+                  - search-bot
+                  models:
+                  - qwen-max
+                  - claude-3-5-sonnet
+                  evals: 48
+                  eval_passed: 48
+                  eval_pass_rate: 100
+                by_model:
+                - key: gpt-4o
+                  count: 8
+                  errors: 1
+                  avg_ms: 1150
+                  p95: 1500
+                  tokens: 1200
+                  cost_usd: 0.006
+                  share: 40
+                - key: qwen-max
+                  count: 7
+                  errors: 1
+                  avg_ms: 1900
+                  p95: 2200
+                  tokens: 1050
+                  cost_usd: 0.00336
+                  share: 35
+                - key: claude-3-5-sonnet
+                  count: 5
+                  errors: 1
+                  avg_ms: 2500
+                  p95: 2700
+                  tokens: 750
+                  cost_usd: 0.0052499999999999995
+                  share: 25
+                by_service:
+                - key: llm-bot
+                  count: 12
+                  errors: 2
+                  avg_ms: 0
+                  p95: 2100
+                  tokens: 1800
+                  cost_usd: 0.00792
+                  share: 60
+                - key: search-bot
+                  count: 8
+                  errors: 1
+                  avg_ms: 0
+                  p95: 2900
+                  tokens: 1200
+                  cost_usd: 0.00669
+                  share: 40
+                by_system:
+                - key: sys_aa325005d8
+                  count: 12
+                  errors: 2
+                  avg_ms: 0
+                  p95: 0
+                  tokens: 1800
+                  cost_usd: 0.00792
+                  share: 60
+                - key: sys_d4b2f7a8c9
+                  count: 8
+                  errors: 1
+                  avg_ms: 0
+                  p95: 0
+                  tokens: 1200
+                  cost_usd: 0.00669
+                  share: 40
+                by_team: []
+                by_tenant:
+                - key: default
+                  count: 60
+                  errors: 3
+                  avg_ms: 1253.3333333333333
+                  p95: 2700
+                  tokens: 3000
+                  cost_usd: 0.01461
+                  share: 100
+                price_table:
+                  claude-3-5-sonnet:
+                  - 3
+                  - 15
+                  claude-3-7-sonnet:
+                  - 3
+                  - 15
+                  deepseek-chat:
+                  - 0.27
+                  - 1.1
+                  deepseek-r1:
+                  - 0.55
+                  - 2.19
+                  default:
+                  - 0.5
+                  - 1.5
+                  glm-4-plus:
+                  - 0.7
+                  - 0.7
+                  gpt-4.1:
+                  - 2
+                  - 8
+                  gpt-4o:
+                  - 2.5
+                  - 10
+                  gpt-4o-mini:
+                  - 0.15
+                  - 0.6
+                  hunyuan-turbo:
+                  - 0.8
+                  - 2
+                  qwen-max:
+                  - 1.6
+                  - 6.4
+                  qwen-plus:
+                  - 0.4
+                  - 1.2
+                  text-embedding-3-small:
+                  - 0.02
+                  - 0
+                total_cost_usd: 0.01461
   /api/v1/platform/pipeline:
     get:
       tags:
@@ -1591,12 +3754,49 @@ paths:
         example: 6h
       responses:
         '200':
-          description: OK
+          description: OK（示例取自本地演示数据，字段为实际返回）
           content:
             application/json:
               schema:
                 type: object
-                additionalProperties: true
+                properties:
+                  from_ms:
+                    type: integer
+                  to_ms:
+                    type: integer
+                  tokens_in:
+                    type: integer
+                  tokens_out:
+                    type: integer
+                  cost_usd:
+                    type: number
+                  by_caller:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        caller:
+                          type: string
+                        calls:
+                          type: integer
+                        tokens_in:
+                          type: integer
+                        tokens_out:
+                          type: integer
+                        cost_usd:
+                          type: number
+              example:
+                from_ms: 1795594823058
+                to_ms: 1795681223058
+                tokens_in: 28934
+                tokens_out: 3872
+                cost_usd: 0.020275
+                by_caller:
+                - caller: copilot_chat
+                  calls: 9
+                  tokens_in: 28934
+                  tokens_out: 3872
+                  cost_usd: 0.020275
   /api/v1/platform/storage:
     get:
       tags:
@@ -1612,12 +3812,196 @@ paths:
         example: 6h
       responses:
         '200':
-          description: OK
+          description: OK（示例取自本地演示数据）
           content:
             application/json:
               schema:
                 type: object
-                additionalProperties: true
+                properties:
+                  driver:
+                    type: string
+                  retention:
+                    type: object
+                    properties:
+                      archive:
+                        type: boolean
+                      content_days:
+                        type: integer
+                      metadata_days:
+                        type: integer
+                  retention_keep:
+                    type: string
+                  rollup_lag_ms:
+                    type: integer
+                  tables:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                        rows:
+                          type: integer
+                        bytes:
+                          type: integer
+                        oldest_ms:
+                          type: integer
+                        newest_ms:
+                          type: integer
+                  total_bytes:
+                    type: integer
+                  ungrouped_minutes:
+                    type: integer
+                  warnings:
+                    type: array
+                    items: {}
+              example:
+                driver: sqlite
+                retention:
+                  archive: false
+                  content_days: 7
+                  metadata_days: 30
+                retention_keep: 7d
+                rollup_lag_ms: 0
+                tables:
+                - name: ai_investigations
+                  rows: 3
+                  bytes: 12288
+                  oldest_ms: 1795616609306
+                  newest_ms: 1795616726235
+                - name: ai_token_spend
+                  rows: 9
+                  bytes: 8192
+                  oldest_ms: 1795616615426
+                  newest_ms: 1795616738810
+                - name: alert_channels
+                  rows: 0
+                  bytes: 8192
+                  oldest_ms: 0
+                  newest_ms: 0
+                - name: alert_deliveries
+                  rows: 0
+                  bytes: 8192
+                  oldest_ms: 0
+                  newest_ms: 0
+                - name: alert_rules
+                  rows: 7
+                  bytes: 8192
+                  oldest_ms: 0
+                  newest_ms: 0
+                - name: alerts
+                  rows: 12
+                  bytes: 16384
+                  oldest_ms: 1795616096580
+                  newest_ms: 1795617926569
+                - name: api_keys
+                  rows: 0
+                  bytes: 12288
+                  oldest_ms: 0
+                  newest_ms: 0
+                - name: audit_log
+                  rows: 7
+                  bytes: 8192
+                  oldest_ms: 1795616524743
+                  newest_ms: 1795616976592
+                - name: dataset_items
+                  rows: 0
+                  bytes: 8192
+                  oldest_ms: 0
+                  newest_ms: 0
+                - name: datasets
+                  rows: 0
+                  bytes: 8192
+                  oldest_ms: 0
+                  newest_ms: 0
+                - name: edge_1m
+                  rows: 40
+                  bytes: 12288
+                  oldest_ms: 1795614900000
+                  newest_ms: 1795616040000
+                - name: error_1m
+                  rows: 3
+                  bytes: 12288
+                  oldest_ms: 1795615080000
+                  newest_ms: 1795615800000
+                - name: eval_runs
+                  rows: 6
+                  bytes: 8192
+                  oldest_ms: 1795616111570
+                  newest_ms: 1795616111639
+                - name: eval_scores
+                  rows: 120
+                  bytes: 24576
+                  oldest_ms: 1795616111571
+                  newest_ms: 1795616111648
+                - name: experiments
+                  rows: 0
+                  bytes: 8192
+                  oldest_ms: 0
+                  newest_ms: 0
+                - name: meta
+                  rows: 10
+                  bytes: 8192
+                  oldest_ms: 0
+                  newest_ms: 0
+                - name: metrics_1m
+                  rows: 60
+                  bytes: 24576
+                  oldest_ms: 1795614900000
+                  newest_ms: 1795616040000
+                - name: problems
+                  rows: 0
+                  bytes: 12288
+                  oldest_ms: 0
+                  newest_ms: 0
+                - name: prompts
+                  rows: 0
+                  bytes: 8192
+                  oldest_ms: 0
+                  newest_ms: 0
+                - name: rollup_minute
+                  rows: 1096
+                  bytes: 4096
+                  oldest_ms: 1795614900000
+                  newest_ms: 1795680600000
+                - name: sessions
+                  rows: 5
+                  bytes: 12288
+                  oldest_ms: 1795614901414
+                  newest_ms: 1795615861414
+                - name: silences
+                  rows: 0
+                  bytes: 12288
+                  oldest_ms: 0
+                  newest_ms: 0
+                - name: spans
+                  rows: 60
+                  bytes: 49152
+                  oldest_ms: 1795614901414
+                  newest_ms: 1795616044164
+                - name: tenants
+                  rows: 0
+                  bytes: 8192
+                  oldest_ms: 0
+                  newest_ms: 0
+                - name: tool_1m
+                  rows: 20
+                  bytes: 12288
+                  oldest_ms: 1795614900000
+                  newest_ms: 1795616040000
+                - name: trace_1m
+                  rows: 20
+                  bytes: 12288
+                  oldest_ms: 1795614900000
+                  newest_ms: 1795616040000
+                - name: traces
+                  rows: 20
+                  bytes: 40960
+                  oldest_ms: 1795614901414
+                  newest_ms: 1795616041414
+                total_bytes: 520192
+                ungrouped_minutes: 0
+                warnings: []
   /api/v1/prices:
     get:
       tags:
@@ -1674,12 +4058,17 @@ paths:
         example: 6h
       responses:
         '200':
-          description: OK
+          description: OK（示例取自本地演示数据，字段为实际返回）
           content:
             application/json:
               schema:
                 type: object
-                additionalProperties: true
+                properties:
+                  problems:
+                    type: array
+                    items: {}
+              example:
+                problems: []
   /api/v1/problems/{id}:
     get:
       tags:
@@ -1868,12 +4257,124 @@ paths:
         example: 6h
       responses:
         '200':
-          description: OK
+          description: OK（示例取自本地演示数据，字段为实际返回）
           content:
             application/json:
               schema:
                 type: object
-                additionalProperties: true
+                properties:
+                  prompts:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                        versions:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              id:
+                                type: object
+                              name:
+                                type: object
+                              version:
+                                type: object
+                              body:
+                                type: object
+                              model:
+                                type: object
+                              notes:
+                                type: object
+                              created_ms:
+                                type: object
+                              created_by:
+                                type: object
+                        count:
+                          type: integer
+                        errors:
+                          type: integer
+                        avg_ms:
+                          type: integer
+                        cost_usd:
+                          type: number
+                        unused:
+                          type: boolean
+                  usage:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                        version:
+                          type: string
+                        count:
+                          type: integer
+                        errors:
+                          type: integer
+                        avg_ms:
+                          type: integer
+                        cost_usd:
+                          type: number
+                        tokens:
+                          type: integer
+              example:
+                prompts:
+                - name: refund-bot
+                  versions:
+                  - id: ''
+                    name: refund-bot
+                    version: v1
+                    body: ''
+                    model: ''
+                    notes: 未注册：只统计到使用量，正文未保存
+                    created_ms: 0
+                    created_by: ''
+                  - id: ''
+                    name: refund-bot
+                    version: v2
+                    body: ''
+                    model: ''
+                    notes: 未注册：只统计到使用量，正文未保存
+                    created_ms: 0
+                    created_by: ''
+                  count: 20
+                  errors: 3
+                  avg_ms: 1800
+                  cost_usd: 0.01461
+                  unused: false
+                - name: p-mww7ps55
+                  versions:
+                  - id: pr_1795616524740725284
+                    name: p-mww7ps55
+                    version: v1
+                    body: 你是客服助手：{{context}}
+                    model: ''
+                    notes: ''
+                    created_ms: 1795616524740
+                    created_by: local
+                  count: 0
+                  errors: 0
+                  avg_ms: 0
+                  cost_usd: 0
+                  unused: true
+                usage:
+                - name: refund-bot
+                  version: v1
+                  count: 10
+                  errors: 0
+                  avg_ms: 1700
+                  cost_usd: 0.00702
+                  tokens: 1500
+                - name: refund-bot
+                  version: v2
+                  count: 10
+                  errors: 3
+                  avg_ms: 1800
+                  cost_usd: 0.0075899999999999995
+                  tokens: 1500
     post:
       tags:
       - 应用
@@ -1963,12 +4464,18 @@ paths:
         example: 6h
       responses:
         '200':
-          description: OK
+          description: OK（示例取自本地演示数据，字段为实际返回）
           content:
             application/json:
               schema:
                 type: object
-                additionalProperties: true
+                properties:
+                  series: {}
+                  step_ms:
+                    type: integer
+              example:
+                series: null
+                step_ms: 1800000
   /api/v1/service-apps:
     get:
       tags:
@@ -1984,12 +4491,17 @@ paths:
         example: 6h
       responses:
         '200':
-          description: OK
+          description: OK（示例取自本地演示数据，字段为实际返回）
           content:
             application/json:
               schema:
                 type: object
-                additionalProperties: true
+                properties:
+                  mappings:
+                    type: array
+                    items: {}
+              example:
+                mappings: []
     post:
       tags:
       - 系统与运维
@@ -2133,12 +4645,87 @@ paths:
         example: 6h
       responses:
         '200':
-          description: OK
+          description: OK（示例取自本地演示数据，字段为实际返回）
           content:
             application/json:
               schema:
                 type: object
-                additionalProperties: true
+                properties:
+                  sessions:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        tenant:
+                          type: string
+                        session_id:
+                          type: string
+                        user_id:
+                          type: string
+                        agent:
+                          type: string
+                        start_ms:
+                          type: integer
+                        end_ms:
+                          type: integer
+                        turns:
+                          type: integer
+                        traces:
+                          type: integer
+                        error_count:
+                          type: integer
+                        input_tokens:
+                          type: integer
+                        output_tokens:
+                          type: integer
+                        cost_usd:
+                          type: number
+                        satisfaction:
+                          type: integer
+                  total:
+                    type: integer
+              example:
+                sessions:
+                - tenant: default
+                  session_id: sess-E
+                  user_id: user-1
+                  agent: AgentB
+                  start_ms: 1795615861414
+                  end_ms: 1795616044314
+                  turns: 4
+                  traces: 4
+                  error_count: 0
+                  input_tokens: 400
+                  output_tokens: 200
+                  cost_usd: 0.0042
+                  satisfaction: -1
+                - tenant: default
+                  session_id: sess-D
+                  user_id: user-0
+                  agent: AgentB
+                  start_ms: 1795615621414
+                  end_ms: 1795615803914
+                  turns: 4
+                  traces: 4
+                  error_count: 1
+                  input_tokens: 400
+                  output_tokens: 200
+                  cost_usd: 0.00249
+                  satisfaction: -1
+                - tenant: default
+                  session_id: sess-C
+                  user_id: user-1
+                  agent: AgentA
+                  start_ms: 1795615381414
+                  end_ms: 1795615563514
+                  turns: 4
+                  traces: 4
+                  error_count: 1
+                  input_tokens: 400
+                  output_tokens: 200
+                  cost_usd: 0.00192
+                  satisfaction: -1
+                total: 5
   /api/v1/sessions/{id}:
     get:
       tags:
@@ -2371,12 +4958,187 @@ paths:
         example: 6h
       responses:
         '200':
-          description: OK
+          description: OK（示例取自本地演示数据，字段为实际返回）
           content:
             application/json:
               schema:
                 type: object
-                additionalProperties: true
+                properties:
+                  rules:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        topic:
+                          type: string
+                        sub:
+                          type: string
+                        words:
+                          type: array
+                          items:
+                            type: string
+              example:
+                rules:
+                - topic: 购买/咨询
+                  sub: 竞品对比
+                  words:
+                  - 竞品
+                  - 对比
+                  - 比较
+                  - versus
+                  - 'vs '
+                  - 优势
+                  - difference
+                - topic: 购买/咨询
+                  sub: 报价/折扣
+                  words:
+                  - 多少钱
+                  - 价格
+                  - 报价
+                  - 折扣
+                  - 优惠
+                  - discount
+                  - quote
+                  - pricing
+                  - 一年多少
+                  - 费用
+                - topic: 购买/咨询
+                  sub: 能否退货
+                  words:
+                  - 能退
+                  - 可以退
+                  - 退吗
+                  - 七天无理由
+                - topic: 退款/售后
+                  sub: 退款申请
+                  words:
+                  - 退款
+                  - 退钱
+                  - refund
+                  - 到账
+                - topic: 退款/售后
+                  sub: 退货
+                  words:
+                  - 退货
+                  - 换货
+                  - exchange
+                  - 寄回
+                - topic: 订单
+                  sub: 查订单
+                  words:
+                  - 订单
+                  - order
+                  - 物流
+                  - 快递
+                  - 发货
+                  - shipping
+                  - 单号
+                - topic: 订单
+                  sub: 取消/改单
+                  words:
+                  - 取消
+                  - cancel
+                  - 改地址
+                  - 修改地址
+                - topic: 支付/发票
+                  sub: 发票
+                  words:
+                  - 发票
+                  - invoice
+                  - 开票
+                  - 抬头
+                  - 税号
+                - topic: 支付/发票
+                  sub: 支付失败
+                  words:
+                  - 支付
+                  - 付款
+                  - payment
+                  - 扣款
+                  - 扣费
+                - topic: 账号
+                  sub: 登录
+                  words:
+                  - 登录
+                  - login
+                  - sign in
+                  - 密码
+                  - password
+                  - 验证码
+                - topic: 账号
+                  sub: 注册
+                  words:
+                  - 注册
+                  - register
+                  - sign up
+                - topic: 商品
+                  sub: 库存/规格
+                  words:
+                  - 库存
+                  - 有货
+                  - stock
+                  - 规格
+                  - 颜色
+                  - 尺码
+                - topic: 研发支持
+                  sub: 代码评审
+                  words:
+                  - pr
+                  - pull request
+                  - 代码评审
+                  - review
+                  - diff
+                - topic: 研发支持
+                  sub: 安全排查
+                  words:
+                  - 注入
+                  - sql 注入
+                  - xss
+                  - 漏洞
+                  - 权限
+                  - 越权
+                  - security
+                - topic: 研发支持
+                  sub: 线上故障
+                  words:
+                  - '502'
+                  - '503'
+                  - '504'
+                  - 超时
+                  - timeout
+                  - 空指针
+                  - npe
+                  - 崩溃
+                  - crash
+                  - 线上报
+                  - 定位
+                - topic: 研发支持
+                  sub: 性能问题
+                  words:
+                  - p99
+                  - p95
+                  - 慢
+                  - 延迟
+                  - latency
+                  - 性能
+                  - 优化
+                - topic: 技术支持
+                  sub: 报错排查
+                  words:
+                  - 报错
+                  - error
+                  - 异常
+                  - '500'
+                  - 失败
+                - topic: 技术支持
+                  sub: 使用咨询
+                  words:
+                  - 怎么用
+                  - 如何
+                  - how to
+                  - help
+                  - 教程
+                  - 文档
     post:
       tags:
       - 告警与规则
@@ -2412,12 +5174,21 @@ paths:
         example: 6h
       responses:
         '200':
-          description: OK
+          description: OK（示例取自本地演示数据，字段为实际返回）
           content:
             application/json:
               schema:
                 type: object
-                additionalProperties: true
+                properties:
+                  edges:
+                    type: array
+                    items: {}
+                  nodes:
+                    type: array
+                    items: {}
+              example:
+                edges: []
+                nodes: []
   /api/v1/traces:
     get:
       tags:
