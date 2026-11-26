@@ -1138,7 +1138,7 @@ paths:
     get:
       tags:
       - 链路
-      summary: 链路分析：查询
+      summary: 链路分析：吞吐/延迟/错误/成本趋势
       operationId: GET_api_v1_analytics
       parameters:
       - name: from
@@ -1215,7 +1215,7 @@ paths:
     get:
       tags:
       - 链路
-      summary: AI 诊断：查询
+      summary: AI 诊断：对当前窗口生成归因结论
       operationId: GET_api_v1_analyze
       parameters:
       - name: from
@@ -3245,7 +3245,7 @@ paths:
     post:
       tags:
       - 接入
-      summary: 数据接入：新增或更新
+      summary: OTLP 接入（兼容别名）
       operationId: POST_api_v1_ingest_otlp
       requestBody:
         required: true
@@ -3270,7 +3270,6 @@ paths:
                   spans:
                   - traceId: 4bf92f3577b34da6a3ce929d0e0e4736
                     spanId: 00f067aa0ba902b7
-                    parentSpanId: ''
                     name: POST /pay
                     kind: 2
                     startTimeUnixNano: '1735689600000000000'
@@ -3295,29 +3294,27 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
-      description: 'OTLP/HTTP 接入（**唯一支持信号：traces**）。
+      description: 'OTLP/HTTP 接入（**只支持 traces**）。
 
 
-        - 端点：`POST /v1/traces`（HTTP）、`grpc :14321`（OTLP gRPC）
+        - 端点：`POST /v1/traces`；gRPC `:14321`
 
-        - Content-Type：`application/json` 或 `application/x-protobuf`
+        - Content-Type：`application/json` / `application/x-protobuf`
 
-        - 必配：`service.name`；建议 `service.namespace`（派生 system，缺省走映射表）
+        - 必配 `service.name`；建议 `service.namespace`（派生 system，缺省走映射表）
 
-        - LLM 语义：`gen_ai.*`（OTel）、`llm.*`（OpenInference/Phoenix）、`langfuse.*`（Langfuse v3）三种方言均识别
+        - 语义方言：`gen_ai.*`（OTel）、`llm.*`（Phoenix）、`langfuse.*`（Langfuse v3）
 
-        - 应用归属：`ml_app` > `gen_ai.app.name` > `app.name` > `ai.app.name`，缺省回退 `service.name`
+        - 应用归属：`ml_app` > `gen_ai.app.name` > `app.name` > `ai.app.name` > `service.name`
 
-        - 会话：`session.id`（或 `gen_ai.conversation.id`）
+        - 会话：`session.id` / `gen_ai.conversation.id`
 
-        - 响应：`200` + `{"partialSuccess":{}}`；样例见 LLM 接入指南 `/llm/onboarding`
-
-        - 注意：`/v1/logs`、`/v1/metrics` 当前**未实现**，请勿发送'
+        - `logs` / `metrics` 返回 **501**（未实现），请关闭对应 exporter'
   /api/v1/ingest/selftest:
     post:
       tags:
       - 接入
-      summary: 数据接入：自检
+      summary: 接入自检：发一条链路并回读
       operationId: POST_api_v1_ingest_selftest
       requestBody:
         required: true
@@ -3338,7 +3335,7 @@ paths:
     post:
       tags:
       - 接入
-      summary: 数据接入：新增或更新
+      summary: 写入已解包的 span（调试用，非 OTLP）
       operationId: POST_api_v1_ingest_spans
       requestBody:
         required: true
@@ -4752,7 +4749,7 @@ paths:
     get:
       tags:
       - 链路
-      summary: 时间序列：查询
+      summary: 时间序列（scope=trace 时与 KPI 同口径）
       operationId: GET_api_v1_series
       parameters:
       - name: from
@@ -5830,7 +5827,7 @@ paths:
     post:
       tags:
       - 接入
-      summary: 链路：新增或更新
+      summary: 接收 OTLP traces
       operationId: POST_v1_traces
       requestBody:
         required: true
@@ -5848,24 +5845,22 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
-      description: 'OTLP/HTTP 接入（**唯一支持信号：traces**）。
+      description: 'OTLP/HTTP 接入（**只支持 traces**）。
 
 
-        - 端点：`POST /v1/traces`（HTTP）、`grpc :14321`（OTLP gRPC）
+        - 端点：`POST /v1/traces`；gRPC `:14321`
 
-        - Content-Type：`application/json` 或 `application/x-protobuf`
+        - Content-Type：`application/json` / `application/x-protobuf`
 
-        - 必配：`service.name`；建议 `service.namespace`（派生 system，缺省走映射表）
+        - 必配 `service.name`；建议 `service.namespace`（派生 system，缺省走映射表）
 
-        - LLM 语义：`gen_ai.*`（OTel）、`llm.*`（OpenInference/Phoenix）、`langfuse.*`（Langfuse v3）三种方言均识别
+        - 语义方言：`gen_ai.*`（OTel）、`llm.*`（Phoenix）、`langfuse.*`（Langfuse v3）
 
-        - 应用归属：`ml_app` > `gen_ai.app.name` > `app.name` > `ai.app.name`，缺省回退 `service.name`
+        - 应用归属：`ml_app` > `gen_ai.app.name` > `app.name` > `ai.app.name` > `service.name`
 
-        - 会话：`session.id`（或 `gen_ai.conversation.id`）
+        - 会话：`session.id` / `gen_ai.conversation.id`
 
-        - 响应：`200` + `{"partialSuccess":{}}`；样例见 LLM 接入指南 `/llm/onboarding`
-
-        - 注意：`/v1/logs`、`/v1/metrics` 当前**未实现**，请勿发送'
+        - `logs` / `metrics` 返回 **501**（未实现），请关闭对应 exporter'
 components:
   responses:
     NotFound:
@@ -5880,6 +5875,8 @@ components:
       properties:
         error:
           type: string
+      description: 统一错误体：{"error":"..."}
+      title: Error
     Trace:
       type: object
       properties:
@@ -5927,6 +5924,8 @@ components:
           type: array
           items:
             type: string
+      description: 链路行（trace 口径，一行一条链路）
+      title: Trace
     TracePage:
       type: object
       properties:
@@ -5940,6 +5939,8 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Trace'
+      description: 链路分页：total 与列表同窗口同过滤
+      title: TracePage
     TraceDetail:
       type: object
       properties:
@@ -5949,6 +5950,8 @@ components:
           type: array
           items:
             type: object
+      description: 链路详情：summary + 全部 span
+      title: TraceDetail
     FacetList:
       type: object
       properties:
@@ -5972,6 +5975,8 @@ components:
                       type: integer
                     rate:
                       type: number
+      description: 分面计数（scope=trace 时按链路去重）
+      title: FacetList
     BreakdownRows:
       type: object
       properties:
@@ -5995,6 +6000,8 @@ components:
                 type: number
               share:
                 type: number
+      description: 维度聚合行；p95 为最近秩 ceil(0.95n)
+      title: BreakdownRows
     App:
       type: object
       properties:
@@ -6028,6 +6035,8 @@ components:
           type: integer
         eval_pass_rate:
           type: number
+      description: LLM 应用（主键 system+app）
+      title: App
     AppList:
       type: object
       properties:
@@ -6035,6 +6044,8 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/App'
+      description: 应用清单
+      title: AppList
     CostBreakdown:
       type: object
       properties:
@@ -6056,6 +6067,8 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/BreakdownRows/properties/rows/items'
+      description: 成本与用量（模型/服务/应用/系统维度）
+      title: CostBreakdown
     EvalScore:
       type: object
       properties:
@@ -6081,6 +6094,8 @@ components:
           type: string
         ts_ms:
           type: integer
+      description: 评分记录（带 threshold 与归因：service/model/app/system）
+      title: EvalScore
     System:
       type: object
       properties:
@@ -6088,6 +6103,8 @@ components:
           type: string
         name:
           type: string
+      description: 系统注册表项（id=sys_xxx，name 中文）
+      title: System
     Env:
       type: object
       properties:
@@ -6101,6 +6118,8 @@ components:
           type: boolean
         latency_ms:
           type: integer
+      description: 环境（数据源路由，不是过滤条件）
+      title: Env
     ServiceMapping:
       type: object
       properties:
@@ -6115,3 +6134,5 @@ components:
           - manual
           - imported
           - observed
+      description: 'service → system 映射（source: manual/imported/observed）'
+      title: ServiceMapping

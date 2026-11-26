@@ -127,7 +127,7 @@ const docsHTML = `<!doctype html>
       dom_id: '#swagger',
       deepLinking: true,
       docExpansion: 'list',
-      defaultModelsExpandDepth: 1,
+      defaultModelsExpandDepth: -1,
       presets: [SwaggerUIBundle.presets.apis, SwaggerUIStandalonePreset],
       layout: 'BaseLayout',
       tryItOutEnabled: true,
