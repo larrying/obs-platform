@@ -2,124 +2,751 @@ openapi: 3.1.0
 info:
   title: Obs Platform API
   version: 1.0.0
-  description: |
-    统一可观测平台 API。
+  description: '统一可观测平台 API。
+
     **口径约定**
+
     - 时间窗：`from` 接受 `15m/1h/6h/24h/7d` 或绝对范围 `win=<fromMs>~<toMs>`；显式 `to` 会被向上对齐到整分钟。
+
     - 链路 vs span：`/traces*` 是**链路口径**（一行一条链路）；`/breakdown`、`/analytics` 默认 span 口径。
+
     - `p95` 为**最近秩** `ceil(0.95n)`，不是插值。
+
     - `system` 参数是系统 id（`sys_xxx`），不是中文名；`env` 是**路由**（切换实例），不是过滤条件。
+
+    '
 servers:
-  - url: /
+- url: /
 tags:
-  - name: 链路
-  - name: 应用
-  - name: 评估
-  - name: 系统与环境
-  - name: 平台
+- name: 接入
+- name: 链路
+- name: 应用
+- name: 评估
+- name: AI 助手
+- name: 告警与规则
+- name: 系统与运维
+- name: 平台
 paths:
-  /api/v1/traces:
+  /api/v1/ai/chat:
     get:
-      tags: [链路]
-      summary: 链路列表（trace 口径）
+      tags:
+      - AI 助手
+      summary: 对话：查询
+      operationId: GET_api_v1_ai_chat
       parameters:
-        - { name: from, in: query, schema: { type: string }, example: 6h, description: 时间窗 }
-        - { name: query, in: query, schema: { type: string }, example: "ml_app:* status:error", description: DSL 过滤 }
-        - { name: service, in: query, schema: { type: string } }
-        - { name: system, in: query, schema: { type: string }, description: 系统 id（sys_xxx）}
-        - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 500 } }
-        - { name: offset, in: query, schema: { type: integer, default: 0 } }
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
       responses:
         '200':
           description: OK
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/TracePage' }
-  /api/v1/traces/{id}:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/ai/config:
     get:
-      tags: [链路]
-      summary: 链路详情（含全部 span，按时间排序）
+      tags:
+      - AI 助手
+      summary: 配置：查询
+      operationId: GET_api_v1_ai_config
       parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
       responses:
         '200':
           description: OK
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/TraceDetail' }
-        '404': { $ref: '#/components/responses/NotFound' }
-  /api/v1/facets:
-    get:
-      tags: [链路]
-      summary: 分面计数
-      description: |
-        `scope=trace` 时按链路去重计数（与列表行数一致）；默认 span 口径。
-      parameters:
-        - { name: from, in: query, schema: { type: string }, example: 6h }
-        - { name: scope, in: query, schema: { type: string, enum: [span, trace] } }
-        - { name: query, in: query, schema: { type: string } }
+              schema:
+                type: object
+                additionalProperties: true
+    post:
+      tags:
+      - AI 助手
+      summary: 配置：新增或更新
+      operationId: POST_api_v1_ai_config
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
       responses:
         '200':
           description: OK
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/FacetList' }
-  /api/v1/breakdown:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/ai/investigations:
     get:
-      tags: [链路]
-      summary: 按维度聚合
-      description: |
-        - `field=model` 时只统计 `kind=llm`（根 span 也带 model，不过滤会翻倍）
-        - `p95` 为最近秩 `ceil(0.95n)`
+      tags:
+      - AI 助手
+      summary: AI 助手：查询
+      operationId: GET_api_v1_ai_investigations
       parameters:
-        - { name: from, in: query, schema: { type: string }, example: 6h }
-        - name: field
-          in: query
-          required: true
-          schema: { type: string, enum: [service, system, app, agent, model, tool, kind, status] }
-        - { name: scope, in: query, schema: { type: string, enum: [span, trace] } }
-        - { name: query, in: query, schema: { type: string } }
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
       responses:
         '200':
           description: OK
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/BreakdownRows' }
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/ai/investigations/{id}:
+    get:
+      tags:
+      - AI 助手
+      summary: AI 助手：详情
+      operationId: GET_api_v1_ai_investigations_id
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/ai/meta:
+    get:
+      tags:
+      - AI 助手
+      summary: 元信息：查询
+      operationId: GET_api_v1_ai_meta
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/ai/status:
+    get:
+      tags:
+      - AI 助手
+      summary: 状态：查询
+      operationId: GET_api_v1_ai_status
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/ai/test:
+    post:
+      tags:
+      - AI 助手
+      summary: 连通性测试：连通性测试
+      operationId: POST_api_v1_ai_test
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/alert-channels:
+    get:
+      tags:
+      - 告警与规则
+      summary: 告警通道：查询
+      operationId: GET_api_v1_alert_channels
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    post:
+      tags:
+      - 告警与规则
+      summary: 告警通道：新增或更新
+      operationId: POST_api_v1_alert_channels
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/alert-channels/{id}:
+    delete:
+      tags:
+      - 告警与规则
+      summary: 告警通道：删除
+      operationId: DELETE_api_v1_alert_channels_id
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/alert-channels/{id}/test:
+    post:
+      tags:
+      - 告警与规则
+      summary: 告警通道：连通性测试
+      operationId: POST_api_v1_alert_channels_id_test
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/alert-deliveries:
+    get:
+      tags:
+      - 告警与规则
+      summary: 告警投递：查询
+      operationId: GET_api_v1_alert_deliveries
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/alert-deliveries/{id}/resend:
+    post:
+      tags:
+      - 告警与规则
+      summary: 告警投递：重发
+      operationId: POST_api_v1_alert_deliveries_id_resend
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/alert-rules:
+    get:
+      tags:
+      - 告警与规则
+      summary: 告警规则：查询
+      operationId: GET_api_v1_alert_rules
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    post:
+      tags:
+      - 告警与规则
+      summary: 告警规则：新增或更新
+      operationId: POST_api_v1_alert_rules
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/alert-rules/{id}:
+    delete:
+      tags:
+      - 告警与规则
+      summary: 告警规则：删除
+      operationId: DELETE_api_v1_alert_rules_id
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/alert-rules/{id}/simulate:
+    get:
+      tags:
+      - 告警与规则
+      summary: 告警规则：详情
+      operationId: GET_api_v1_alert_rules_id_simulate
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/alerts:
+    get:
+      tags:
+      - 告警与规则
+      summary: 告警：查询
+      operationId: GET_api_v1_alerts
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/alerts/eval:
+    post:
+      tags:
+      - 告警与规则
+      summary: 告警：执行评估
+      operationId: POST_api_v1_alerts_eval
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/alerts/{id}/{action}:
+    post:
+      tags:
+      - 告警与规则
+      summary: 告警：操作
+      operationId: POST_api_v1_alerts_id_action
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: action
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/alerts/{id}/context:
+    get:
+      tags:
+      - 告警与规则
+      summary: 告警：详情
+      operationId: GET_api_v1_alerts_id_context
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/analytics:
+    get:
+      tags:
+      - 链路
+      summary: 链路分析：查询
+      operationId: GET_api_v1_analytics
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/analyze:
+    get:
+      tags:
+      - 链路
+      summary: AI 诊断：查询
+      operationId: GET_api_v1_analyze
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/annotations:
+    get:
+      tags:
+      - 评估
+      summary: 标注：查询
+      operationId: GET_api_v1_annotations
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    post:
+      tags:
+      - 评估
+      summary: 标注：新增或更新
+      operationId: POST_api_v1_annotations
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/annotations/{id}/decide:
+    post:
+      tags:
+      - 评估
+      summary: 标注：审定
+      operationId: POST_api_v1_annotations_id_decide
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/v1/applications:
     get:
-      tags: [应用]
+      tags:
+      - 应用
       summary: LLM 应用清单（主键 = system + app）
       description: 链路口径；评估通过率为窗口内全部评分。
       parameters:
-        - { name: from, in: query, schema: { type: string }, example: 6h }
-        - { name: system, in: query, schema: { type: string }, description: 系统 id }
+      - name: from
+        in: query
+        schema:
+          type: string
+        example: 6h
+      - name: system
+        in: query
+        schema:
+          type: string
+        description: 系统 id
       responses:
         '200':
           description: OK
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/AppList' }
-  /api/v1/platform/cost:
+              schema:
+                $ref: '#/components/schemas/AppList'
+  /api/v1/breakdown:
     get:
-      tags: [应用]
-      summary: 成本与用量（模型/服务/应用/系统维度）
+      tags:
+      - 链路
+      summary: 按维度聚合
+      description: '- `field=model` 时只统计 `kind=llm`（根 span 也带 model，不过滤会翻倍）
+
+        - `p95` 为最近秩 `ceil(0.95n)`
+
+        '
       parameters:
-        - { name: from, in: query, schema: { type: string }, example: 6h }
+      - name: from
+        in: query
+        schema:
+          type: string
+        example: 6h
+      - name: field
+        in: query
+        required: true
+        schema:
+          type: string
+          enum:
+          - service
+          - system
+          - app
+          - agent
+          - model
+          - tool
+          - kind
+          - status
+      - name: scope
+        in: query
+        schema:
+          type: string
+          enum:
+          - span
+          - trace
+      - name: query
+        in: query
+        schema:
+          type: string
       responses:
         '200':
           description: OK
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/CostBreakdown' }
-  /api/v1/evaluations/scores:
+              schema:
+                $ref: '#/components/schemas/BreakdownRows'
+  /api/v1/datasets:
     get:
-      tags: [评估]
-      summary: 评分记录（窗口内，按时间倒序）
+      tags:
+      - 应用
+      summary: 数据集：查询
+      operationId: GET_api_v1_datasets
       parameters:
-        - { name: from, in: query, schema: { type: string }, example: 6h }
-        - { name: app, in: query, schema: { type: string } }
-        - { name: system, in: query, schema: { type: string } }
-        - { name: limit, in: query, schema: { type: integer, default: 100, maximum: 500 } }
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
       responses:
         '200':
           description: OK
@@ -127,13 +754,19 @@ paths:
             application/json:
               schema:
                 type: object
-                properties:
-                  total: { type: integer, description: 与列表同窗口同过滤 }
-                  scores: { type: array, items: { $ref: '#/components/schemas/EvalScore' } }
-  /api/v1/systems:
-    get:
-      tags: [系统与环境]
-      summary: 系统注册表（id ↔ 中文名）
+                additionalProperties: true
+    post:
+      tags:
+      - 应用
+      summary: 数据集：新增或更新
+      operationId: POST_api_v1_datasets
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
       responses:
         '200':
           description: OK
@@ -141,11 +774,144 @@ paths:
             application/json:
               schema:
                 type: object
-                properties:
-                  systems: { type: array, items: { $ref: '#/components/schemas/System' } }
+                additionalProperties: true
+  /api/v1/datasets/{id}:
+    delete:
+      tags:
+      - 应用
+      summary: 数据集：删除
+      operationId: DELETE_api_v1_datasets_id
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+    get:
+      tags:
+      - 应用
+      summary: 数据集：详情
+      operationId: GET_api_v1_datasets_id
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/datasources:
+    get:
+      tags:
+      - 平台
+      summary: 数据源：查询
+      operationId: GET_api_v1_datasources
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/datasources/{id}/raw:
+    get:
+      tags:
+      - 平台
+      summary: 数据源：详情
+      operationId: GET_api_v1_datasources_id_raw
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/datasources/{id}/test:
+    post:
+      tags:
+      - 平台
+      summary: 数据源：连通性测试
+      operationId: POST_api_v1_datasources_id_test
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/v1/envs:
     get:
-      tags: [系统与环境]
+      tags:
+      - 系统与环境
       summary: 可选环境清单（含可达性与延迟）
       description: 环境是**数据源路由**：请求带 `?env=xxx` 会被门户转发到对应实例。
       responses:
@@ -156,11 +922,1119 @@ paths:
               schema:
                 type: object
                 properties:
-                  current: { type: string }
-                  envs: { type: array, items: { $ref: '#/components/schemas/Env' } }
+                  current:
+                    type: string
+                  envs:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Env'
+  /api/v1/errors/top:
+    get:
+      tags:
+      - 链路
+      summary: 错误：查询
+      operationId: GET_api_v1_errors_top
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/evaluations:
+    get:
+      tags:
+      - 评估
+      summary: 评估：查询
+      operationId: GET_api_v1_evaluations
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/evaluations/run:
+    post:
+      tags:
+      - 评估
+      summary: 评估：触发运行
+      operationId: POST_api_v1_evaluations_run
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/evaluations/scores:
+    get:
+      tags:
+      - 评估
+      summary: 评分记录（窗口内，按时间倒序）
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        example: 6h
+      - name: app
+        in: query
+        schema:
+          type: string
+      - name: system
+        in: query
+        schema:
+          type: string
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          default: 100
+          maximum: 500
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total:
+                    type: integer
+                    description: 与列表同窗口同过滤
+                  scores:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/EvalScore'
+  /api/v1/evaluator-configs:
+    get:
+      tags:
+      - 评估
+      summary: 评估器配置：查询
+      operationId: GET_api_v1_evaluator_configs
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    post:
+      tags:
+      - 评估
+      summary: 评估器配置：新增或更新
+      operationId: POST_api_v1_evaluator_configs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/evaluators:
+    get:
+      tags:
+      - 评估
+      summary: 评估器：查询
+      operationId: GET_api_v1_evaluators
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/exceptions:
+    get:
+      tags:
+      - 链路
+      summary: 异常：查询
+      operationId: GET_api_v1_exceptions
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/experiments:
+    get:
+      tags:
+      - 应用
+      summary: 实验：查询
+      operationId: GET_api_v1_experiments
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    post:
+      tags:
+      - 应用
+      summary: 实验：新增或更新
+      operationId: POST_api_v1_experiments
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/experiments/{id}:
+    get:
+      tags:
+      - 应用
+      summary: 实验：详情
+      operationId: GET_api_v1_experiments_id
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/export/traces.csv:
+    get:
+      tags:
+      - 链路
+      summary: 导出：查询
+      operationId: GET_api_v1_export_traces_csv
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/facets:
+    get:
+      tags:
+      - 链路
+      summary: 分面计数
+      description: '`scope=trace` 时按链路去重计数（与列表行数一致）；默认 span 口径。
+
+        '
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        example: 6h
+      - name: scope
+        in: query
+        schema:
+          type: string
+          enum:
+          - span
+          - trace
+      - name: query
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FacetList'
+  /api/v1/hotspots:
+    get:
+      tags:
+      - 链路
+      summary: 热点：查询
+      operationId: GET_api_v1_hotspots
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/ingest/otlp:
+    post:
+      tags:
+      - 接入
+      summary: 数据接入：新增或更新
+      operationId: POST_api_v1_ingest_otlp
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/ingest/selftest:
+    post:
+      tags:
+      - 接入
+      summary: 数据接入：自检
+      operationId: POST_api_v1_ingest_selftest
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/ingest/spans:
+    post:
+      tags:
+      - 接入
+      summary: 数据接入：新增或更新
+      operationId: POST_api_v1_ingest_spans
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/keys:
+    get:
+      tags:
+      - 平台
+      summary: API Key：查询
+      operationId: GET_api_v1_keys
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/login:
+    post:
+      tags:
+      - 平台
+      summary: 登录：新增或更新
+      operationId: POST_api_v1_login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/logout:
+    post:
+      tags:
+      - 平台
+      summary: 登出：新增或更新
+      operationId: POST_api_v1_logout
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/meta:
+    get:
+      tags:
+      - 平台
+      summary: 版本与运行时信息
+      responses:
+        '200':
+          description: OK
+  /api/v1/overview:
+    get:
+      tags:
+      - 平台
+      summary: overview：查询
+      operationId: GET_api_v1_overview
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/patterns:
+    get:
+      tags:
+      - 平台
+      summary: patterns：查询
+      operationId: GET_api_v1_patterns
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/pii-rules:
+    get:
+      tags:
+      - 告警与规则
+      summary: PII 规则：查询
+      operationId: GET_api_v1_pii_rules
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    post:
+      tags:
+      - 告警与规则
+      summary: PII 规则：新增或更新
+      operationId: POST_api_v1_pii_rules
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/platform/audit:
+    get:
+      tags:
+      - 平台
+      summary: platform：查询
+      operationId: GET_api_v1_platform_audit
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/platform/catalog:
+    get:
+      tags:
+      - 平台
+      summary: platform：查询
+      operationId: GET_api_v1_platform_catalog
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/platform/cost:
+    get:
+      tags:
+      - 应用
+      summary: 成本与用量（模型/服务/应用/系统维度）
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CostBreakdown'
+  /api/v1/platform/pipeline:
+    get:
+      tags:
+      - 平台
+      summary: platform：查询
+      operationId: GET_api_v1_platform_pipeline
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/platform/rollup/verify:
+    post:
+      tags:
+      - 平台
+      summary: 汇总校验：校验
+      operationId: POST_api_v1_platform_rollup_verify
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/platform/self-cost:
+    get:
+      tags:
+      - 告警与规则
+      summary: AI 自消耗成本：查询
+      operationId: GET_api_v1_platform_self_cost
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/platform/storage:
+    get:
+      tags:
+      - 平台
+      summary: 存储：查询
+      operationId: GET_api_v1_platform_storage
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/prices:
+    get:
+      tags:
+      - 告警与规则
+      summary: 价目表：查询
+      operationId: GET_api_v1_prices
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    post:
+      tags:
+      - 告警与规则
+      summary: 价目表：新增或更新
+      operationId: POST_api_v1_prices
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/problems:
+    get:
+      tags:
+      - 系统与运维
+      summary: 问题：查询
+      operationId: GET_api_v1_problems
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/problems/{id}:
+    get:
+      tags:
+      - 系统与运维
+      summary: 问题：详情
+      operationId: GET_api_v1_problems_id
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/problems/{id}/ack:
+    post:
+      tags:
+      - 系统与运维
+      summary: 问题：操作
+      operationId: POST_api_v1_problems_id_ack
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/problems/{id}/assign:
+    post:
+      tags:
+      - 系统与运维
+      summary: 问题：操作
+      operationId: POST_api_v1_problems_id_assign
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/problems/{id}/close:
+    post:
+      tags:
+      - 系统与运维
+      summary: 问题：操作
+      operationId: POST_api_v1_problems_id_close
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/problems/{id}/comments:
+    post:
+      tags:
+      - 系统与运维
+      summary: 问题：操作
+      operationId: POST_api_v1_problems_id_comments
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/problems/{id}/ignore:
+    post:
+      tags:
+      - 系统与运维
+      summary: 问题：操作
+      operationId: POST_api_v1_problems_id_ignore
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/prompts:
+    get:
+      tags:
+      - 应用
+      summary: 提示词：查询
+      operationId: GET_api_v1_prompts
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    post:
+      tags:
+      - 应用
+      summary: 提示词：新增或更新
+      operationId: POST_api_v1_prompts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/prompts/{name}/{version}:
+    delete:
+      tags:
+      - 应用
+      summary: 提示词：删除
+      operationId: DELETE_api_v1_prompts_name_version
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: version
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/rootcause:
+    get:
+      tags:
+      - 平台
+      summary: rootcause：查询
+      operationId: GET_api_v1_rootcause
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/series:
+    get:
+      tags:
+      - 链路
+      summary: 时间序列：查询
+      operationId: GET_api_v1_series
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/service-apps:
+    get:
+      tags:
+      - 系统与运维
+      summary: 服务→应用映射：查询
+      operationId: GET_api_v1_service_apps
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    post:
+      tags:
+      - 系统与运维
+      summary: 服务→应用映射：新增或更新
+      operationId: POST_api_v1_service_apps
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/servicemap:
+    get:
+      tags:
+      - 平台
+      summary: servicemap：查询
+      operationId: GET_api_v1_servicemap
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
   /api/v1/service-systems:
     get:
-      tags: [系统与环境]
+      tags:
+      - 系统与环境
       summary: service → system 映射
       responses:
         '200':
@@ -170,9 +2044,13 @@ paths:
               schema:
                 type: object
                 properties:
-                  mappings: { type: array, items: { $ref: '#/components/schemas/ServiceMapping' } }
+                  mappings:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ServiceMapping'
     post:
-      tags: [系统与环境]
+      tags:
+      - 系统与环境
       summary: 新增/删除/批量导入映射
       requestBody:
         content:
@@ -180,62 +2058,758 @@ paths:
             schema:
               type: object
               properties:
-                service: { type: string }
-                system: { type: string, description: 系统 id }
-                delete: { type: boolean }
-                items: { type: array, items: { type: object, properties: { service: { type: string }, system: { type: string } } } }
+                service:
+                  type: string
+                system:
+                  type: string
+                  description: 系统 id
+                delete:
+                  type: boolean
+                items:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      service:
+                        type: string
+                      system:
+                        type: string
       responses:
-        '200': { description: OK }
-  /api/v1/meta:
+        '200':
+          description: OK
+  /api/v1/service-types:
     get:
-      tags: [平台]
-      summary: 版本与运行时信息
+      tags:
+      - 系统与运维
+      summary: 服务类型：查询
+      operationId: GET_api_v1_service_types
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
       responses:
-        '200': { description: OK }
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    post:
+      tags:
+      - 系统与运维
+      summary: 服务类型：新增或更新
+      operationId: POST_api_v1_service_types
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/sessions:
+    get:
+      tags:
+      - 链路
+      summary: 会话：查询
+      operationId: GET_api_v1_sessions
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/sessions/{id}:
+    get:
+      tags:
+      - 链路
+      summary: 会话：详情
+      operationId: GET_api_v1_sessions_id
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/silences:
+    get:
+      tags:
+      - 系统与运维
+      summary: 静默：查询
+      operationId: GET_api_v1_silences
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    post:
+      tags:
+      - 系统与运维
+      summary: 静默：新增或更新
+      operationId: POST_api_v1_silences
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/silences/{id}:
+    delete:
+      tags:
+      - 系统与运维
+      summary: 静默：删除
+      operationId: DELETE_api_v1_silences_id
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/slo:
+    get:
+      tags:
+      - 平台
+      summary: slo：查询
+      operationId: GET_api_v1_slo
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/slos:
+    delete:
+      tags:
+      - 系统与运维
+      summary: SLO：删除
+      operationId: DELETE_api_v1_slos
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    get:
+      tags:
+      - 系统与运维
+      summary: SLO：查询
+      operationId: GET_api_v1_slos
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    post:
+      tags:
+      - 系统与运维
+      summary: SLO：新增或更新
+      operationId: POST_api_v1_slos
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/spans:
+    get:
+      tags:
+      - 平台
+      summary: span 写入：查询
+      operationId: GET_api_v1_spans
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/systems:
+    get:
+      tags:
+      - 系统与环境
+      summary: 系统注册表（id ↔ 中文名）
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  systems:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/System'
+  /api/v1/topic-rules:
+    get:
+      tags:
+      - 告警与规则
+      summary: 话题规则：查询
+      operationId: GET_api_v1_topic_rules
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    post:
+      tags:
+      - 告警与规则
+      summary: 话题规则：新增或更新
+      operationId: POST_api_v1_topic_rules
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/topology:
+    get:
+      tags:
+      - 系统与运维
+      summary: 拓扑：查询
+      operationId: GET_api_v1_topology
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/traces:
+    get:
+      tags:
+      - 链路
+      summary: 链路列表（trace 口径）
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        example: 6h
+        description: 时间窗
+      - name: query
+        in: query
+        schema:
+          type: string
+        example: ml_app:* status:error
+        description: DSL 过滤
+      - name: service
+        in: query
+        schema:
+          type: string
+      - name: system
+        in: query
+        schema:
+          type: string
+        description: 系统 id（sys_xxx）
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          default: 50
+          maximum: 500
+      - name: offset
+        in: query
+        schema:
+          type: integer
+          default: 0
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TracePage'
+  /api/v1/traces/distribution:
+    get:
+      tags:
+      - 链路
+      summary: 链路：查询
+      operationId: GET_api_v1_traces_distribution
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/traces/{id}:
+    get:
+      tags:
+      - 链路
+      summary: 链路详情（含全部 span，按时间排序）
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TraceDetail'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/traces/{id}/baseline:
+    get:
+      tags:
+      - 链路
+      summary: 链路：详情
+      operationId: GET_api_v1_traces_id_baseline
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/traces/{id}/evaluations:
+    get:
+      tags:
+      - 链路
+      summary: 评估：详情
+      operationId: GET_api_v1_traces_id_evaluations
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/webhook:
+    get:
+      tags:
+      - 告警与规则
+      summary: Webhook：查询
+      operationId: GET_api_v1_webhook
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    post:
+      tags:
+      - 告警与规则
+      summary: Webhook：新增或更新
+      operationId: POST_api_v1_webhook
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/webhook/test:
+    post:
+      tags:
+      - 告警与规则
+      summary: Webhook：连通性测试
+      operationId: POST_api_v1_webhook_test
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /metrics:
+    get:
+      tags:
+      - 平台
+      summary: 指标：查询
+      operationId: GET_metrics
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /readyz:
+    get:
+      tags:
+      - 平台
+      summary: 健康检查
+      operationId: GET_readyz
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /v1/logs:
+    post:
+      tags:
+      - 接入
+      summary: 日志：新增或更新
+      operationId: POST_v1_logs
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /v1/metrics:
+    post:
+      tags:
+      - 接入
+      summary: 指标：新增或更新
+      operationId: POST_v1_metrics
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /v1/traces:
+    post:
+      tags:
+      - 接入
+      summary: 链路：新增或更新
+      operationId: POST_v1_traces
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
 components:
   responses:
     NotFound:
       description: 不存在
       content:
         application/json:
-          schema: { $ref: '#/components/schemas/Error' }
+          schema:
+            $ref: '#/components/schemas/Error'
   schemas:
     Error:
       type: object
       properties:
-        error: { type: string }
+        error:
+          type: string
     Trace:
       type: object
       properties:
-        trace_id: { type: string }
-        service: { type: string }
-        agent: { type: string }
-        app: { type: string, description: ml_app（应用）；缺失时退化为 service }
-        system: { type: string, description: sys_xxx }
-        name: { type: string }
-        session_id: { type: string }
-        start_ms: { type: integer }
-        duration_ms: { type: integer }
-        span_count: { type: integer }
-        error_count: { type: integer }
-        input_tokens: { type: integer }
-        output_tokens: { type: integer }
-        cost_usd: { type: number }
-        status: { type: string, enum: [ok, error, unset] }
-        models: { type: array, items: { type: string } }
-        tools: { type: array, items: { type: string } }
+        trace_id:
+          type: string
+        service:
+          type: string
+        agent:
+          type: string
+        app:
+          type: string
+          description: ml_app（应用）；缺失时退化为 service
+        system:
+          type: string
+          description: sys_xxx
+        name:
+          type: string
+        session_id:
+          type: string
+        start_ms:
+          type: integer
+        duration_ms:
+          type: integer
+        span_count:
+          type: integer
+        error_count:
+          type: integer
+        input_tokens:
+          type: integer
+        output_tokens:
+          type: integer
+        cost_usd:
+          type: number
+        status:
+          type: string
+          enum:
+          - ok
+          - error
+          - unset
+        models:
+          type: array
+          items:
+            type: string
+        tools:
+          type: array
+          items:
+            type: string
     TracePage:
       type: object
       properties:
-        total: { type: integer }
-        limit: { type: integer }
-        offset: { type: integer }
-        traces: { type: array, items: { $ref: '#/components/schemas/Trace' } }
+        total:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
+        traces:
+          type: array
+          items:
+            $ref: '#/components/schemas/Trace'
     TraceDetail:
       type: object
       properties:
-        summary: { $ref: '#/components/schemas/Trace' }
-        spans: { type: array, items: { type: object } }
+        summary:
+          $ref: '#/components/schemas/Trace'
+        spans:
+          type: array
+          items:
+            type: object
     FacetList:
       type: object
       properties:
@@ -244,8 +2818,21 @@ components:
           items:
             type: object
             properties:
-              field: { type: string }
-              items: { type: array, items: { type: object, properties: { value: { type: string }, count: { type: integer }, errors: { type: integer }, rate: { type: number } } } }
+              field:
+                type: string
+              items:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    value:
+                      type: string
+                    count:
+                      type: integer
+                    errors:
+                      type: integer
+                    rate:
+                      type: number
     BreakdownRows:
       type: object
       properties:
@@ -254,71 +2841,138 @@ components:
           items:
             type: object
             properties:
-              key: { type: string }
-              count: { type: integer }
-              errors: { type: integer }
-              p95: { type: number, description: 最近秩 ceil(0.95n) }
-              tokens: { type: integer }
-              cost_usd: { type: number }
-              share: { type: number }
+              key:
+                type: string
+              count:
+                type: integer
+              errors:
+                type: integer
+              p95:
+                type: number
+                description: 最近秩 ceil(0.95n)
+              tokens:
+                type: integer
+              cost_usd:
+                type: number
+              share:
+                type: number
     App:
       type: object
       properties:
-        app: { type: string }
-        system: { type: string }
-        requests: { type: integer }
-        errors: { type: integer }
-        error_rate: { type: number }
-        p95: { type: number }
-        tokens: { type: integer }
-        cost_usd: { type: number }
-        services: { type: array, items: { type: string } }
-        models: { type: array, items: { type: string } }
-        evals: { type: integer }
-        eval_passed: { type: integer }
-        eval_pass_rate: { type: number }
+        app:
+          type: string
+        system:
+          type: string
+        requests:
+          type: integer
+        errors:
+          type: integer
+        error_rate:
+          type: number
+        p95:
+          type: number
+        tokens:
+          type: integer
+        cost_usd:
+          type: number
+        services:
+          type: array
+          items:
+            type: string
+        models:
+          type: array
+          items:
+            type: string
+        evals:
+          type: integer
+        eval_passed:
+          type: integer
+        eval_pass_rate:
+          type: number
     AppList:
       type: object
       properties:
-        applications: { type: array, items: { $ref: '#/components/schemas/App' } }
+        applications:
+          type: array
+          items:
+            $ref: '#/components/schemas/App'
     CostBreakdown:
       type: object
       properties:
-        total_cost_usd: { type: number }
-        by_model: { type: array, items: { $ref: '#/components/schemas/BreakdownRows/properties/rows/items' } }
-        by_service: { type: array, items: { $ref: '#/components/schemas/BreakdownRows/properties/rows/items' } }
-        by_app: { type: array, items: { $ref: '#/components/schemas/App' } }
-        by_system: { type: array, items: { $ref: '#/components/schemas/BreakdownRows/properties/rows/items' } }
+        total_cost_usd:
+          type: number
+        by_model:
+          type: array
+          items:
+            $ref: '#/components/schemas/BreakdownRows/properties/rows/items'
+        by_service:
+          type: array
+          items:
+            $ref: '#/components/schemas/BreakdownRows/properties/rows/items'
+        by_app:
+          type: array
+          items:
+            $ref: '#/components/schemas/App'
+        by_system:
+          type: array
+          items:
+            $ref: '#/components/schemas/BreakdownRows/properties/rows/items'
     EvalScore:
       type: object
       properties:
-        trace_id: { type: string }
-        evaluator: { type: string }
-        score: { type: number }
-        threshold: { type: number }
-        label: { type: string }
-        reasoning: { type: string }
-        service: { type: string }
-        model: { type: string }
-        app: { type: string }
-        system: { type: string }
-        ts_ms: { type: integer }
+        trace_id:
+          type: string
+        evaluator:
+          type: string
+        score:
+          type: number
+        threshold:
+          type: number
+        label:
+          type: string
+        reasoning:
+          type: string
+        service:
+          type: string
+        model:
+          type: string
+        app:
+          type: string
+        system:
+          type: string
+        ts_ms:
+          type: integer
     System:
       type: object
       properties:
-        id: { type: string }
-        name: { type: string }
+        id:
+          type: string
+        name:
+          type: string
     Env:
       type: object
       properties:
-        name: { type: string }
-        label: { type: string }
-        reachable: { type: boolean }
-        local: { type: boolean }
-        latency_ms: { type: integer }
+        name:
+          type: string
+        label:
+          type: string
+        reachable:
+          type: boolean
+        local:
+          type: boolean
+        latency_ms:
+          type: integer
     ServiceMapping:
       type: object
       properties:
-        service: { type: string }
-        system: { type: string, description: 系统 id }
-        source: { type: string, enum: [manual, imported, observed] }
+        service:
+          type: string
+        system:
+          type: string
+          description: 系统 id
+        source:
+          type: string
+          enum:
+          - manual
+          - imported
+          - observed
