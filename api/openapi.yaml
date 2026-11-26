@@ -40,6 +40,14 @@ paths:
           type: string
         description: 时间窗
         example: 6h
+      - name: format
+        in: query
+        schema:
+          type: string
+      - name: payload
+        in: query
+        schema:
+          type: string
       responses:
         '200':
           description: OK
@@ -80,7 +88,15 @@ paths:
           application/json:
             schema:
               type: object
-              additionalProperties: true
+              properties:
+                enabled:
+                  type: boolean
+                base_url:
+                  type: string
+                model:
+                  type: string
+                api_key:
+                  type: string
       responses:
         '200':
           description: OK
@@ -359,7 +375,23 @@ paths:
           application/json:
             schema:
               type: object
-              additionalProperties: true
+              properties:
+                id:
+                  type: string
+                name:
+                  type: string
+                type:
+                  type: string
+                config:
+                  type: object
+                enabled:
+                  type: boolean
+                created_ms:
+                  type: integer
+                last_sent_ms:
+                  type: integer
+                last_error:
+                  type: string
       responses:
         '200':
           description: OK
@@ -438,6 +470,10 @@ paths:
           type: string
         description: 时间窗
         example: 6h
+      - name: limit
+        in: query
+        schema:
+          type: string
       responses:
         '200':
           description: OK（示例取自本地演示数据，字段为实际返回）
@@ -493,6 +529,10 @@ paths:
           type: string
         description: 时间窗
         example: 6h
+      - name: tenant
+        in: query
+        schema:
+          type: string
       responses:
         '200':
           description: OK（示例取自本地演示数据，字段为实际返回）
@@ -654,7 +694,39 @@ paths:
           application/json:
             schema:
               type: object
-              additionalProperties: true
+              properties:
+                id:
+                  type: string
+                tenant:
+                  type: string
+                name:
+                  type: string
+                metric:
+                  type: string
+                comparator:
+                  type: string
+                threshold:
+                  type: number
+                window_s:
+                  type: integer
+                for_s:
+                  type: integer
+                severity:
+                  type: string
+                scope:
+                  type: object
+                channels:
+                  type: array
+                  items:
+                    type: string
+                group_by:
+                  type: string
+                no_data:
+                  type: string
+                enabled:
+                  type: boolean
+                last_fired_ms:
+                  type: integer
       responses:
         '200':
           description: OK
@@ -663,6 +735,11 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
+      parameters:
+      - name: tenant
+        in: query
+        schema:
+          type: string
   /api/v1/alert-rules/{id}:
     delete:
       tags:
@@ -709,6 +786,10 @@ paths:
           type: string
         description: 时间窗
         example: 6h
+      - name: hours
+        in: query
+        schema:
+          type: string
       responses:
         '200':
           description: OK
@@ -732,6 +813,10 @@ paths:
           type: string
         description: 时间窗
         example: 6h
+      - name: status
+        in: query
+        schema:
+          type: string
       responses:
         '200':
           description: OK（示例取自本地演示数据，字段为实际返回）
@@ -978,6 +1063,15 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
+      parameters:
+      - name: at
+        in: query
+        schema:
+          type: string
+      - name: anchor
+        in: query
+        schema:
+          type: string
   /api/v1/alerts/{id}/{action}:
     post:
       tags:
@@ -1053,6 +1147,14 @@ paths:
           type: string
         description: 时间窗
         example: 6h
+      - name: group_by
+        in: query
+        schema:
+          type: string
+      - name: metric
+        in: query
+        schema:
+          type: string
       responses:
         '200':
           description: OK（示例取自本地演示数据，字段为实际返回）
@@ -1122,6 +1224,10 @@ paths:
           type: string
         description: 时间窗
         example: 6h
+      - name: group_by
+        in: query
+        schema:
+          type: string
       responses:
         '200':
           description: OK
@@ -1143,6 +1249,14 @@ paths:
           type: string
         description: 时间窗
         example: 6h
+      - name: queue
+        in: query
+        schema:
+          type: string
+      - name: status
+        in: query
+        schema:
+          type: string
       responses:
         '200':
           description: OK（示例取自本地演示数据，字段为实际返回）
@@ -1217,7 +1331,33 @@ paths:
           application/json:
             schema:
               type: object
-              additionalProperties: true
+              properties:
+                id:
+                  type: string
+                tenant:
+                  type: string
+                queue:
+                  type: string
+                trace_id:
+                  type: string
+                service:
+                  type: string
+                evaluator:
+                  type: string
+                score:
+                  type: number
+                reason:
+                  type: string
+                status:
+                  type: string
+                created_ms:
+                  type: integer
+                decided_ms:
+                  type: integer
+                decided_by:
+                  type: string
+                note:
+                  type: string
       responses:
         '200':
           description: OK
@@ -1226,6 +1366,15 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
+      parameters:
+      - name: queue
+        in: query
+        schema:
+          type: string
+      - name: status
+        in: query
+        schema:
+          type: string
   /api/v1/annotations/{id}/decide:
     post:
       tags:
@@ -1244,7 +1393,11 @@ paths:
           application/json:
             schema:
               type: object
-              additionalProperties: true
+              properties:
+                decision:
+                  type: string
+                note:
+                  type: string
       responses:
         '200':
           description: OK
@@ -1404,7 +1557,19 @@ paths:
           application/json:
             schema:
               type: object
-              additionalProperties: true
+              properties:
+                name:
+                  type: string
+                query:
+                  type: string
+                from_ms:
+                  type: integer
+                to_ms:
+                  type: integer
+                limit:
+                  type: integer
+                errors_only:
+                  type: boolean
       responses:
         '200':
           description: OK
@@ -1611,6 +1776,10 @@ paths:
           type: string
         description: 时间窗
         example: 6h
+      - name: limit
+        in: query
+        schema:
+          type: string
       responses:
         '200':
           description: OK
@@ -1744,6 +1913,10 @@ paths:
           type: string
         description: 时间窗
         example: 6h
+      - name: system
+        in: query
+        schema:
+          type: string
       responses:
         '200':
           description: OK（示例取自本地演示数据，字段为实际返回）
@@ -2552,6 +2725,11 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
+      parameters:
+      - name: limit
+        in: query
+        schema:
+          type: string
   /api/v1/evaluations/scores:
     get:
       tags:
@@ -2577,6 +2755,14 @@ paths:
           type: integer
           default: 100
           maximum: 500
+      - name: evaluator
+        in: query
+        schema:
+          type: string
+      - name: failed
+        in: query
+        schema:
+          type: string
       responses:
         '200':
           description: OK
@@ -2679,7 +2865,13 @@ paths:
           application/json:
             schema:
               type: object
-              additionalProperties: true
+              properties:
+                name:
+                  type: string
+                enabled:
+                  type: boolean
+                threshold:
+                  type: number
       responses:
         '200':
           description: OK
@@ -2909,7 +3101,21 @@ paths:
           application/json:
             schema:
               type: object
-              additionalProperties: true
+              properties:
+                name:
+                  type: string
+                dataset_id:
+                  type: string
+                prompt_name:
+                  type: string
+                prompt_version:
+                  type: string
+                model:
+                  type: string
+                evaluators:
+                  type: array
+                  items:
+                    type: string
       responses:
         '200':
           description: OK
@@ -3012,6 +3218,10 @@ paths:
           type: string
         description: 时间窗
         example: 6h
+      - name: traces
+        in: query
+        schema:
+          type: string
       responses:
         '200':
           description: OK（示例取自本地演示数据，字段为实际返回）
@@ -3134,7 +3344,11 @@ paths:
           application/json:
             schema:
               type: object
-              additionalProperties: true
+              properties:
+                user:
+                  type: string
+                pass:
+                  type: string
       responses:
         '200':
           description: OK
@@ -3752,6 +3966,10 @@ paths:
           type: string
         description: 时间窗
         example: 6h
+      - name: hours
+        in: query
+        schema:
+          type: string
       responses:
         '200':
           description: OK（示例取自本地演示数据，字段为实际返回）
@@ -4034,7 +4252,9 @@ paths:
           application/json:
             schema:
               type: object
-              additionalProperties: true
+              properties:
+                prices:
+                  type: object
       responses:
         '200':
           description: OK
@@ -4056,6 +4276,10 @@ paths:
           type: string
         description: 时间窗
         example: 6h
+      - name: status
+        in: query
+        schema:
+          type: string
       responses:
         '200':
           description: OK（示例取自本地演示数据，字段为实际返回）
@@ -4144,7 +4368,9 @@ paths:
           application/json:
             schema:
               type: object
-              additionalProperties: true
+              properties:
+                assignee:
+                  type: string
       responses:
         '200':
           description: OK
@@ -4231,7 +4457,13 @@ paths:
           application/json:
             schema:
               type: object
-              additionalProperties: true
+              properties:
+                minutes:
+                  type: integer
+                reason:
+                  type: string
+                until_ms:
+                  type: integer
       responses:
         '200':
           description: OK
@@ -4386,7 +4618,23 @@ paths:
           application/json:
             schema:
               type: object
-              additionalProperties: true
+              properties:
+                id:
+                  type: string
+                name:
+                  type: string
+                version:
+                  type: string
+                body:
+                  type: string
+                model:
+                  type: string
+                notes:
+                  type: string
+                created_ms:
+                  type: integer
+                created_by:
+                  type: string
       responses:
         '200':
           description: OK
@@ -4462,6 +4710,14 @@ paths:
           type: string
         description: 时间窗
         example: 6h
+      - name: step_ms
+        in: query
+        schema:
+          type: string
+      - name: scope
+        in: query
+        schema:
+          type: string
       responses:
         '200':
           description: OK（示例取自本地演示数据，字段为实际返回）
@@ -4513,7 +4769,13 @@ paths:
           application/json:
             schema:
               type: object
-              additionalProperties: true
+              properties:
+                service:
+                  type: string
+                app:
+                  type: string
+                delete:
+                  type: boolean
       responses:
         '200':
           description: OK
@@ -4560,11 +4822,17 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/ServiceMapping'
+      parameters:
+      - name: observed
+        in: query
+        schema:
+          type: string
     post:
       tags:
       - 系统与环境
       summary: 新增/删除/批量导入映射
       requestBody:
+        required: true
         content:
           application/json:
             schema:
@@ -4574,21 +4842,18 @@ paths:
                   type: string
                 system:
                   type: string
-                  description: 系统 id
+                source:
+                  type: string
                 delete:
                   type: boolean
-                items:
-                  type: array
-                  items:
-                    type: object
-                    properties:
-                      service:
-                        type: string
-                      system:
-                        type: string
       responses:
         '200':
           description: OK
+      parameters:
+      - name: observed
+        in: query
+        schema:
+          type: string
   /api/v1/service-types:
     get:
       tags:
@@ -4621,7 +4886,11 @@ paths:
           application/json:
             schema:
               type: object
-              additionalProperties: true
+              properties:
+                name:
+                  type: string
+                type:
+                  type: string
       responses:
         '200':
           description: OK
@@ -4744,6 +5013,10 @@ paths:
           type: string
         description: 时间窗
         example: 6h
+      - name: tenant
+        in: query
+        schema:
+          type: string
       responses:
         '200':
           description: OK
@@ -4786,7 +5059,21 @@ paths:
           application/json:
             schema:
               type: object
-              additionalProperties: true
+              properties:
+                id:
+                  type: string
+                matchers:
+                  type: object
+                start_ms:
+                  type: integer
+                end_ms:
+                  type: integer
+                comment:
+                  type: string
+                creator:
+                  type: string
+                created_ms:
+                  type: integer
       responses:
         '200':
           description: OK
@@ -4836,6 +5123,10 @@ paths:
           type: string
         description: 时间窗
         example: 6h
+      - name: target
+        in: query
+        schema:
+          type: string
       responses:
         '200':
           description: OK
@@ -4857,6 +5148,10 @@ paths:
           type: string
         description: 时间窗
         example: 6h
+      - name: id
+        in: query
+        schema:
+          type: string
       responses:
         '200':
           description: OK
@@ -4877,6 +5172,10 @@ paths:
           type: string
         description: 时间窗
         example: 6h
+      - name: id
+        in: query
+        schema:
+          type: string
       responses:
         '200':
           description: OK
@@ -4896,7 +5195,29 @@ paths:
           application/json:
             schema:
               type: object
-              additionalProperties: true
+              properties:
+                id:
+                  type: string
+                tenant:
+                  type: string
+                name:
+                  type: string
+                kind:
+                  type: string
+                service:
+                  type: string
+                query:
+                  type: string
+                target:
+                  type: number
+                window_days:
+                  type: integer
+                owner:
+                  type: string
+                created_ms:
+                  type: integer
+                enabled:
+                  type: boolean
       responses:
         '200':
           description: OK
@@ -4905,6 +5226,11 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
+      parameters:
+      - name: id
+        in: query
+        schema:
+          type: string
   /api/v1/spans:
     get:
       tags:
@@ -5150,7 +5476,11 @@ paths:
           application/json:
             schema:
               type: object
-              additionalProperties: true
+              properties:
+                rules:
+                  type: array
+                  items:
+                    type: object
       responses:
         '200':
           description: OK
@@ -5266,6 +5596,10 @@ paths:
         required: true
         schema:
           type: string
+      - name: tenant
+        in: query
+        schema:
+          type: string
       responses:
         '200':
           description: OK
@@ -5363,7 +5697,13 @@ paths:
           application/json:
             schema:
               type: object
-              additionalProperties: true
+              properties:
+                enabled:
+                  type: boolean
+                url:
+                  type: string
+                secret:
+                  type: string
       responses:
         '200':
           description: OK
