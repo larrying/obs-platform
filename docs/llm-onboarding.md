@@ -52,3 +52,27 @@ python3 scripts/demo/gt-semconv.py http://<obs-host>:14320 phoenix phoenix
 python3 scripts/demo/gt-semconv.py http://<obs-host>:14320 langfuse langfuse
 python3 scripts/test/semconv-equiv.py http://<obs-host>:18700
 ```
+
+## 只支持 traces 信号
+
+本部署**只接收 traces**（`POST /v1/traces`、gRPC `:14321`）。日志与指标请关闭对应 exporter：
+
+| 信号 | HTTP 行为 | gRPC 行为 |
+|---|---|---|
+| traces | `200` + `{"partialSuccess":{}}` | 正常接收 |
+| logs | **`501`** `this deployment ingests traces only …` | `Unimplemented`（未注册 LogsService） |
+| metrics | **`501`** 同上 | `Unimplemented`（未注册 MetricsService） |
+
+SDK 配置里务必显式关掉，否则采集器会持续重试：
+
+```python
+# Python
+from opentelemetry.sdk._logs import LoggingHandler  # 不要启用
+# 只注册 trace exporter：BatchSpanProcessor(OTLPSpanExporter(endpoint="…/v1/traces"))
+```
+
+```bash
+# Collector（只保留 traces pipeline，删掉 logs/metrics 的 exporter 段）
+```
+
+发送 logs/metrics 会拿到明确的 501，不会"发出去了但查不到数据"。
