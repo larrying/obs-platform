@@ -1,0 +1,324 @@
+openapi: 3.1.0
+info:
+  title: Obs Platform API
+  version: 1.0.0
+  description: |
+    统一可观测平台 API。
+    **口径约定**
+    - 时间窗：`from` 接受 `15m/1h/6h/24h/7d` 或绝对范围 `win=<fromMs>~<toMs>`；显式 `to` 会被向上对齐到整分钟。
+    - 链路 vs span：`/traces*` 是**链路口径**（一行一条链路）；`/breakdown`、`/analytics` 默认 span 口径。
+    - `p95` 为**最近秩** `ceil(0.95n)`，不是插值。
+    - `system` 参数是系统 id（`sys_xxx`），不是中文名；`env` 是**路由**（切换实例），不是过滤条件。
+servers:
+  - url: /
+tags:
+  - name: 链路
+  - name: 应用
+  - name: 评估
+  - name: 系统与环境
+  - name: 平台
+paths:
+  /api/v1/traces:
+    get:
+      tags: [链路]
+      summary: 链路列表（trace 口径）
+      parameters:
+        - { name: from, in: query, schema: { type: string }, example: 6h, description: 时间窗 }
+        - { name: query, in: query, schema: { type: string }, example: "ml_app:* status:error", description: DSL 过滤 }
+        - { name: service, in: query, schema: { type: string } }
+        - { name: system, in: query, schema: { type: string }, description: 系统 id（sys_xxx）}
+        - { name: limit, in: query, schema: { type: integer, default: 50, maximum: 500 } }
+        - { name: offset, in: query, schema: { type: integer, default: 0 } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TracePage' }
+  /api/v1/traces/{id}:
+    get:
+      tags: [链路]
+      summary: 链路详情（含全部 span，按时间排序）
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TraceDetail' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/v1/facets:
+    get:
+      tags: [链路]
+      summary: 分面计数
+      description: |
+        `scope=trace` 时按链路去重计数（与列表行数一致）；默认 span 口径。
+      parameters:
+        - { name: from, in: query, schema: { type: string }, example: 6h }
+        - { name: scope, in: query, schema: { type: string, enum: [span, trace] } }
+        - { name: query, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FacetList' }
+  /api/v1/breakdown:
+    get:
+      tags: [链路]
+      summary: 按维度聚合
+      description: |
+        - `field=model` 时只统计 `kind=llm`（根 span 也带 model，不过滤会翻倍）
+        - `p95` 为最近秩 `ceil(0.95n)`
+      parameters:
+        - { name: from, in: query, schema: { type: string }, example: 6h }
+        - name: field
+          in: query
+          required: true
+          schema: { type: string, enum: [service, system, app, agent, model, tool, kind, status] }
+        - { name: scope, in: query, schema: { type: string, enum: [span, trace] } }
+        - { name: query, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BreakdownRows' }
+  /api/v1/applications:
+    get:
+      tags: [应用]
+      summary: LLM 应用清单（主键 = system + app）
+      description: 链路口径；评估通过率为窗口内全部评分。
+      parameters:
+        - { name: from, in: query, schema: { type: string }, example: 6h }
+        - { name: system, in: query, schema: { type: string }, description: 系统 id }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppList' }
+  /api/v1/platform/cost:
+    get:
+      tags: [应用]
+      summary: 成本与用量（模型/服务/应用/系统维度）
+      parameters:
+        - { name: from, in: query, schema: { type: string }, example: 6h }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CostBreakdown' }
+  /api/v1/evaluations/scores:
+    get:
+      tags: [评估]
+      summary: 评分记录（窗口内，按时间倒序）
+      parameters:
+        - { name: from, in: query, schema: { type: string }, example: 6h }
+        - { name: app, in: query, schema: { type: string } }
+        - { name: system, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, default: 100, maximum: 500 } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total: { type: integer, description: 与列表同窗口同过滤 }
+                  scores: { type: array, items: { $ref: '#/components/schemas/EvalScore' } }
+  /api/v1/systems:
+    get:
+      tags: [系统与环境]
+      summary: 系统注册表（id ↔ 中文名）
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  systems: { type: array, items: { $ref: '#/components/schemas/System' } }
+  /api/v1/envs:
+    get:
+      tags: [系统与环境]
+      summary: 可选环境清单（含可达性与延迟）
+      description: 环境是**数据源路由**：请求带 `?env=xxx` 会被门户转发到对应实例。
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  current: { type: string }
+                  envs: { type: array, items: { $ref: '#/components/schemas/Env' } }
+  /api/v1/service-systems:
+    get:
+      tags: [系统与环境]
+      summary: service → system 映射
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  mappings: { type: array, items: { $ref: '#/components/schemas/ServiceMapping' } }
+    post:
+      tags: [系统与环境]
+      summary: 新增/删除/批量导入映射
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                service: { type: string }
+                system: { type: string, description: 系统 id }
+                delete: { type: boolean }
+                items: { type: array, items: { type: object, properties: { service: { type: string }, system: { type: string } } } }
+      responses:
+        '200': { description: OK }
+  /api/v1/meta:
+    get:
+      tags: [平台]
+      summary: 版本与运行时信息
+      responses:
+        '200': { description: OK }
+components:
+  responses:
+    NotFound:
+      description: 不存在
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Error:
+      type: object
+      properties:
+        error: { type: string }
+    Trace:
+      type: object
+      properties:
+        trace_id: { type: string }
+        service: { type: string }
+        agent: { type: string }
+        app: { type: string, description: ml_app（应用）；缺失时退化为 service }
+        system: { type: string, description: sys_xxx }
+        name: { type: string }
+        session_id: { type: string }
+        start_ms: { type: integer }
+        duration_ms: { type: integer }
+        span_count: { type: integer }
+        error_count: { type: integer }
+        input_tokens: { type: integer }
+        output_tokens: { type: integer }
+        cost_usd: { type: number }
+        status: { type: string, enum: [ok, error, unset] }
+        models: { type: array, items: { type: string } }
+        tools: { type: array, items: { type: string } }
+    TracePage:
+      type: object
+      properties:
+        total: { type: integer }
+        limit: { type: integer }
+        offset: { type: integer }
+        traces: { type: array, items: { $ref: '#/components/schemas/Trace' } }
+    TraceDetail:
+      type: object
+      properties:
+        summary: { $ref: '#/components/schemas/Trace' }
+        spans: { type: array, items: { type: object } }
+    FacetList:
+      type: object
+      properties:
+        facets:
+          type: array
+          items:
+            type: object
+            properties:
+              field: { type: string }
+              items: { type: array, items: { type: object, properties: { value: { type: string }, count: { type: integer }, errors: { type: integer }, rate: { type: number } } } }
+    BreakdownRows:
+      type: object
+      properties:
+        rows:
+          type: array
+          items:
+            type: object
+            properties:
+              key: { type: string }
+              count: { type: integer }
+              errors: { type: integer }
+              p95: { type: number, description: 最近秩 ceil(0.95n) }
+              tokens: { type: integer }
+              cost_usd: { type: number }
+              share: { type: number }
+    App:
+      type: object
+      properties:
+        app: { type: string }
+        system: { type: string }
+        requests: { type: integer }
+        errors: { type: integer }
+        error_rate: { type: number }
+        p95: { type: number }
+        tokens: { type: integer }
+        cost_usd: { type: number }
+        services: { type: array, items: { type: string } }
+        models: { type: array, items: { type: string } }
+        evals: { type: integer }
+        eval_passed: { type: integer }
+        eval_pass_rate: { type: number }
+    AppList:
+      type: object
+      properties:
+        applications: { type: array, items: { $ref: '#/components/schemas/App' } }
+    CostBreakdown:
+      type: object
+      properties:
+        total_cost_usd: { type: number }
+        by_model: { type: array, items: { $ref: '#/components/schemas/BreakdownRows/properties/rows/items' } }
+        by_service: { type: array, items: { $ref: '#/components/schemas/BreakdownRows/properties/rows/items' } }
+        by_app: { type: array, items: { $ref: '#/components/schemas/App' } }
+        by_system: { type: array, items: { $ref: '#/components/schemas/BreakdownRows/properties/rows/items' } }
+    EvalScore:
+      type: object
+      properties:
+        trace_id: { type: string }
+        evaluator: { type: string }
+        score: { type: number }
+        threshold: { type: number }
+        label: { type: string }
+        reasoning: { type: string }
+        service: { type: string }
+        model: { type: string }
+        app: { type: string }
+        system: { type: string }
+        ts_ms: { type: integer }
+    System:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+    Env:
+      type: object
+      properties:
+        name: { type: string }
+        label: { type: string }
+        reachable: { type: boolean }
+        local: { type: boolean }
+        latency_ms: { type: integer }
+    ServiceMapping:
+      type: object
+      properties:
+        service: { type: string }
+        system: { type: string, description: 系统 id }
+        source: { type: string, enum: [manual, imported, observed] }

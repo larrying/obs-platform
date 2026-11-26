@@ -488,6 +488,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/ingest/selftest", s.handleIngestSelftest)
 
 	// query
+	s.mux.HandleFunc("GET /api/v1/openapi.json", s.handleOpenAPISpec)
+	s.mux.HandleFunc("GET /api/v1/openapi.yaml", s.handleOpenAPISpec)
+	s.mux.HandleFunc("GET /docs", s.handleDocs)
+	s.mux.HandleFunc("GET /docs/", s.handleDocs)
 	s.mux.HandleFunc("GET /api/v1/meta", s.handleMeta)
 	// Data sources: the page must be able to prove a source is reachable and
 	// show what its raw data looks like, not just render a green badge.

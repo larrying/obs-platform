@@ -104,8 +104,10 @@ type EvalConfig struct {
 }
 
 type HTTPConfig struct {
-	Addr            string        `yaml:"addr"`
-	ReadTimeout     time.Duration `yaml:"read_timeout"`
+	Addr        string        `yaml:"addr"`
+	ReadTimeout time.Duration `yaml:"read_timeout"`
+	// DocsEnabled 暴露 /docs 与 /api/v1/openapi.json（内网默认开，公网部署可关）
+	DocsEnabled     bool          `yaml:"docs_enabled"`
 	WriteTimeout    time.Duration `yaml:"write_timeout"`
 	MaxBodyBytes    int64         `yaml:"max_body_bytes"`
 	EnableGzip      bool          `yaml:"enable_gzip"`
@@ -237,6 +239,7 @@ type SamplingConfig struct {
 func Default() *Config {
 	c := &Config{Role: "all"}
 	c.HTTP.Addr = ":8686"
+	c.HTTP.DocsEnabled = true
 	c.HTTP.ReadTimeout = 30 * time.Second
 	// 180s: the Copilot SSE stream may run up to 170s (ai_chat.go). A shorter
 	// write timeout cuts the stream mid-answer and the panel reports
@@ -338,6 +341,9 @@ func Load(path string) (*Config, error) {
 func (c *Config) applyEnv() {
 	if v := os.Getenv("OBS_ROLE"); v != "" {
 		c.Role = v
+	}
+	if v := os.Getenv("OBS_DOCS_ENABLED"); v != "" {
+		c.HTTP.DocsEnabled = v == "1" || v == "true"
 	}
 	if v := os.Getenv("OBS_HTTP_ADDR"); v != "" {
 		c.HTTP.Addr = v

@@ -6,5 +6,5 @@ import "embed"
 // UIAssets holds the Vite build output (index.html + assets/*). It is produced
 // by `make ui`; a placeholder index.html is committed so a clean checkout
 // still compiles.
-//go:embed ui
+//go:embed ui swaggerui
 var FS embed.FS

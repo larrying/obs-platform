@@ -18,6 +18,7 @@ printf '%s-%s' "$SHA" "$(date +%m-%d\ %H:%M)" > server/web/ui/build.txt
 # 清掉上一版产物：vite 的 outDir 里还有 build.txt，不能整目录清空，
 # 但 assets 必须清 —— 否则每次构建都留下一个新 hash 的 bundle，
 # 目录会涨到几百 M，并被 go:embed 打进二进制（曾把 bin/obs 撑到 518M）。
+cp -f api/openapi.yaml server/web/ui/openapi.yaml 2>/dev/null || true
 rm -rf server/web/ui/assets
 npx vite build >/dev/null
 go build -o bin/obs ./server/cmd/obs
