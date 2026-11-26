@@ -3254,6 +3254,39 @@ paths:
             schema:
               type: object
               additionalProperties: true
+            example: &id001
+              resourceSpans:
+              - resource:
+                  attributes:
+                  - key: service.name
+                    value:
+                      stringValue: pay-api
+                  - key: service.namespace
+                    value:
+                      stringValue: payments
+                scopeSpans:
+                - scope:
+                    name: opentelemetry.instrumentation.fastapi
+                  spans:
+                  - traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+                    spanId: 00f067aa0ba902b7
+                    parentSpanId: ''
+                    name: POST /pay
+                    kind: 2
+                    startTimeUnixNano: '1735689600000000000'
+                    endTimeUnixNano: '1735689600320000000'
+                    status:
+                      code: 1
+                    attributes:
+                    - key: gen_ai.request.model
+                      value:
+                        stringValue: gpt-4o
+                    - key: gen_ai.usage.input_tokens
+                      value:
+                        intValue: '120'
+                    - key: ml_app
+                      value:
+                        stringValue: refund-bot
       responses:
         '200':
           description: OK
@@ -3262,6 +3295,24 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
+      description: 'OTLP/HTTP 接入（**唯一支持信号：traces**）。
+
+
+        - 端点：`POST /v1/traces`（HTTP）、`grpc :14321`（OTLP gRPC）
+
+        - Content-Type：`application/json` 或 `application/x-protobuf`
+
+        - 必配：`service.name`；建议 `service.namespace`（派生 system，缺省走映射表）
+
+        - LLM 语义：`gen_ai.*`（OTel）、`llm.*`（OpenInference/Phoenix）、`langfuse.*`（Langfuse v3）三种方言均识别
+
+        - 应用归属：`ml_app` > `gen_ai.app.name` > `app.name` > `ai.app.name`，缺省回退 `service.name`
+
+        - 会话：`session.id`（或 `gen_ai.conversation.id`）
+
+        - 响应：`200` + `{"partialSuccess":{}}`；样例见 LLM 接入指南 `/llm/onboarding`
+
+        - 注意：`/v1/logs`、`/v1/metrics` 当前**未实现**，请勿发送'
   /api/v1/ingest/selftest:
     post:
       tags:
@@ -5775,48 +5826,6 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
-  /v1/logs:
-    post:
-      tags:
-      - 接入
-      summary: 日志：新增或更新
-      operationId: POST_v1_logs
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: true
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
-  /v1/metrics:
-    post:
-      tags:
-      - 接入
-      summary: 指标：新增或更新
-      operationId: POST_v1_metrics
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: true
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
   /v1/traces:
     post:
       tags:
@@ -5830,6 +5839,7 @@ paths:
             schema:
               type: object
               additionalProperties: true
+            example: *id001
       responses:
         '200':
           description: OK
@@ -5838,6 +5848,24 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
+      description: 'OTLP/HTTP 接入（**唯一支持信号：traces**）。
+
+
+        - 端点：`POST /v1/traces`（HTTP）、`grpc :14321`（OTLP gRPC）
+
+        - Content-Type：`application/json` 或 `application/x-protobuf`
+
+        - 必配：`service.name`；建议 `service.namespace`（派生 system，缺省走映射表）
+
+        - LLM 语义：`gen_ai.*`（OTel）、`llm.*`（OpenInference/Phoenix）、`langfuse.*`（Langfuse v3）三种方言均识别
+
+        - 应用归属：`ml_app` > `gen_ai.app.name` > `app.name` > `ai.app.name`，缺省回退 `service.name`
+
+        - 会话：`session.id`（或 `gen_ai.conversation.id`）
+
+        - 响应：`200` + `{"partialSuccess":{}}`；样例见 LLM 接入指南 `/llm/onboarding`
+
+        - 注意：`/v1/logs`、`/v1/metrics` 当前**未实现**，请勿发送'
 components:
   responses:
     NotFound:
