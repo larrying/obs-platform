@@ -53,7 +53,7 @@ resource = Resource.create({
 })
 provider = TracerProvider(resource=resource)
 provider.add_span_processor(BatchSpanProcessor(
-    OTLPSpanExporter(endpoint="http://<平台地址>:4318/v1/traces")))
+    OTLPSpanExporter(endpoint="http://<平台地址>:14320/v1/traces")))
 trace.set_tracer_provider(provider)
 
 tracer = trace.get_tracer("my-llm-service")
@@ -72,7 +72,7 @@ java \\
   -Dotel.service.name=my-llm-service \\
   -Dotel.resource.attributes=ml_app=order-assistant,service.namespace=S支付平台,deployment.environment.name=prod \\
   -Dotel.exporter.otlp.protocol=http/protobuf \\
-  -Dotel.exporter.otlp.endpoint=http://<平台地址>:4318 \\
+  -Dotel.exporter.otlp.endpoint=http://<平台地址>:14320 \\
   -Dotel.traces.exporter=otlp \\
   -jar app.jar
 
@@ -102,7 +102,7 @@ res, _ := resource.New(ctx, resource.WithAttributes(
     semconv.DeploymentEnvironmentName("prod"),                // → 顶栏「环境」
 ))
 exp, _ := otlptracehttp.New(ctx,
-    otlptracehttp.WithEndpoint("<平台地址>:4318"),
+    otlptracehttp.WithEndpoint("<平台地址>:14320"),
     otlptracehttp.WithInsecure(), // 内网明文；走 TLS 时去掉这行
 )
 tp := sdktrace.NewTracerProvider(sdktrace.WithBatcher(exp), sdktrace.WithResource(res))
@@ -121,7 +121,7 @@ span.SetAttributes(
 `;
 
 // traceId 32 位、spanId 16 位十六进制，长度不对会被 OTLP 解码器直接拒掉
-const CURL_CODE = `curl -sS -X POST http://<平台地址>:4318/v1/traces \\
+const CURL_CODE = `curl -sS -X POST http://<平台地址>:14320/v1/traces \\
   -H 'Content-Type: application/json' \\
   -d '{
     "resourceSpans": [{
@@ -175,12 +175,12 @@ export default function LLMOnboarding() {
   return (
     <PageWrap>
       <TitleRow title="AI 接入指南"
-        actions={<span className="dim" style={{ fontSize: 12 }}>OTLP/HTTP :4318 · OTLP/gRPC :4317（可用 --otlp-addr 改）</span>} />
+        actions={<span className="dim" style={{ fontSize: 12 }}>OTLP/HTTP :14320 · OTLP/gRPC :14321（可用 --otlp-addr 改）</span>} />
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
         <div className="stack">
           <Card title="三件事：发什么、发到哪、发完在哪看" sub="任何 OTel SDK 都能接，不需要专有 exporter">
             <ol className="step-list">
-              <li><b>发到 OTLP</b>：把 trace 发到平台的 OTLP/HTTP <code className="mono">:4318/v1/traces</code>（或 gRPC <code className="mono">:4317</code>）。</li>
+              <li><b>发到 OTLP</b>：把 trace 发到平台的 OTLP/HTTP <code className="mono">:14320/v1/traces</code>（或 gRPC <code className="mono">:14321</code>）。</li>
               <li><b>带上 resource 属性</b>：<code className="mono">service.name</code> + <code className="mono">ml_app</code> + <code className="mono">service.namespace</code> + <code className="mono">deployment.environment.name</code>。</li>
               <li><b>把 LLM 调用包成 span</b>，塞 <code className="mono">gen_ai.*</code>（模型 / token / 工具），然后回到
                 {' '}<button className="linkbtn" onClick={() => nav('/llm/apps')}>LLM 应用</button> 就能看到它。</li>

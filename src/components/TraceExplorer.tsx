@@ -386,7 +386,7 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
             );
           })}
           <span className="spacer" />
-          <span className="dim" style={{ fontSize: 10 }}>语法：field:value · 短语用引号 · 减号排除 · 比较大于/小于 · 星号通配 · 括号 OR</span>
+          <span className="dim" style={{ fontSize: 11 }}>语法：field:value · 短语用引号 · 减号排除 · 比较大于/小于 · 星号通配 · 括号 OR</span>
         </div>
       )}
       {qErr && (
@@ -644,6 +644,7 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
                 { key: 'start_ms', label: '开始', sortable: true, render: (r: ATrace) => ts(r.start_ms) },
               ] as Parameters<typeof Table<ATrace>>[0]['cols']).filter(c => !hidden.has(c.key))}
               rows={rows}
+              // 点行开摘要抽屉（上面 onRow= setExpanded）；行内「打开」进全屏瀑布
               rowActions={r => (
                 <span className="row" style={{ gap: 6 }}>
                   <AskAI compact

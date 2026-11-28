@@ -70,7 +70,7 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
 .rail-l1:hover { background: var(--surface-3); color: var(--t1); }
 .rail-l1.as-link { text-decoration: none; }
 .rail-l1-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rail-l1-count { color: var(--t3); font-size: 10.5px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.rail-l1-count { color: var(--t3); font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .rail-chev { color: var(--t3); transition: transform .12s ease; }
 .rail-chev.open { transform: rotate(180deg); }
 .rail-group.active > .rail-l1 { color: var(--brand); }
@@ -181,18 +181,18 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
 /* ---------- 卡片 / KPI ---------- */
 .card { border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
 .card-head { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; border-bottom: 1px solid var(--line); }
-.card-title { font-size: 16px; font-weight: 600; line-height: 24px; }
+.card-title { font-size: 17px; font-weight: 600; line-height: 24px; }
 .card-sub { font-size: 12px; color: var(--t3); }
 .card-body { padding: 10px 12px; }
 .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
 .kpi { border: 1px solid var(--line); border-radius: var(--r); padding: 8px 10px; background: var(--surface); }
 .kpi-label { font-size: 12px; font-weight: 600; color: #6b7a8b; }
-.kpi-value { font-size: 20px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.kpi-value { font-size: 22px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
 .kpi-foot { font-size: 11px; color: var(--t3); margin-top: 2px; }
 .kpi.tone-bad .kpi-value { color: var(--bad); } .kpi.tone-warn .kpi-value { color: #c47a00; }
 
 /* ---------- 状态条（Datadog 服务页那条彩色条） ---------- */
-.statusbar { height: 26px; display: flex; align-items: center; overflow: hidden; font-size: 10px; font-weight: 700; color: #fff; }
+.statusbar { height: 26px; display: flex; align-items: center; overflow: hidden; font-size: 11px; font-weight: 700; color: #fff; }
 .statusbar span { display: flex; align-items: center; justify-content: center; height: 100%; padding: 0 8px; white-space: nowrap; flex-basis: 0; }
 
 /* ---------- 抽屉（详情不跳页） ---------- */

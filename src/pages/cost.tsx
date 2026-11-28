@@ -51,6 +51,9 @@ export default function Cost() {
   const total = full?.total_cost_usd ?? 0;
   const calls = rows.reduce((a, r) => a + Number(r.count ?? 0), 0);
   const tokens = rows.reduce((a, r) => a + Number(r.tokens ?? 0), 0);
+  // 占比必须按“成本占比”算，后端的 share 是调用条数占比（成本页语境下会误导）
+  const costSum = rows.reduce((a, r) => a + Number(r.cost_usd ?? 0), 0);
+  const costShare = (r: Row) => (costSum > 0 ? (Number(r.cost_usd ?? 0) / costSum) * 100 : 0);
   const top = rows.slice().sort((a, b) => Number(b.cost_usd) - Number(a.cost_usd))[0];
   const teamMissing = (full?.by_team ?? []).every(t => !t.key || t.key === '(unknown)');
 
@@ -72,7 +75,7 @@ export default function Cost() {
           <Kpi label="总成本" value={usd(total)} foot={`${winLabel(win)} · 价目表计费`} />
           <Kpi label="调用" value={nf(calls)} foot={`按 ${dim} 汇总`} />
           <Kpi label="Token" value={nf(tokens)} foot="输入 + 输出" />
-          <Kpi label="最贵" value={top?.key ?? '—'} foot={top ? `${usd(Number(top.cost_usd ?? 0))} · ${pct(Number(top.share ?? 0))}` : ''} />
+          <Kpi label="最贵" value={top?.key ?? '—'} foot={top ? `${usd(Number(top.cost_usd ?? 0))} · ${pct(costShare(top))}（按成本）` : ''} />
         </div>
 
         {trend.length > 1 && (
@@ -96,7 +99,7 @@ export default function Cost() {
                   { key: 'count', label: '调用', right: true, sortable: true, render: r => nf(r.count) },
                   { key: 'tokens', label: 'Token', right: true, sortable: true, render: r => nf(r.tokens) },
                   { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => usd(Number(r.cost_usd ?? 0)) },
-                  { key: 'share', label: '占比', right: true, sortable: true, render: r => pct(Number(r.share ?? 0)) },
+                  { key: 'share', label: '成本占比', right: true, sortable: true, render: r => pct(costShare(r)) },
                 ]} rows={rows} />
             )}
           </Card>

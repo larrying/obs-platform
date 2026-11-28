@@ -101,8 +101,11 @@ export default function Shell() {
     let alive = true;
     // 选项来自系统注册表（id + 中文名）；默认选中量最大的系统，
     // 不允许“全部系统”，否则跨系统求和会算不准。
+    // 落地页是 LLM 相关时按 kind:llm 计数选默认，避免选中“APM 量大但无 LLM 调用”的系统导致首屏空页。
+    const llmLand = /^#\/(llm|sessions|cost)/.test(location.hash || '');
+    const llmQ = llmLand ? '&query=kind:llm' : '';
     const envQ = currentEnv() ? `&env=${encodeURIComponent(currentEnv())}` : '';
-    fetch(`/api/v1/facets?from=6h&scope=trace&raw=1${envQ}`, { cache: 'no-store' })
+    fetch(`/api/v1/facets?from=24h&scope=trace&raw=1${llmQ}${envQ}`, { cache: 'no-store' })
       .then(r => r.json())
       .then(j => {
         if (!alive) return;
@@ -285,7 +288,8 @@ export default function Shell() {
               {!allSystems.length && <option value="">（没有系统数据）</option>}
               {allSystems.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
               {sysUnknown && <option value="-">未归属系统</option>}
-              {sysSel && sysSel !== '-' && !allSystems.some(x => x.id === sysSel) && <option value={sysSel}>{sysSel}</option>}
+              {/* URL 里的未知 id：显示「未知系统」而不是裸 id，避免误当成合法选项 */}
+              {sysSel && sysSel !== '-' && !allSystems.some(x => x.id === sysSel) && <option value={sysSel}>未知系统（{sysSel}）</option>}
             </select>
           </label>
           <button className="btn btn-ghost ar-toggle" aria-pressed={arOn} onClick={() => setAutoRefresh(!arOn)}
