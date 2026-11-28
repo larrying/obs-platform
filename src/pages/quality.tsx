@@ -268,7 +268,7 @@ export default function Quality() {
           <div className="pad" style={{ paddingTop: 12 }}>
             <div className="row" style={{ gap: 8, marginBottom: 10 }}>
               <Pill state={fail.score >= 0.8 ? 'ok' : fail.score >= 0.5 ? 'warn' : 'bad'}>{fail.label}</Pill>
-              <span className="mono" style={{ fontSize: 12 }}>trace {fail.trace_id.slice(0, 16)}</span>
+              <span className="mono" style={{ fontSize: 12 }}>trace {fail.trace_id.slice(-16)}</span>
               <span className="spacer" />
               <b>{fail.score.toFixed(2)}</b>
             </div>

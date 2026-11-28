@@ -3,7 +3,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useHashTab, useGlobalWin } from '../hooks';
 import { SERVICE_DEPS, logs as mockLogs } from '../data/mock';
 import { agentApi, type AMap, type ATrace, type Row, type SeriesPoint } from '../data/agentApi';
-import { Card, Chart, Empty, Kpi, ms, nf, PageWrap, pct, Pill, SkeletonRows, Table, TabRow, TitleRow, ts, usd, p95Text, NextSteps } from '../ui';
+import { Card, Chart, Empty, Kpi, ms, nf, PageWrap, pct, Pill, SkeletonRows, Table, TabRow, TitleRow, ts, usd, p95Text, NextSteps, winToRange } from '../ui';
 
 
 export default function ServicePage() {
@@ -128,7 +128,7 @@ export default function ServicePage() {
 
         <div style={{ marginBottom: 10 }}>
           <Card title="请求流量 · 错误 · 延迟分位" sub={`${name} · ${win}`}>
-            {loading ? <SkeletonRows n={4} /> : <Chart height={200} series={[
+            {loading ? <SkeletonRows n={4} /> : <Chart height={200} range={winToRange(win)} series={[
               { name: '请求数', points: series.map(p => ({ ts: p.ts_ms, value: p.count })) },
               { name: '错误数', points: series.map(p => ({ ts: p.ts_ms, value: p.errors })) },
               // P95 是毫秒量级（上千），和请求数（个位数）同轴会把两条小曲线压成 0
