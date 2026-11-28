@@ -26,6 +26,8 @@ function Ruler({ total }: { total: number }) {
   );
 }
 
+function nf404(err: string): boolean { return /not found|404/i.test(err); }
+
 export default function TracePage() {
   const { id = '' } = useParams();
   const [sp, setSp] = useSearchParams();
@@ -138,17 +140,17 @@ export default function TracePage() {
 
   return (
     <PageWrap>
-      <TitleRow
-        crumb={<span className="mono" style={{ fontSize: 12 }}>{sm?.service} › {sm?.name}</span>}
+      {sm && <TitleRow
+        crumb={<span className="mono" style={{ fontSize: 12 }}>{sm.service} › {sm.name}</span>}
         title={<span className="row" style={{ gap: 8 }}>
-          <Pill state={sm?.error_count ? 'bad' : 'ok'}>{sm?.error_count ? 'error' : 'ok'}</Pill>
-          <span style={{ fontSize: 15, fontVariantNumeric: 'tabular-nums' }}>{sm ? ms(sm.duration_ms) : '—'}</span>
+          <Pill state={sm.error_count ? 'bad' : 'ok'}>{sm.error_count ? 'error' : 'ok'}</Pill>
+          <span style={{ fontSize: 15, fontVariantNumeric: 'tabular-nums' }}>{ms(sm.duration_ms)}</span>
         </span>}
-        actions={<><AskAI label="问这条链路" prompt={`这条链路（${sm?.service ?? ''} ${sm?.name ?? ''}，${Math.round(sm?.duration_ms ?? 0)}ms，${sm?.error_count ?? 0} 个错误）卡在哪一步？根因是什么？`}
-            facts={{ chips: [`${nf(sm?.duration_ms ?? 0)}ms`, `${sm?.span_count ?? 0} span`, `${sm?.error_count ?? 0} 错误`] }} />
-          <button className="btn" onClick={() => nav('/apps/' + (sm?.service ?? ''))}>服务页</button><button className="btn btn-primary" onClick={() => navigator.clipboard?.writeText(location.href)}>复制链接</button></>}
-      />
-      <div className="pad" style={{ padding: '6px 16px', borderBottom: '1px solid var(--line)' }}>
+        actions={<><AskAI label="问这条链路" prompt={`这条链路（${sm.service} ${sm.name}，${Math.round(sm.duration_ms)}ms，${sm.error_count} 个错误）卡在哪一步？根因是什么？`}
+            facts={{ chips: [`${nf(sm.duration_ms)}ms`, `${sm.span_count} span`, `${sm.error_count} 错误`] }} />
+          <button className="btn" onClick={() => nav('/apps/' + sm.service)}>服务页</button><button className="btn btn-primary" onClick={() => navigator.clipboard?.writeText(location.href)}>复制链接</button></>}
+      />}
+      {sm && <div className="pad" style={{ padding: '6px 16px', borderBottom: '1px solid var(--line)' }}>
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
           {rootCause.size > 0 && <Pill state="bad">根因 span 已高亮</Pill>}
           {sm && <>
@@ -164,9 +166,13 @@ export default function TracePage() {
             <TagChip k="开始" v={tsFull(sm.start_ms)} />
           </>}
         </div>
-      </div>
+      </div>}
 
-      {err && <div className="pad"><Card title="加载失败"><span style={{ color: 'var(--bad)' }}>{err}</span></Card></div>}
+      {err && <div className="pad"><Card title="找不到这条链路">
+        <Empty main={nf404(err) ? '链路不存在或已过保留期' : '加载失败'} why={nf404(err) ? '链接里的链路 ID 在当前环境/保留窗口内查不到；数据可能被 prune 或来自另一个环境' : err}
+          action={<><button className="btn" onClick={() => nav('/traces')}>回链路列表</button>
+            <button className="btn btn-ghost" onClick={() => nav('/llm/traces')}>回 LLM 链路</button></>} />
+      </Card></div>}
       {loading && <div className="pad"><SkeletonRows n={8} /></div>}
 
       {!loading && !err && (

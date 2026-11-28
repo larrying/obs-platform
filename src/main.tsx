@@ -50,6 +50,7 @@ function Todo({ name }: { name: string }) {
 const router = createHashRouter([
   {
     path: '/', element: <Shell />, children: [
+      { path: 'overview', element: <Overview /> },
       { index: true, element: <Overview /> },
       { path: 'apps', element: <Apps /> },
       { path: 'llm/apps', element: <Applications /> },
