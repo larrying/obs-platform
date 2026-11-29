@@ -5,7 +5,7 @@ import { AskAI } from './AskAI';
 import { setCopilotFacts } from '../data/copilot';
 import { SavedViews, type SavedView, SAVED_KEY } from './SavedViews';
 import { agentApi, winParams, type AScore, type ATrace, type SeriesPoint } from '../data/agentApi';
-import { Card, Chart, ColumnChooser, Drawer, Empty, Facets, Field, Modal, ms, nf, PageWrap, Pill, Select, SkeletonRows, Table, TagChip, TimeRange, TitleRow, toast, ts, usd, winToRange } from '../ui';
+import { Card, Chart, ColumnChooser, Empty, Facets, Field, Modal, ms, nf, PageWrap, Pill, Select, SkeletonRows, Table, TimeRange, TitleRow, toast, ts, usd, winToRange } from '../ui';
 import type { FacetGroup } from '../ui';
 import { useAutoRefresh, useGlobalWin } from '../hooks';
 import { sysName } from '../data/systems';
@@ -95,7 +95,6 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
     const m = [...(q.matchAll(/(-?)([a-z_]+):([^\s()]+)/g) ?? [])];
     return m.map(x => `${x[2]}:${x[3]}`);
   });
-  const [expanded, setExpanded] = useState<string>('');
   const [range, setRange] = useState<{ from: number; to: number } | null>(() => {
     const f = sp.get('from'), t = sp.get('to');
     return f && t ? { from: Number(f), to: Number(t) } : null;
@@ -613,7 +612,8 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
               }}
               onSort={s => { setSort(s); setPage(0); }}
               rowTone={r => (r.error_count ? 'bad' : 'ok')}
-              onRow={r => setExpanded(expanded === r.trace_id ? '' : r.trace_id)}
+              // 点行直达瀑布详情（对齐 Datadog/Jaeger/Langfuse；行内按钮已 stopPropagation）
+              onRow={r => nav('/trace/' + r.trace_id + (isLlm ? '?type=llm' : ''))}
               cols={([
                 { key: 'trace_id', label: '链路 ID', render: (r: ATrace) => <span className="mono" title={r.trace_id}>…{r.trace_id.slice(-12)}</span> },
                 { key: 'service', label: '服务' },
@@ -670,29 +670,6 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
               <button className="btn" disabled={(page + 1) * pageSize >= total} title={(page + 1) * pageSize >= total ? '已经是最后一页' : '下一页'} onClick={() => setPage(p => p + 1)}>下一页</button>
             </div>
           )}
-          {expanded && (() => {
-            const t = rows.find(r => r.trace_id === expanded);
-            if (!t) return null;
-            return (
-              <Drawer title={<span className="mono" style={{ fontSize: 12 }}>{t.trace_id}</span>} onClose={() => setExpanded('')} width={560}>
-              <div className="pad">
-                <Card title="链路摘要" sub={`${t.span_count} span · ${t.error_count} 错误`}
-                  right={<button className="btn btn-primary" onClick={() => nav('/trace/' + t.trace_id + (isLlm ? '?type=llm' : ''))}>打开瀑布 →</button>}>
-                  <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
-                    {(t.models ?? []).map(m => <TagChip key={m} k="model" v={m} />)}
-                    {(t.tools ?? []).slice(0, 6).map(x => <TagChip key={x} k="tool" v={x} />)}
-                  </div>
-                  <dl className="kv" style={{ padding: 0 }}>
-                    <dt>session</dt><dd className="mono">{t.session_id}</dd>
-                    <dt>user</dt><dd>{t.user_id}</dd>
-                    <dt>token</dt><dd>{nf(t.input_tokens)} / {nf(t.output_tokens)}</dd>
-                    <dt>状态</dt><dd><Pill state={t.error_count ? 'bad' : 'ok'}>{t.error_count ? 'error' : 'ok'}</Pill></dd>
-                  </dl>
-                </Card>
-              </div>
-              </Drawer>
-            );
-          })()}
         </div>
       </div>
       {queueFor && (

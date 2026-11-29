@@ -26,11 +26,8 @@ await poll(async()=> (await b.ev(`document.querySelectorAll('.tbl tbody tr').len
 r = await b.ev(`(()=>{const tr=document.querySelector('.tbl tbody tr');if(!tr)return 'no-row';tr.click();return 'ok'})()`);
 await sleep(1300);
 const drawer = await b.ev(`!!document.querySelector('.drawer')`);
-chk('LLM 链路点行打开抽屉（含瀑布入口）', r==='ok' && drawer===true, `row=${r} drawer=${drawer}`);
-await b.ev(`(()=>{const btn=[...document.querySelectorAll('.drawer button')].find(x=>/打开瀑布/.test(x.textContent));btn&&btn.click();return 1})()`);
-await sleep(1600);
-const th = await b.ev('location.hash');
-chk('抽屉可进入链路详情', String(th).startsWith('#/trace/'), th);
+// 交互已改（对齐 Datadog/Jaeger/Langfuse）：点行直达详情，不再有中间抽屉
+chk('LLM 链路点行直达详情', r==='ok' && String(await b.ev('location.hash')).startsWith('#/trace/'), String(await b.ev('location.hash')));
 
 await b.nav(B+'/?'+Date.now()+'#/llm/traces?query=kind%3Allm'); await sleep(2800);
 r = await b.ev(`(()=>{const seg=[...document.querySelectorAll('.seg')].find(x=>[...x.querySelectorAll('button')].some(y=>y.textContent.trim()==='model'));return seg?'found':'no-group-ui'})()`);
