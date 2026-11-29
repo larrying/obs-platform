@@ -1,7 +1,8 @@
 // 事件流：Datadog Events 的等价物（告警/问题/部署/评论 混排在一条时间线上）
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Card, Chart, Empty, Kpi, PageWrap, Pill, Table, TimeRange, TitleRow, nf, ts } from '../ui';
+import { Card, Chart, Drawer, Empty, Kpi, PageWrap, Pill, Table, TimeRange, TitleRow, nf, ts, tsFull } from '../ui';
+
 
 type Kind = 'alert' | 'issue' | 'deploy' | 'note';
 interface Ev { ts: number; kind: Kind; title: string; source: string; service: string; tags: string[] }
@@ -42,6 +43,7 @@ export default function Events() {
   const [groupBy, setGroupBy] = useState<'kind' | 'service' | 'source'>('kind');
   const [kind, setKind] = useState<'全部' | Kind>('全部');
   const [q, setQ] = useState('');
+  const [sel, setSel] = useState<Ev | null>(null);
   const all = useMemo(seed, []);
   const rows = all
     .filter(e => e.ts >= Date.now() - (WIN_MS[win] ?? 864e5))
@@ -108,10 +110,48 @@ export default function Events() {
                 { key: 'tags', label: '标签', render: r => <span className="row" style={{ gap: 4 }}>{r.tags.map(t => <Pill key={t} state="plain">{t}</Pill>)}</span> },
               ]}
               rows={rows}
-              onRow={r => (r.kind === 'alert' ? nav('/alerts') : r.kind === 'issue' ? nav('/problems') : nav('/apps/' + r.service))} />
+              onRow={r => setSel(r)} />
           )}
         </Card>
       </div>
+      {sel && (
+        <Drawer title={<span className="row" style={{ gap: 8 }}><Pill state={KINDS[sel.kind].state}>{KINDS[sel.kind].label}</Pill>{sel.title}</span>}
+          onClose={() => setSel(null)}>
+          <div className="row" style={{ gap: 6, padding: '10px 16px', flexWrap: 'wrap', borderBottom: '1px solid var(--line)' }}>
+            {sel.tags.map(t => <Pill key={t} state="plain">{t}</Pill>)}
+            <span className="spacer" />
+            <button className="btn" onClick={() => { nav(sel.kind === 'alert' ? '/alerts' : sel.kind === 'issue' ? '/problems' : '/apps/' + sel.service); setSel(null); }}>
+              打开{sel.kind === 'alert' ? '告警' : sel.kind === 'issue' ? '问题' : '服务页'} →
+            </button>
+          </div>
+          <dl className="kv" style={{ borderBottom: '1px solid var(--line)' }}>
+            <dt>时间</dt><dd>{tsFull(sel.ts)}</dd>
+            <dt>类型</dt><dd>{KINDS[sel.kind].label}</dd>
+            <dt>对象</dt><dd className="mono">{sel.service}</dd>
+            <dt>来源</dt><dd className="mono">{sel.source}</dd>
+          </dl>
+          <div className="pad" style={{ paddingBottom: 0 }}>
+            <Card title="这个事件说明什么">
+              <div style={{ fontSize: 13, lineHeight: 1.7, color: 'var(--t2)' }}>
+                {sel.kind === 'alert' && `监控规则 ${sel.source} 触发：${sel.title}。同类事件过去 ${win} 内出现 ${all.filter(e => e.kind === 'alert' && e.source === sel.source).length} 次；建议结合指标页的对比周期确认是否为趋势性劣化。`}
+                {sel.kind === 'issue' && `检测到异常：${sel.title}。问题详情页可看到受影响的服务与时间分布。`}
+                {sel.kind === 'deploy' && `变更事件：${sel.title}。变更后 1 小时内的错误率/延迟对比可在指标页用「对比周期」查看。`}
+                {sel.kind === 'note' && `人工备注（${sel.source}）：${sel.title}`}
+              </div>
+            </Card>
+          </div>
+          <div className="pad">
+            <Card title="关联对象" sub="跳转后当前侧栏会关闭">
+              <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                <button className="chip" onClick={() => { nav('/apps/' + sel.service); setSel(null); }}>服务 {sel.service}</button>
+                {sel.kind === 'alert' && <button className="chip" onClick={() => { nav('/alerts'); setSel(null); }}>告警规则 {sel.source}</button>}
+                {sel.kind === 'issue' && <button className="chip" onClick={() => { nav('/problems'); setSel(null); }}>问题列表</button>}
+                <button className="chip" onClick={() => { nav('/metrics'); setSel(null); }}>指标探索（对比变更前后）</button>
+              </div>
+            </Card>
+          </div>
+        </Drawer>
+      )}
     </PageWrap>
   );
 }

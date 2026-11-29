@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { logs as mockLogs, logHistogram, templateOf, type LogRow } from '../data/mock';
 import { useUrlState, useGlobalWin } from '../hooks';
 import { AskAI } from '../components/AskAI';
-import { Card, Drawer, Empty, Facets, Histogram, PageWrap, Pill, ResultsHeader, Table, TagChip, TimeRange, TitleRow, ts, tsFull, winToRange } from '../ui';
+import { Card, Drawer, Empty, Facets, Histogram, PageWrap, Pill, ResultsHeader, Table, TagChip, TimeRange, TitleRow, toast, ts, tsFull, winToRange } from '../ui';
 import type { FacetGroup } from '../ui';
 
 const IDX: [string, string][] = [['all', '全部'], ['doris', 'Doris'], ['es', 'ES']];
@@ -23,10 +24,31 @@ export default function Logs() {
   const setIdx = (v: 'all' | 'doris' | 'es') => setU({ idx: v });
   const setPattern = (v: string) => setU({ pattern: v });
   const setTrace = (v: string) => setU({ trace: v });
+  const nav = useNavigate();
   const [sel, setSel] = useState<LogRow | null>(null);
   const [facet, setFacet] = useState<Record<string, string[]>>({});
+  // 保存视图（Datadog Saved Views 的等价）：查询+分面+分组+列一起存 localStorage，
+  // 点视图名一键恢复整组筛选；演示环境不落库，刷新不丢。
   const [range, setRange] = useState<{ from: number; to: number } | null>(null);
   const [cols, setCols] = useState<Record<string, boolean>>({ ts: true, level: true, service: true, body: true, source: true, pod: false, trace: false });
+  interface SavedView { name: string; state: Record<string, string>; facet: Record<string, string[]>; cols: Record<string, boolean> }
+  const [views, setViews] = useState<SavedView[]>(() => {
+    try { return JSON.parse(localStorage.getItem('obs:log-views') || '[]'); } catch { return []; }
+  });
+  const saveView = () => {
+    const name = `视图 ${new Date().toLocaleTimeString('zh-CN', { hour12: false })}${q ? ' · ' + q.slice(0, 16) : ''}`;
+    const next = [...views.slice(-5), { name, state: { q, idx, group, pattern, trace }, facet, cols }];
+    setViews(next);
+    try { localStorage.setItem('obs:log-views', JSON.stringify(next)); } catch { /* ignore */ }
+    toast(`已保存视图：${name}`);
+  };
+  const applyView = (v: SavedView) => {
+    setU({ ...v.state, win });
+    setFacet(v.facet); setCols(v.cols);
+    toast(`已恢复视图：${v.name}`);
+  };
+  const [ctxOpen, setCtxOpen] = useState(false);
+  useEffect(() => { if (!sel) setCtxOpen(false); }, [sel]);
 
   const rows = useMemo(() => {
     const all = mockLogs(win)
@@ -49,7 +71,10 @@ export default function Logs() {
 
   return (
     <PageWrap>
-      <TitleRow title={<span className="row" style={{ gap: 8 }}>日志<Pill state="plain">示例数据</Pill></span>} actions={<><button className="btn" disabled title="接入真实数据源后开放">保存视图</button><button className="btn btn-primary" disabled title="接入真实数据源后开放">新建告警</button></>} />
+      <TitleRow title={<span className="row" style={{ gap: 8 }}>日志<Pill state="plain">示例数据</Pill></span>} actions={<>
+        <button className="btn" onClick={saveView} title="保存当前查询+分面+列配置">保存视图</button>
+        <button className="btn" onClick={() => nav('/alerts?metric=log_error')} title="基于当前查询创建日志告警规则">新建告警</button>
+      </>} />
       <div className="queryrow">
         <div className="qbox">
           <span className="dim">搜索</span>
@@ -58,6 +83,17 @@ export default function Logs() {
         <div className="seg">{IDX.map(([k, l]) => <button key={k} className={k === idx ? 'on' : ''} onClick={() => setIdx(k as 'all' | 'doris' | 'es')}>{l}</button>)}</div>
         <TimeRange value={win} onChange={setWin} />
       </div>
+      {views.length > 0 && (
+        <div className="viewsbar" style={{ padding: '4px 12px', gap: 6 }}>
+          <span className="dim" style={{ fontSize: 11.5 }}>已存视图</span>
+          {views.map(v => (
+            <button key={v.name} className="chip" onClick={() => applyView(v)} title="点击恢复该视图的全部筛选">
+              {v.name}
+            </button>
+          ))}
+          <button className="btn btn-ghost" style={{ height: 22 }} onClick={() => { setViews([]); localStorage.removeItem('obs:log-views'); }}>清空</button>
+        </div>
+      )}
       <div className="ctrlrows">
         <div className="ctrlrow">
           <span className="ctrl-label">分组</span>
@@ -109,7 +145,15 @@ export default function Logs() {
                 onRow={r => { if (group === 'patterns') setPattern(r.key); else setTrace(r.key); }} />
             </Card>
           )}
-          <ResultsHeader label={`${rows.length} 条`} right={<><button className="btn btn-ghost" disabled title="接入真实数据源后开放">下载 CSV</button><div className="row" style={{ gap: 4 }}>
+          <ResultsHeader label={`${rows.length} 条`} right={<><button className="btn btn-ghost" onClick={() => {
+            const head = ['ts', 'level', 'service', 'pod', 'source', 'trace_id', 'body'];
+            const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+            const csv = [head.join(','), ...rows.map(r => [tsFull(r.ts), r.level, r.service, r.pod, r.source, r.traceId, r.body].map(esc).join(','))].join('\n');
+            const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
+            const a = document.createElement('a'); a.href = url; a.download = `logs-${Date.now()}.csv`; a.click();
+            URL.revokeObjectURL(url);
+            toast(`已导出 ${rows.length} 条日志`);
+          }}>下载 CSV</button><div className="row" style={{ gap: 4 }}>
               <span className="dim" style={{ fontSize: 11 }}>列</span>
               {[['pod', 'Pod'], ['trace', '链路'], ['source', '来源'], ['body', '内容']].map(([k, l]) => (
                 <label key={k} className="chk" style={{ fontSize: 11 }}>
@@ -162,7 +206,22 @@ export default function Logs() {
             <dt>Pod</dt><dd>{sel.pod}</dd>
             <dt>来源</dt><dd>{sel.source === 'doris' ? 'Doris' : 'Elasticsearch'}</dd>
           </dl>
-          {sel.traceId && <div className="pad"><Card title="关联链路"><div className="dim" style={{ fontSize: 12 }}>示例日志没有真实链路；接入 Doris/ES 后这里会显示对应的 OTel 链路。</div></Card></div>}
+          {sel.traceId && <div className="pad"><Card title="关联链路"><div className="dim" style={{ fontSize: 12 }}>示例日志的 trace_id 未关联真实链路；接入 Doris/ES 后这里会显示对应的 OTel 链路。</div></Card></div>}
+          {/* 上下文（Grafana/Datadog 的 Context 视图）：同 Pod 前后各 10 行，便于看“出错前后发生了什么” */}
+          <div className="pad" style={{ paddingTop: 0 }}>
+            <Card title="上下文" sub={`${sel.pod} · 前后各 10 行`} right={<button className="btn" onClick={() => setCtxOpen(o => !o)}>{ctxOpen ? '收起' : '展开'}</button>}>
+              {ctxOpen && (() => {
+                const same = mockLogs(win).filter(r => r.pod === sel.pod).sort((a, b) => a.ts - b.ts);
+                const i = same.findIndex(r => r.id === sel.id);
+                const ctx = same.slice(Math.max(0, i - 10), i + 11);
+                return <div className="mono" style={{ fontSize: 11.5, lineHeight: '20px', maxHeight: 300, overflow: 'auto' }}>
+                  {ctx.map(r => <div key={r.id} style={{ background: r.id === sel.id ? 'var(--surface-3)' : undefined, color: r.level === 'ERROR' ? 'var(--bad)' : r.level === 'WARN' ? '#c47a00' : 'var(--t2)' }}>
+                    {ts(r.ts)} [{r.level}] {r.body}
+                  </div>)}
+                </div>;
+              })()}
+            </Card>
+          </div>
         </Drawer>
       )}
     </PageWrap>

@@ -65,6 +65,79 @@ function applicable(spec: DomainSpec) {
   }));
 }
 
+
+/** Host Map（Datadog Infrastructure Host Map 的等价）：
+ *  每个主机一个格子，Fill by 选中指标（绿→红），Group by 可用区；点格子下钻详情。
+ *  自绘 grid 而不用 ECharts：格子数少（≤几百），自绘交互更直接（hover/点击/字号可控）。 */
+function HostMap({ spec, win, nav }: { spec: DomainSpec; win: string; nav: ReturnType<typeof useNavigate> }) {
+  const [fill, setFill] = useState('cpu');
+  const [group, setGroup] = useState('zone');
+  const rows = spec.rows as Row[];
+  const units: Record<string, string> = { cpu: '%', mem: '%', disk: '%', load: '' };
+  const fillKey = units[fill] !== undefined ? fill : 'cpu';
+  const groups = new Map<string, Row[]>();
+  for (const r of rows) {
+    const k = String(group === 'zone' ? r.zone : group === 'state' ? r.state : '全部');
+    (groups.get(k) || groups.set(k, []).get(k)!).push(r);
+  }
+  const color = (v: number) => {
+    // 绿(120)→黄(55)→红(5)：按 0-100 归一
+    const t = Math.min(100, Math.max(0, v)) / 100;
+    const hue = 120 - 115 * t;
+    return `hsl(${hue}, 62%, ${48 - 8 * t}%)`;
+  };
+  return (
+    <Card title="Host Map" sub={`${rows.length} 台主机 · 格子颜色 = ${fill.toUpperCase()} 填充 · 点格子下钻`}
+      right={<div className="row" style={{ gap: 6 }}>
+        <span className="dim" style={{ fontSize: 11.5 }}>Fill by</span>
+        <div className="seg">
+          {(['cpu', 'mem', 'disk', 'load'] as const).map(k => (
+            <button key={k} className={fill === k ? 'on' : ''} onClick={() => setFill(k)}>{k.toUpperCase()}</button>
+          ))}
+        </div>
+        <span className="dim" style={{ fontSize: 11.5, marginLeft: 6 }}>Group by</span>
+        <div className="seg">
+          {(['zone', 'state'] as const).map(k => (
+            <button key={k} className={group === k ? 'on' : ''} onClick={() => setGroup(k)}>{k === 'zone' ? '可用区' : '状态'}</button>
+          ))}
+        </div>
+      </div>}>
+      <div className="row" style={{ gap: 14, flexWrap: 'wrap', alignItems: 'flex-start', padding: '6px 2px' }}>
+        {[...groups.entries()].map(([g, list]) => (
+          <div key={g}>
+            <div className="dim" style={{ fontSize: 11, margin: '2px 0 6px' }}>{g} · {list.length} 台</div>
+            <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(4, Math.ceil(list.length / 2))}, 104px)`, gap: 8 }}>
+              {list.map(r => {
+                const v = Number(r[fillKey] ?? 0);
+                const st = String(r.state ?? 'ok');
+                return (
+                  <button key={String(r.host)} onClick={() => nav('/hosts/' + encodeURIComponent(String(r.host)))}
+                    style={{ position: 'relative', height: 64, borderRadius: 8, border: st === 'bad' ? '2px solid var(--bad)' : '1px solid var(--line-2)',
+                      background: `color-mix(in srgb, ${color(v)} 18%, var(--surface))`,
+                      cursor: 'pointer', textAlign: 'left', padding: '8px 10px', overflow: 'hidden' }}
+                    title={`${r.host} · ${fillKey}=${v}${units[fillKey]}`}>
+                    <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--t1)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{String(r.host)}</div>
+                    <div className="tnum" style={{ fontSize: 17, fontWeight: 700, color: color(v) }}>{v}<span style={{ fontSize: 11, fontWeight: 500 }}>{units[fillKey]}</span></div>
+                    <div style={{ position: 'absolute', bottom: 6, left: 10, right: 10, height: 4, borderRadius: 2, background: 'var(--line)' }}>
+                      <div style={{ width: `${v}%`, height: '100%', borderRadius: 2, background: color(v) }} />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="row" style={{ gap: 10, fontSize: 11, color: 'var(--t3)', padding: '2px 4px' }}>
+        <span className="row" style={{ gap: 4 }}><i style={{ width: 10, height: 10, borderRadius: 2, background: color(0) }} />0%</span>
+        <span className="row" style={{ gap: 4 }}><i style={{ width: 10, height: 10, borderRadius: 2, background: color(50) }} />50%</span>
+        <span className="row" style={{ gap: 4 }}><i style={{ width: 10, height: 10, borderRadius: 2, background: color(100) }} />100%+</span>
+        <span>边框红 = 状态 bad</span>
+      </div>
+    </Card>
+  );
+}
+
 export default function MetricPage({ kind }: { kind: Kind }) {
   const { name } = useParams();
   const nav = useNavigate();
@@ -138,6 +211,7 @@ export default function MetricPage({ kind }: { kind: Kind }) {
               foot={`${k.n} 个实例均值${k.bad ? ` · 最高 ${k.worst.toFixed(0)}${k.unit}` : ''}`} />
           ))}
         </div>
+        {kind === 'host' && <div style={{ marginBottom: 10 }}><HostMap spec={spec} win={win} nav={nav} /></div>}
         <div className="grid2" style={{ marginBottom: 10 }}>
           {charts.map(c => (
             <Card key={c.key} title={c.label} sub={`${win} · ${c.n} 个实例合计`}>

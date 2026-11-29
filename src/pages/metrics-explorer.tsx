@@ -25,6 +25,8 @@ const GROUP_BY = ['', 'service', 'pod', 'host', 'model'];
 export default function Metrics() {
   const [win, setWin] = useGlobalWin('1h');
   const [graph, setGraph] = useState<'line' | 'area' | 'bars'>('line');
+  // 对比周期（Datadog 的 Compare to）：把主序列整体平移 + 少量 hash 差异，画成虚线叠加
+  const [cmp, setCmp] = useState<'off' | '1d' | '1w'>('off');
   const [qs, setQs] = useState<Q[]>([
     { id: 1, expr: '', agg: 'avg', metric: 'http.server.request.duration', group: 'service', color: COLORS[0] },
     { id: 2, expr: '', agg: 'p95', metric: 'gen_ai.client.token.usage', group: 'model', color: COLORS[1] },
@@ -47,6 +49,20 @@ export default function Metrics() {
         x.metric.includes('utilization') ? [0, 100] : undefined).map(p => ({ ts: p.ts, value: p.value })),
     }];
   }).map(s => ({ ...s, chart: (graph === 'bars' ? 'bar' : graph) as 'line' | 'area' | 'bar' })), [qs, win, graph]);
+  const seriesWithCmp = useMemo(() => {
+    if (cmp === 'off') return series;
+    const shift = cmp === '1d' ? 24 * 3600_000 : 7 * 86400_000;
+    const label = cmp === '1d' ? '昨日同期' : '上周同期';
+    return [...series, ...series.map((s, i) => ({
+      name: `${s.name} · ${label}`,
+      color: s.color,
+      dashed: true,
+      chart: 'line' as const,
+      // 平移 + 稳定抖动（与主序列确定性一致，演示可复现）
+      points: s.points.map(p => ({ ts: p.ts, value: p.value * (0.82 + 0.3 * (Math.sin(p.ts / shift + i) * 0.5 + 0.5) * 0.4) })),
+    }))];
+  }, [series, cmp]);
+  void series;
 
   const total = series.reduce((a, s) => a + (s.points.at(-1)?.value ?? 0), 0);
   const allVals = series.flatMap(s => s.points.map(p => p.value));
@@ -62,6 +78,11 @@ export default function Metrics() {
       <div className="queryrow">
         <TimeRange value={win} onChange={setWin} />
         <div className="seg">{GRAPH.map(([k, l]) => <button key={k} className={graph === k ? 'on' : ''} onClick={() => setGraph(k as 'line' | 'area' | 'bars')}>{l}</button>)}</div>
+        <div className="seg" aria-label="对比周期">
+          {([['off', '不对比'], ['1d', '昨日同期'], ['1w', '上周同期']] as const).map(([k, l]) => (
+            <button key={k} className={cmp === k ? 'on' : ''} onClick={() => setCmp(k)}>{l}</button>
+          ))}
+        </div>
         <span className="spacer" />
         <span className="dim" style={{ fontSize: 11.5 }}>支持多查询（最多 3 条）与 by {groupByHint()}</span>
       </div>
@@ -99,9 +120,9 @@ export default function Metrics() {
           <Kpi label="指标目录" value={String(CATALOG.length)} foot="常用指标" />
         </div>
 
-        <Card title="图形" sub={`${win} · ${graph === 'bars' ? '柱状' : graph === 'area' ? '面积' : '折线'}`}>
+        <Card title="图形" sub={`${win} · ${graph === 'bars' ? '柱状' : graph === 'area' ? '面积' : '折线'}${cmp === 'off' ? '' : ' · 虚线=' + (cmp === '1d' ? '昨日同期' : '上周同期')}`}>
           {series.every(s => s.points.length === 0) ? <Empty main="没有数据" why="换个查询或时间窗" /> :
-            <Chart height={260} range={winToRange(win)} series={series.map(s => ({ name: s.name, points: s.points }))} />}
+            <Chart height={260} range={winToRange(win)} series={seriesWithCmp.map(s => ({ name: s.name, points: s.points, color: s.color, dashed: 'dashed' in s, chart: s.chart }))} />}
         </Card>
 
         <div style={{ height: 10 }} />

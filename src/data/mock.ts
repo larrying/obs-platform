@@ -147,6 +147,17 @@ export const DOMAINS: Record<string, DomainSpec> = {
       { host: 'node-prod-01', zone: 'cn-north-a', cpu: 41, mem: 63, disk: 64, load: 1.8, state: 'ok' },
       { host: 'node-prod-02', zone: 'cn-north-a', cpu: 68, mem: 81, disk: 88, load: 6.1, state: 'bad' },
       { host: 'node-prod-03', zone: 'cn-north-b', cpu: 22, mem: 44, disk: 51, load: 0.9, state: 'ok' },
+      // Host Map 演示需要一定规模：12 台（前 3 台挂容器/DB 实例，其余为普通业务机）
+      ...Array.from({ length: 9 }, (_, i) => {
+        const n = i + 4;
+        const cpu = Math.round(hash('hcpu' + i) * 74) + 8;
+        const mem = Math.round(hash('hmem' + i) * 50) + 30;
+        const disk = Math.round(hash('hdsk' + i) * 40) + 45;
+        return { host: `node-prod-${String(n).padStart(2, '0')}`,
+          zone: n % 3 === 0 ? 'cn-north-b' : 'cn-north-a',
+          cpu, mem, disk, load: +(cpu / 100 * 8 + 0.3).toFixed(1),
+          state: cpu > 85 ? 'bad' : cpu > 70 ? 'warn' : 'ok' };
+      }),
     ],
   },
 };
