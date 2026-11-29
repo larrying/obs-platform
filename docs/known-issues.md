@@ -200,3 +200,25 @@ SQLite 版实测：**spans ≤ 70 万、库 ≤ 500MB** 时全部接口亚秒；
 `<select>` onChange 场景下 URL 与数据都不更新（Playwright 实测三次：localStorage 已写入、
 router location 不动、页面继续用旧 system 拉数）。为保证“换作用域=换数据视图”的正确性，
 回退为整页 reload。副作用：切换时有闪白；主题选择（localStorage）不受影响。
+
+## 2026-11-29 · 三种属性方言（OTel gen_ai / Phoenix / Langfuse）全功能等价性验证
+
+验证工具（两阶段，都要在 fresh 环境跑）：
+- `python3 scripts/demo/gt-semconv.py http://127.0.0.1:14320 <gen_ai|phoenix|langfuse>`（每方言 6 条同语义链路）
+- `python3 scripts/test/semconv-equiv.py`（13 条：链路数/错误/token/p95/会话/模型分布 两两一致）
+- `python3 scripts/test/semconv-equiv2.py`（39 条：应用归属/成本手算/评估归因/会话/话题聚类/IO 预览/错误明细归属）
+- 注意顺序：先跑 gt-check + UI 断言（要求库里只有 gt 数据），再灌三方言跑 equiv —— 互相会污染数字。
+
+本轮修掉的问题：
+| 问题 | 根因 | 修复 |
+|---|---|---|
+| gen_ai 评分归因 app 恒空 | `tracesForEval` SELECT 漏 `t.app`（同"列清单硬编码"族） | 补列 + Scan |
+| 评分 API 返回 app/system 恒空 | `EvalScores` SELECT/Scan 漏两列 | 补列 |
+| 错误归属错服务 | `errors/top` 按 (type,msg) GROUP BY + MAX(service)，三服务的同款错误合并记给一个服务 | GROUP BY 加 service（SQLite+CH） |
+| 语义测试数据未归属系统 | 造数没配 service.namespace → system='' → 顶栏选系统后看不到 | 造数补 namespace；同时确认"未归属"是设计行为 |
+| gen_ai.input.messages 400 | 脚本没按 OTLP 包 arrayValue/kvlistValue | 按真实 SDK 编码修 |
+
+验证过的方言差异行为（设计如此）：
+- 错误标记：gen_ai/phoenix 走 OTLP `status.code=2`；langfuse 走 `langfuse.observation.level=ERROR`（别名层）——两条路径都实测生效
+- 工具类评估器（tool_failure/tool_args_invalid）对无工具调用的链路不产分（6×4=24 而非 36）
+- langfuse prompt.name/version 在评分归因与 Prompt 使用统计里正确出现（v1/v2 各计）

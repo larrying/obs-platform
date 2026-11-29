@@ -48,6 +48,11 @@ def attrs(i, model, is_err, sess, user):
             {"key": "input.value", "value": S(f"用户：怎么退款 {i}")},
             {"key": "output.value", "value": S(f"回答 {i}")},
         ]
+    # OTLP/JSON：对象数组必须包 arrayValue/kvlistValue（真实 SDK 的编码方式）
+    def msgs(key, role, content):
+        return {"key": key, "value": {"arrayValue": {"values": [
+            {"kvlistValue": {"values": [{"key": "role", "value": S(role)}, {"key": "content", "value": S(content)}]}}
+        ]}}}
     return [  # gen_ai（对照组）
         {"key": "gen_ai.operation.name", "value": S("chat")},
         {"key": "gen_ai.request.model", "value": S(model)},
@@ -55,8 +60,8 @@ def attrs(i, model, is_err, sess, user):
         {"key": "gen_ai.usage.output_tokens", "value": I(50)},
         {"key": "gen_ai.conversation.id", "value": S(sess)},
         {"key": "user.id", "value": S(user)},
-        {"key": "gen_ai.input.messages", "value": [{"role": "user", "content": f"用户：怎么退款 {i}"}]},
-        {"key": "gen_ai.output.messages", "value": [{"role": "assistant", "content": f"回答 {i}"}]},
+        msgs("gen_ai.input.messages", "user", f"用户：怎么退款 {i}"),
+        msgs("gen_ai.output.messages", "assistant", f"回答 {i}"),
     ]
 
 
@@ -71,6 +76,7 @@ for i in range(N):
     body = {"resourceSpans": [{
         "resource": {"attributes": [
             {"key": "service.name", "value": S("sem-" + SUFFIX)},
+            {"key": "service.namespace", "value": S("semconv-test")},
             {"key": "deployment.environment.name", "value": S("test")},
         ]},
         "scopeSpans": [{"scope": {"name": "semconv"}, "spans": [{
@@ -79,6 +85,8 @@ for i in range(N):
             "startTimeUnixNano": str(start * 1_000_000),
             "endTimeUnixNano": str((start + DUR[i]) * 1_000_000),
             "attributes": attrs(i, model, is_err, sess, user),
+            # 错误统一走 OTLP status.code=2（Phoenix 无独立错误属性约定；真实 SDK 均如此）
+            "status": ({"code": 2, "message": "upstream 500"} if is_err else {"code": 1}),
         }]}],
     }]}
     req = urllib.request.Request(OTLP + "/v1/traces", data=json.dumps(body).encode(),

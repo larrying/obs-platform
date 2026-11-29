@@ -190,10 +190,11 @@ func (d *DB) TopErrors(ctx context.Context, f store.Filter, limit int) ([]store.
 	b.write("SELECT if(error_type = '', '(unknown)', error_type) AS t," +
 		" substring(if(error_msg = '', '(no message)', error_msg), 1, 80) AS m," +
 		" count() AS c, min(start_ms) AS first, max(start_ms) AS last," +
-		" argMin(trace_id, start_ms) AS tid, any(service) AS svc, any(tool_name) AS tool," +
+		" argMin(trace_id, start_ms) AS tid, service AS svc, any(tool_name) AS tool," +
 		" sum(cost_usd) AS cost FROM spans WHERE status = 'error'")
 	d.where(b, f, true)
-	b.write(" GROUP BY t, m ORDER BY c DESC LIMIT " + b.i(int64(limit)))
+	// 错误归属到具体服务（any(service) 会把同错误跨服务的归属吞成一行）
+	b.write(" GROUP BY t, m, service ORDER BY c DESC LIMIT " + b.i(int64(limit)))
 	var out []store.ErrorGroup
 	if err := d.queryJSON(ctx, b.String(), b.argsList(), func(row map[string]jsonRaw) error {
 		out = append(out, store.ErrorGroup{

@@ -174,7 +174,7 @@ func (d *DB) tracesForEval(ctx context.Context, evaluator string, fromMs int64, 
 	}
 	rows, err := d.r.QueryContext(ctx, `SELECT t.tenant, t.env, t.system, t.trace_id, t.service, t.agent, t.name,
 		t.session_id, t.user_id, t.start_ms, t.end_ms, t.duration_ms, t.span_count, t.error_count,
-		t.input_tokens, t.output_tokens, t.cost_usd, t.status, t.models, t.tools
+		t.input_tokens, t.output_tokens, t.cost_usd, t.status, t.models, t.tools, t.app
 		FROM traces t
 		LEFT JOIN eval_scores s ON s.trace_id = t.trace_id AND s.evaluator = ?
 		WHERE t.start_ms >= ? AND s.id IS NULL
@@ -197,7 +197,7 @@ func scanEvalTraces(rows interface {
 		var models, tools string
 		if err := rows.Scan(&t.Tenant, &t.Env, &t.System, &t.TraceID, &t.Service, &t.Agent, &t.Name,
 			&t.SessionID, &t.UserID, &t.StartMs, &t.EndMs, &t.DurationMs, &t.SpanCount,
-			&t.ErrorCount, &t.InputTokens, &t.OutputTokens, &t.CostUSD, &t.Status, &models, &tools); err != nil {
+			&t.ErrorCount, &t.InputTokens, &t.OutputTokens, &t.CostUSD, &t.Status, &models, &tools, &t.App); err != nil {
 			return nil, err
 		}
 		t.Models = splitNonEmpty(models)
@@ -224,7 +224,7 @@ func (d *DB) TopErrors(ctx context.Context, f store.Filter, limit int) ([]store.
 		COUNT(*) AS c, MIN(start_ms) AS first, MAX(start_ms) AS last,
 		MIN(trace_id) AS tid, MAX(service) AS svc, MAX(tool_name) AS tool, SUM(cost_usd) AS cost
 		FROM spans WHERE status='error' AND ` + w + `
-		GROUP BY t, m ORDER BY c DESC LIMIT ?`
+		GROUP BY t, m, service ORDER BY c DESC LIMIT ?`
 	rows, err := d.r.QueryContext(ctx, q, append(args, limit)...)
 	if err != nil {
 		return nil, err
@@ -263,7 +263,7 @@ func (d *DB) topErrorsRollup(ctx context.Context, f store.Filter, limit int) ([]
 		MIN(first_ms) AS first, MAX(last_ms) AS last,
 		MIN(sample_trace) AS tid, MAX(service) AS svc, MAX(tool) AS tool, SUM(cost) AS cost
 		FROM error_1m WHERE ` + strings.Join(cond, " AND ") + `
-		GROUP BY t, m ORDER BY c DESC LIMIT ?`
+		GROUP BY t, m, service ORDER BY c DESC LIMIT ?`
 	args = append(args, limit)
 	rows, err := d.r.QueryContext(ctx, q, args...)
 	if err != nil {
@@ -398,7 +398,7 @@ func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, 
 	}
 	q := `SELECT run_id, trace_id, span_id, evaluator, score, label, reasoning, source, ts_ms,
 		COALESCE(NULLIF(threshold,0),0.7), COALESCE(service,''), COALESCE(agent,''),
-		COALESCE(model,''), COALESCE(prompt_version,'')
+		COALESCE(model,''), COALESCE(prompt_version,''), COALESCE(app,''), COALESCE(system,'')
 		FROM eval_scores WHERE 1=1`
 	args := []any{}
 	// 评估页按应用过滤（LLM 应用的评估通过率要能下钻到具体评分）
@@ -439,7 +439,7 @@ func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, 
 	for rows.Next() {
 		var s store.EvalScore
 		if err := rows.Scan(&s.RunID, &s.TraceID, &s.SpanID, &s.Evaluator, &s.Score, &s.Label,
-			&s.Reasoning, &s.Source, &s.TsMs, &s.Threshold, &s.Service, &s.Agent, &s.Model, &s.PromptVersion); err == nil {
+			&s.Reasoning, &s.Source, &s.TsMs, &s.Threshold, &s.Service, &s.Agent, &s.Model, &s.PromptVersion, &s.App, &s.System); err == nil {
 			out = append(out, s)
 		}
 	}
