@@ -38,11 +38,14 @@ export default function Topology() {
   const cols: Record<string, AMapNode[]> = { service: [], tool: [], model: [] };
   nodes.forEach(n => { (cols[n.kind] ??= []).push(n); });
   const rows = Math.max(cols.service.length, cols.tool.length, cols.model.length, 1);
-  const H = rows * 46 + 40;
+  // 少节点时也给足高度并垂直居中，避免图被压在卡片顶部、下方大片留白
+  const H = Math.max(rows * 46 + 40, 220);
   const pos = new Map<string, { x: number; y: number }>();
   Object.entries(cols).forEach(([kind, list]) => {
     const x = COL[kind] ?? 500;
-    list.forEach((n, i) => pos.set(n.id, { x, y: 30 + i * 46 + (rows - list.length) * 23 }));
+    const used = list.length * 46 + (list.length - 1) * 8;
+    const padY = Math.max(20, (H - used) / 2);
+    list.forEach((n, i) => pos.set(n.id, { x, y: padY + 15 + i * 54 }));
   });
   // 每类各自归一：服务间调用是 30 分钟采样（10²），工具/模型是全窗口（10³），不能共用一把尺
   // 后端服务间边的 kind 是 "call"，归一化时要并到 service 这一档，否则峰值取 1 → 线宽爆表

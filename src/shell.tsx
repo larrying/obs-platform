@@ -126,8 +126,9 @@ export default function Shell() {
     const q = new URLSearchParams(hq || '');
     if (v) q.set('system', v); else q.delete('system');
     const next = `${hpath}${q.toString() ? '?' + q.toString() : ''}`;
-    // 系统是“作用域”，换作用域等于换一次数据视图：整页重取，
-    // 避免各页面依赖里没有 system 而继续显示旧数字。
+    // 系统是“作用域”，换作用域等于换一次数据视图：整页重取。
+    // 试过“navigate+Outlet key 软刷新”：data router 的 navigate 在 select onChange 场景下
+    // URL/数据都不更新（未知原因，Playwright 实测），为保证数字正确性回退为整页 reload。
     history.replaceState(null, '', location.pathname + location.search + next);
     location.reload();
   };

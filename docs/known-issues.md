@@ -193,3 +193,10 @@ SQLite 版实测：**spans ≤ 70 万、库 ≤ 500MB** 时全部接口亚秒；
 ## 历史文件考古
 
 旧项目 `agentobs` 的设计文档与部署模板（compose/helm）已在 2026-11 清理。需要时从 git 历史取：`git log --diff-filter=D -- 'docs/legacy/*' 'server/legacy/*'`，或 `git show <commit>:<path>`。当前唯一入口见 `docs/deploy.md` 与 `docs/ia.md`。
+
+## 顶栏切换系统是整页 reload（有意保留）
+
+试过「navigate + Outlet key 软刷新」：`createHashRouter`（data router）的 `navigate()` 在
+`<select>` onChange 场景下 URL 与数据都不更新（Playwright 实测三次：localStorage 已写入、
+router location 不动、页面继续用旧 system 拉数）。为保证“换作用域=换数据视图”的正确性，
+回退为整页 reload。副作用：切换时有闪白；主题选择（localStorage）不受影响。
