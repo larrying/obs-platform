@@ -44,6 +44,7 @@ export default function TracePage() {
   // 明细接口上限 5000：超出时展示截断提示（summary.span_count 是真实总数）
   const [truncated, setTruncated] = useState(false);
   const [bottleneck, setBottleneck] = useState('');
+  const [spanTableCap, setSpanTableCap] = useState(500);
   const [flat, setFlat] = useState(false);
   const [zoom, setZoom] = useState<[number, number] | null>(null);
   const [colorBy, setColorBy] = useState<'service' | 'kind'>('service');
@@ -423,7 +424,7 @@ export default function TracePage() {
           {view === 'span' && (
             <div className="pad">
               <Card title="Span 列表" sub={`${spans.length} 个 · 按开始时间`}>
-                {spans.length === 0 ? <Empty main="没有 span" why="该链路可能已被清理" /> : (
+                {spans.length === 0 ? <Empty main="没有 span" why="该链路可能已被清理" /> : (<>
                   <Table
                     initialSort={{ key: 'start', dir: 'asc' }}
                     cols={[
@@ -435,10 +436,18 @@ export default function TracePage() {
                       { key: 'status', label: '状态', render: r => <Pill state={(r as Span).status === 'ok' ? 'ok' : 'bad'}>{(r as Span).status}</Pill> },
                       { key: 'start', label: '开始', sortable: true, render: r => ts((r as Span).start) },
                     ]}
-                    rows={shown}
+                    rows={spanTableCap < spans.length ? shown.slice(0, spanTableCap) : shown}
                     onRow={r => { setSel(r); setView('waterfall'); }}
                   />
-                )}
+                  {/* 大表渲染上限（Langfuse 的惰性思路）：5000 行 ≈ 5 万 DOM，首渲染会卡；分步加载 */}
+                  {spanTableCap < spans.length && (
+                    <div className="pager">
+                      <span className="dim">已显示前 {spanTableCap} / {nf(spans.length)} 行（数据已完整，仅分步渲染）</span>
+                      <span className="spacer" />
+                      <button className="btn" onClick={() => setSpanTableCap(c => c + 1000)}>再多显示 1000 行</button>
+                    </div>
+                  )}
+                </>)}
               </Card>
             </div>
           )}
