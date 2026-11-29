@@ -10,7 +10,7 @@ const IDX: [string, string][] = [['all', '全部'], ['doris', 'Doris'], ['es', '
 
 export default function Logs() {
   // 筛选全部进 URL：刷新不丢、可分享、可后退（之前只在 useState 里）
-  const [gwin] = useGlobalWin('1h');
+  const [gwin] = useGlobalWin('6h');
   const [u, setU] = useUrlState({ win: gwin, q: '', group: 'fields', idx: 'all', pattern: '', trace: '' });
   const win = u.win;
   const q = u.q;

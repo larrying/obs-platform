@@ -19,7 +19,7 @@ const SOURCE_USAGE = [
 export default function Cost() {
   useSystems(); // 订阅系统注册表：加载完成后把 id 渲染成中文名
   const nav = useNavigate();
-  const [win, setWin] = useGlobalWin('24h');
+  const [win, setWin] = useGlobalWin('6h');
   const [dim, setDim] = useState<Dim>('Agent');
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');

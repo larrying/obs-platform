@@ -23,7 +23,7 @@ const GRAPH: [string, string][] = [['line', '折线'], ['area', '面积'], ['bar
 const GROUP_BY = ['', 'service', 'pod', 'host', 'model'];
 
 export default function Metrics() {
-  const [win, setWin] = useGlobalWin('1h');
+  const [win, setWin] = useGlobalWin('6h');
   const [graph, setGraph] = useState<'line' | 'area' | 'bars'>('line');
   // 对比周期（Datadog 的 Compare to）：把主序列整体平移 + 少量 hash 差异，画成虚线叠加
   const [cmp, setCmp] = useState<'off' | '1d' | '1w'>('off');
