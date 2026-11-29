@@ -373,6 +373,7 @@ textarea.input { height: auto; padding: 8px 10px; min-height: 84px; resize: vert
 .wf-caret { width: 12px; height: 12px; border: 0; background: none; color: var(--t3); cursor: pointer; padding: 0; font-size: 10px; }
 .wf-caret:hover { color: var(--primary); }
 /* 时间轴刷选带：只覆盖条形区，不与行点击冲突 */
+.wf-vscroll { max-height: min(70vh, 860px); overflow-y: auto; overflow-x: hidden; }
 .wf-brush { position: relative; height: 10px; margin-left: 420px; margin-right: 68px; background: var(--surface-2); border-bottom: 1px solid var(--line); cursor: crosshair; }
 .wf-brush:hover { background: #eef4ff; }
 /* 瀑布条行右侧与刷选带对齐（68px 耗时列） */

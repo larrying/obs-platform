@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AskAI } from '../components/AskAI';
-import { agentApi, type ATraceDetail } from '../data/agentApi';
+import { agentApi, type ASpan, type ATraceDetail } from '../data/agentApi';
 import { Card, Empty, JsonTree, KIND_COLOR, ms, nf, PageWrap, Pill, serviceColor, SkeletonRows, Table, TabRow, TagChip, TitleRow, toast, ts, tsFull, usd, Waterfall } from '../ui';
 import type { Span } from '../types';
 
@@ -41,6 +41,9 @@ export default function TracePage() {
   const [base, setBase] = useState<Record<string, unknown> | null>(null);
   const [sel, setSel] = useState<Span | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  // 明细接口上限 5000：超出时展示截断提示（summary.span_count 是真实总数）
+  const [truncated, setTruncated] = useState(false);
+  const [bottleneck, setBottleneck] = useState('');
   const [flat, setFlat] = useState(false);
   const [zoom, setZoom] = useState<[number, number] | null>(null);
   const [colorBy, setColorBy] = useState<'service' | 'kind'>('service');
@@ -55,15 +58,43 @@ export default function TracePage() {
   useEffect(() => {
     let alive = true;
     setLoading(true); setErr(null);
-    agentApi.trace(id).then(x => alive && setD(x)).catch(e => alive && setErr(String(e.message ?? e)))
-      .finally(() => alive && setLoading(false));
-    agentApi.traceEvals(id).then(x => alive && setEvals((x.scores ?? []) as unknown as { evaluator: string; score: number; label: string; reasoning?: string }[])).catch(() => {});
     agentApi.trace(id).then(x => {
       if (!alive) return;
-      // 后端在 trace 详情里已经给出 bottleneck（span_id）；用它做根因高亮
-      const b = (x as unknown as { bottleneck?: string }).bottleneck;
-      if (b) setRootCause(new Set([b]));
-    }).catch(() => {});
+      setD(x);
+      const sc = x.summary?.span_count ?? 0;
+      setTruncated(sc > (x.spans?.length ?? 0));
+      setBottleneck(x.bottleneck ?? '');
+      setCollapsed(new Set());
+      // 超大链路默认折叠到第 2 层（Langfuse 的惰性思路）：root+一级子节点可见，
+      // 深层节点展开时再渲染 —— 配合瀑布虚拟滚动，万级 span 也不会卡首帧。
+      const sp = x.spans ?? [];
+      if (sp.length > 400) {
+        const byId = new Map(sp.map((s: ASpan) => [s.span_id, s]));
+        const depth = new Map<string, number>();
+        for (const s of sp) {
+          let d0 = 0, p = s.parent_span_id ? byId.get(s.parent_span_id) : undefined;
+          const seen = new Set<string>([s.span_id]);
+          while (p && !seen.has(p.span_id)) { d0++; seen.add(p.span_id); p = p.parent_span_id ? byId.get(p.parent_span_id) : undefined; }
+          depth.set(s.span_id, d0);
+        }
+        // 自适应折叠（对齐 Jaeger 的“展开过多不可用”处理）：选最小的深度 D，
+        // 使深度 ≤ D 的节点 ≤200 个；折叠所有 depth ≥ D 的节点（折叠节点本身仍可见，子树收起）。
+        // 宽而浅的树（叶子占绝大多数）折叠不出更少的可见行 —— 那由瀑布的虚拟滚动兜底。
+        const byDepth: number[] = [];
+        depth.forEach(d0 => { byDepth[d0] = (byDepth[d0] || 0) + 1; });
+        let D = 1, acc = 0;
+        for (let d0 = 1; d0 < byDepth.length; d0++) {
+          acc += byDepth[d0] || 0;
+          if (acc > 200) break;
+          D = d0;
+        }
+        setCollapsed(new Set(sp.filter((s: ASpan) => (depth.get(s.span_id) ?? 0) >= D).map((s: ASpan) => s.span_id)));
+      }
+    }).catch(e => alive && setErr(String(e.message ?? e)))
+      .finally(() => alive && setLoading(false));
+    agentApi.traceEvals(id).then(x => alive && setEvals((x.scores ?? []) as unknown as { evaluator: string; score: number; label: string; reasoning?: string }[])).catch(() => {});
+    // 后端在 trace 详情里已经给出 bottleneck（span_id）；用它做根因高亮（详情请求里已返回，不再重复拉一次）
+    if (bottleneck) setRootCause(new Set([bottleneck]));
     agentApi.baseline(id).then(x => alive && setBase(x)).catch(() => {});
     return () => { alive = false; };
   }, [id]);
@@ -187,6 +218,7 @@ export default function TracePage() {
         <button className={'btn' + (flat ? ' btn-primary' : '')} onClick={() => setFlat(v => !v)} title="按时间平铺，忽略层级">时间线</button>
         {zoom && <button className="btn" onClick={() => setZoom(null)}>取消缩放</button>}
         <span className="dim" style={{ fontSize: 12 }}>{shown.length} / {spans.length} span</span>
+        {truncated && <span className="dim" style={{ fontSize: 12, color: 'var(--warn)' }}>明细接口已达 5000 span 上限，超出部分未展示（列表页数字仍完整）</span>}
       </div>
       {rootCause.size > 0 && (() => {
         const rc = spans.find(x => rootCause.has(x.spanId));

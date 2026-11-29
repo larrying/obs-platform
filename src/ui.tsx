@@ -776,13 +776,21 @@ export function serviceColor(service: string, all?: string[]) {
 export function JsonTree({ data, name, depth = 0, onValueClick }: { data: unknown; name?: string; depth?: number; onValueClick?: (key: string, value: unknown, ev: React.MouseEvent) => void }) {
   const [open, setOpen] = useState(depth < 1);
   if (data === null || typeof data !== 'object') {
-    const v = JSON.stringify(data);
+    // 长文本截断（Langfuse 的做法）：几 KB 的 prompt/output 直接渲染会拖慢面板，
+    // 默认只显示前 2000 字符，可展开；复制按钮拿的是完整值。
+    const STR_CAP = 2000;
+    const raw = JSON.stringify(data);
+    const long = typeof data === 'string' && raw.length > STR_CAP;
+    const [expanded, setExpanded] = useState(false);
+    const v = long ? raw.slice(0, STR_CAP) + `…（${raw.length} 字符，点击展开）` : raw;
     return (
       <div className="jt-row" style={{ paddingLeft: depth * 12 }}>
         {name != null && <span className="jt-key">{name}:</span>}
         <span className={(typeof data === 'string' ? 'jt-str' : typeof data === 'number' ? 'jt-num' : 'jt-lit') + (onValueClick ? ' jt-click' : '')}
-          title={onValueClick ? '点击复制；Alt+点击加到查询' : undefined}
-          onClick={ev => onValueClick?.(name ?? '', data, ev)}>{v}</span>
+          title={long ? '已截断；点击值复制完整内容' : onValueClick ? '点击复制；Alt+点击加到查询' : undefined}
+          onClick={ev => { if (long && !ev.altKey) { setExpanded(x => !x); return; } onValueClick?.(name ?? '', data, ev); }}>
+          {expanded ? raw : v}
+        </span>
       </div>
     );
   }
@@ -814,7 +822,7 @@ export function Waterfall({ spans, onSelect, bare, collapsed, onToggle, zoom, on
 }) {
   const [drag, setDrag] = useState<{ x0: number; x1: number } | null>(null);
   const trackRef = useRef<HTMLDivElement>(null);
-  if (!spans.length) return <Empty main="无 span" why="该链路没有可展示的 span" />;
+  // hooks 全部放在早退之前：spans 从有到无时 hook 数量必须稳定
   const byId = new Map(spans.map(s => [s.spanId, s]));
   const children = new Map<string, Span[]>();
   for (const s of spans) {
@@ -853,8 +861,11 @@ export function Waterfall({ spans, onSelect, bare, collapsed, onToggle, zoom, on
   }
 
   const base = focused ? [focused] : spans;
-  const t0 = zoom ? zoom[0] : (t0Prop ?? Math.min(...base.map(s => s.start)));
-  const t1 = zoom ? zoom[1] : (t1Prop ?? Math.max(...base.map(s => s.start + s.duration)));
+  // 大链路防栈溢出：不用 Math.min(...arr)（10w+ 参数会爆栈）
+  let t0c = t0Prop ?? Infinity, t1c = t1Prop ?? -Infinity;
+  if (t0Prop == null || t1Prop == null) for (const s of base) { if (s.start < t0c) t0c = s.start; const e = s.start + s.duration; if (e > t1c) t1c = e; }
+  const t0 = zoom ? zoom[0] : t0c;
+  const t1 = zoom ? zoom[1] : t1c;
   const win = Math.max(1, t1 - t0);
   const rows = flat ? visible : visible;
 
@@ -873,8 +884,8 @@ export function Waterfall({ spans, onSelect, bare, collapsed, onToggle, zoom, on
     const anchor = t0 + win * f;
     let a = anchor - (anchor - t0) * factor;
     let b = anchor + (t1 - anchor) * factor;
-    const full0 = Math.min(...spans.map(x => x.start));
-    const full1 = Math.max(...spans.map(x => x.start + x.duration));
+    let full0 = Infinity, full1 = -Infinity;
+    for (const x of spans) { if (x.start < full0) full0 = x.start; const e = x.start + x.duration; if (e > full1) full1 = e; }
     a = Math.max(full0, a); b = Math.min(full1, b);
     if (b - a < 2000) return;
     onZoom(Math.abs((b - a) - (full1 - full0)) < 1 ? null : [a, b]);
@@ -887,22 +898,48 @@ export function Waterfall({ spans, onSelect, bare, collapsed, onToggle, zoom, on
     setDrag(null);
   };
 
+  // ---- 虚拟滚动（Jaeger 的做法）：行高固定 26px，只渲染视口内 ±overscan 的行。
+  // 小链路（≤ 行数阈值）保持原样不套内层滚动，像素级不变。
+  const ROW_H = 26;
+  const VIRTUAL_THRESHOLD = 120;
+  const OVERSCAN = 12;
+  const virtual = rows.length > VIRTUAL_THRESHOLD;
+  const [vp, setVp] = useState<[number, number]>([0, 40]);
+  const vRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = vRef.current; if (!el) return;
+    const a = Math.max(0, Math.floor(el.scrollTop / 26) - 12);
+    const b = Math.min(rows.length, Math.ceil((el.scrollTop + el.clientHeight) / 26) + 12);
+    setVp([a, b]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [virtual, rows.length]);
+  const onVScroll = () => {
+    const el = vRef.current; if (!el) return;
+    const a = Math.max(0, Math.floor(el.scrollTop / ROW_H) - OVERSCAN);
+    const b = Math.min(rows.length, Math.ceil((el.scrollTop + el.clientHeight) / ROW_H) + OVERSCAN);
+    setVp([a, b]);
+  };
+  const rowSlice = virtual ? rows.slice(vp[0], vp[1]) : rows;
+  const rowTop = (i: number) => (virtual ? (vp[0] + i) * ROW_H : undefined);
+
   return (
     <div className="wf">
       {!bare && <div className="wf-head"><span>span</span><span style={{ marginLeft: 'auto' }}>{ms(win)}{zoom ? ' · 已缩放' : ''}</span></div>}
-      <div style={{ position: 'relative' }}>
-        {onZoom && (
-          <div ref={trackRef} className="wf-brush" title="在时间轴上拖拽可缩放"
-            onMouseDown={e => setDrag({ x0: frac(e.clientX), x1: frac(e.clientX) })}
-            onMouseMove={e => drag && setDrag({ ...drag, x1: frac(e.clientX) })}
-            onMouseUp={commitZoom}
-            onMouseLeave={() => drag && commitZoom()}>
-            {drag && (
-              <div style={{ position: 'absolute', top: 0, bottom: 0, left: `${Math.min(drag.x0, drag.x1) * 100}%`, width: `${Math.abs(drag.x1 - drag.x0) * 100}%`, background: 'rgba(0,108,194,.25)' }} />
-            )}
-          </div>
-        )}
-        {rows.map(s => {
+      {onZoom && (
+        <div ref={trackRef} className="wf-brush" title="在时间轴上拖拽可缩放"
+          onMouseDown={e => setDrag({ x0: frac(e.clientX), x1: frac(e.clientX) })}
+          onMouseMove={e => drag && setDrag({ ...drag, x1: frac(e.clientX) })}
+          onMouseUp={commitZoom}
+          onMouseLeave={() => drag && commitZoom()}>
+          {drag && (
+            <div style={{ position: 'absolute', top: 0, bottom: 0, left: `${Math.min(drag.x0, drag.x1) * 100}%`, width: `${Math.abs(drag.x1 - drag.x0) * 100}%`, background: 'rgba(0,108,194,.25)' }} />
+          )}
+        </div>
+      )}
+      <div ref={virtual ? vRef : undefined} className={virtual ? 'wf-vscroll' : undefined}
+        onScroll={virtual ? onVScroll : undefined}>
+      <div style={virtual ? { position: 'relative', height: rows.length * ROW_H } : undefined}>
+        {rowSlice.map((s, i) => {
           const d = depth.get(s.spanId) ?? 0;
           const left = ((s.start - t0) / win) * 100;
           const width = Math.max(0.3, (s.duration / win) * 100);
@@ -912,6 +949,7 @@ export function Waterfall({ spans, onSelect, bare, collapsed, onToggle, zoom, on
           return (
             <div className="wf-row" key={s.spanId} onClick={() => onSelect?.(s)}
               style={{
+                ...(virtual ? { position: 'absolute' as const, top: rowTop(i), left: 0, right: 0 } : {}),
                 ...(selectedId === s.spanId ? { background: 'var(--surface-3)' } : {}),
                 opacity: search && !hit.has(s.spanId) ? 0.35 : 1,
               }}>
@@ -949,6 +987,7 @@ export function Waterfall({ spans, onSelect, bare, collapsed, onToggle, zoom, on
             </div>
           );
         })}
+      </div>
       </div>
       <div className="wf-foot">
         {colorBy === 'service'

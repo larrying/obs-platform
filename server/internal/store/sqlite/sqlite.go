@@ -805,7 +805,10 @@ func splitNonEmpty(s string) []string {
 
 func (d *DB) GetTrace(ctx context.Context, tenant, traceID string) (*model.TraceDetail, error) {
 	f := store.Filter{Tenant: tenant, TraceID: traceID, FromMs: 0, ToMs: time.Now().UnixMilli() + 86400_000}
-	spans, _, err := d.ListSpans(ctx, f)
+	// 明细页专用上限：默认 500 会把超大链路静默截半（实测 1501 span 只回 500）。
+	// 上限再高由前端虚拟滚动承接；> 上限时前端展示截断提示。
+	f.Limit = 5000
+	spans, total, err := d.ListSpans(ctx, f)
 	if err != nil {
 		return nil, err
 	}
@@ -814,6 +817,8 @@ func (d *DB) GetTrace(ctx context.Context, tenant, traceID string) (*model.Trace
 	}
 	det := &model.TraceDetail{Spans: spans}
 	sum := model.TraceSummary{TraceID: traceID, Tenant: tenant, Status: model.StatusOK}
+	// SpanCount 用真实总数（不受明细上限影响），前端据此显示“已截断”
+	sum.SpanCount = total
 	models := map[string]struct{}{}
 	tools := map[string]struct{}{}
 	for _, s := range spans {
@@ -823,7 +828,6 @@ func (d *DB) GetTrace(ctx context.Context, tenant, traceID string) (*model.Trace
 		if s.EndMs > sum.EndMs {
 			sum.EndMs = s.EndMs
 		}
-		sum.SpanCount++
 		if s.Status == model.StatusError {
 			sum.ErrorCount++
 		}
