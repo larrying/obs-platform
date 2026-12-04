@@ -55,6 +55,11 @@ await b.nav(B+'/#/sessions'); await sleep(2000);
 const sessTxt=await text();
 chk('会话 3 个（当前系统的会话，系统作用域已生效）', sessTxt.includes('3 个会话'), sessTxt.slice(0,80));
 const turns = await b.ev(`[...document.querySelectorAll('.tbl tbody tr')].map(tr=>tr.children[3]?.textContent.trim())`);
+// 进入会话详情，验证「对话视图」真的渲染问答（此前 preview 恒空 → 该开关是死功能）
+await b.ev(`(()=>{document.querySelector('.tbl tbody tr')?.click();})()`); await sleep(2200);
+const conv = await b.ev(`(()=>{const t=document.body.innerText; return {q:(t.match(/问 /g)||[]).length, a:(t.match(/答 /g)||[]).length}})()`);
+chk('会话对话视图显示问答（Langfuse transcript 等价）', conv.q>=3 && conv.a>=3, JSON.stringify(conv));
+await b.nav(B+'/#/sessions'); await sleep(1500);
 chk('会话表 轮次列全为 4', (turns||[]).length===3 && turns.every(v=>v==='4'), JSON.stringify(turns));
 const sessCost = await b.ev(`[...document.querySelectorAll('.tbl tbody tr')].map(tr=>tr.children[6]?.textContent.trim())`);
 chk('会话表 成本非 0', (sessCost||[]).every(v=>v && v!=='$0.0000'), JSON.stringify(sessCost));

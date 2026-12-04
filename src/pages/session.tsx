@@ -18,7 +18,12 @@ export default function SessionPage() {
     let alive = true; setLoading(true);
     agentApi.session(id).then(d => {
       if (!alive) return;
-      const ts = d.traces ?? [];
+      const pv = (d as unknown as { previews?: Record<string, { in?: string; out?: string }> }).previews ?? {};
+      const ts = (d.traces ?? []).map(t => ({
+        ...t,
+        preview_in: pv[t.trace_id]?.in ?? '',
+        preview_out: pv[t.trace_id]?.out ?? '',
+      }));
       setScores((d as unknown as { scores?: typeof scores }).scores ?? {});
       // 后端只回 {session_id, traces}，摘要由链路推导（首/末时间、轮次、成本、错误）
       const first = ts.length ? Math.min(...ts.map(t => t.start_ms)) : 0;

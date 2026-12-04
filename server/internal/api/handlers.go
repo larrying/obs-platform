@@ -394,7 +394,28 @@ func (s *Server) handleSessionDetail(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	writeJSON(w, 200, map[string]any{"session_id": id, "traces": traces, "scores": scores})
+	// 每轮的输入/输出预览：会话“对话视图”（Langfuse SessionMessages 的等价）依赖它。
+	// 用 traces 的 id 列表反查 LLM span（两个后端都支持 TraceIDs 过滤），
+	// 取该链路里第一条 LLM span 的预览，避免 N+1 次 /traces/{id} 请求。
+	previews := map[string]map[string]string{}
+	if ids := traceIDs(traces, 200); len(ids) > 0 {
+		pf := f
+		pf.TraceIDs = ids
+		pf.Kind = "llm"
+		pf.Limit = 1000
+		if spans, _, err := s.st.ListSpans(r.Context(), pf); err == nil {
+			for _, sp := range spans {
+				if sp.InputPreview == "" && sp.OutputPreview == "" {
+					continue
+				}
+				if _, ok := previews[sp.TraceID]; ok {
+					continue
+				}
+				previews[sp.TraceID] = map[string]string{"in": sp.InputPreview, "out": sp.OutputPreview}
+			}
+		}
+	}
+	writeJSON(w, 200, map[string]any{"session_id": id, "traces": traces, "scores": scores, "previews": previews})
 }
 
 func traceIDs(traces []model.TraceSummary, limit int) []string {
