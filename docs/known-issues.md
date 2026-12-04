@@ -222,3 +222,17 @@ router location 不动、页面继续用旧 system 拉数）。为保证“换�
 - 错误标记：gen_ai/phoenix 走 OTLP `status.code=2`；langfuse 走 `langfuse.observation.level=ERROR`（别名层）——两条路径都实测生效
 - 工具类评估器（tool_failure/tool_args_invalid）对无工具调用的链路不产分（6×4=24 而非 36）
 - langfuse prompt.name/version 在评分归因与 Prompt 使用统计里正确出现（v1/v2 各计）
+
+## 演示数据会随时间滑出时间窗（待定方案）
+
+现象：`OBS_DEMO_SEED=1` 只在首次启动灌一次演示数据；此后数据随窗口滑出，
+默认 6h 窗口内越来越空，隔夜后所有页面变空态（曾连续 9.5 小时巡检记录到
+"no traces in 6h window"，一轮不缺）。
+
+影响：演示/验收前必须手动重灌（`python3 scripts/test/gt-dataset.py`），否则看到空系统。
+
+候选修法（未实施）：
+1. `OBS_DEMO_SEED_INTERVAL=10m`：服务端定时续灌（幂等、可关）——推荐；
+2. `scripts/demo/send-span.py --loop` + 运维定时任务（不改服务端）。
+
+注意：不要把"巡检脚本"当成解药——巡检只能发现问题，产品侧仍需要一个续灌机制。
