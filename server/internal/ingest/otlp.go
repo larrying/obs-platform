@@ -206,7 +206,7 @@ func applyGenAIAttrs(s *model.Span) {
 	// of the GenAI conventions (gen_ai.system, gen_ai.usage.prompt_tokens),
 	// OpenLLMetry (llm.*) and Datadog/OpenAI (usage.prompt_tokens).
 	s.GenAISystem = get(semconv.GenAIProviderNameKey, aGenAISystemLegacy, aLLMProvider)
-	s.Model = get(semconv.GenAIRequestModelKey, semconv.GenAIResponseModelKey, aLLMModel, aLLMModelName, aAIModelID)
+	s.Model = get(semconv.GenAIRequestModelKey, semconv.GenAIResponseModelKey, aLLMModel, aLLMModelName, aAIModelID, aLangfuseModel)
 	s.InputTokens = getInt(semconv.GenAIUsageInputTokensKey, aGenAIUsagePromptTokens, aLLMUsagePromptTokens,
 		aUsagePromptTokens, aLLMTokenPrompt, aAIUsageInput, aAIUsagePromptTokens)
 	s.OutputTokens = getInt(semconv.GenAIUsageOutputTokensKey, aGenAIUsageCompletionTokens, aLLMUsageCompletionTokens,
@@ -315,6 +315,8 @@ const (
 	aLangfuseEnv        = attribute.Key("langfuse.environment")
 	aLangfusePrompt     = attribute.Key("langfuse.prompt.name")
 	aLangfusePromptVer  = attribute.Key("langfuse.prompt.version")
+	aLangfuseModel      = attribute.Key("langfuse.observation.model.name")
+	aLangfuseVersion    = attribute.Key("langfuse.version")
 	aAIModelID          = attribute.Key("ai.model.id")
 	aAIUsageInput       = attribute.Key("ai.usage.inputTokens")
 	aAIUsageOutput      = attribute.Key("ai.usage.outputTokens")
@@ -349,6 +351,17 @@ func inferKind(s *model.Span, get func(...string) string) model.SpanKind {
 		return model.KindRetriever
 	case "embedding":
 		return model.KindEmbedding
+	case "reranker", "rerank":
+		return model.KindRetriever // Phoenix reranker 无独立 kind，归检索
+	case "evaluator", "guardrail":
+		return model.KindChain // Langfuse 的 evaluator/guardrail 观察：归链（不计 LLM 调用）
+	case "span", "event", "tool_call", "agent_run":
+		// Langfuse 显式声明“非 generation 观察”。必须在此终止推断：否则下面
+		// “有 model 就判 llm”的兜底会把父 span 也算成一次 LLM 调用（token/成本翻倍）。
+		if strings.ToLower(get(string(aAIOperationID))) == "ai.tool-call" || s.ToolName != "" {
+			return model.KindTool
+		}
+		return model.KindChain
 	}
 	switch strings.ToLower(get(string(aAIOperationID))) {
 	case "ai.generate-text", "ai.stream-text", "ai.generate-object", "ai.stream-object":

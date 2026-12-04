@@ -4,6 +4,7 @@ import { AskAI } from '../components/AskAI';
 import { agentApi, type ASpan, type ATraceDetail } from '../data/agentApi';
 import { Card, Empty, JsonTree, KIND_COLOR, ms, nf, PageWrap, Pill, serviceColor, SkeletonRows, Table, TabRow, TagChip, TitleRow, toast, ts, tsFull, usd, Waterfall } from '../ui';
 import type { Span } from '../types';
+import { FlameView, TraceStatsView } from '../components/TraceStats';
 
 const KIND_OK = ['llm', 'tool', 'agent', 'chain', 'db', 'cache', 'mq', 'rpc', 'entry'];
 
@@ -35,9 +36,9 @@ export default function TracePage() {
   const [d, setD] = useState<ATraceDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
-  const [spanTab, setSpanTab] = useState<'ov' | 'io' | 'ev' | 'attr'>('ov');
+  const [spanTab, setSpanTab] = useState<'ov' | 'io' | 'sc' | 'ev' | 'attr'>('ov');
   const [view, setView] = useState('waterfall');
-  const [evals, setEvals] = useState<{ evaluator: string; score: number; label: string; reasoning?: string }[]>([]);
+  const [evals, setEvals] = useState<{ evaluator: string; score: number; label: string; reasoning?: string; span_id?: string; threshold?: number; source?: string }[]>([]);
   const [base, setBase] = useState<Record<string, unknown> | null>(null);
   const [sel, setSel] = useState<Span | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -45,6 +46,7 @@ export default function TracePage() {
   const [truncated, setTruncated] = useState(false);
   const [bottleneck, setBottleneck] = useState('');
   const [spanTableCap, setSpanTableCap] = useState(500);
+  const [svcFilter, setSvcFilter] = useState('');
   const [flat, setFlat] = useState(false);
   const [zoom, setZoom] = useState<[number, number] | null>(null);
   const [colorBy, setColorBy] = useState<'service' | 'kind'>('service');
@@ -93,7 +95,7 @@ export default function TracePage() {
       }
     }).catch(e => alive && setErr(String(e.message ?? e)))
       .finally(() => alive && setLoading(false));
-    agentApi.traceEvals(id).then(x => alive && setEvals((x.scores ?? []) as unknown as { evaluator: string; score: number; label: string; reasoning?: string }[])).catch(() => {});
+    agentApi.traceEvals(id).then(x => alive && setEvals((x.scores ?? []) as unknown as { evaluator: string; score: number; label: string; reasoning?: string; span_id?: string; threshold?: number; source?: string }[])).catch(() => {});
     // 后端在 trace 详情里已经给出 bottleneck（span_id）；用它做根因高亮（详情请求里已返回，不再重复拉一次）
     if (bottleneck) setRootCause(new Set([bottleneck]));
     agentApi.baseline(id).then(x => alive && setBase(x)).catch(() => {});
@@ -150,11 +152,14 @@ export default function TracePage() {
     if (onlyCritical) return critical ? selfTimeOf(s) >= critical * 0.3 : selfTimeOf(s) >= total * 0.35;
     return true;
   });
-    const byService = useMemo(() => {
+  // 按服务聚合「自身耗时」（=(span 时长) − (子 span 覆盖区间)）。以前直接累加 duration，
+  // 父子叠加后 2.1s 的链路能显示“自身耗时合计 4.06s”，自相矛盾。
+  const byService = useMemo(() => {
     const m = new Map<string, number>();
-    spans.forEach(x => m.set(x.service, (m.get(x.service) ?? 0) + x.duration));
+    spans.forEach(x => m.set(x.service, (m.get(x.service) ?? 0) + selfTimeOf(x)));
     const total = [...m.values()].reduce((a, b) => a + b, 0) || 1;
     return [...m.entries()].map(([service, dur]) => ({ service, dur, pct: (dur / total) * 100 })).sort((a, b) => b.dur - a.dur);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spans]);
   const picked = useRef(false);
   useEffect(() => {
@@ -167,6 +172,41 @@ export default function TracePage() {
       if (!want) { sp.set('span', target.spanId); setSp(sp, { replace: true }); }
     }
   }, [spans]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 键盘快捷键（对标 Jaeger keyboard-mappings 的精简集）：w/s 上一/下一 span、f/b、
+  // [ / ] 展开·折叠全部、o / p 展开·折叠一层、Esc 清除搜索/选择、? 打开帮助
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) {
+        if (e.key === 'Escape') { setQ(''); (t as HTMLInputElement).blur(); }
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const shownList = shown;
+      const idx = sel ? shownList.findIndex(x => x.spanId === sel.spanId) : -1;
+      const pick = (i: number) => {
+        if (!shownList.length) return;
+        const n = (i + shownList.length) % shownList.length;
+        setSel(shownList[n]);
+      };
+      switch (e.key) {
+        case 's': case 'j': pick(idx + 1); e.preventDefault(); break;
+        case 'w': case 'k': pick(idx - 1); e.preventDefault(); break;
+        case 'f': pick(idx + 1); e.preventDefault(); break;
+        case 'b': pick(idx - 1); e.preventDefault(); break;
+        case ']': setCollapsed(new Set(spans.filter(x => spans.some(c => c.parentSpanId === x.spanId)).map(x => x.spanId))); e.preventDefault(); break;
+        case '[': setCollapsed(new Set()); e.preventDefault(); break;
+        case 'o': setCollapsed(prev => { const n = new Set(prev); for (const x of spans) n.delete(x.spanId); return n; }); e.preventDefault(); break;
+        case 'p': setCollapsed(new Set(spans.filter(x => spans.some(c => c.parentSpanId === x.spanId)).map(x => x.spanId))); e.preventDefault(); break;
+        case 'Escape': setQ(''); setSel(null); e.preventDefault(); break;
+        case '/': (document.getElementById('span-search') as HTMLInputElement | null)?.focus(); e.preventDefault(); break;
+        default: break;
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [spans, shown, sel]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const sm = d?.summary;
 
@@ -182,6 +222,13 @@ export default function TracePage() {
             facts={{ chips: [`${nf(sm.duration_ms)}ms`, `${sm.span_count} span`, `${sm.error_count} 错误`] }} />
           <button className="btn" onClick={() => nav('/apps/' + sm.service)}>服务页</button><button className="btn btn-primary" onClick={() => navigator.clipboard?.writeText(location.href)}>复制链接</button></>}
       />}
+      {sm?.session_id && <div className="pad" style={{ padding: '2px 16px 6px' }}>
+        <div className="row" style={{ gap: 8, fontSize: 12 }}>
+          <span className="dim">同会话</span>
+          <a className="mono" href={'#/sessions/' + encodeURIComponent(sm.session_id)}>{sm.session_id}</a>
+          <button className="linkbtn" onClick={() => nav('/sessions/' + encodeURIComponent(sm.session_id))}>会话详情 →</button>
+        </div>
+      </div>}
       {sm && <div className="pad" style={{ padding: '6px 16px', borderBottom: '1px solid var(--line)' }}>
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
           {rootCause.size > 0 && <Pill state="bad">根因 span 已高亮</Pill>}
@@ -236,7 +283,7 @@ export default function TracePage() {
         );
       })()}
       <div className="wf-tools">
-        <span className="dim" style={{ fontSize: 11.5 }}>拖拽刷选缩放 · Ctrl+滚轮缩放 · 双击重置</span>
+        <span className="dim" style={{ fontSize: 11.5 }}>拖拽刷选缩放 · Ctrl+滚轮缩放 · 双击重置 · <b>w/s 切 span · [ ] 展开/折叠 · / 搜索 · Esc 清除</b></span>
         <span className="dim" style={{ fontSize: 11.5, marginLeft: 10 }}>上色</span>
         <div className="seg">
           {([['service', 'service'], ['kind', 'kind']] as const).map(([k, l]) => (
@@ -256,7 +303,7 @@ export default function TracePage() {
           <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => jump(problemIdx + 1)}>↓ 下一处</button>
         </>}
       </div>
-      <TabRow tabs={[['waterfall', '瀑布'], ['span', 'Span 列表', spans.length], ['evals', '评估', evals.length], ['baseline', '健康基线']]} value={view} onChange={setView} />
+      <TabRow tabs={[['waterfall', '瀑布'], ['span', 'Span 列表', spans.length], ['stats', '统计'], ['flame', '火焰图'], ['evals', '评估', evals.length], ['baseline', '健康基线']]} value={view} onChange={setView} />
           {view === 'waterfall' && (
             <div className="trace-split">
               <div className="trace-main">
@@ -274,7 +321,7 @@ export default function TracePage() {
                 {sel && (
                   <div className="pad" style={{ borderTop: '1px solid var(--line)' }}>
                     <Card title={`span · ${sel.name}`} sub={`${sel.kind} · ${ms(sel.duration)}`} right={<button className="lnk" onClick={() => setSel(null)}>收起</button>}>
-                      <TabRow tabs={[['ov', '概览'], ['io', '输入/输出'], ['ev', '事件'], ['attr', '属性']]} value={spanTab} onChange={v => setSpanTab(v as 'ov')} />
+                      <TabRow tabs={[['ov', '概览'], ['io', '输入/输出'], ['sc', '评分', (sel.parentSpanId ? evals.filter(e => e.span_id === sel.spanId) : evals).length], ['ev', '事件'], ['attr', '属性']]} value={spanTab} onChange={v => setSpanTab(v as 'ov')} />
                       {spanTab === 'ov' && (
                         <dl className="kv">
                           <dt>span_id</dt><dd className="mono">{sel.spanId}</dd>
@@ -297,6 +344,33 @@ export default function TracePage() {
                             <dt>输出</dt><dd className="mono" style={{ whiteSpace: 'pre-wrap' }}>{raw?.output_preview || '—'}</dd>
                             <dt>错误</dt><dd className="mono" style={{ color: raw?.error_msg ? 'var(--bad)' : 'var(--t3)' }}>{raw?.error_msg || '—'}</dd>
                           </dl>
+                        );
+                      })()}
+                      {spanTab === 'sc' && (() => {
+                        // Langfuse 的 Scores tab：该 span 关联的评估分（含阈值判定与理由）
+                        // 根 span 展示链路级全部评分（评估多挂在根/LLM span 上）；
+                        // 其它 span 只看自己的
+                        const isRoot = !sel.parentSpanId;
+                        const list = isRoot ? evals : evals.filter(e => e.span_id === sel.spanId);
+                        if (!list.length) return <Empty main="该 span 没有评分" why="评估 worker 只对链路根/LLM span 打分；可在评估中心手动触发" />;
+                        return (
+                          <table className="tbl dense">
+                            <thead><tr><th>评估器</th><th>分数</th><th className="num">阈值</th><th>结论</th><th>理由</th><th>来源</th></tr></thead>
+                            <tbody>{list.map((e, i) => {
+                              const th = e.threshold ?? 0.7;
+                              const pass = e.score >= th;
+                              return (
+                                <tr key={i}>
+                                  <td className="mono">{e.evaluator}</td>
+                                  <td className="num tnum">{e.score.toFixed(2)}</td>
+                                  <td className="num tnum">{th.toFixed(2)}</td>
+                                  <td><Pill state={pass ? 'ok' : 'bad'}>{pass ? '通过' : '未通过'}</Pill></td>
+                                  <td className="dim">{e.reasoning || e.label || '—'}</td>
+                                  <td className="dim">{e.source === 'human' ? '人工' : e.source === 'judge' ? '模型' : '规则'}</td>
+                                </tr>
+                              );
+                            })}</tbody>
+                          </table>
                         );
                       })()}
                       {spanTab === 'ev' && (() => {
@@ -377,6 +451,12 @@ export default function TracePage() {
               </aside>
             </div>
           )}
+          {view === 'stats' && (
+            <div className="pad"><TraceStatsView spans={spans} onFocus={op => { setQ(op); setView('waterfall'); }} /></div>
+          )}
+          {view === 'flame' && (
+            <div className="pad"><FlameView spans={spans} onPick={op => { setQ(op); setView('waterfall'); }} /></div>
+          )}
           {view === 'evals' && (
             <div className="pad">
               <Card title="评估结果" sub={`${evals.length} 条`}>
@@ -423,7 +503,22 @@ export default function TracePage() {
           )}
           {view === 'span' && (
             <div className="pad">
-              <Card title="Span 列表" sub={`${spans.length} 个 · 按开始时间`}>
+              <Card title="Span 列表" sub={`${spans.length} 个 · 按开始时间`}
+                right={<div className="row" style={{ gap: 6 }}>
+                  <span className="dim" style={{ fontSize: 11.5 }}>服务</span>
+                  <select className="btn" style={{ height: 26 }} value={svcFilter} onChange={e => setSvcFilter(e.target.value)}>
+                    <option value="">全部</option>
+                    {[...new Set(spans.map(x => x.service))].map(sv => <option key={sv} value={sv}>{sv}</option>)}
+                  </select>
+                  <button className="btn btn-ghost" onClick={() => {
+                    const head = ['span_id', 'parent', 'service', 'kind', 'name', 'start', 'duration_ms', 'status'];
+                    const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+                    const csv = [head.join(','), ...spans.map(r => [r.spanId, r.parentSpanId, r.service, r.kind, r.name, tsFull(r.start), r.duration, r.status].map(esc).join(','))].join('\n');
+                    const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
+                    const a = document.createElement('a'); a.href = url; a.download = `spans-${id}.csv`; a.click(); URL.revokeObjectURL(url);
+                    toast(`已导出 ${spans.length} 个 span`);
+                  }}>导出 CSV</button>
+                </div>}>
                 {spans.length === 0 ? <Empty main="没有 span" why="该链路可能已被清理" /> : (<>
                   <Table
                     initialSort={{ key: 'start', dir: 'asc' }}
@@ -431,12 +526,20 @@ export default function TracePage() {
                       { key: 'name', label: 'span' },
                       { key: 'kind', label: '类型', render: r => <Pill state="plain">{(r as Span).kind}</Pill> },
                       { key: 'service', label: '服务' },
-                      { key: 'duration', label: '耗时', right: true, sortable: true, render: r => ms((r as Span).duration) },
+                      { key: 'duration', label: '耗时', right: true, sortable: true, render: r => {
+                        const maxD = Math.max(...spans.map(x => x.duration), 1);
+                        return <span className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
+                          <span style={{ width: 60, height: 8, background: 'var(--surface-3)', borderRadius: 2, overflow: 'hidden' }}>
+                            <span style={{ display: 'block', height: '100%', width: `${(r.duration / maxD) * 100}%`, background: 'var(--primary)' }} />
+                          </span>
+                          <span className="tnum">{ms(r.duration)}</span>
+                        </span>;
+                      } },
                       { key: 'self', label: '自身耗时', right: true, render: r => ms(selfTimeOf(r as Span)) },
                       { key: 'status', label: '状态', render: r => <Pill state={(r as Span).status === 'ok' ? 'ok' : 'bad'}>{(r as Span).status}</Pill> },
                       { key: 'start', label: '开始', sortable: true, render: r => ts((r as Span).start) },
                     ]}
-                    rows={spanTableCap < spans.length ? shown.slice(0, spanTableCap) : shown}
+                    rows={(spanTableCap < shown.length ? shown.slice(0, spanTableCap) : shown).filter(r => !svcFilter || r.service === svcFilter)}
                     onRow={r => { setSel(r); setView('waterfall'); }}
                   />
                   {/* 大表渲染上限（Langfuse 的惰性思路）：5000 行 ≈ 5 万 DOM，首渲染会卡；分步加载 */}
