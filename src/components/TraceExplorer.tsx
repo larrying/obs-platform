@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AskAI } from './AskAI';
 import { setCopilotFacts } from '../data/copilot';
 import { SavedViews, type SavedView, SAVED_KEY } from './SavedViews';
+import StructuredFilter from './StructuredFilter';
 import { agentApi, winParams, type AScore, type ATrace, type SeriesPoint } from '../data/agentApi';
 import { Card, Chart, ColumnChooser, Empty, exportCsv, Facets, Field, Modal, ms, nf, PageWrap, Pill, Select, SkeletonRows, Table, TimeRange, TitleRow, toast, ts, usd, winToRange } from '../ui';
 import type { FacetGroup } from '../ui';
@@ -109,6 +110,8 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
   const [batchQueue, setBatchQueue] = useState('人工复核');
   const [batchReason, setBatchReason] = useState('链路列表批量挑选');
   const [batchBusy, setBatchBusy] = useState(false);
+  // 结构化筛选器：只负责拼出与手输等价的 DSL，写回同一个 q
+  const [structOpen, setStructOpen] = useState(false);
   const [dist, setDist] = useState<{ from_ms: number; to_ms: number; count: number }[]>([]);
   const [brush, setBrush] = useState<{ x0: number; x1: number } | null>(null);
   const [hot, setHot] = useState<{ operation?: HotItem[]; tool?: HotItem[]; model?: HotItem[]; service?: HotItem[] } | null>(null);
@@ -373,6 +376,8 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
             <option value="">历史</option>
             {(JSON.parse(localStorage.getItem('obs:queryHistory') ?? '[]') as string[]).map(h => <option key={h} value={h}>{h}</option>)}
           </select>
+          <button className="btn" style={{ height: 24 }} title="用「字段 / 运算符 / 值」三段式拼查询，生成等价的 DSL 后写回查询框"
+            onClick={() => setStructOpen(true)}>结构化</button>
         </div>
         <TimeRange value={win} onChange={setWin} />
       </div>
@@ -418,7 +423,7 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
         </div>
       )}
       {selected.size > 0 && (
-        <div className="viewsbar" style={{ background: '#eef4ff' }}>
+        <div className="viewsbar sel">
           <span style={{ fontSize: 12 }}>已选 {selected.size} 条</span>
           <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => {
             const ids = [...selected];
@@ -678,6 +683,16 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
           )}
         </div>
       </div>
+      {structOpen && (
+        <Modal title="结构化筛选" wide onClose={() => setStructOpen(false)}>
+          <StructuredFilter
+            onCancel={() => setStructOpen(false)}
+            onApply={expr => {
+              // 拼出来的是普通 DSL字符串，直接写回查询框（与手输完全等价，可继续手改）
+              setQ(expr); setPage(0); setStructOpen(false);
+            }} />
+        </Modal>
+      )}
       {queueFor && (
         <Modal title="加入标注队列" onClose={() => setQueueFor(null)} footer={<>
           <button className="btn" onClick={() => setQueueFor(null)}>取消</button>

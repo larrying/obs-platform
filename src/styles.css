@@ -4,6 +4,8 @@
    中文适配：表头不用全大写、facet 260、时间选择器 220
    ========================================================================== */
 :root {
+  --sel-bg: #eef4ff;
+  --sel-bg-strong: #dbe9ff;
   --page: #ffffff;
   --surface: #ffffff;
   --bg2: #f7f8fa;            /* 分区底（旧类名沿用的别名） */
@@ -248,6 +250,7 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
 .mig-list code { margin-left: auto; color: var(--t3); }
 
 /* ---------- Views 行 / 菜单 / 命令面板 / 结果头 / 行动作 ---------- */
+.viewsbar.sel { background: var(--sel-bg-strong); }
 .viewsbar { height: 36px; display: flex; align-items: center; gap: 4px; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--surface); }
 .view-name { font-size: 13px; font-weight: 600; }
 .menu { position: absolute; top: 34px; left: 0; min-width: 220px; background: var(--surface); border: 1px solid var(--line-2); border-radius: 6px; box-shadow: 0 8px 24px rgba(0,0,0,.15); padding: 4px; z-index: 60; }
@@ -369,13 +372,13 @@ textarea.input { height: auto; padding: 8px 10px; min-height: 84px; resize: vert
 .msg { margin-bottom: 12px; }
 .msg-role { font-size: 11px; color: var(--t3); margin-bottom: 3px; }
 .msg-text { font-size: 13px; line-height: 1.55; white-space: pre-wrap; background: var(--surface-2); border-radius: 6px; padding: 8px 10px; }
-.msg.user .msg-text { background: #eef4ff; }
+.msg.user .msg-text { background: var(--sel-bg); }
 .wf-caret { width: 12px; height: 12px; border: 0; background: none; color: var(--t3); cursor: pointer; padding: 0; font-size: 10px; }
 .wf-caret:hover { color: var(--primary); }
 /* 时间轴刷选带：只覆盖条形区，不与行点击冲突 */
 .wf-vscroll { max-height: min(70vh, 860px); overflow-y: auto; overflow-x: hidden; }
 .wf-brush { position: relative; height: 10px; margin-left: 420px; margin-right: 68px; background: var(--surface-2); border-bottom: 1px solid var(--line); cursor: crosshair; }
-.wf-brush:hover { background: #eef4ff; }
+.wf-brush:hover { background: var(--sel-bg); }
 /* 瀑布条行右侧与刷选带对齐（68px 耗时列） */
 .wf-row { padding-right: 68px; }
 /* 分页器固定在表格底部 */
@@ -390,7 +393,7 @@ textarea.input { height: auto; padding: 8px 10px; min-height: 84px; resize: vert
 .hbar-track { height: 12px; background: var(--surface-2); border-radius: 2px; overflow: hidden; }
 .hbar-fill { display: block; height: 12px; background: #a78bd8; }
 .hbar-val { text-align: right; font-variant-numeric: tabular-nums; }
-.tbl tbody tr.active-row td { background: #eef4ff; }
+.tbl tbody tr.active-row td { background: var(--sel-bg); }
 .tbl tbody tr.active-row td:first-child { box-shadow: inset 3px 0 var(--primary); }
 
 /* 瀑布行内自身耗时条 */
@@ -737,6 +740,8 @@ body.tv-mode .dash-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
    深色主题（默认浅色）。只覆盖 token，组件层不写死颜色。
    ========================================================================== */
 [data-theme="dark"] {
+  --sel-bg: #16283c;
+  --sel-bg-strong: #1d3450;
   --page: #0e1116;
   --surface: #151a21;
   --surface-2: #1b222b;
