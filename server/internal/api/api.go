@@ -486,6 +486,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/ingest/otlp", s.handleOTLPHTTP)
 	s.mux.HandleFunc("POST /api/v1/ingest/spans", s.handleNativeIngest)
 	s.mux.HandleFunc("POST /api/v1/ingest/selftest", s.handleIngestSelftest)
+	// 接入期最省时间的一步：先看一段样本会被解析成什么，再决定发不发。
+	s.mux.HandleFunc("POST /api/v1/ingest/parse", s.handleIngestParse)
 
 	// query
 	s.mux.HandleFunc("GET /api/v1/openapi.json", s.handleOpenAPISpec)
@@ -620,6 +622,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/pii-rules", s.handlePIIRules)
 
 	s.mux.HandleFunc("GET /api/v1/experiments", s.handleExperiments)
+	// 实验对比（最多 4 个）：字面路径比 /experiments/{id} 更具体，ServeMux 会优先匹配。
+	s.mux.HandleFunc("GET /api/v1/experiments/compare", s.handleExperimentsCompare)
 
 	// UI
 	s.mountUI()

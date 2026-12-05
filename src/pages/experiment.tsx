@@ -1,8 +1,19 @@
 // 实验详情：每个评估器的通过率 + 失败样本（消费 /experiments/{id}）
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { agentApi } from '../data/agentApi';
-import { Card, Empty, Kpi, PageWrap, Pill, SkeletonRows, Table, TitleRow, pct } from '../ui';
+import { agentApi, type AExperimentCompareRun, type AExperimentSummary } from '../data/agentApi';
+import { Card, type Col, Empty, Kpi, PageWrap, Pill, SkeletonRows, Table, TitleRow, nf, pct, usd } from '../ui';
+
+// A4 实验对比表的行定义：每条指标一格，值来自 /experiments/compare 的 summary。
+// lowerBetter 决定“上涨是坏事还是好事”：P95/成本/Token 越低越好。
+const CMP_METRICS: { key: keyof AExperimentSummary; label: string; fmt: (v: number) => string; lowerBetter: boolean }[] = [
+  { key: 'items', label: '条数', fmt: v => nf(v), lowerBetter: false },
+  { key: 'pass_rate', label: '通过率', fmt: v => pct(v * 100, 1), lowerBetter: false },
+  { key: 'avg_score', label: '均分', fmt: v => v.toFixed(2), lowerBetter: false },
+  { key: 'p95_ms', label: 'P95', fmt: v => `${nf(v)} ms`, lowerBetter: true },
+  { key: 'cost_usd', label: '成本', fmt: v => usd(v), lowerBetter: true },
+  { key: 'tokens', label: 'Token', fmt: v => nf(v), lowerBetter: true },
+];
 
 interface TopFail { label: string; count: number }
 interface ExpRow { trace_id?: string; service?: string; status?: string; scores?: Record<string, number> }
@@ -22,6 +33,11 @@ export default function ExperimentPage() {
   const [cmpId, setCmpId] = useState('');
   const [others, setOthers] = useState<{ id: string; name?: string }[]>([]);
   const [cmp, setCmp] = useState<ExpResult['experiment'] | null>(null);
+  // 多选对比（最多 3 个其他实验，含当前共 4 个）；数据来自 /experiments/compare
+  const [cmpIds, setCmpIds] = useState<string[]>([]);
+  const [cmpRuns, setCmpRuns] = useState<AExperimentCompareRun[]>([]);
+  const [cmpNote, setCmpNote] = useState('');
+  const [cmpErr, setCmpErr] = useState('');
 
   useEffect(() => {
     let alive = true; setLoading(true);
@@ -35,6 +51,21 @@ export default function ExperimentPage() {
     agentApi.experiment(cmpId).then(x => setCmp(x.experiment as unknown as ExpResult['experiment'])).catch(() => setCmp(null));
   }, [cmpId]);
 
+  const cmpKey = cmpIds.join(',');
+  useEffect(() => {
+    if (!id || !cmpKey) { setCmpRuns([]); setCmpNote(''); setCmpErr(''); return; }
+    let alive = true;
+    agentApi.experimentCompare([id, ...cmpKey.split(',')])
+      .then(j => {
+        if (!alive) return;
+        setCmpRuns(j.runs ?? []);
+        setCmpErr('');
+        setCmpNote((j.missing ?? []).length ? `已不存在（已跳过）：${j.missing.join('、')}` : '');
+      })
+      .catch(e => { if (!alive) return; setCmpRuns([]); setCmpErr('对比加载失败：' + String(e)); });
+    return () => { alive = false; };
+  }, [id, cmpKey]);
+
   const evals = d?.results?.evaluators ?? [];
   const rows = d?.results?.rows ?? [];
   const cmpRows = (evals ?? []).map(a => {
@@ -44,6 +75,34 @@ export default function ExperimentPage() {
     return { name: a.name, a: av, b: bv, delta: bv == null ? null : bv - av };
   });
   const items = rows as unknown as Record<string, unknown>[];
+  const cmpRunsCols: Col<Record<string, unknown>>[] = [
+    { key: 'metric', label: '指标' },
+    ...cmpRuns.map((r, i) => ({
+      key: 'c' + i, label: r.name || r.id, right: true,
+      render: (row: Record<string, unknown>) => {
+        const m = CMP_METRICS.find(x => x.key === row.metricKey);
+        return m ? m.fmt(Number(row['c' + i] ?? 0)) : '—';
+      },
+    })),
+    {
+      key: 'delta', label: 'Δ（末列 − 首列）', right: true,
+      render: (row: Record<string, unknown>) => {
+        const m = CMP_METRICS.find(x => x.key === row.metricKey);
+        const first = Number(row.c0 ?? 0);
+        const last = Number(row['c' + (cmpRuns.length - 1)] ?? 0);
+        if (!m || first === 0) return <span className="dim">—</span>;
+        const dv = ((last - first) / Math.abs(first)) * 100;
+        const tone = dv === 0 ? 'var(--t3)' : (m.lowerBetter ? dv < 0 : dv > 0) ? 'var(--ok)' : 'var(--bad)';
+        return <span style={{ color: tone }}>{dv > 0 ? '+' : ''}{dv.toFixed(1)}%</span>;
+      },
+    },
+  ];
+  // 行 = 指标，列 = 各实验（首列是当前实验，末列＝末个实验与第一个的相对差）
+  const cmpMetricRows: Record<string, unknown>[] = CMP_METRICS.map(m => {
+    const row: Record<string, unknown> = { metric: m.label, metricKey: m.key };
+    cmpRuns.forEach((r, i) => { row['c' + i] = Number(r.summary?.[m.key] ?? 0); });
+    return row;
+  });
 
   return (
     <PageWrap>
@@ -110,6 +169,27 @@ export default function ExperimentPage() {
                 </Card>
               </div>
             )}
+            <div style={{ marginTop: 10 }} />
+            <Card title="与其他实验对比" sub="指标：条数 / 通过率（分数 ≥ 0.7）/ 均分 / P95 / 成本 / Token" right={
+              <select className="btn" multiple size={Math.min(6, Math.max(2, others.length))} value={cmpIds}
+                title="多选：最多 3 个其他实验（含当前共 4 个）"
+                onChange={e => setCmpIds(Array.from(e.target.selectedOptions, o => o.value).slice(0, 3))}>
+                {others.map(o => (
+                  <option key={o.id} value={o.id} disabled={cmpIds.length >= 3 && !cmpIds.includes(o.id)}>{o.name || o.id}</option>
+                ))}
+              </select>
+            }>
+              {cmpRuns.length > 0 && cmpRuns.every(r => (r.summary?.items ?? 0) === 0) ? (
+                <Empty main="这些实验没有可评估样本" why="实验只在「有 trace_id 的数据集样本」上评分；CSV 导入的样本（input/expected 文本）没有对应链路，所以条数为 0。请用「新建数据集」按时间窗快照采样，再跑实验。" />
+              ) : others.length === 0 ? <Empty main="没有可对比的实验" why="先跑第二个实验（可用右上角“重跑”）" />
+                : cmpIds.length === 0 ? <Empty main="选择其他实验后显示指标对比" why="右上角多选，最多 3 个其他实验" />
+                  : cmpErr ? <Empty main="对比加载失败" why={cmpErr} />
+                    : cmpRuns.length < 2 ? <SkeletonRows n={3} />
+                    : <>
+                      <Table dense cols={cmpRunsCols} rows={cmpMetricRows} />
+                      {cmpNote && <div className="dim" style={{ fontSize: 11.5, marginTop: 6 }}>{cmpNote}</div>}
+                    </>}
+            </Card>
             {items.length > 0 && (
               <>
                 <div style={{ height: 10 }} />

@@ -128,6 +128,18 @@ export interface ASession {
   session_id: string; user_id: string; agent: string; start_ms: number; end_ms: number; turns: number;
   traces: number; error_count: number; input_tokens: number; output_tokens: number; cost_usd: number; satisfaction: number;
 }
+// 会话筛选（服务端过滤，作用在会话聚合行上）。空字段不上送 = 不筛。
+export interface ASessionQuery {
+  from: string; limit?: number; user?: string; q?: string;
+  min_turns?: string; min_cost?: string; has_error?: '1' | ''; min_duration_ms?: string;
+}
+// 实验对比（/experiments/compare）：一行一个实验，summary 是指标表的一列。
+export interface AExperimentSummary {
+  items: number; pass_rate: number; avg_score: number; p95_ms: number; cost_usd: number; tokens: number;
+}
+export interface AExperimentCompareRun {
+  id: string; name?: string; dataset_id?: string; created_ms?: number; status?: string; summary: AExperimentSummary;
+}
 
 // ---------- 平台设置：AI 模型 / 话题规则 / PII 规则 ----------
 // 三组配置都是平台级（不是某个时间窗的数据视图），GET 取当前值、POST 整体覆盖。
@@ -373,4 +385,18 @@ export const agentApi = {
   piiRules: () => get<APiiRules>('/pii-rules'),
   savePiiRules: (x: { patterns: APiiPattern[]; enabled: boolean }) => post<APiiRules>('/pii-rules', x),
   experiments: () => get<{ experiments: AExperiment[] | null }>('/experiments'),
+  // 实验对比：ids 最多 4 个，缺失的 id 会在 missing 里返回
+  experimentCompare: (ids: string[]) =>
+    get<{ runs: AExperimentCompareRun[]; missing: string[]; threshold: number }>('/experiments/compare', { ids: ids.join(',') }),
+  // 会话筛选：与 sessions() 同一响应结构（sessions + total），多几个可选过滤
+  sessionsFiltered: (params: ASessionQuery) => {
+    const p: Record<string, string | number> = { from: params.from, limit: params.limit ?? 100 };
+    if (params.user) p.user = params.user;
+    if (params.q) p.q = params.q;
+    if (params.min_turns) p.min_turns = params.min_turns;
+    if (params.min_cost) p.min_cost = params.min_cost;
+    if (params.has_error) p.has_error = params.has_error;
+    if (params.min_duration_ms) p.min_duration_ms = params.min_duration_ms;
+    return get<{ total: number; sessions: ASession[] }>('/sessions', p);
+  },
 };

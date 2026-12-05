@@ -367,12 +367,63 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
+	// 会话筛选参数（均可选）：user / q / min_turns / min_cost / has_error /
+	// min_duration_ms。它们作用在会话聚合行上，返回结构与 total 不变。
+	if err := sessionFilterFromQuery(r, &f); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
 	items, total, err := s.st.ListSessions(r.Context(), f)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
 	writeJSON(w, 200, map[string]any{"sessions": items, "total": total})
+}
+
+// sessionFilterFromQuery reads the session-level filters the list UI exposes (and
+// that scripts drive directly). Numbers must parse and flags must be 0/1: a
+// typo'd value silently listing everything would look like a broken filter.
+func sessionFilterFromQuery(r *http.Request, f *store.Filter) error {
+	qs := r.URL.Query()
+	if v := strings.TrimSpace(qs.Get("user")); v != "" {
+		f.UserID = v
+	}
+	if v := strings.TrimSpace(qs.Get("q")); v != "" {
+		f.SessionText = v
+	}
+	if v := qs.Get("min_turns"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 0 {
+			return fmt.Errorf("min_turns 必须是非负整数")
+		}
+		f.MinTurns = n
+	}
+	if v := qs.Get("min_cost"); v != "" {
+		x, err := strconv.ParseFloat(v, 64)
+		if err != nil || x < 0 {
+			return fmt.Errorf("min_cost 必须是非负数")
+		}
+		f.MinCost = x
+	}
+	if v := qs.Get("min_duration_ms"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 0 {
+			return fmt.Errorf("min_duration_ms 必须是非负整数")
+		}
+		f.MinDurationMs = n
+	}
+	if v := qs.Get("has_error"); v != "" {
+		switch v {
+		case "1", "true":
+			f.HasError = true
+		case "0", "false":
+			f.HasError = false
+		default:
+			return fmt.Errorf("has_error 只能是 0 或 1")
+		}
+	}
+	return nil
 }
 
 func (s *Server) handleSessionDetail(w http.ResponseWriter, r *http.Request) {

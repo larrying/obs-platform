@@ -8,6 +8,27 @@ import type { FacetGroup } from '../ui';
 
 const IDX: [string, string][] = [['all', '全部'], ['doris', 'Doris'], ['es', 'ES']];
 
+/** 日志行着色：数字/耗时、引号字符串、key=value 的 key、错误关键词。
+ * 纯前端按 token 着色（Datadog Log Explorer 的等价值），不引第三方高亮库。 */
+function highlight(body: string) {
+  const parts: (string | { t: string; c: string })[] = [];
+  const re = /("[^"]*"|'[^']*'|\b\d+(?:\.\d+)?(?:ms|s|GB|MB|KB)?\b|\b[A-Za-z_][\w.]*=(?=[^\s])|\b(?:ERROR|WARN|FATAL|failed|timeout|refused|denied|exceeded)\b)/g;
+  let last = 0;
+  for (const m of body.matchAll(re)) {
+    const i = m.index ?? 0;
+    if (i > last) parts.push(body.slice(last, i));
+    const v = m[0];
+    const c = /^(ERROR|WARN|FATAL|failed|timeout|refused|denied|exceeded)$/.test(v) ? 'var(--bad)'
+      : /^["']/.test(v) ? 'var(--primary)'
+        : /=$/.test(v) ? 'var(--t2)'
+          : '#0e7490';
+    parts.push({ t: v, c });
+    last = i + v.length;
+  }
+  if (last < body.length) parts.push(body.slice(last));
+  return parts.map((x, k) => (typeof x === 'string' ? <span key={k}>{x}</span> : <span key={k} style={{ color: x.c }}>{x.t}</span>));
+}
+
 export default function Logs() {
   // 筛选全部进 URL：刷新不丢、可分享、可后退（之前只在 useState 里）
   const [gwin] = useGlobalWin('6h');
@@ -48,6 +69,27 @@ export default function Logs() {
     toast(`已恢复视图：${v.name}`);
   };
   const [ctxOpen, setCtxOpen] = useState(false);
+  // M1 Live Tail（演示）：本地模拟流，不改后端。开启后每 2s 追加 3 条到列表顶部。
+  const [live, setLive] = useState(false);
+  const [liveRows, setLiveRows] = useState<LogRow[]>([]);
+  useEffect(() => {
+    if (!live) return;
+    const t = setInterval(() => {
+      const svc = ['cs-agent', 'dev-assistant', 'sales-copilot'][Math.floor(Math.random() * 3)];
+      const lv: LogRow['level'] = Math.random() > 0.85 ? 'ERROR' : Math.random() > 0.6 ? 'WARN' : 'INFO';
+      const body = lv === 'ERROR'
+        ? `upstream pay-gateway failed: deadline exceeded after ${80 + Math.floor(Math.random() * 900)}ms`
+        : lv === 'WARN'
+          ? `slow query SELECT orders WHERE user_id=? took ${120 + Math.floor(Math.random() * 500)}ms`
+          : `handled GET /api/v1/orders in ${10 + Math.floor(Math.random() * 90)}ms status=200`;
+      setLiveRows(prev => [{
+        id: 'live-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+        ts: Date.now(), level: lv, service: svc, pod: 'pod-' + Math.floor(Math.random() * 12),
+        traceId: '', body, source: 'doris' as const,
+      }, ...prev].slice(0, 40));
+    }, 2000);
+    return () => clearInterval(t);
+  }, [live]);
   useEffect(() => { if (!sel) setCtxOpen(false); }, [sel]);
 
   const rows = useMemo(() => {
@@ -81,6 +123,8 @@ export default function Logs() {
           <input value={q} onChange={e => setQ(e.target.value)} placeholder='搜索内容 / 服务 / 级别' />
         </div>
         <div className="seg">{IDX.map(([k, l]) => <button key={k} className={k === idx ? 'on' : ''} onClick={() => setIdx(k as 'all' | 'doris' | 'es')}>{l}</button>)}</div>
+        <button className={'btn' + (live ? ' btn-primary' : '')} onClick={() => setLive(v => !v)}
+          title="演示：每 2 秒追加模拟日志（不写后端）">{live ? '● LIVE' : '○ LIVE'}</button>
         <TimeRange value={win} onChange={setWin} />
       </div>
       {views.length > 0 && (
@@ -180,11 +224,11 @@ export default function Logs() {
               { key: 'level', label: '级别', render: r => <span style={{ color: r.level === 'ERROR' ? 'var(--bad)' : r.level === 'WARN' ? '#c47a00' : 'var(--t2)', fontWeight: 700, fontSize: 12 }}>{r.level}</span> },
               { key: 'service', label: '服务' },
               ...(cols.pod ? [{ key: 'pod', label: 'Pod', render: (r: LogRow) => <span className="mono dim">{r.pod}</span> }] : []),
-              ...(cols.body ? [{ key: 'body', label: '内容', render: (r: LogRow) => <span className="clamp1" style={{ maxWidth: 620 }}>{r.body}</span> }] : []),
+              ...(cols.body ? [{ key: 'body', label: '内容', render: (r: LogRow) => <span className="clamp1 mono" style={{ maxWidth: 620, fontSize: 12 }}>{highlight(r.body)}</span> }] : []),
               ...(cols.trace ? [{ key: 'trace', label: '链路', render: (r: LogRow) => (r.traceId ? <span className="mono dim" title="示例数据：未关联真实链路">{r.traceId.slice(0, 12)}</span> : <span className="dim">—</span>) }] : []),
               ...(cols.source ? [{ key: 'source', label: '来源', render: (r: LogRow) => <Pill state="plain">{r.source}</Pill> }] : []),
             ]}
-            rows={rows}
+            rows={live ? [...liveRows, ...rows] : rows}
             onRow={setSel}
           />}
         </div>

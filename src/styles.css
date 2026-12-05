@@ -1068,3 +1068,17 @@ body { font-size: 14.5px; line-height: 1.6; }
 .rail-l1 { font-size: 13.5px; }
 .rail-l2 { font-size: 13px; }
 .topbar-right .btn, .syspick select, .envpick select, .timerange { font-size: 13px; }
+
+/* U11：系统切换遮罩（替代整页 reload 的闪白）—— 有意的切换态，而不是白屏 */
+html[data-switching]::after {
+  content: ""; position: fixed; inset: 0; z-index: 9999;
+  background: color-mix(in srgb, var(--page) 92%, transparent);
+  backdrop-filter: blur(2px);
+}
+html[data-switching]::before {
+  content: "正在切换到 " attr(data-switching) " …";
+  position: fixed; z-index: 10000; left: 50%; top: 42%; transform: translate(-50%, -50%);
+  padding: 14px 22px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--t1); font-size: 13.5px; font-weight: 600;
+  box-shadow: 0 8px 30px rgba(0,0,0,.18);
+}

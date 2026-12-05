@@ -150,3 +150,39 @@ M1 Live Tail 演示模式（1d）｜M2 日志内容着色（0.5d）｜M3 指标�
 2. **再做方案 M 的 A1+A2**（3.5 天）——评估闭环里最缺的两块：score 配置（语义正确）+ 趋势（能讲清"变好还是变坏"）。
 3. A3/A4（数据集 CSV + 实验对比）按是否有真实评估需求决定。
 4. **不建议做** A10（Trace Graph）和 X2（合并实验 tab）：投入产出比低，且会打乱现有导航。
+
+---
+
+## 九、执行进度（滚动更新）
+
+### 已完成（2026-12-05，提交 d280588 / be68a15 / 91d3a95 / 3b1e4a8）
+
+| 项 | 内容 |
+|---|---|
+| D1 | 三方言 10 类属性补全（旧版 gen_ai.prompt/completion、cache_creation、Phoenix total/invocation_parameters/prompt_template/retrieval/embedding/tool.parameters/mime、Langfuse usage_details/tags/TTFT） |
+| A1 | Score 配置（numeric/categorical/boolean）持久化 + UI 列与编辑 |
+| A2 | 评估趋势（`/evaluations/series` 按 evaluator 分组，双后端）+ 单点也画 |
+| A3 | 数据集 CSV 导入（API + 弹窗） |
+| A7 | 标注队列进度条 + 指派列（就地输入） |
+| A9 | 价目表编辑（保存后立即影响成本） |
+| A12 | 批量加入标注队列 |
+| U2 U3 U4 U5 U7 U8 U9 U10 U12 | 见提交 91d3a95 / 3b1e4a8 |
+| U11 | 系统切换遮罩 + 滚动恢复（不再闪白） |
+| X1 X3 X4 | 健康基线 tab / 日志管道页 / 假保存视图 已删除 |
+| M1 M2 | 日志 LIVE 演示流 + 内容着色 |
+
+### 待启动
+
+| 批次 | 项 | 状态 |
+|---|---|---|
+| 第二批（进行中） | D2 摄入干跑、D3 方言矩阵、A6 结构化筛选、A4 实验对比、A14 会话搜索 | 并行车道执行中 |
+| 第三批 | A5 Playground、A8 评论、A13 Span 级评分、A11 监控器 | 待定（A5 依赖真实模型成本） |
+| 第四批 | M3 指标公式、M4 Watchdog 横幅、M5 容器透视、M6 SLO 燃尽、X2 合并实验 tab | 待定 |
+
+### 验收基座（目前 205 条自动化断言）
+
+```
+gt-check 53 · acc-check 33 · edge-check 12 · dialect-check 32
+semconv-equiv 13 · semconv-equiv2 44 · ui-eval 12
+UI 14 套（nav/llm/eval/ann/time/system/flows/flows2/apm/logs/infra/theme/svc/ai/ux-audit）
+```

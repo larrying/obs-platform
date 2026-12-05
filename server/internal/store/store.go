@@ -56,6 +56,15 @@ type Filter struct {
 	MinCost       float64
 	MinTokens     int64
 
+	// Session-scoped refinements. They are read by ListSessions only, and they
+	// are applied to the same aggregate the list returns (turns/cost/errors are
+	// session totals), so a filtered list and its total can never disagree.
+	MinTurns int64
+	HasError bool
+	// SessionText is a case-insensitive substring match over session_id,
+	// user_id and agent.
+	SessionText string
+
 	FromMs int64
 	ToMs   int64
 
@@ -469,6 +478,9 @@ type Store interface {
 	Analytics(ctx context.Context, f Filter, dims []string, metric string) ([]model.BreakdownRow, error)
 	// SLO computes availability and error budget for a window.
 	SLO(ctx context.Context, f Filter, target float64) (*model.SLOStatus, error)
+	// ListSessions returns session aggregates; Filter.MinTurns/HasError/
+	// MinCost/MinDurationMs/UserID/SessionText narrow the set of sessions
+	// before paging, so the returned total matches the rows.
 	ListSessions(ctx context.Context, f Filter) ([]model.Session, int64, error)
 	SessionTraces(ctx context.Context, tenant, sessionID string, f Filter) ([]model.TraceSummary, error)
 

@@ -1201,6 +1201,28 @@ func (d *DB) ListSessions(ctx context.Context, f store.Filter) ([]model.Session,
 			a = append(a, f.System)
 		}
 	}
+	// 会话级筛选（最少轮次/含错误/最小成本/最短时长/文本）直接落在 sessions 的
+	// 聚合列上：COUNT(*) 与列表用同一个 WHERE，避免“列表 5 条、总数 20”。
+	if f.MinTurns > 0 {
+		c = append(c, "turns >= ?")
+		a = append(a, f.MinTurns)
+	}
+	if f.HasError {
+		c = append(c, "error_count > 0")
+	}
+	if f.MinCost > 0 {
+		c = append(c, "cost_usd >= ?")
+		a = append(a, f.MinCost)
+	}
+	if f.MinDurationMs > 0 {
+		c = append(c, "(end_ms - start_ms) >= ?")
+		a = append(a, f.MinDurationMs)
+	}
+	if f.SessionText != "" {
+		c = append(c, "(lower(session_id) LIKE ? OR lower(user_id) LIKE ? OR lower(agent) LIKE ?)")
+		t := "%" + strings.ToLower(f.SessionText) + "%"
+		a = append(a, t, t, t)
+	}
 	w := strings.Join(c, " AND ")
 	var total int64
 	if err := d.r.QueryRowContext(ctx, "SELECT COUNT(*) FROM sessions WHERE "+w, a...).Scan(&total); err != nil {

@@ -3,11 +3,38 @@
 
 我们吃标准 OTLP，并且内置了对两家属性方言的兼容（**不需要改我们的代码，也不需要转换数据**）：
 
-| 方言 | 支持的属性 | 平台落点 |
-|---|---|---|
-| **GenAI semconv**（基线） | `gen_ai.operation.name`、`gen_ai.request.model`、`gen_ai.usage.*`、`gen_ai.conversation.id`、`gen_ai.input/output.messages` | 类型 / 模型 / Token / 会话 / 输入输出预览 |
-| **Phoenix（OpenInference）** | `openinference.span.kind`（LLM/TOOL/AGENT/CHAIN/RETRIEVER）、`llm.model_name`、`llm.token_count.prompt/completion`、`session.id`、`user.id`、`input.value`/`output.value` | 同上 |
-| **Langfuse（v3 OTLP）** | `langfuse.observation.type`（GENERATION→LLM）、`.level`（ERROR→失败）、`.input/.output`→预览、`langfuse.session.id`、`langfuse.user.id`、`langfuse.prompt.name/version`、`langfuse.environment` | 同上 + 失败状态 + Prompt 归因 |
+下表以 `server/internal/ingest/otlp.go` 的实际映射为准（页面 `/llm/onboarding` 上的「方言矩阵」是同一张表）。
+每格写的是「该方言下平台真的会读的键」；`—` = 该方言不发这个键。
+
+| 属性 | OTel gen_ai | Phoenix（OpenInference） | Langfuse v3 | → 平台字段 |
+|---|---|---|---|---|
+| 服务（resource） | `service.name` | `service.name` | `service.name` | `service` |
+| 应用（resource） | `ml_app` · `gen_ai.app.name` | —（退化为 service，靠 service→app 映射） | —（不采纳 project） | `app` |
+| 系统（resource） | `service.namespace` · `obs.system` · `sys` | `service.namespace` | `service.namespace` | `system` |
+| 环境（resource） | `deployment.environment.name` · `deployment.environment` | `deployment.environment.name` | `langfuse.environment` | `env` |
+| span 类型 | `gen_ai.operation.name`（chat→llm / execute_tool→tool / invoke_agent→agent / embed→embedding）；`obs.span_kind` 可显式覆盖 | `openinference.span.kind`（LLM/TOOL/AGENT/CHAIN/RETRIEVER/EMBEDDING；RERANKER→retriever） | `langfuse.observation.type`（generation→llm、tool、agent、chain；span/event→chain，evaluator/guardrail→chain） | `kind` |
+| 模型 | `gen_ai.request.model` · `gen_ai.response.model` | `llm.model_name`（`embedding.model_name`） | `langfuse.observation.model.name` | `model` |
+| 供应商 | `gen_ai.provider.name`（旧 `gen_ai.system`） | `llm.provider` | — | `gen_ai_system` |
+| 输入 token | `gen_ai.usage.input_tokens`（旧 `gen_ai.usage.prompt_tokens`） | `llm.token_count.prompt` | `langfuse.observation.usage_details` → input | `input_tokens` |
+| 输出 token | `gen_ai.usage.output_tokens`（旧 `gen_ai.usage.completion_tokens`） | `llm.token_count.completion` | `usage_details` → output | `output_tokens` |
+| 总 token | — | `llm.token_count.total`（仅出入都为 0 时整体计入输入） | `usage_details` → total（同上口径） | `input_tokens` |
+| 缓存读 | `gen_ai.usage.cache_read.input_tokens`（旧 `gen_ai.usage.cached_tokens` · `cache_read.input_tokens`） | — | — | `cache_hit` |
+| 缓存写 | `gen_ai.usage.cache_creation.input_tokens`（旧 `gen_ai.usage.cache_creation_input_tokens` · `cache_creation.input_tokens`；并入输入 token） | — | — | `input_tokens` + `cache_hit` |
+| 结束原因 | `gen_ai.response.finish_reasons`（也认单数 `finish_reason`） | — | — | `finish_reason` |
+| 工具名 | `gen_ai.tool.name` | `tool.name` | — | `tool_name` |
+| 输入预览 | `gen_ai.input.messages` · `gen_ai.prompt.0.content` · 旧 `gen_ai.prompt` | `input.value` · `llm.input` · `retrieval.documents` 首篇 | `langfuse.observation.input` | `input_preview` |
+| 输出预览 | `gen_ai.output.messages` · `gen_ai.completion.0.content` · 旧 `gen_ai.completion` | `output.value` · `llm.output` | `langfuse.observation.output` | `output_preview` |
+| 会话 | `gen_ai.conversation.id`（旧 `session.id` · `conversation.id` · `ml_app.session_id`） | `session.id` | `langfuse.session.id` | `session_id` |
+| 用户 | `gen_ai.user.id`（旧 `user.id` · `enduser.id` · `ml_app.user_id`） | `user.id` | `langfuse.user.id` | `user_id` |
+| 失败标记 | OTLP `status.code=2` · `error.type` · `exception` 事件 | 同左（OTLP status / exception） | `langfuse.observation.level=ERROR` | `status=error` |
+| Prompt 归因 | `gen_ai.prompt.name` · `gen_ai.prompt.version` | `llm.prompt_template.version` | `langfuse.prompt.name` · `langfuse.prompt.version` | `prompt_name` / `prompt_version` |
+| 成本 | `obs.cost_usd` · `llm.cost` | — | `langfuse.observation.cost_details`（不采纳） | `cost_usd`（按价目表算） |
+| 标签 | — | — | `langfuse.trace.tags`（逗号连接） | `attributes: tags` |
+| 首字延迟 | — | — | `langfuse.observation.completion_start_time` − span 开始 | `attributes: ttft_ms` |
+| 检索文档 | — | `retrieval.documents`（数量 + 首篇摘要） | — | `attributes: retrieval.documents.count` |
+
+除上表外还认这些别名：`llm.model_name` · `llm.token_count.*` · `llm.provider` · `llm.finish_reason`、`usage.prompt_tokens/completion_tokens`、
+`ai.model.id` · `ai.usage.inputTokens` · `ai.operationId`（Vercel AI SDK）、`tool_name` · `prompt_name`。
 
 ### 1) 只改导出端点
 
@@ -38,14 +65,23 @@ export LANGFUSE_HOST=http://<obs-host>:14320        # 有的版本读这个
      -d '{"service":"your-service-name","app":"退款助手"}'
    ```
 
-### 3) 明确不采纳的东西
+### 3) 明确不采纳 / 不支持的东西
 
-- **不采纳 Langfuse 自带 cost**：成本一律用平台价目表（`/api/v1/prices`）计算，避免同一链路两个成本口径；
-- **不采纳 Langfuse 的 project / Phoenix 的 project_name 作为系统**：`system` 只来自上面的映射表。
+- **不采纳 Langfuse 自带 cost**：`langfuse.observation.cost_details` 一律不用，成本用平台价目表（`/api/v1/prices`）按 model × tokens 算，避免同一链路两个成本口径；属性仍原样留在 `attributes` 里可查；
+- **不采纳 Langfuse 的 project / Phoenix 的 project_name 作为系统**：`system` 只来自 resource 的 `service.namespace` / `obs.system` / `sys`，或下面的 service→system 映射表；
+- **不加列的方言属性**：`gen_ai.request.max_tokens` / `temperature` / `top_p` / `gen_ai.response.id`、Phoenix 的 `llm.invocation_parameters` / `llm.prompt_template.template` / `tool.parameters` / `input.mime_type` / `output.mime_type` 全部原样留在 `attributes`（键名不改），不参与任何指标计算 —— 加列等于把某一家的方言固化成 schema；
+- **不支持 logs / metrics 信号**：见下一节（HTTP 501 / gRPC Unimplemented）。
 
 ### 4) 自检
 
 ```bash
+# 干跑：把一段 OTLP/JSON 原文交给真实的解码器，看每个 span 会被认成什么（不写库）
+curl -s -X POST http://<obs-host>:18700/api/v1/ingest/parse \
+  -H 'Content-Type: application/json' \
+  -d '{"body": "{\"resourceSpans\":[...]}", "content_type": "application/json"}'
+# → {"spans":[{name,kind,model,input_tokens,output_tokens,input_preview,output_preview,app,system,session_id,status}],"errors":[]}
+# 解不出来时同样是 200 + errors:[原因]，（页面：/llm/onboarding「粘贴样本，看看会被解析成什么」）
+
 # 发一份三种方言的对照数据，并断言平台数字一致
 python3 scripts/demo/gt-semconv.py http://<obs-host>:14320 gen_ai gen_ai
 python3 scripts/demo/gt-semconv.py http://<obs-host>:14320 phoenix phoenix

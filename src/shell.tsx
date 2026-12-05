@@ -118,6 +118,16 @@ export default function Shell() {
       }).catch(() => {});
     return () => { alive = false; };
   }, []);
+  // 恢复切换系统前的滚动位置（配合上面的 reload 遮罩）
+  useEffect(() => {
+    try {
+      const y = sessionStorage.getItem('obs:restoreScroll');
+      if (y != null) {
+        sessionStorage.removeItem('obs:restoreScroll');
+        requestAnimationFrame(() => window.scrollTo(0, Number(y) || 0));
+      }
+    } catch { /* ignore */ }
+  }, []);
   const setSys = (v: string) => {
     if (v === sysSel) return;
     setCurrentSystem(v);
@@ -127,10 +137,14 @@ export default function Shell() {
     if (v) q.set('system', v); else q.delete('system');
     const next = `${hpath}${q.toString() ? '?' + q.toString() : ''}`;
     // 系统是“作用域”，换作用域等于换一次数据视图：整页重取。
-    // 试过“navigate+Outlet key 软刷新”：data router 的 navigate 在 select onChange 场景下
-    // URL/数据都不更新（未知原因，Playwright 实测），为保证数字正确性回退为整页 reload。
+    // U11：整页 reload 无法避免（data router 的 navigate 在 select onChange 下不生效，见 known-issues），
+    // 但可以把“闪白”变成“有意的切换态”：先盖上遮罩（含系统名）+ 记住滚动位置，重载后恢复。
     history.replaceState(null, '', location.pathname + location.search + next);
-    location.reload();
+    try { sessionStorage.setItem('obs:restoreScroll', String(window.scrollY || 0)); } catch { /* ignore */ }
+    const label = allSystems.find(x => x.id === v)?.name || (v === '-' ? '未归属系统' : v);
+    document.documentElement.setAttribute('data-switching', label);
+    // 让浏览器先绘制一次遮罩，再跳转
+    requestAnimationFrame(() => requestAnimationFrame(() => location.reload()));
   };
   const nav = useNavigate();
   const [cmdk, setCmdk] = useState(false);

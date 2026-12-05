@@ -858,11 +858,31 @@ func (d *DB) ListSessions(ctx context.Context, f store.Filter) ([]model.Session,
 		}
 	}
 	b.write(" GROUP BY session_id HAVING e >= " + b.i(f.FromMs) + " AND s <= " + b.i(f.ToMs))
+	// 会话级筛选必须与列表的聚合口径一致：turns/cost/errors/时长都是 GROUP BY 之后的
+	// 会话总值，所以写在 HAVING 里（放在 WHERE 会把其他链路的轮次/成本漏掉）。
+	if f.MinTurns > 0 {
+		b.write(" AND toInt64(turns) >= " + b.i(f.MinTurns))
+	}
+	if f.HasError {
+		b.write(" AND toInt64(errors) > 0")
+	}
+	if f.MinCost > 0 {
+		b.write(" AND cost >= " + b.f(f.MinCost))
+	}
+	if f.MinDurationMs > 0 {
+		b.write(" AND e - s >= " + b.i(f.MinDurationMs))
+	}
+	if f.SessionText != "" {
+		b.write(" AND (positionCaseInsensitive(session_id, " + b.s(f.SessionText) + ") > 0" +
+			" OR positionCaseInsensitive(any(user_id), " + b.s(f.SessionText) + ") > 0" +
+			" OR positionCaseInsensitive(toString(any(agent)), " + b.s(f.SessionText) + ") > 0)")
+	}
+	// user_id / agent 在 traces 里是普通 String 列（两个 schema 都是），聚合用 any()。
 	if f.UserID != "" {
-		b.write(" AND anyMerge(user_id) = " + b.s(f.UserID))
+		b.write(" AND any(user_id) = " + b.s(f.UserID))
 	}
 	if f.Agent != "" {
-		b.write(" AND anyMerge(agent) = " + b.s(f.Agent))
+		b.write(" AND any(agent) = " + b.s(f.Agent))
 	}
 	b.write(" ORDER BY s DESC LIMIT " + b.i(int64(f.Limit)) + " OFFSET " + b.i(int64(f.Offset)))
 	var out []model.Session

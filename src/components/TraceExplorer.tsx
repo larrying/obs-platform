@@ -688,7 +688,7 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
           <StructuredFilter
             onCancel={() => setStructOpen(false)}
             onApply={expr => {
-              // 拼出来的是普通 DSL字符串，直接写回查询框（与手输完全等价，可继续手改）
+              // 拼出来的是普通 DSL 字符串，直接写回查询框（与手输完全等价，可继续手改）
               setQ(expr); setPage(0); setStructOpen(false);
             }} />
         </Modal>
