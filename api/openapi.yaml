@@ -4960,6 +4960,36 @@ paths:
           type: string
         description: 时间窗
         example: 6h
+      - name: user
+        in: query
+        schema:
+          type: string
+        description: 按用户过滤
+      - name: q
+        in: query
+        schema:
+          type: string
+        description: 按 session_id/用户/Agent 模糊搜索
+      - name: min_turns
+        in: query
+        schema:
+          type: string
+        description: 最少轮次
+      - name: min_cost
+        in: query
+        schema:
+          type: string
+        description: 最小成本 USD
+      - name: has_error
+        in: query
+        schema:
+          type: string
+        description: 只看有错误的会话（=1）
+      - name: min_duration_ms
+        in: query
+        schema:
+          type: string
+        description: 最小会话时长
       responses:
         '200':
           description: OK（示例取自本地演示数据，字段为实际返回）
@@ -5861,6 +5891,144 @@ paths:
         - 会话：`session.id` / `gen_ai.conversation.id`
 
         - `logs` / `metrics` 返回 **501**（未实现），请关闭对应 exporter'
+  /api/v1/ingest/parse:
+    post:
+      tags:
+      - 接入
+      summary: 摄入干跑：解析 OTLP/JSON 但不写库
+      description: 复用真实 OTLP 解码器与 app/system 映射表，返回平台最终会落库的字段。内容级失败（不可解析/空 body/0 span）返回 200 + `errors[]`，只有请求信封错误才 400。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                body:
+                  type: string
+                  description: OTLP/JSON 原文
+                content_type:
+                  type: string
+                  default: application/json
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  spans:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                        kind:
+                          type: string
+                        model:
+                          type: string
+                        input_tokens:
+                          type: integer
+                        output_tokens:
+                          type: integer
+                        input_preview:
+                          type: string
+                        output_preview:
+                          type: string
+                        app:
+                          type: string
+                        system:
+                          type: string
+                        session_id:
+                          type: string
+                        status:
+                          type: string
+                  errors:
+                    type: array
+                    items:
+                      type: string
+  /api/v1/comments:
+    get:
+      tags:
+      - 应用
+      summary: 读取评论（entity=trace|score，id=实体 id）
+      parameters:
+      - name: entity
+        in: query
+        schema:
+          type: string
+          enum:
+          - trace
+          - score
+      - name: id
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+    post:
+      tags:
+      - 应用
+      summary: 发表评论
+      description: 存储在控制面 JSON setting（不建表）；body 最多 2000 字。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                entity:
+                  type: string
+                  enum:
+                  - trace
+                  - score
+                id:
+                  type: string
+                body:
+                  type: string
+                  maxLength: 2000
+      responses:
+        '200':
+          description: OK
+        '400':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags:
+      - 应用
+      summary: 删除评论（comment_id）
+      responses:
+        '200':
+          description: OK
+    put:
+      tags:
+      - 应用
+      summary: 列出有评论的实体（按条数倒序）
+      responses:
+        '200':
+          description: OK
+  /api/v1/experiments/compare:
+    get:
+      tags:
+      - 评估
+      summary: 实验对比（最多 4 个 id）
+      description: 每个实验返回 summary（条数/通过率 score≥0.7/均分/P95/成本/Token）。不存在的 id 走 `missing[]`。CSV 导入的样本没有 trace_id，实验条数会是 0（页面会明示原因）。
+      parameters:
+      - name: ids
+        in: query
+        required: true
+        schema:
+          type: string
+          example: ex_a,ex_b
+        description: 逗号分隔，最多 4 个
+      responses:
+        '200':
+          description: OK
+        '400':
+          $ref: '#/components/responses/NotFound'
 components:
   responses:
     NotFound:

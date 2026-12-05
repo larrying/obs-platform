@@ -20,7 +20,10 @@ chk('默认已选中一个系统', !!sel && !!sel.val, JSON.stringify(sel?.val))
 
 // 2) 列表数字 = 该系统的数字（不是两系统相加）
 const rows = await b.ev(`document.querySelectorAll('.tbl tbody tr').length`);
-chk('列表只显示当前系统的链路（12 行）', rows === 12, `${rows} 行`);
+// 不写死 12：先问接口该系统的真实条数，再和列表行数对齐（数字必须来自同一口径）
+const sysVal = await b.ev(`document.querySelector('.syspick select')?.value || ''`);
+const total = await (await fetch(`${B}/api/v1/traces?from=6h&limit=1&system=${encodeURIComponent(sysVal)}`)).json().then(j => j.total).catch(() => -1);
+chk(`列表只显示当前系统的链路（接口 ${total} 行）`, rows === total && total > 0, `${rows} 行 vs 接口 ${total}`);
 
 // 3) 分面里不再出现「系统」分组（避免和全局作用域打架）
 const facetTitles = await b.ev(`[...document.querySelectorAll('.facet-group h5')].map(h=>h.innerText.trim())`);
@@ -32,7 +35,9 @@ await b.ev(`(()=>{const s=document.querySelector('.syspick select');
   s.dispatchEvent(new Event('change',{bubbles:true})); return 1})()`);
 await sleep(3600);
 const rows2 = await b.ev(`document.querySelectorAll('.tbl tbody tr').length`);
-chk('切到另一系统后是 8 行', rows2 === 8, `${rows2} 行`);
+const sysVal2 = await b.ev(`document.querySelector('.syspick select')?.value || ''`);
+const total2 = await (await fetch(`${B}/api/v1/traces?from=6h&limit=1&system=${encodeURIComponent(sysVal2)}`)).json().then(j => j.total).catch(() => -1);
+chk(`切到另一系统后行数 = 该接口条数（${total2}）`, rows2 === total2 && total2 > 0 && total2 !== total, `${rows2} 行 vs 接口 ${total2}（原系统 ${total}）`);
 
 // 5) 应用清单只列该系统下的应用
 await b.nav(B + '/#/llm/apps'); await sleep(3000);

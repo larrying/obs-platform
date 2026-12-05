@@ -44,6 +44,11 @@ export default function TracePage() {
   // 明细接口上限 5000：超出时展示截断提示（summary.span_count 是真实总数）
   const [truncated, setTruncated] = useState(false);
   const [bottleneck, setBottleneck] = useState('');
+  // A8 评论（Langfuse comments 等价）：挂在 trace 上的人工讨论，走 /api/v1/comments
+  type TraceComment = { id: string; body: string; author: string; created_ms: number };
+  const [comments, setComments] = useState<TraceComment[]>([]);
+  const [cmtDraft, setCmtDraft] = useState('');
+  const [cmtBusy, setCmtBusy] = useState(false);
   const [spanTableCap, setSpanTableCap] = useState(500);
   const [svcFilter, setSvcFilter] = useState('');
   const [flat, setFlat] = useState(false);
@@ -303,7 +308,7 @@ export default function TracePage() {
           <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => jump(problemIdx + 1)}>↓ 下一处</button>
         </>}
       </div>
-      <TabRow tabs={[['waterfall', '瀑布'], ['span', 'Span 列表', spans.length], ['stats', '统计'], ['flame', '火焰图'], ['evals', '评估', evals.length]]} value={view} onChange={setView} />
+      <TabRow tabs={[['waterfall', '瀑布'], ['span', 'Span 列表', spans.length], ['stats', '统计'], ['flame', '火焰图'], ['evals', '评估', evals.length], ['comments', '评论', comments.length]]} value={view} onChange={setView} />
           {view === 'waterfall' && (
             <div className="trace-split">
               <div className="trace-main">
@@ -460,6 +465,60 @@ export default function TracePage() {
           )}
           {view === 'flame' && (
             <div className="pad"><FlameView spans={spans} onPick={op => { setQ(op); setView('waterfall'); }} /></div>
+          )}
+          {view === 'comments' && (
+            <div className="pad">
+              <Card title="评论" sub={`${comments.length} 条 · 团队讨论留痕（挂在链路上，不写回评分）`}>
+                <div className="row" style={{ gap: 8, marginBottom: 10 }}>
+                  <input className="input" style={{ flex: 1 }} value={cmtDraft} placeholder="写下你的判断或结论（最多 2000 字）"
+                    onChange={e => setCmtDraft(e.target.value)}
+                    onKeyDown={async e => {
+                      if (e.key !== 'Enter' || cmtBusy) return;
+                      const body = cmtDraft.trim();
+                      if (!body) return;
+                      setCmtBusy(true);
+                      try {
+                        const r = await fetch('/api/v1/comments', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ entity: 'trace', id, body }) });
+                        const j = await r.json();
+                        if (!r.ok) throw new Error(j.error || 'failed');
+                        setComments(c => [...c, j.comment]); setCmtDraft(''); toast('已发表评论');
+                      } catch (err) { toast('发表失败：' + String((err as Error).message ?? err)); }
+                      setCmtBusy(false);
+                    }} />
+                  <button className="btn btn-primary" disabled={cmtBusy || !cmtDraft.trim()} onClick={async () => {
+                    const body = cmtDraft.trim();
+                    if (!body) return;
+                    setCmtBusy(true);
+                    try {
+                      const r = await fetch('/api/v1/comments', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ entity: 'trace', id, body }) });
+                      const j = await r.json();
+                      if (!r.ok) throw new Error(j.error || 'failed');
+                      setComments(c => [...c, j.comment]); setCmtDraft(''); toast('已发表评论');
+                    } catch (err) { toast('发表失败：' + String((err as Error).message ?? err)); }
+                    setCmtBusy(false);
+                  }}>发表</button>
+                </div>
+                {comments.length === 0 ? <Empty main="还没有评论" why="排查结论写在链路上，别人打开同一链路就能看到" />
+                  : <div className="stack">
+                    {comments.slice().sort((a, b) => b.created_ms - a.created_ms).map(c => (
+                      <div key={c.id} className="row" style={{ gap: 10, padding: '8px 0', borderBottom: '1px solid var(--line)', alignItems: 'flex-start' }}>
+                        <span style={{ width: 70, flex: '0 0 70px', fontSize: 12, color: 'var(--t3)' }}>{c.author || '匿名'}</span>
+                        <span style={{ flex: 1, fontSize: 13, whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>{c.body}</span>
+                        <span className="dim" style={{ fontSize: 11.5 }}>{tsFull(c.created_ms)}</span>
+                        <button className="btn btn-ghost" style={{ height: 22 }} onClick={async () => {
+                          try {
+                            const r = await fetch(`/api/v1/comments?entity=trace&id=${encodeURIComponent(id)}&comment_id=${encodeURIComponent(c.id)}`, { method: 'DELETE' });
+                            if (!r.ok) throw new Error((await r.json()).error || 'failed');
+                            setComments(list => list.filter(x => x.id !== c.id)); toast('已删除');
+                          } catch (err) { toast('删除失败：' + String((err as Error).message ?? err)); }
+                        }}>删除</button>
+                      </div>
+                    ))}
+                  </div>}
+              </Card>
+            </div>
           )}
           {view === 'evals' && (
             <div className="pad">

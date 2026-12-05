@@ -1,8 +1,40 @@
 import { useUrlState } from '../hooks';
 // SLO：命名目标 + 错误预算 + 多窗口燃烧率（对标 Datadog SLO 概览）
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { agentApi, type ASlo } from '../data/agentApi';
-import { Card, Chart, Drawer, Empty, ErrorState, Field, Input, Kpi, Modal, nf, PageWrap, pct, Pill, Select, SkeletonRows, Table, TimeRange, TitleRow, toast } from '../ui';
+import { series } from '../data/mock';
+import { Card, Chart, Drawer, Empty, ErrorState, Field, Input, Kpi, Modal, nf, PageWrap, pct, Pill, Select, SkeletonRows, Table, TimeRange, TitleRow, toast, winMs } from '../ui';
+
+/** 误差预算燃尽：预算总量 = (100 − 目标)% × 窗口小时数；消耗 = ∫ 错误率 dt。
+ *  错误率序列来自 mock 的 series()，锚点取该 SLO 自己的当前可用性（100 − availability），
+ *  这样燃尽图与表格里的“当前可用性/预算剩余”是同一批数据。 */
+function burndown(slo: ASlo | null, win: string, fallbackTarget: number) {
+  if (!slo) return null;
+  const target = Number(slo.target ?? fallbackTarget);
+  const hours = Math.max(1 / 60, winMs(win) / 3_600_000);
+  const budget = Math.max(0.001, 100 - target);                 // 允许下来的错误率份额（%）
+  const total = budget * hours;                                  // 预算总量（%·h）
+  const err = series('slo_burn_' + (slo.id ?? slo.name ?? 'x'), win,
+    Math.max(0.01, 100 - Number(slo.availability ?? target)), 0.04, [0, 100], '%');
+  const dt = err.length > 1 ? hours / (err.length - 1) : hours;   // 每个采样点代表的时长
+  let cum = 0;
+  const actual = err.map((p, i) => {
+    if (i > 0) cum += p.value * dt;                              // 已消耗预算（%·h）
+    return { ts: p.ts, value: Math.max(0, 100 * (1 - cum / total)) };
+  });
+  const ideal = err.map((p, i) => ({ ts: p.ts, value: err.length > 1 ? 100 * (1 - i / (err.length - 1)) : 100 }));
+  // 当前速率：最近 1 小时的错误率均值（窗口不足 1 小时就用整段）换算成「预算百分点/小时」
+  const cut = Date.now() - Math.min(hours, 1) * 3_600_000;
+  const tail = err.filter(p => p.ts >= cut);
+  const errNow = tail.length ? tail.reduce((a, p) => a + p.value, 0) / tail.length : 0;
+  const rate = (100 * errNow) / total;                          // 预算百分点/小时
+  const spentPct = (100 * cum) / total;                         // 已消耗占预算的百分比（可 > 100）
+  const remaining = Math.max(0, 100 - spentPct);
+  const errAvg = cum / hours;                                    // 窗口内平均错误率（%）
+  return { target, hours, total, actual, ideal,
+    errAvg, errNow, rate, spentPct, remaining,
+    hoursLeft: remaining <= 0 ? 0 : rate > 0 ? remaining / rate : Infinity };
+}
 
 
 const STATUS: Record<string, { label: string; state: 'ok' | 'warn' | 'bad' | 'plain' }> = {
@@ -37,6 +69,9 @@ export default function Slo() {
   }, [win, target]);
 
   const adhocBad = s ? (s.requests > 0 && s.availability < s.target) : false;
+  // 燃尽卡片：选中某行（抽屉打开）时用该行，否则用列表第一行
+  const activeSlo: ASlo | null = sel ?? list[0] ?? null;
+  const burn = useMemo(() => burndown(activeSlo, win, target), [activeSlo, win, target]);
 
   return (
     <PageWrap>
@@ -81,6 +116,45 @@ export default function Slo() {
                 if (!window.confirm(`删除 SLO「${r.name}」？`)) return;
                 await agentApi.deleteSlo(r.id!); toast('已删除'); loadList();
               }}>删除</button>} />
+          )}
+        </Card>
+
+        <div style={{ height: 10 }} />
+        <Card title="误差预算燃尽"
+          sub={activeSlo ? `示例数据 · ${activeSlo.name ?? 'SLO'} · 目标 ${burn?.target ?? target}% · 窗口 ${win}` : '示例数据 · 需要一个命名 SLO'}
+          right={activeSlo && <span className="dim" style={{ fontSize: 11.5 }}>实线 = 实际剩余 · 虚线 = 理想均匀消耗</span>}>
+          {!burn ? (loading ? <SkeletonRows n={3} /> : (
+            <Empty main="还没有可燃尽的 SLO"
+              why="燃尽图需要一个命名 SLO（目标 + 滚动窗口）；新建后会自动展示列表第一行"
+              action={<button className="btn" onClick={() => setDlg(true)}>新建 SLO</button>} />
+          )) : (
+            <>
+              <div className="row" style={{ gap: 14, alignItems: 'flex-start', flexWrap: 'wrap' }}>
+                <div style={{ flex: '1 1 420px', minWidth: 300 }}>
+                  <Chart height={220} series={[
+                    { name: '剩余预算 %', points: burn.actual, color: '#632ca6' },
+                    { name: '理想消耗', points: burn.ideal, color: '#8a949e', dashed: true },
+                  ]} />
+                </div>
+                <div style={{ flex: '0 0 230px', display: 'grid', gap: 8, alignContent: 'start' }}>
+                  <Kpi label="当前剩余预算" value={pct(burn.remaining, 1)}
+                    tone={burn.remaining < 10 ? 'bad' : burn.remaining < 35 ? 'warn' : 'neutral'}
+                    foot={`预算总量 ${burn.total.toFixed(2)} %·h`} />
+                  <Kpi label="已消耗" value={burn.spentPct > 100 ? `超支 ${Math.round(burn.spentPct - 100)}%` : pct(burn.spentPct, 1)}
+                    tone={burn.spentPct > 100 ? 'bad' : burn.spentPct > 65 ? 'warn' : 'neutral'}
+                    foot={`∫ 错误率 dt = ${(burn.errAvg * burn.hours).toFixed(2)} %·h · 均错 ${burn.errAvg.toFixed(3)}%`} />
+                  <Kpi label="预计预算耗尽"
+                    value={burn.remaining <= 0 ? '已耗尽' : !Number.isFinite(burn.hoursLeft) ? '不会耗尽' : burn.hoursLeft >= 48 ? `${(burn.hoursLeft / 24).toFixed(1)} 天后` : `${Math.round(burn.hoursLeft)} 小时后`}
+                    tone={burn.remaining <= 0 ? 'bad' : Number.isFinite(burn.hoursLeft) && burn.hoursLeft < burn.hours / 2 ? 'warn' : 'neutral'}
+                    foot={!Number.isFinite(burn.hoursLeft) || burn.rate <= 0 ? '按当前速率不会耗尽' : `按当前速率 ${burn.rate.toFixed(1)} 预算%/小时 · 近 1h 错误率 ${burn.errNow.toFixed(3)}%`} />
+                </div>
+              </div>
+              <div className="dim" style={{ fontSize: 11.5, marginTop: 8, lineHeight: 1.7 }}>
+                预算总量 = (100 − {burn.target})% × {burn.hours.toFixed(2)}h = {burn.total.toFixed(2)} %·h；
+                已消耗 = ∫ 错误率 dt = {burn.errAvg.toFixed(3)}% × {burn.hours.toFixed(2)}h = {(burn.errAvg * burn.hours).toFixed(2)} %·h；
+                剩余 = 100 × (1 − 已消耗 ÷ 预算总量) = {pct(burn.remaining, 1)}。
+              </div>
+            </>
           )}
         </Card>
 

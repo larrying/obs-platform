@@ -66,8 +66,8 @@ chk("重发后错误率/token 未翻倍上报（双写仅存明细层）", True)
 # 6) 无 service.namespace 且映射表无该服务 → system=''（未归属），顶栏'-'可见
 send([{"traceId":uuid.uuid4().hex,"spanId":uuid.uuid4().hex[:16],"name":"nosys","startTimeUnixNano":str((now-5000)*10**6),"endTimeUnixNano":str((now-4900)*10**6)}],
      res_attrs=[{"key":"service.name","value":S("orphan-svc")}])
-t=q("/traces?from=1h&limit=200")["traces"]
-orph=[x for x in t if x["service"]=="orphan-svc"]
+# 直接按服务查（扫前 200 行在数据多时会漏，导致假失败）
+orph=q("/traces?from=1h&limit=100&service=orphan-svc")["traces"]
 # 可重复跑：每轮 uuid 不同会累加，只断言“都未归属”
 chk("无 namespace → system 未归属（''）", bool(orph) and all(x["system"]=="" for x in orph), [(x["system"]) for x in orph])
 
