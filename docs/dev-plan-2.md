@@ -9,8 +9,9 @@
 |---|---|---|
 | 准备 | 3 个真 bug 修复（hooks/死配置/死代码） | ✅ `bda5245` |
 | 准备 | P0 路由与 501 占位 | ✅ `5a3447d` |
-| 第 1 波 | P0-1 评估模板 · P0-2 评估配置 · P0-3 数据集条目 · P0-4 Score Config · P0-5 标注闭环 · P1-6 Monitor 改名+指标监控 | 🔄 3 条车道并行 |
-| 第 2 波 | P1-1 IO 预览 · P1-2 URL 状态+翻页冻结 · P1-3 三面板拖拽 · P1-4 Log View 内联展开+peek · P1-5 虚拟化参数 · P1-7 Prompt labels | ⏳ 待启动 |
+| 第 1 波 | P0-1 评估模板 · P0-2 评估配置 · P0-3 数据集条目 · P0-4 Score Config · P0-5 标注闭环 · P1-6 Monitor 改名+指标监控 | ✅ `312b9b2`（含 ui-plan4 23 条断言） |
+| 第 2 波 | P1-1 IO 预览（Lane D）· P1-2 URL 状态+翻页冻结 + P1-5 虚拟化参数（Lane E）· P1-7 Prompt labels（Lane F） | 🔄 3 条车道并行 |
+| 第 2b 波 | P1-3 三面板拖拽 · P1-4 Log View 内联展开+peek（两者共用 trace.tsx/ui.tsx，必须串行） | ⏳ 待第 2 波后 |
 | 第 3 波 | P2-1 automations · P2-2 model 定义 · P2-3 score analytics · P2-4 API Key 页 · P2-5 tag · P2-6 批量操作 · P2-7 sessions 分页 · P2-8 观察级评论 | ⏳ 待启动 |
 | 不做 | trace-graph-view(DAG) · RBAC/多项目 · 公开分享 · media · folders · dashboard/widgets · skills/ai-gateway · batch-exports | — |
 
