@@ -47,6 +47,16 @@ func (c *Config) defaults() {
 	}
 }
 
+// traceSamplePercent 把 trace_id 稳定映射到 0..99（与 ingest 的 hashPercent 同算法族）。
+func traceSamplePercent(id string) int {
+	h := uint32(2166136261)
+	for i := 0; i < len(id); i++ {
+		h ^= uint32(id[i])
+		h *= 16777619
+	}
+	return int(h % 100)
+}
+
 type Worker struct {
 	st      store.Store
 	cfg     Config
@@ -197,6 +207,17 @@ func (w *Worker) run(ctx context.Context, batch int) Summary {
 		}
 		addPick(fresh, freshLimit)
 		addPick(oldest, batch)
+		// 采样（对标 Langfuse JobConfiguration.sampling）：按 trace_id 稳定哈希取模，
+		// 保证同一条链路每次判定一致；此前 SamplePercent 只是配置字段，run() 从不读取（死配置）。
+		if pct := w.cfg.SamplePercent; pct > 0 && pct < 100 {
+			kept := traces[:0]
+			for _, tr := range traces {
+				if traceSamplePercent(tr.TraceID) < pct {
+					kept = append(kept, tr)
+				}
+			}
+			traces = kept
+		}
 		if len(traces) == 0 {
 			continue
 		}

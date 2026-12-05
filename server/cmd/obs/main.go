@@ -157,7 +157,7 @@ func main() {
 	evalWorker := eval.NewWorker(st, eval.Config{
 		Enabled: cfg.Eval.Enabled, Interval: cfg.Eval.Interval, Lookback: cfg.Eval.Lookback,
 		BatchSize: cfg.Eval.BatchSize, MaxPerDay: cfg.Eval.MaxPerDay,
-		SlowThresholdMs: cfg.Eval.SlowThresholdMs, SamplePercent: 100,
+		SlowThresholdMs: cfg.Eval.SlowThresholdMs, SamplePercent: cfg.Eval.SamplePercent,
 	}, judge)
 	srv.SetEval(evalWorker)
 	// 首启灌演示数据（空库 + OBS_DEMO_SEED=1 时）

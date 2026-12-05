@@ -92,6 +92,8 @@ type EvalConfig struct {
 	BatchSize       int           `yaml:"batch_size"`
 	MaxPerDay       int           `yaml:"max_per_day"`
 	SlowThresholdMs int64         `yaml:"slow_threshold_ms"`
+	// SamplePercent 评估采样率（1–100）：只对哈希落在此范围的链路打分，0/100 表示不采样。
+	SamplePercent int `yaml:"sample_percent"`
 	Judge           struct {
 		BaseURL   string        `yaml:"base_url"`
 		Model     string        `yaml:"model"`
@@ -291,6 +293,7 @@ func Default() *Config {
 	c.Eval.BatchSize = 50
 	c.Eval.MaxPerDay = 500
 	c.Eval.SlowThresholdMs = 8000
+	c.Eval.SamplePercent = 100
 	c.Eval.Judge.SessionID = "obs-eval"
 	c.Eval.Judge.Timeout = 25 * time.Second
 	c.Sampling.HeadPercent = 100
@@ -546,6 +549,11 @@ func (c *Config) applyEnv() {
 	if v := os.Getenv("OBS_EVAL_BATCH"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
 			c.Eval.BatchSize = n
+		}
+	}
+	if v := os.Getenv("OBS_EVAL_SAMPLE_PERCENT"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 1 && n <= 100 {
+			c.Eval.SamplePercent = n
 		}
 	}
 	if v := os.Getenv("OBS_EVAL_MAX_PER_DAY"); v != "" {

@@ -775,13 +775,15 @@ export function serviceColor(service: string, all?: string[]) {
 
 export function JsonTree({ data, name, depth = 0, onValueClick }: { data: unknown; name?: string; depth?: number; onValueClick?: (key: string, value: unknown, ev: React.MouseEvent) => void }) {
   const [open, setOpen] = useState(depth < 1);
+  // hooks 必须在所有分支之前调用：此前 expanded 声明在标量分支里，
+  // 同一节点从 object 变成 scalar（数据刷新）时会触发 “Rendered more hooks than during the previous render”。
+  const [expanded, setExpanded] = useState(false);
   if (data === null || typeof data !== 'object') {
     // 长文本截断（Langfuse 的做法）：几 KB 的 prompt/output 直接渲染会拖慢面板，
     // 默认只显示前 2000 字符，可展开；复制按钮拿的是完整值。
     const STR_CAP = 2000;
     const raw = JSON.stringify(data);
     const long = typeof data === 'string' && raw.length > STR_CAP;
-    const [expanded, setExpanded] = useState(false);
     const v = long ? raw.slice(0, STR_CAP) + `…（${raw.length} 字符，点击展开）` : raw;
     return (
       <div className="jt-row" style={{ paddingLeft: depth * 12 }}>
