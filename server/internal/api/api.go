@@ -610,6 +610,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/datasets/{id}/items", s.handleDatasetItems)
 	s.mux.HandleFunc("POST /api/v1/datasets/{id}/items", s.handleDatasetItems)
 	s.mux.HandleFunc("PATCH /api/v1/datasets/{id}/items/{itemId}", s.handleDatasetItemByID)
+	s.mux.HandleFunc("POST /api/v1/datasets/{id}/items/{itemId}/run", s.handleDatasetItemRun)
 	s.mux.HandleFunc("DELETE /api/v1/datasets/{id}/items/{itemId}", s.handleDatasetItemByID)
 	s.mux.HandleFunc("GET /api/v1/scores", s.handleManualScores)
 	s.mux.HandleFunc("POST /api/v1/scores", s.handleManualScores)
