@@ -41,3 +41,21 @@ OBS_ENVS: "test:测试环境=http://obs-test:18700#token,dev:开发环境=http:/
 ## 4. 演示数据
 
 `OBS_DEMO_SEED=1` 时首次启动会灌一批演示数据（多系统 × 多服务 × LLM 应用），便于打开就能看到 AI 可观测效果。
+
+## 存储后端选择（2026-12 起：默认 SQLite）
+
+本机（3.5 GB 内存）实测：ClickHouse 容器常驻约 700 MB，并在后台持续 merge；
+与并行编译/UI 回归同时跑会触发内核 OOM（曾把跑工作流的 `pi` 进程杀掉）。
+因此**默认只用 SQLite**，ClickHouse 仅在需要验证双后端等价性时临时起：
+
+```bash
+# 默认（SQLite，数据在 data/obs.db）
+./scripts/rebuild.sh
+
+# 仅验证 CH 后端时（先确保没有别的重负载任务在同一台机上）
+bash scripts/run-all-ch.sh
+# 验证完立刻关：
+docker stop obs-clickhouse && docker update --restart=no obs-clickhouse
+```
+
+判断当前后端：`curl -s localhost:18700/api/v1/platform/storage | grep -o '"driver":"[a-z]*"'`
