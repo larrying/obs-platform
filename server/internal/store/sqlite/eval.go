@@ -476,26 +476,49 @@ func (d *DB) EvalScoresCount(ctx context.Context, fromMs, toMs int64, app, syste
 // evaluations page can plot a trend over the selected window instead of the
 // last N runs (7 evaluators per minute meant the chart showed ~4 minutes).
 func (d *DB) EvalSeries(ctx context.Context, fromMs, toMs, stepMs int64) ([]store.EvalPoint, error) {
+	groups, err := d.EvalSeriesByGroup(ctx, fromMs, toMs, stepMs, "all")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.EvalPoint, 0, len(groups))
+	for _, p := range groups {
+		pt := store.EvalPoint{TsMs: p.TsMs}
+		if len(p.Groups) > 0 {
+			pt.Count, pt.Passed, pt.Avg = p.Groups[0].Count, p.Groups[0].Passed, p.Groups[0].Avg
+		}
+		out = append(out, pt)
+	}
+	return out, nil
+}
+
+// EvalSeriesByGroup buckets scores per evaluator (or into the single "all"
+// line) so the trend can be broken down instead of collapsing every evaluator
+// into one pass rate. A score passes at its own threshold: latency and PII do
+// not share a cut-off.
+func (d *DB) EvalSeriesByGroup(ctx context.Context, fromMs, toMs, stepMs int64, groupBy string) ([]store.EvalGroupPoint, error) {
 	if stepMs < 60000 {
 		stepMs = 60000
 	}
-	q := `SELECT (ts_ms/?)*? AS b, COUNT(*),
-		SUM(CASE WHEN score >= 0.7 THEN 1 ELSE 0 END), AVG(score)
+	q := `SELECT (ts_ms/?)*? AS b, evaluator, COUNT(*),
+		SUM(CASE WHEN score >= COALESCE(NULLIF(threshold,0),0.7) THEN 1 ELSE 0 END), SUM(score)
 		FROM eval_scores WHERE ts_ms >= ? AND ts_ms < ?
-		GROUP BY b ORDER BY b`
+		GROUP BY b, evaluator ORDER BY b`
 	rows, err := d.r.QueryContext(ctx, q, stepMs, stepMs, fromMs, toMs)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []store.EvalPoint
+	var raw []store.EvalGroupRow
 	for rows.Next() {
-		var p store.EvalPoint
-		if err := rows.Scan(&p.TsMs, &p.Count, &p.Passed, &p.Avg); err == nil {
-			out = append(out, p)
+		var r store.EvalGroupRow
+		if err := rows.Scan(&r.TsMs, &r.Key, &r.Count, &r.Passed, &r.Sum); err == nil {
+			raw = append(raw, r)
 		}
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return store.MergeEvalGroups(raw, groupBy), nil
 }
 
 // ScoresForTraces batches the per-trace scores used by the session timeline.

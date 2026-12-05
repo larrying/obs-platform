@@ -585,6 +585,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/datasets", s.handleDatasets)
 	s.mux.HandleFunc("GET /api/v1/datasets/{id}", s.handleDatasetByID)
 	s.mux.HandleFunc("DELETE /api/v1/datasets/{id}", s.handleDatasetByID)
+	// 数据集 CSV 导入：没有导入入口时数据集只能从已有链路冻出来
+	s.mux.HandleFunc("POST /api/v1/datasets/{id}/items/import", s.handleDatasetItemsImport)
 	s.mux.HandleFunc("POST /api/v1/experiments", s.handleExperiments)
 	s.mux.HandleFunc("GET /api/v1/experiments/{id}", s.handleExperimentByID)
 	s.mux.HandleFunc("GET /api/v1/evaluations/scores", s.handleEvalScores)
@@ -600,7 +602,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/service-types", s.handleServiceTypes)
 	s.mux.HandleFunc("GET /api/v1/annotations", s.handleAnnotations)
 	s.mux.HandleFunc("POST /api/v1/annotations", s.handleAnnotations)
+	s.mux.HandleFunc("POST /api/v1/annotations/batch", s.handleAnnotationsBatch)
 	s.mux.HandleFunc("POST /api/v1/annotations/{id}/decide", s.handleAnnotationDecide)
+	// 评估趋势（按评估器分组）：/evaluations 里的 series 不能分组，且同毫秒评分只有 1 点
+	s.mux.HandleFunc("GET /api/v1/evaluations/series", s.handleEvalSeries)
 	s.mux.HandleFunc("POST /api/v1/platform/rollup/verify", s.handleRollupVerify)
 
 	// 运行时编辑（持久化在控制面）：价格表 / AI 配置 / 话题规则 / PII 规则

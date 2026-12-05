@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { series as mockSeries } from '../data/mock';
 import { Card, Chart, Empty, Kpi, PageWrap, Pill, Table, TimeRange, TitleRow, toast, winToRange } from '../ui';
 import { useGlobalWin } from '../hooks';
+import { useNavigate } from 'react-router-dom';
 
 interface Q { id: number; expr: string; agg: string; metric: string; group: string; color: string }
 
@@ -23,10 +24,15 @@ const GRAPH: [string, string][] = [['line', '折线'], ['area', '面积'], ['bar
 const GROUP_BY = ['', 'service', 'pod', 'host', 'model'];
 
 export default function Metrics() {
+  const nav = useNavigate();
   const [win, setWin] = useGlobalWin('6h');
   const [graph, setGraph] = useState<'line' | 'area' | 'bars'>('line');
   // 对比周期（Datadog 的 Compare to）：把主序列整体平移 + 少量 hash 差异，画成虚线叠加
   const [cmp, setCmp] = useState<'off' | '1d' | '1w'>('off');
+  // 保存视图（localStorage）：与日志页同一套交互，演示不需要后端
+  const [views, setViews] = useState<{ name: string; qs: Q[]; graph: 'line' | 'area' | 'bars' }[]>(() => {
+    try { return JSON.parse(localStorage.getItem('obs:metric-views') || '[]'); } catch { return []; }
+  });
   const [qs, setQs] = useState<Q[]>([
     { id: 1, expr: '', agg: 'avg', metric: 'http.server.request.duration', group: 'service', color: COLORS[0] },
     { id: 2, expr: '', agg: 'p95', metric: 'gen_ai.client.token.usage', group: 'model', color: COLORS[1] },
@@ -72,8 +78,15 @@ export default function Metrics() {
       <TitleRow title={<span className="row" style={{ gap: 8 }}>指标探索<Pill state="plain">示例数据</Pill>
         <span className="dim" style={{ fontSize: 12, fontWeight: 400 }}>数据源 Prometheus（PromQL）</span></span>}
         actions={<>
-          <button className="btn" onClick={() => toast('示例：保存为监控器')}>从查询建监控器</button>
-          <button className="btn btn-ghost" onClick={() => toast('示例：保存视图')}>保存视图</button>
+          <button className="btn" onClick={() => nav('/alerts?metric=metric_query')}>从查询建监控器</button>
+          <button className="btn btn-ghost" onClick={() => {
+            // 真保存（Datadog Saved Views 等价）：查询列表 + 图形类型存 localStorage，可一键恢复
+            const name = `视图 ${new Date().toLocaleTimeString('zh-CN', { hour12: false })}`;
+            const next = [...views.slice(-5), { name, qs, graph }];
+            setViews(next);
+            try { localStorage.setItem('obs:metric-views', JSON.stringify(next)); } catch { /* ignore */ }
+            toast(`已保存视图：${name}`);
+          }}>保存视图</button>
         </>} />
       <div className="queryrow">
         <TimeRange value={win} onChange={setWin} />
@@ -87,6 +100,15 @@ export default function Metrics() {
         <span className="dim" style={{ fontSize: 11.5 }}>支持多查询（最多 3 条）与 by {groupByHint()}</span>
       </div>
 
+      {views.length > 0 && (
+        <div className="viewsbar" style={{ padding: '4px 12px', gap: 6 }}>
+          <span className="dim" style={{ fontSize: 11.5 }}>已存视图</span>
+          {views.map(v => (
+            <button key={v.name} className="chip" onClick={() => { setQs(v.qs.map((q, i) => ({ ...q, id: Date.now() + i }))); setGraph(v.graph); toast(`已恢复：${v.name}`); }}>{v.name}</button>
+          ))}
+          <button className="btn btn-ghost" style={{ height: 22 }} onClick={() => { setViews([]); localStorage.removeItem('obs:metric-views'); }}>清空</button>
+        </div>
+      )}
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
         <Card title="查询" sub="PromQL 语法：agg:metric{tag:value} by {group}"
           right={<button className="lnk" disabled={qs.length >= 3} onClick={() => setQs(l => [...l, { id: Date.now(), expr: '', agg: 'avg', metric: CATALOG[0].metric, group: '', color: COLORS[l.length % COLORS.length] }])}>+ 添加查询</button>}>

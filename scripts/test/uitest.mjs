@@ -100,15 +100,15 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   await p.ev(`(()=>{const s=document.querySelector('select');s.value='99';s.dispatchEvent(new Event('change',{bubbles:true}));return 'ok'})()`);
   check('SLO 页 切换目标生效', await waitFor(p, `document.body.innerText.includes('目标 99%')`));
 
-  // 10) 链路详情：评估 / 基线 tab
+  // 10) 链路详情：评估 tab（X1：基线 tab 已删除，与「统计」信息重叠）
   const tid = await p.ev(`fetch('/api/v1/traces?from=1h&limit=1').then(r=>r.json()).then(j=>j.traces?.[0]?.trace_id||'')`);
   if (tid) {
     await nav(p, `#/trace/${tid}`, 2000);
     await waitFor(p, `[...document.querySelectorAll('button.tab')].length>=3`);
     const e1 = await clickTab(p, '评估');
     check('链路详情 评估 tab', e1.ok, `active=${e1.active}`);
-    const e2 = await clickTab(p, '健康基线');
-    check('链路详情 健康基线 tab', e2.ok, `active=${e2.active}`);
+    const tabs = await p.ev(`[...document.querySelectorAll('button.tab')].map(b=>b.textContent.trim())`);
+    check('链路详情 不再有基线 tab', Array.isArray(tabs) && !tabs.some(t => t.includes('基线')), JSON.stringify(tabs));
   } else check('链路详情 tab', false, 'no trace');
 
   // 11) 告警详情页（从列表点进来）

@@ -364,6 +364,80 @@ type EvalPoint struct {
 	Avg    float64 `json:"avg_score"`
 }
 
+// EvalGroup is one line of a bucketed trend: an evaluator name, or the single
+// "all" line when the caller collapsed the groups.
+type EvalGroup struct {
+	Key    string  `json:"key"`
+	Count  int64   `json:"count"`
+	Passed int64   `json:"passed"`
+	Avg    float64 `json:"avg"`
+}
+
+// EvalGroupPoint is one time bucket of the evaluation trend, split per group.
+type EvalGroupPoint struct {
+	TsMs   int64       `json:"ts_ms"`
+	Groups []EvalGroup `json:"groups"`
+}
+
+// EvalGroupRow is one (bucket, evaluator) aggregation as read from the store,
+// before the group_by=all fold. Sum carries sum(score) so a merged group keeps a
+// weighted mean instead of averaging the averages.
+type EvalGroupRow struct {
+	TsMs   int64
+	Key    string
+	Count  int64
+	Passed int64
+	Sum    float64
+}
+
+// MergeEvalGroups folds per-evaluator rows into bucketed points; groupBy="all"
+// collapses every evaluator of a bucket into one "all" line. Rows must be
+// ordered by bucket.
+func MergeEvalGroups(rows []EvalGroupRow, groupBy string) []EvalGroupPoint {
+	out := make([]EvalGroupPoint, 0, len(rows))
+	var idx map[string]int
+	var sums map[string]float64
+	var cur int64
+	for _, r := range rows {
+		key := r.Key
+		if groupBy == "all" {
+			key = "all"
+		}
+		if len(out) == 0 || r.TsMs != cur {
+			if len(out) > 0 {
+				fillEvalAvg(&out[len(out)-1], sums)
+			}
+			cur = r.TsMs
+			idx = map[string]int{}
+			sums = map[string]float64{}
+			out = append(out, EvalGroupPoint{TsMs: r.TsMs, Groups: []EvalGroup{}})
+		}
+		p := &out[len(out)-1]
+		i, ok := idx[key]
+		if !ok {
+			i = len(p.Groups)
+			p.Groups = append(p.Groups, EvalGroup{Key: key})
+			idx[key] = i
+		}
+		p.Groups[i].Count += r.Count
+		p.Groups[i].Passed += r.Passed
+		sums[key] += r.Sum
+	}
+	if len(out) > 0 {
+		fillEvalAvg(&out[len(out)-1], sums)
+	}
+	return out
+}
+
+// fillEvalAvg turns the summed scores of one bucket into weighted means.
+func fillEvalAvg(p *EvalGroupPoint, sums map[string]float64) {
+	for i := range p.Groups {
+		if p.Groups[i].Count > 0 {
+			p.Groups[i].Avg = sums[p.Groups[i].Key] / float64(p.Groups[i].Count)
+		}
+	}
+}
+
 type Store interface {
 	// Write path.
 	InsertSpans(ctx context.Context, spans []*model.Span) error
@@ -413,6 +487,9 @@ type Store interface {
 	SaveEvalScores(ctx context.Context, list []EvalScore) error
 	// EvalSeries buckets evaluation scores over time (pass rate trend).
 	EvalSeries(ctx context.Context, fromMs, toMs, stepMs int64) ([]EvalPoint, error)
+	// EvalSeriesByGroup buckets scores per evaluator (groupBy "evaluator") or into
+	// the single "all" line; a score passes when it reaches its own threshold.
+	EvalSeriesByGroup(ctx context.Context, fromMs, toMs, stepMs int64, groupBy string) ([]EvalGroupPoint, error)
 	// EvalScores lists scores for one evaluator (failedOnly = score < threshold).
 	EvalScores(ctx context.Context, evaluator string, failedOnly bool, fromMs, toMs int64, limit int, app, system string) ([]EvalScore, error)
 	// EvalScoresCount counts scores in a window (so the page can say "120 条"

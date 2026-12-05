@@ -3,11 +3,14 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/obsplatform/obs/server/internal/control"
 	"github.com/obsplatform/obs/server/internal/eval"
 	"github.com/obsplatform/obs/server/internal/store"
 )
@@ -42,12 +45,54 @@ func (s *Server) handleEvaluationsPage(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, map[string]any{
 		"series":     series,
-		"evaluators": s.evaluatorCatalog(),
+		"evaluators": s.evaluatorViews(ctx),
 		"runs":       runs,
 		"stats":      stats,
 		"recent":     recent,
 		"judge":      s.evalInfo(),
 	})
+}
+
+// handleEvalSeries is the trend endpoint: pass rate per evaluator (or for the
+// whole set) bucketed in time. The series embedded in /evaluations could not be
+// broken down and collapsed to a single point when scores shared a timestamp.
+func (s *Server) handleEvalSeries(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	q := r.URL.Query()
+	groupBy := q.Get("group_by")
+	if groupBy == "" {
+		groupBy = "evaluator"
+	}
+	if groupBy != "evaluator" && groupBy != "all" {
+		writeErr(w, 400, "group_by 只能是 evaluator 或 all")
+		return
+	}
+	f, err := s.filter(r)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	stepMs := int64(60_000)
+	if v := q.Get("step_ms"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n <= 0 {
+			writeErr(w, 400, "step_ms 必须是毫秒正整数")
+			return
+		}
+		stepMs = n
+	}
+	if stepMs < 60_000 {
+		stepMs = 60_000
+	}
+	points, err := s.st.EvalSeriesByGroup(ctx, f.FromMs, f.ToMs, stepMs, groupBy)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if points == nil {
+		points = []store.EvalGroupPoint{}
+	}
+	writeJSON(w, 200, map[string]any{"group_by": groupBy, "step_ms": stepMs, "points": points})
 }
 
 // evaluatorCatalog is what the worker actually runs (judge entries only when a
@@ -65,32 +110,151 @@ func (s *Server) evaluatorCatalog() []eval.CatalogEntry {
 }
 
 func (s *Server) handleEvaluatorConfigs(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
 	if r.Method == http.MethodPost {
 		var body struct {
-			Name      string  `json:"name"`
-			Enabled   bool    `json:"enabled"`
-			Threshold float64 `json:"threshold"`
+			Name      string      `json:"name"`
+			Enabled   bool        `json:"enabled"`
+			Threshold float64     `json:"threshold"`
+			Scale     *scoreScale `json:"scale"`
 		}
 		if err := decodeJSON(r, &body); err != nil {
 			writeErr(w, 400, err.Error())
 			return
 		}
-		if body.Name == "" {
-			writeErr(w, 400, "name is required")
+		name := strings.TrimSpace(body.Name)
+		if name == "" {
+			writeErr(w, 400, "name 必填")
 			return
 		}
 		if body.Threshold <= 0 || body.Threshold > 1 {
 			writeErr(w, 400, "threshold 必须在 (0,1] 之间")
 			return
 		}
-		eval.SetConfig(body.Name, body.Enabled, body.Threshold)
-		if s.ctl != nil {
-			_ = s.ctl.SaveEvaluatorConfig(r.Context(), body.Name, body.Enabled, body.Threshold)
+		scales := s.evaluatorScales(ctx)
+		if body.Scale != nil {
+			sc := *body.Scale
+			if err := normalizeScale(&sc); err != nil {
+				writeErr(w, 400, err.Error())
+				return
+			}
+			scales[name] = sc
 		}
-		writeJSON(w, 200, map[string]any{"evaluators": s.evaluatorCatalog()})
+		eval.SetConfig(name, body.Enabled, body.Threshold)
+		if s.ctl != nil {
+			if err := s.ctl.SaveEvaluatorConfig(ctx, name, body.Enabled, body.Threshold); err != nil {
+				writeErr(w, 500, err.Error())
+				return
+			}
+			// scale 只在显式提交时写入：前端改开关/阈值也会带 scale，但老客户端不带，
+			// 不能把已存的评分类型重置成默认值。
+			if body.Scale != nil {
+				if err := s.ctl.SetJSONSetting(ctx, control.SettingEvaluatorScales, scales); err != nil {
+					writeErr(w, 500, err.Error())
+					return
+				}
+			}
+		}
+		writeJSON(w, 200, map[string]any{"evaluators": s.evaluatorViews(ctx)})
 		return
 	}
-	writeJSON(w, 200, map[string]any{"evaluators": s.evaluatorCatalog()})
+	writeJSON(w, 200, map[string]any{"evaluators": s.evaluatorViews(ctx)})
+}
+
+// scoreScale tells the UI what a score means for one evaluator: a numeric range,
+// a fixed category set, or a boolean. Langfuse calls this a score config; it sits
+// next to the evaluator config because both are edited on the same row.
+type scoreScale struct {
+	Kind       string   `json:"kind"` // numeric|categorical|boolean
+	Min        *float64 `json:"min,omitempty"`
+	Max        *float64 `json:"max,omitempty"`
+	Categories []string `json:"categories,omitempty"`
+}
+
+// evaluatorView is the live catalog entry plus its score scale (the catalog type
+// belongs to the worker and carries no scale).
+type evaluatorView struct {
+	eval.CatalogEntry
+	Scale scoreScale `json:"scale"`
+}
+
+func ratio(v float64) *float64 { return &v }
+
+// defaultScales: the rule evaluators emit 0/1 verdicts except latency, which is
+// a normalised duration ratio — the UI needs that to pick the right control.
+var defaultScales = map[string]scoreScale{
+	"pii_leak":          {Kind: "boolean"},
+	"tool_failure":      {Kind: "boolean"},
+	"tool_args_invalid": {Kind: "boolean"},
+	"empty_answer":      {Kind: "boolean"},
+	"truncated":         {Kind: "boolean"},
+	"latency":           {Kind: "numeric", Min: ratio(0), Max: ratio(1)},
+}
+
+func defaultScale(name string) scoreScale {
+	if sc, ok := defaultScales[name]; ok {
+		return sc
+	}
+	return scoreScale{Kind: "numeric", Min: ratio(0), Max: ratio(1)}
+}
+
+// evaluatorScales reads the persisted scales from the control plane, so a restart
+// keeps the configuration (the evaluator_configs table has no scale column).
+func (s *Server) evaluatorScales(ctx context.Context) map[string]scoreScale {
+	out := map[string]scoreScale{}
+	if s.ctl != nil {
+		_, _ = s.ctl.GetJSONSetting(ctx, control.SettingEvaluatorScales, &out)
+	}
+	return out
+}
+
+// evaluatorViews is the catalog with each evaluator's live scale applied.
+func (s *Server) evaluatorViews(ctx context.Context) []evaluatorView {
+	persisted := s.evaluatorScales(ctx)
+	cat := s.evaluatorCatalog()
+	out := make([]evaluatorView, 0, len(cat))
+	for _, e := range cat {
+		sc, ok := persisted[e.Name]
+		if !ok || sc.Kind == "" {
+			sc = defaultScale(e.Name)
+		}
+		out = append(out, evaluatorView{CatalogEntry: e, Scale: sc})
+	}
+	return out
+}
+
+// normalizeScale validates one scale and drops the fields its kind cannot carry,
+// so a categorical evaluator never comes back with a numeric range.
+func normalizeScale(sc *scoreScale) error {
+	switch sc.Kind {
+	case "boolean":
+		sc.Min, sc.Max, sc.Categories = nil, nil, nil
+	case "categorical":
+		cats := make([]string, 0, len(sc.Categories))
+		for _, c := range sc.Categories {
+			if c = strings.TrimSpace(c); c != "" {
+				cats = append(cats, c)
+			}
+		}
+		if len(cats) == 0 {
+			return fmt.Errorf("scale.kind=categorical 时必须给出非空的 categories")
+		}
+		sc.Categories, sc.Min, sc.Max = cats, nil, nil
+	case "numeric":
+		if sc.Min == nil {
+			sc.Min = ratio(0)
+		}
+		if sc.Max == nil {
+			sc.Max = ratio(1)
+		}
+		if *sc.Max <= *sc.Min {
+			return fmt.Errorf("scale 的 max 必须大于 min")
+		}
+		sc.Categories = nil
+	default:
+		return fmt.Errorf("scale.kind 只能是 numeric / categorical / boolean")
+	}
+	return nil
 }
 
 func (s *Server) evalInfo() map[string]any {

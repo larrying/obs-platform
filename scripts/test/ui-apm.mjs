@@ -12,7 +12,8 @@ chk('APM 不再用「普通应用」这一项', !apm.includes('普通应用'), J
 for (const [p, wantGroup, wantItem] of [['/apps','APM','服务'],['/apps?type=standard','APM','服务'],['/llm/apps','AI 可观测','LLM 应用'],['/traces','APM','链路'],['/topology','APM','服务地图'],['/problems','APM','错误追踪']]) {
   await b.nav(B+'/#'+p); await sleep(1900);
   const s=await b.ev(`(()=>({g:document.querySelector('.rail-group.active .rail-l1-label')?.textContent, on:[...document.querySelectorAll('.rail-item.on')].map(x=>x.textContent.trim()).join('|')}))()`);
-  chk(`${p} 归「${wantGroup}」并高亮「${wantItem}」`, s.g===wantGroup && s.on===wantItem, JSON.stringify(s));
+  // 菜单项可能带未处理数徽标（如 错误追踪3），用前缀匹配
+  chk(`${p} 归「${wantGroup}」并高亮「${wantItem}」`, s.g===wantGroup && String(s.on).startsWith(wantItem), JSON.stringify(s));
 }
 
 // 链路 ID 至少可区分（不能 20 行全一样）

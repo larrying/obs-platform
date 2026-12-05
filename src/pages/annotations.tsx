@@ -1,8 +1,8 @@
 // 标注队列：LLM 评估的人工复核入口（真实后端：/api/v1/annotations）
 // 样本来自「LLM 链路 → 加入标注队列」，复核结论（pass/fail）以 human 来源写回。
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { agentApi, type AAnnotationItem } from '../data/agentApi';
+import { agentApi, type AAnnotationItem, type AAnnotationProgress } from '../data/agentApi';
 import { errText } from '../hooks';
 import { Card, Empty, ErrorState, Kpi, NextSteps, PageWrap, Pill, SkeletonRows, Table, TitleRow, nf, pct, toast, ts } from '../ui';
 
@@ -14,6 +14,8 @@ export default function Annotations() {
   const nav = useNavigate();
   const [items, setItems] = useState<AAnnotationItem[]>([]);
   const [queues, setQueues] = useState<{ queue: string; pending: number; done: number; total: number }[]>([]);
+  // 进度由后端 GET /annotations 的 progress 字段直接给（total = pending + pass + fail），前端不再二次汇总
+  const [progress, setProgress] = useState<AAnnotationProgress | null>(null);
   const [queue, setQueue] = useState('');
   const [status, setStatus] = useState<'pending' | 'all' | 'pass' | 'fail'>('pending');
   const [loading, setLoading] = useState(true);
@@ -21,11 +23,15 @@ export default function Annotations() {
   const [busy, setBusy] = useState('');
   const [note, setNote] = useState('');
   const [tick, setTick] = useState(0);
+  // 指派：点单元格就地输入（Enter/失焦保存，Esc 取消），不用弹窗
+  const [assignId, setAssignId] = useState('');
+  const [assignDraft, setAssignDraft] = useState('');
+  const assignCancel = useRef(false);
 
   const load = useCallback(() => {
     setLoading(true); setErr('');
     agentApi.annotations(queue, status === 'all' ? 'all' : status)
-      .then(r => { setItems(r.items ?? []); setQueues(r.queues ?? []); })
+      .then(r => { setItems(r.items ?? []); setQueues(r.queues ?? []); setProgress(r.progress ?? null); })
       .catch(e => setErr(errText(e)))
       .finally(() => setLoading(false));
   }, [queue, status]);
@@ -42,10 +48,35 @@ export default function Annotations() {
     finally { setBusy(''); }
   };
 
+  // 指派复核人（POST /api/v1/annotations {id, assignee}）；空字符串 = 取消指派
+  const saveAssignee = async (it: AAnnotationItem) => {
+    setAssignId('');
+    if (assignCancel.current) { assignCancel.current = false; return; }
+    const name = assignDraft.trim();
+    if (name === (it.assignee ?? '')) return;
+    setBusy(it.id);
+    try {
+      await agentApi.assignAnnotation(it.id, name);
+      setItems(prev => prev.map(x => (x.id === it.id ? { ...x, assignee: name } : x)));
+      toast(name ? `已指派给 ${name}` : '已取消指派');
+      setTick(t => t + 1);
+    } catch (e) { toast('指派失败：' + errText(e)); }
+    finally { setBusy(''); }
+  };
+
   const totalPending = queues.reduce((a, q) => a + q.pending, 0);
   const totalDone = queues.reduce((a, q) => a + q.done, 0);
   const totalAll = queues.reduce((a, q) => a + q.total, 0);
   const lowScore = items.filter(i => i.score > 0 && i.score < 0.7).length;
+  // 进度条数据：优先用后端 progress；后端还没上该字段时退回 queues 汇总（只能分出“已完成/待复核”）
+  const progTotal = progress?.total ?? totalAll;
+  const progPending = progress?.pending ?? totalPending;
+  const progSegments = progress
+    ? [{ label: '通过', n: progress.pass, color: 'var(--ok)' },
+       { label: '失败', n: progress.fail, color: 'var(--bad)' },
+       { label: '待复核', n: progress.pending, color: 'var(--warn)' }]
+    : [{ label: '已完成', n: Math.max(0, progTotal - progPending), color: 'var(--ok)' },
+       { label: '待复核', n: progPending, color: 'var(--warn)' }];
 
   return (
     <PageWrap>
@@ -69,11 +100,34 @@ export default function Annotations() {
 
         <div className="kpis" style={{ marginBottom: 10 }}>
           <Kpi label="队列" value={String(queues.length)} foot={`${nf(totalAll)} 个样本`} />
-          <Kpi label="待复核" value={nf(totalPending)} tone={totalPending ? 'warn' : 'neutral'}
-            foot={totalAll ? `${pct((totalDone / Math.max(1, totalAll)) * 100, 0)} 已完成` : '还没有样本'} />
+          <Kpi label="待复核" value={nf(progPending)} tone={progPending ? 'warn' : 'neutral'}
+            foot={progTotal ? `${pct((totalDone / Math.max(1, totalAll)) * 100, 0)} 已完成` : '还没有样本'} />
           <Kpi label="当前筛选" value={nf(items.length)} foot={status === 'all' ? '全部状态' : status === 'pending' ? '待复核' : status === 'pass' ? '已通过' : '已判失败'} />
           <Kpi label="低分样本" value={nf(lowScore)} tone={lowScore ? 'warn' : 'neutral'} foot="score < 0.7（当前列表）" />
         </div>
+
+        {/* A7：复核进度条（通过/失败/待复核三段），比例分母是队列总样本数 */}
+        <Card title="复核进度" sub={progress
+          ? `共 ${nf(progTotal)} 个样本 · 通过 ${nf(progress.pass)} · 失败 ${nf(progress.fail)} · 待复核 ${nf(progress.pending)}`
+          : `共 ${nf(progTotal)} 个样本 · 待复核 ${nf(progPending)}（后端未返回进度明细，只统计已完成/待复核）`}>
+          {progTotal === 0 ? <div className="dim" style={{ fontSize: 12 }}>还没有样本：在「LLM 链路」勾选后点「加入标注队列」</div> : (<>
+            <div style={{ display: 'flex', height: 10, borderRadius: 5, overflow: 'hidden', background: 'var(--surface-3)' }}
+              role="img" aria-label={progSegments.map(s => `${s.label} ${s.n}`).join('，')}
+              title={progSegments.map(s => `${s.label} ${nf(s.n)}`).join(' · ')}>
+              {progSegments.filter(s => s.n > 0).map(s => (
+                <i key={s.label} style={{ width: `${(s.n / Math.max(1, progTotal)) * 100}%`, background: s.color }} />
+              ))}
+            </div>
+            <div className="row" style={{ gap: 16, marginTop: 6, fontSize: 11.5 }}>
+              {progSegments.map(s => (
+                <span key={s.label} className="row" style={{ gap: 4 }}>
+                  <i style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 2, background: s.color }} />
+                  {s.label} {nf(s.n)} <span className="dim">{pct((s.n / Math.max(1, progTotal)) * 100, 0)}</span>
+                </span>
+              ))}
+            </div>
+          </>)}
+        </Card>
 
         <Card title="样本" sub={`${items.length} 条 · 点一行查看链路，可直接判定`}>
           {loading ? <SkeletonRows n={6} /> : items.length === 0 ? (
@@ -92,6 +146,23 @@ export default function Annotations() {
                 { key: 'score', label: '分数', right: true, render: r => (r.score > 0 ? r.score.toFixed(2) : '—') },
                 { key: 'reason', label: '入队原因', render: r => <span className="dim clamp1" style={{ maxWidth: 320 }}>{r.reason || '—'}</span> },
                 { key: 'status', label: '状态', render: r => <Pill state={r.status === 'pass' ? 'ok' : r.status === 'fail' ? 'bad' : 'warn'}>{r.status === 'pass' ? '通过' : r.status === 'fail' ? '失败' : '待复核'}</Pill> },
+                // A7：指派复核人（点一下就地输入，Enter/失焦保存，Esc 取消）
+                { key: 'assignee', label: '指派', render: r => (assignId === r.id ? (
+                  <input className="input" autoFocus value={assignDraft} style={{ height: 22, width: 110, fontSize: 11.5 }}
+                    onClick={e => e.stopPropagation()}
+                    onChange={e => setAssignDraft(e.target.value)}
+                    onBlur={() => { void saveAssignee(r); }}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); }
+                      if (e.key === 'Escape') { assignCancel.current = true; e.currentTarget.blur(); }
+                    }} />
+                ) : (
+                  <button className="linkbtn" style={{ height: 22, fontSize: 11.5 }} disabled={busy === r.id}
+                    title={r.assignee ? `当前指派：${r.assignee}（点击修改，留空保存=取消指派）` : '点击指派复核人'}
+                    onClick={e => { e.stopPropagation(); setAssignDraft(r.assignee ?? ''); setAssignId(r.id); }}>
+                    {r.assignee || <span className="dim">未指派</span>}
+                  </button>
+                )) },
                 { key: 'created_ms', label: '加入时间', render: r => <span className="mono dim">{ts(r.created_ms)}</span> },
                 { key: 'act', label: '操作', render: r => (
                   <span className="row" style={{ gap: 6 }}>

@@ -5,7 +5,7 @@ import { AskAI } from './AskAI';
 import { setCopilotFacts } from '../data/copilot';
 import { SavedViews, type SavedView, SAVED_KEY } from './SavedViews';
 import { agentApi, winParams, type AScore, type ATrace, type SeriesPoint } from '../data/agentApi';
-import { Card, Chart, ColumnChooser, Empty, Facets, Field, Modal, ms, nf, PageWrap, Pill, Select, SkeletonRows, Table, TimeRange, TitleRow, toast, ts, usd, winToRange } from '../ui';
+import { Card, Chart, ColumnChooser, Empty, exportCsv, Facets, Field, Modal, ms, nf, PageWrap, Pill, Select, SkeletonRows, Table, TimeRange, TitleRow, toast, ts, usd, winToRange } from '../ui';
 import type { FacetGroup } from '../ui';
 import { useAutoRefresh, useGlobalWin } from '../hooks';
 import { sysName } from '../data/systems';
@@ -104,6 +104,11 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
   const [scores, setScores] = useState<Record<string, AScore[]>>({});
   const [queueFor, setQueueFor] = useState<ATrace | null>(null);
   const [queueName, setQueueName] = useState('q_refund');
+  // 批量入队（A12）：勾选多条后一次性提交 /annotations/batch
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [batchQueue, setBatchQueue] = useState('人工复核');
+  const [batchReason, setBatchReason] = useState('链路列表批量挑选');
+  const [batchBusy, setBatchBusy] = useState(false);
   const [dist, setDist] = useState<{ from_ms: number; to_ms: number; count: number }[]>([]);
   const [brush, setBrush] = useState<{ x0: number; x1: number } | null>(null);
   const [hot, setHot] = useState<{ operation?: HotItem[]; tool?: HotItem[]; model?: HotItem[]; service?: HotItem[] } | null>(null);
@@ -337,7 +342,8 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
           {rows.length > 0 ? (
             <span className="llm-stats" title="按当前列表样本统计（Token/成本为输入+输出合计；异常=有错误链路 或 评估低分）">
               <b>{nf(total)}</b> 条 · 均 <b>{ms(llmStats.lat)}</b> · <b>{nf(llmStats.tokens)}</b> Token · <b>{usd(llmStats.cost)}</b>
-              <button className={'chip' + (llmStats.bad ? ' chip-warn' : '')} style={{ marginLeft: 6 }}
+              <button className={'chip' + (llmStats.bad ? ' chip-warn' : '')} style={{ marginLeft: 6, cursor: 'pointer' }}
+                title={`只看错误或低分：点一下套用 status:error 筛选（当前列表 ${nf(llmStats.bad)} 条失败或评估低分）；「评估低分」没有对应的 DSL 条件，进链路看「评估」tab 逐条核对`}
                 onClick={() => setQ(q.includes('status:error') ? 'ml_app:*' : 'ml_app:* status:error')}>
                 异常/低分 {nf(llmStats.bad)}
               </button>
@@ -419,14 +425,14 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
             navigator.clipboard?.writeText(ids.join('\n'));
             toast(`已复制 ${ids.length} 个链路 ID`);
           }}>复制 ID</button>
+          {isLlm && <button className="btn btn-ghost" style={{ height: 24 }} title="把勾选的链路一次性加入标注队列（POST /api/v1/annotations/batch）"
+            onClick={() => setBatchOpen(true)}>加入标注队列</button>}
           <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => {
-            const ids = new Set([...selected].map(id => picked.current.get(id)).filter(Boolean) as ATrace[]);
-            const head = 'trace_id,service,agent,duration_ms,span_count,error_count,cost_usd,start_ms';
-            const lines = [head, ...[...ids].map(t => [t.trace_id, t.service, t.agent, t.duration_ms, t.span_count, t.error_count, t.cost_usd ?? 0, t.start_ms].join(','))];
-            const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
-            const a = document.createElement('a');
-            a.href = URL.createObjectURL(blob); a.download = 'traces-selected.csv'; a.click();
-            toast(`已导出 ${ids.size} 条（跨页共 ${selected.size} 条）`);
+            const ids = [...new Set([...selected].map(id => picked.current.get(id)).filter(Boolean) as ATrace[])];
+            exportCsv('traces-selected.csv',
+              ['trace_id', 'service', 'agent', 'duration_ms', 'span_count', 'error_count', 'cost_usd', 'start_ms'],
+              ids.map(t => [t.trace_id, t.service, t.agent, t.duration_ms, t.span_count, t.error_count, t.cost_usd ?? 0, t.start_ms]));
+            toast(`已导出 ${ids.length} 条（跨页共 ${selected.size} 条）`);
           }}>导出所选</button>
           <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => setSelected(new Set())}>取消选择</button>
           <span className="spacer" />
@@ -689,6 +695,37 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
               options={[['q_refund', '退款回答复核'], ['q_pii', 'PII 泄漏复核'], ['q_toolerr', '工具失败归因']]} />
           </Field>
           <div className="dim" style={{ fontSize: 12 }}>加入后可在「AI 可观测 → 标注队列」逐条复核。</div>
+        </Modal>
+      )}
+      {batchOpen && (
+        <Modal title="批量加入标注队列" onClose={() => setBatchOpen(false)} footer={<>
+          <button className="btn" onClick={() => setBatchOpen(false)}>取消</button>
+          <button className="btn btn-primary" disabled={batchBusy || selected.size === 0 || selected.size > 500} onClick={async () => {
+            setBatchBusy(true);
+            try {
+              const r = await agentApi.enqueueAnnotationsBatch({
+                trace_ids: [...selected], queue: batchQueue.trim() || '人工复核', reason: batchReason.trim(),
+              });
+              toast(`已加入 ${r.enqueued} 条${r.skipped ? `，跳过 ${r.skipped} 条（已在队列中）` : ''}`);
+              setBatchOpen(false);
+              setSelected(new Set());
+            } catch (e) { toast('批量加入失败：' + String((e as Error).message ?? e)); }
+            finally { setBatchBusy(false); }
+          }}>加入 {selected.size} 条</button>
+        </>}>
+          <Field label="链路数">
+            <span>{selected.size} 条（当前勾选，跨页保留）
+              {selected.size > 500 && <b style={{ color: 'var(--warn)', marginLeft: 6 }}>一次最多 500 条，请分批提交</b>}
+            </span>
+          </Field>
+          <Field label="队列" hint="默认固定队列「人工复核」，也可以选已有的专用队列">
+            <Select value={batchQueue} onChange={setBatchQueue}
+              options={[['人工复核', '人工复核'], ['q_refund', '退款回答复核'], ['q_pii', 'PII 泄漏复核'], ['q_toolerr', '工具失败归因']]} />
+          </Field>
+          <Field label="入队原因">
+            <input className="input" value={batchReason} onChange={e => setBatchReason(e.target.value)} placeholder="为什么挑这批样本" />
+          </Field>
+          <div className="dim" style={{ fontSize: 12 }}>已在队列里的链路会被跳过（按 trace_id 去重）。</div>
         </Modal>
       )}
     </PageWrap>

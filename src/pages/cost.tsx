@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { agentApi, type ACost, type Row, type SeriesPoint } from '../data/agentApi';
 import { errText, useGlobalWin } from '../hooks';
 import { sysName, useSystems } from '../data/systems';
-import { Card, Chart, Empty, ErrorState, Kpi, NextSteps, PageWrap, pct, Pill, SkeletonRows, Table, TimeRange, TitleRow, nf, ts, usd, winToRange, winLabel } from '../ui';
+import { Card, Chart, Empty, ErrorState, Kpi, NextSteps, PageWrap, pct, Pill, SkeletonRows, Table, TimeRange, TitleRow, nf, ts, usd, winToRange, winLabel, toast } from '../ui';
 
 type Dim = 'Agent' | '模型' | '服务' | '应用' | '系统';
 
@@ -20,6 +20,9 @@ export default function Cost() {
   useSystems(); // 订阅系统注册表：加载完成后把 id 渲染成中文名
   const nav = useNavigate();
   const [win, setWin] = useGlobalWin('6h');
+  // 价目表编辑（A9）：接口已有 POST /prices，页面此前只读
+  const [priceEdit, setPriceEdit] = useState(false);
+  const [draft, setDraft] = useState<Record<string, { in: number; out: number }>>({});
   const [dim, setDim] = useState<Dim>('Agent');
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
@@ -112,25 +115,46 @@ export default function Cost() {
         )}
 
         <div className="grid2">
-          <Card title="价目表" sub="每百万 Token（输入 / 输出）">
-            {loading ? <SkeletonRows n={4} /> : (
+          <Card title="价目表" sub="每百万 Token（输入 / 输出）· 可直接编辑保存"
+            right={<button className="btn" onClick={() => setPriceEdit(v => !v)}>{priceEdit ? '完成' : '编辑'}</button>}>
+            {loading ? <SkeletonRows n={4} /> : (<>
               <Table<{ model: string; in: number; out: number }> dense
                 cols={[
                   { key: 'model', label: '模型', render: r => <span className="mono">{r.model}</span> },
-                  { key: 'in', label: '输入 $/1M', right: true, sortable: true, render: r => `$${r.in}` },
-                  { key: 'out', label: '输出 $/1M', right: true, sortable: true, render: r => `$${r.out}` },
+                  { key: 'in', label: '输入 $/1M', right: true, sortable: true, render: r => priceEdit
+                    ? <input className="input tnum" style={{ width: 90, height: 26, textAlign: 'right' }} defaultValue={r.in}
+                        onChange={e => setDraft(d => ({ ...d, [r.model]: { in: Number(e.target.value) || 0, out: d[r.model]?.out ?? r.out } }))} />
+                    : `$${r.in}` },
+                  { key: 'out', label: '输出 $/1M', right: true, sortable: true, render: r => priceEdit
+                    ? <input className="input tnum" style={{ width: 90, height: 26, textAlign: 'right' }} defaultValue={r.out}
+                        onChange={e => setDraft(d => ({ ...d, [r.model]: { in: d[r.model]?.in ?? r.in, out: Number(e.target.value) || 0 } }))} />
+                    : `$${r.out}` },
                 ]}
                 rows={Object.entries(full?.price_table ?? {}).map(([model, v]) => ({ model, in: v[0], out: v[1] }))} />
-            )}
+              {priceEdit && (
+                <div className="row" style={{ gap: 8, marginTop: 8, justifyContent: 'flex-end' }}>
+                  <span className="dim" style={{ fontSize: 11.5 }}>保存后立即影响成本计算（按 token × 单价）</span>
+                  <button className="btn" onClick={() => { setPriceEdit(false); setDraft({}); }}>取消</button>
+                  <button className="btn btn-primary" onClick={async () => {
+                    const next: Record<string, [number, number]> = { ...(full?.price_table ?? {}) };
+                    for (const [m, v] of Object.entries(draft)) next[m] = [v.in, v.out];
+                    try {
+                      await agentApi.savePrices(next);
+                      toast('价目表已保存');
+                      setPriceEdit(false); setDraft({});
+                      setWin(win); // 触发重取，成本与价目表同步
+                    } catch (e) { toast('保存失败：' + String((e as Error).message ?? e)); }
+                  }}>保存价目表</button>
+                </div>
+              )}
+            </>)}
           </Card>
+          {/* U7：数据源计量永远“未接入”，占半屏没有信息量 → 收成脚注 */}
           <Card title="按数据源用量" sub="接入计量后填真值" right={<Pill state="plain">未接入计量</Pill>}>
-            <Table dense
-              cols={[
-                { key: 'key', label: '数据源' },
-                { key: 'unit', label: '单位' },
-                { key: 'note', label: '说明', render: r => <span className="dim">{String(r.note)}</span> },
-              ]}
-              rows={SOURCE_USAGE} />
+            <div className="dim" style={{ fontSize: 12, lineHeight: 1.9 }}>
+              {SOURCE_USAGE.map(r => `${r.key}（${r.unit}）：${r.note}`).join(' · ')}
+              <div style={{ marginTop: 6 }}>计量接入后此卡片会显示各数据源的实际用量（GB / 条 / 点）。</div>
+            </div>
           </Card>
         </div>
 

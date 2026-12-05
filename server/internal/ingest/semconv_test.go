@@ -215,3 +215,125 @@ func TestLangfuseNonGenerationStaysChain(t *testing.T) {
 		t.Fatalf("SPAN + tool.name → %v, want tool", s.Kind)
 	}
 }
+
+// OTel 1.27 之前的存量 SDK 只发整段 gen_ai.prompt / gen_ai.completion（不是
+// messages 数组、也不是 gen_ai.prompt.0.content）：不认这两个键，LLM 的输入/输出
+// 预览就是空的，话题聚类永远「未分类」。
+// 同时钉住缓存写（Anthropic gen_ai.usage.cache_creation_input_tokens）与四个
+// 无对应列的请求/响应参数（它们只该进 attributes，不该加 DB 列）。
+func TestOTelLegacyPromptCompletion(t *testing.T) {
+	s := parseOne(t, map[string]any{
+		"gen_ai.request.model":                     "gpt-4o",
+		"gen_ai.prompt":                            "用户：帮我把这张卡挂失",
+		"gen_ai.completion":                        "已挂失，新卡 3 个工作日寄到",
+		"gen_ai.usage.input_tokens":                70, // Anthropic 只把「未命中缓存」记在这里
+		"gen_ai.usage.cache_creation_input_tokens": 30,
+		"gen_ai.request.max_tokens":                256,
+		"gen_ai.request.temperature":               0.2,
+		"gen_ai.request.top_p":                     0.9,
+		"gen_ai.response.id":                       "resp_abc123",
+	}, 0, nil)
+	if s.InputPreview != "用户：帮我把这张卡挂失" || s.OutputPreview != "已挂失，新卡 3 个工作日寄到" {
+		t.Fatalf("legacy gen_ai.prompt/completion 未用于预览: %q/%q", s.InputPreview, s.OutputPreview)
+	}
+	// 70 未命中 + 30 缓存写 = 100 输入 token
+	if s.InputTokens != 100 || s.OutputTokens != 0 {
+		t.Fatalf("tokens = %d/%d, want 100/0（缓存写应并入输入）", s.InputTokens, s.OutputTokens)
+	}
+	if !s.CacheHit {
+		t.Fatal("cache creation 应标记 cache_hit（与 cache_read 一致）")
+	}
+	for _, k := range []string{"gen_ai.request.max_tokens", "gen_ai.request.temperature",
+		"gen_ai.request.top_p", "gen_ai.response.id"} {
+		if _, ok := s.Attrs[k]; !ok {
+			t.Fatalf("attributes 丢了 %q: %v", k, s.Attrs)
+		}
+	}
+}
+
+// Phoenix/OpenInference 的 RAG 与 prompt 属性：total token、调用参数、prompt 模板
+// 版本、检索文档、embedding 模型、工具参数、mime type。
+func TestPhoenixExtras(t *testing.T) {
+	s := parseOne(t, map[string]any{
+		"openinference.span.kind":      "CHAIN",
+		"llm.token_count.total":        300, // 没有 prompt/completion：整体计入输入
+		"llm.invocation_parameters":    `{"temperature":0.3,"max_tokens":256}`,
+		"llm.prompt_template.template": "退款助手：{{q}}",
+		"llm.prompt_template.version":  "v7",
+		"retrieval.documents": `[{"document.summary":"退款政策第 3 条：7 天无理由"},` +
+			`{"document.summary":"运费规则"}]`,
+		"embedding.model_name": "text-embedding-3-small",
+		"tool.parameters":      `{"order_id":"A1001"}`,
+		"input.mime_type":      "application/json",
+		"output.mime_type":     "text/plain",
+	}, 0, nil)
+	if s.InputTokens != 300 || s.OutputTokens != 0 {
+		t.Fatalf("token_count.total 未兜底: %d/%d, want 300/0", s.InputTokens, s.OutputTokens)
+	}
+	if s.PromptVersion != "v7" {
+		t.Fatalf("prompt_version = %q, want v7", s.PromptVersion)
+	}
+	if s.Model != "text-embedding-3-small" {
+		t.Fatalf("model = %q, want embedding.model_name 兜底", s.Model)
+	}
+	if n, ok := s.Attrs["retrieval.documents.count"].(int); !ok || n != 2 {
+		t.Fatalf("retrieval.documents.count = %v, want 2", s.Attrs["retrieval.documents.count"])
+	}
+	if s.InputPreview != "退款政策第 3 条：7 天无理由" {
+		t.Fatalf("input_preview = %q, want 首篇文档摘要兜底", s.InputPreview)
+	}
+	for _, k := range []string{"llm.invocation_parameters", "llm.prompt_template.template",
+		"tool.parameters", "input.mime_type", "output.mime_type"} {
+		if _, ok := s.Attrs[k]; !ok {
+			t.Fatalf("attributes 丢了 %q: %v", k, s.Attrs)
+		}
+	}
+}
+
+// Langfuse SAMPLING 之外的常见写法：usage_details（JSON 字符串）、trace.tags、
+// completion_start_time。cost_details 明确不采纳（成本走价目表）。
+func TestLangfuseUsageDetails(t *testing.T) {
+	s := parseOne(t, map[string]any{
+		"langfuse.observation.type":                  "GENERATION",
+		"langfuse.observation.model.name":            "gpt-4o",
+		"langfuse.observation.usage_details":         `{"input":120,"output":30,"total":150}`,
+		"langfuse.observation.cost_details":          `{"total":0.99}`,
+		"langfuse.trace.tags":                        []any{"refund", "vip"},
+		"langfuse.observation.completion_start_time": "1970-01-01T00:00:01.500Z", // span 起点是 1000ms
+	}, 0, nil)
+	if s.InputTokens != 120 || s.OutputTokens != 30 {
+		t.Fatalf("usage_details 未填充 token: %d/%d, want 120/30", s.InputTokens, s.OutputTokens)
+	}
+	if s.CostUSD != 0 {
+		t.Fatalf("cost_usd = %v, cost_details 不应采纳（成本走价目表）", s.CostUSD)
+	}
+	if tags, _ := s.Attrs["tags"].(string); tags != "refund,vip" {
+		t.Fatalf("tags = %v, want 逗号连接 refund,vip", s.Attrs["tags"])
+	}
+	if ms, _ := s.Attrs["ttft_ms"].(int64); ms != 500 {
+		t.Fatalf("ttft_ms = %v, want 500（ISO8601 completion_start_time − start）", s.Attrs["ttft_ms"])
+	}
+
+	// OpenAI 风格的键名 + 毫秒时间戳
+	s2 := parseOne(t, map[string]any{
+		"langfuse.observation.type":                  "GENERATION",
+		"langfuse.observation.usage_details":         `{"promptTokens":200,"completionTokens":40}`,
+		"langfuse.observation.completion_start_time": 1750,
+	}, 0, nil)
+	if s2.InputTokens != 200 || s2.OutputTokens != 40 {
+		t.Fatalf("promptTokens/completionTokens: %d/%d, want 200/40", s2.InputTokens, s2.OutputTokens)
+	}
+	if ms, _ := s2.Attrs["ttft_ms"].(int64); ms != 750 {
+		t.Fatalf("ttft_ms = %v, want 750", s2.Attrs["ttft_ms"])
+	}
+
+	// 已有 gen_ai.usage.* 时 usage_details 不能覆盖（避免两处口径打架）
+	s3 := parseOne(t, map[string]any{
+		"gen_ai.usage.input_tokens":          120,
+		"gen_ai.usage.output_tokens":         30,
+		"langfuse.observation.usage_details": `{"input":999,"output":999}`,
+	}, 0, nil)
+	if s3.InputTokens != 120 || s3.OutputTokens != 30 {
+		t.Fatalf("usage_details 覆盖了规范键: %d/%d, want 120/30", s3.InputTokens, s3.OutputTokens)
+	}
+}

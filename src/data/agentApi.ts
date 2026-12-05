@@ -244,9 +244,13 @@ export interface ASourceRawRow {
 export interface AAnnotationItem {
   id: string; queue: string; trace_id: string; service?: string; evaluator?: string;
   score: number; reason?: string; status: 'pending' | 'pass' | 'fail';
+  assignee?: string;
   created_ms: number; decided_ms?: number; decided_by?: string; note?: string;
 }
 export interface AAnnotationQueue { queue: string; pending: number; done: number; total: number }
+/** 整队列进度（annotations 页顶部的进度条）；total = pending + pass + fail */
+export interface AAnnotationProgress { total: number; pending: number; pass: number; fail: number }
+export interface AAnnotationBatchResult { enqueued: number; skipped: number }
 
 export interface AApplication {
   app: string;
@@ -324,15 +328,24 @@ export const agentApi = {
   // 服务类型（落库）：LLM 应用 vs 普通服务，与所选时间窗无关
   serviceTypes: () => get<{ services: AServiceType[] }>('/service-types'),
   setServiceType: (name: string, type: 'llm' | 'standard') => post<{ ok: boolean }>('/service-types', { name, type }),
-  annotations: (queue = '', status = '') => get<{ items: AAnnotationItem[]; queues: AAnnotationQueue[] }>('/annotations', {
+  annotations: (queue = '', status = '') => get<{ items: AAnnotationItem[]; queues: AAnnotationQueue[]; progress?: AAnnotationProgress }>('/annotations', {
     ...(queue ? { queue } : {}), ...(status ? { status } : {}),
   }),
   enqueueAnnotation: (x: { queue: string; trace_id: string; service?: string; score?: number; reason?: string }) =>
     post<{ item: AAnnotationItem }>('/annotations', x),
+  // 批量入队（链路列表勾选多条）：后端按 trace_id 去重，返回真正入队/跳过的条数
+  enqueueAnnotationsBatch: (x: { trace_ids: string[]; queue: string; reason?: string }) =>
+    post<AAnnotationBatchResult>('/annotations/batch', x),
+  // 指派复核人：同一个 POST /annotations，带 id 表示“改这条”，assignee 为空表示取消指派
+  assignAnnotation: (id: string, assignee: string) =>
+    post<{ item: AAnnotationItem }>('/annotations', { id, assignee }),
   decideAnnotation: (id: string, decision: 'pass' | 'fail' | 'pending', note = '') =>
     post<{ item: AAnnotationItem }>(`/annotations/${encodeURIComponent(id)}/decide`, { decision, note }),
   prompts: () => get<{ prompts: APrompt[]; usage?: { name?: string; version?: string; count?: number }[] }>('/prompts'),
   cost: (from: string) => get<ACost>('/platform/cost', { from }),
+  // 价目表（每百万 token 的美元单价）：[输入, 输出]
+  savePrices: (prices: Record<string, [number, number]>) =>
+    post<{ prices: Record<string, [number, number]> }>('/prices', { prices }),
   rollupVerify: () => post<{ repaired: number }>('/platform/rollup/verify', {}),
   storage: () => get<AStorage>('/platform/storage'),
   audit: (from: string) => get<{ audit: AAudit[] }>('/platform/audit', { from }),

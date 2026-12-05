@@ -325,22 +325,44 @@ func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, 
 
 // EvalSeries buckets evaluation scores over time (ClickHouse).
 func (d *DB) EvalSeries(ctx context.Context, fromMs, toMs, stepMs int64) ([]store.EvalPoint, error) {
+	groups, err := d.EvalSeriesByGroup(ctx, fromMs, toMs, stepMs, "all")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]store.EvalPoint, 0, len(groups))
+	for _, p := range groups {
+		pt := store.EvalPoint{TsMs: p.TsMs}
+		if len(p.Groups) > 0 {
+			pt.Count, pt.Passed, pt.Avg = p.Groups[0].Count, p.Groups[0].Passed, p.Groups[0].Avg
+		}
+		out = append(out, pt)
+	}
+	return out, nil
+}
+
+// EvalSeriesByGroup buckets scores per evaluator (or into the single "all"
+// line) on ClickHouse. intDiv is the dialect's floor bucket: toStartOfInterval
+// only accepts time units, not an arbitrary step in milliseconds.
+func (d *DB) EvalSeriesByGroup(ctx context.Context, fromMs, toMs, stepMs int64, groupBy string) ([]store.EvalGroupPoint, error) {
 	if stepMs < 60000 {
 		stepMs = 60000
 	}
 	b := &q{}
-	b.write("SELECT intDiv(ts_ms, " + b.i(stepMs) + ") * " + b.i(stepMs) + " AS b, count() AS c," +
-		" countIf(score >= 0.7) AS p, avg(score) AS a FROM obs.eval_scores WHERE ts_ms >= " +
-		b.i(fromMs) + " AND ts_ms < " + b.i(toMs) + " GROUP BY b ORDER BY b")
-	var out []store.EvalPoint
-	err := d.queryJSON(ctx, b.String(), b.argsList(), func(row map[string]jsonRaw) error {
-		out = append(out, store.EvalPoint{
-			TsMs: rawInt(row, "b"), Count: rawInt(row, "c"),
-			Passed: rawInt(row, "p"), Avg: rawFloat(row, "a"),
+	b.write("SELECT intDiv(ts_ms, " + b.i(stepMs) + ") * " + b.i(stepMs) + " AS b, evaluator," +
+		" count() AS c, countIf(score >= ifNull(nullIf(threshold, 0), 0.7)) AS p, sum(score) AS s" +
+		" FROM obs.eval_scores WHERE ts_ms >= " + b.i(fromMs) + " AND ts_ms < " + b.i(toMs) +
+		" GROUP BY b, evaluator ORDER BY b")
+	var raw []store.EvalGroupRow
+	if err := d.queryJSON(ctx, b.String(), b.argsList(), func(row map[string]jsonRaw) error {
+		raw = append(raw, store.EvalGroupRow{
+			TsMs: rawInt(row, "b"), Key: rawString(row, "evaluator"),
+			Count: rawInt(row, "c"), Passed: rawInt(row, "p"), Sum: rawFloat(row, "s"),
 		})
 		return nil
-	})
-	return out, err
+	}); err != nil {
+		return nil, err
+	}
+	return store.MergeEvalGroups(raw, groupBy), nil
 }
 
 // ScoresForTraces is a best-effort batch read on ClickHouse.

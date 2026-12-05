@@ -101,6 +101,11 @@ func buildSpan(sp rawSpan, res map[string]any, tenant, env string, now time.Time
 	for k, v := range sp.Attrs {
 		s.Attrs[k] = v
 	}
+	// 有一批方言属性没有对应列，也不该为它们加列（加列等于把方言固化成 schema）：
+	// gen_ai.request.max_tokens / temperature / top_p / gen_ai.response.id、
+	// Phoenix 的 llm.invocation_parameters / llm.prompt_template.template /
+	// tool.parameters / input.mime_type / output.mime_type 全部原样留在 attributes
+	// （键名不改），前端属性 tab 直接展示。
 	// 有些 SDK 把 service.namespace 写成 span 属性（而不是 resource），同样认
 	if s.System == "" {
 		s.System = firstNonEmpty(attrStr(s.Attrs, "obs.system"), attrStr(s.Attrs, "service.namespace"), attrStr(s.Attrs, "sys"))
@@ -206,15 +211,32 @@ func applyGenAIAttrs(s *model.Span) {
 	// of the GenAI conventions (gen_ai.system, gen_ai.usage.prompt_tokens),
 	// OpenLLMetry (llm.*) and Datadog/OpenAI (usage.prompt_tokens).
 	s.GenAISystem = get(semconv.GenAIProviderNameKey, aGenAISystemLegacy, aLLMProvider)
-	s.Model = get(semconv.GenAIRequestModelKey, semconv.GenAIResponseModelKey, aLLMModel, aLLMModelName, aAIModelID, aLangfuseModel)
+	s.Model = get(semconv.GenAIRequestModelKey, semconv.GenAIResponseModelKey, aLLMModel, aLLMModelName, aAIModelID, aLangfuseModel, aEmbeddingModelName)
 	s.InputTokens = getInt(semconv.GenAIUsageInputTokensKey, aGenAIUsagePromptTokens, aLLMUsagePromptTokens,
 		aUsagePromptTokens, aLLMTokenPrompt, aAIUsageInput, aAIUsagePromptTokens)
 	s.OutputTokens = getInt(semconv.GenAIUsageOutputTokensKey, aGenAIUsageCompletionTokens, aLLMUsageCompletionTokens,
 		aUsageCompletionTokens, aLLMTokenCompletion, aAIUsageOutput, aAIUsageCompletionTokens)
+	// langfuse.observation.usage_details 是 JSON 字符串（Langfuse SDK 的默认写法）：
+	// 不解析的话，这类接入的 token 全是 0，成本和上下文规模都看不见。
+	if s.InputTokens == 0 || s.OutputTokens == 0 {
+		in, out := langfuseUsage(get(aLangfuseUsageDetails))
+		if s.InputTokens == 0 {
+			s.InputTokens = in
+		}
+		if s.OutputTokens == 0 {
+			s.OutputTokens = out
+		}
+	}
+	// Phoenix/OpenInference 只报 llm.token_count.total 时拆不出输入/输出（没有比例
+	// 信息）：仅当两者都为 0 才把 total 整体计入输入 token —— 成本按输入价算，
+	// 宁可口径偏保守，也不让这次调用在 token/成本上完全消失。
+	if s.InputTokens == 0 && s.OutputTokens == 0 {
+		s.InputTokens = getInt(aLLMTokenTotal)
+	}
 	s.FinishReason = get(semconv.GenAIResponseFinishReasonsKey, aGenAIResponseFinishReason, aLLMFinishReason, aAIResponseFinishReason)
 	s.ToolName = get(semconv.GenAIToolNameKey, aToolName, aToolNameLegacy, aAIToolName)
 	s.PromptName = get(semconv.GenAIPromptNameKey, aPromptName, aPromptNameLegacy, aLangfusePrompt)
-	s.PromptVersion = get(aGenAIPromptVersion, aPromptVersion, aLangfusePromptVer)
+	s.PromptVersion = get(aGenAIPromptVersion, aPromptVersion, aLLMPromptTemplateVer, aLangfusePromptVer)
 	s.SessionID = get(semconv.GenAIConversationIDKey, aSessionID, aConversationID, aMLAppSessionID, aLangfuseSession)
 	s.UserID = get(aUserID, aEnduserID, aGenAIUserID, aMLAppUserID, aLangfuseUser)
 	// OTel 的 gen_ai.input.messages/output.messages 是结构化数组，
@@ -225,12 +247,42 @@ func applyGenAIAttrs(s *model.Span) {
 	s.InputPreview = firstNonEmpty(
 		messagesPreview(s.Attrs["gen_ai.input.messages"], []string{"user", "human", "system"}),
 		get(aGenAIPrompt0Content, aInputValue, aLLMInput),
+		get(aGenAIPromptLegacy), // OTel 1.27 之前存量 SDK 的整段 gen_ai.prompt
 		get(aInput, semconv.GenAIToolCallArgumentsKey))
 	s.OutputPreview = firstNonEmpty(
 		messagesPreview(s.Attrs["gen_ai.output.messages"], []string{"assistant", "ai", "model"}),
 		get(aGenAICompletion0Content, aOutputValue, aLLMOutput, aAIResponseText),
+		get(aGenAICompletionLegacy), // 同上的 gen_ai.completion
 		get(aOutput, semconv.GenAIToolCallResultKey))
+	// Phoenix 的 RAG 链路把检索结果放在 retrieval.documents（JSON 数组）：文档数
+	// 写进 attributes 供属性 tab 展示，首篇摘要给输入预览兜底（已有 input.value 时不动）。
+	if n, first := retrievalDocs(s.Attrs[string(aRetrievalDocuments)]); n > 0 {
+		s.Attrs["retrieval.documents.count"] = n
+		if s.InputPreview == "" {
+			s.InputPreview = first
+		}
+	}
+	// Langfuse 标签是字符串数组，属性 tab 只展示标量：统一存成逗号连接的 tags。
+	if tags := attrStrings(s.Attrs[string(aLangfuseTags)]); len(tags) > 0 {
+		s.Attrs["tags"] = strings.Join(tags, ",")
+	}
+	// 首字延迟 = completion_start_time − span 开始时间。
+	if cs := langfuseTimeMs(get(aLangfuseCompletionStart)); cs > 0 && s.StartMs > 0 && cs >= s.StartMs {
+		s.Attrs["ttft_ms"] = cs - s.StartMs
+	}
 	s.CostUSD = parseFloat(get(aObsCostUSD, aLLMCost))
+	// langfuse.observation.cost_details 故意不采纳：平台成本一律按价目表
+	// （model × tokens）计算。SDK 自算值带着它自己的价目版本，采纳会让同一模型
+	// 在不同接入方算出不同单价、无法横向比较；该属性仍原样留在 attributes 里可查。
+
+	// Anthropic 语义：gen_ai.usage.input_tokens 只含「未命中缓存」的部分，缓存写
+	// （cache_creation_input_tokens）是额外的输入 token。以前整段丢弃 → 缓存写的
+	// token 既不计成本也不算上下文规模。这里并入输入，并当作缓存命中（与 cache_read
+	// 的判定保持一致）。
+	if cc := getInt(semconv.GenAIUsageCacheCreationInputTokensKey, aGenAIUsageCacheCreationLegacy, aCacheCreationTokens); cc > 0 {
+		s.InputTokens += cc
+		s.CacheHit = true
+	}
 	if get(semconv.GenAIUsageCacheReadInputTokensKey, aGenAIUsageCachedTokens, aCacheReadInputTokens) != "" {
 		s.CacheHit = true
 	}
@@ -289,17 +341,20 @@ const (
 	aMLAppUserID                = attribute.Key("ml_app.user_id")
 	aGenAIPrompt0Content        = attribute.Key("gen_ai.prompt.0.content")
 	aGenAICompletion0Content    = attribute.Key("gen_ai.completion.0.content")
-	aLLMInput                   = attribute.Key("llm.input")
-	aLLMOutput                  = attribute.Key("llm.output")
-	aInputValue                 = attribute.Key("input.value") // OpenInference / GenAI tool payload
-	aOutputValue                = attribute.Key("output.value")
-	aInput                      = attribute.Key("input")
-	aOutput                     = attribute.Key("output")
-	aObsCostUSD                 = attribute.Key("obs.cost_usd")
-	aLLMCost                    = attribute.Key("llm.cost")
-	aGenAIUsageCachedTokens     = attribute.Key("gen_ai.usage.cached_tokens")
-	aCacheReadInputTokens       = attribute.Key("cache_read.input_tokens")
-	aObsSpanKind                = attribute.Key("obs.span_kind")
+	// OTel 1.27 之前的键（大量存量 SDK 还在用）：整段 prompt/completion 字符串
+	aGenAIPromptLegacy      = attribute.Key("gen_ai.prompt")
+	aGenAICompletionLegacy  = attribute.Key("gen_ai.completion")
+	aLLMInput               = attribute.Key("llm.input")
+	aLLMOutput              = attribute.Key("llm.output")
+	aInputValue             = attribute.Key("input.value") // OpenInference / GenAI tool payload
+	aOutputValue            = attribute.Key("output.value")
+	aInput                  = attribute.Key("input")
+	aOutput                 = attribute.Key("output")
+	aObsCostUSD             = attribute.Key("obs.cost_usd")
+	aLLMCost                = attribute.Key("llm.cost")
+	aGenAIUsageCachedTokens = attribute.Key("gen_ai.usage.cached_tokens")
+	aCacheReadInputTokens   = attribute.Key("cache_read.input_tokens")
+	aObsSpanKind            = attribute.Key("obs.span_kind")
 	// OpenInference（Python/TS 生态常见）与 Vercel AI SDK 的方言
 	aLLMModelName          = attribute.Key("llm.model_name")
 	aLLMTokenPrompt        = attribute.Key("llm.token_count.prompt")
@@ -329,6 +384,17 @@ const (
 	aAIResponseFinishReason  = attribute.Key("ai.response.finishReason")
 	aAIResponseText          = attribute.Key("ai.response.text")
 	aCacheCreationTokens     = attribute.Key("cache_creation.input_tokens")
+	// gen_ai.usage.cache_creation_input_tokens 是 OTel 1.37 之前的写法（Anthropic 缓存写）
+	aGenAIUsageCacheCreationLegacy = attribute.Key("gen_ai.usage.cache_creation_input_tokens")
+	// Phoenix / OpenInference 的新属性
+	aLLMTokenTotal        = attribute.Key("llm.token_count.total")
+	aLLMPromptTemplateVer = attribute.Key("llm.prompt_template.version")
+	aEmbeddingModelName   = attribute.Key("embedding.model_name")
+	aRetrievalDocuments   = attribute.Key("retrieval.documents")
+	// Langfuse SDK 的私有属性：用量明细 / 标签 / 首字时间
+	aLangfuseUsageDetails    = attribute.Key("langfuse.observation.usage_details")
+	aLangfuseTags            = attribute.Key("langfuse.trace.tags")
+	aLangfuseCompletionStart = attribute.Key("langfuse.observation.completion_start_time")
 )
 
 func inferKind(s *model.Span, get func(...string) string) model.SpanKind {
@@ -546,6 +612,115 @@ func parseFloat(s string) float64 {
 	}
 	f, _ := strconv.ParseFloat(s, 64)
 	return f
+}
+
+// langfuseUsage 解析 langfuse.observation.usage_details：Langfuse 发的是 JSON
+// 字符串，键名既可能是 input/output/total，也可能是 OpenAI 风格的
+// promptTokens/completionTokens。只有 total 时同 Phoenix 的口径：整体计入输入。
+func langfuseUsage(raw string) (in, out int64) {
+	if raw == "" {
+		return 0, 0
+	}
+	var m map[string]any
+	if err := json.Unmarshal([]byte(raw), &m); err != nil {
+		return 0, 0
+	}
+	num := func(keys ...string) int64 {
+		for _, k := range keys {
+			switch t := m[k].(type) {
+			case float64:
+				return int64(t)
+			case string:
+				if n, err := strconv.ParseInt(t, 10, 64); err == nil {
+					return n
+				}
+			}
+		}
+		return 0
+	}
+	in = num("input", "promptTokens", "prompt_tokens")
+	out = num("output", "completionTokens", "completion_tokens")
+	if in == 0 && out == 0 {
+		in = num("total", "totalTokens")
+	}
+	return in, out
+}
+
+// langfuseTimeMs 解析 Langfuse 的时间戳写法：毫秒 epoch（数字或数字字符串）
+// 或 RFC3339（SDK 的 completion_start_time 用 ISO8601）。
+func langfuseTimeMs(v string) int64 {
+	if v == "" {
+		return 0
+	}
+	if n, err := strconv.ParseInt(v, 10, 64); err == nil {
+		return n
+	}
+	for _, layout := range []string{time.RFC3339Nano, time.RFC3339} {
+		if t, err := time.Parse(layout, v); err == nil {
+			return t.UnixMilli()
+		}
+	}
+	return 0
+}
+
+// attrStrings 把「字符串数组」属性统一成 []string：OTel 的 stringArray 落到这里
+// 是 []any，而部分 SDK 发 JSON 数组字符串或逗号分隔串。
+func attrStrings(v any) []string {
+	switch t := v.(type) {
+	case []any:
+		out := make([]string, 0, len(t))
+		for _, it := range t {
+			if s, ok := it.(string); ok && s != "" {
+				out = append(out, s)
+			}
+		}
+		return out
+	case []string:
+		return t
+	case string:
+		if t == "" {
+			return nil
+		}
+		var arr []string
+		if json.Unmarshal([]byte(t), &arr) == nil {
+			return arr
+		}
+		var parts []string
+		for _, p := range strings.Split(t, ",") {
+			if p = strings.TrimSpace(p); p != "" {
+				parts = append(parts, p)
+			}
+		}
+		return parts
+	}
+	return nil
+}
+
+// retrievalDocs 数 retrieval.documents 里的文档（Phoenix 发 JSON 数组字符串，
+// 也接受结构化数组），并抽出首篇摘要（summary/content/text）供输入预览兜底。
+func retrievalDocs(v any) (int, string) {
+	var docs []map[string]any
+	switch t := v.(type) {
+	case string:
+		if t == "" || json.Unmarshal([]byte(t), &docs) != nil {
+			return 0, ""
+		}
+	case []any:
+		for _, it := range t {
+			if m, ok := it.(map[string]any); ok {
+				docs = append(docs, m)
+			}
+		}
+	}
+	if len(docs) == 0 {
+		return 0, ""
+	}
+	for _, k := range []string{"document.summary", "summary", "document.content", "content", "text"} {
+		if str, ok := docs[0][k].(string); ok && str != "" {
+			return len(docs), truncRunes(str, 240)
+		}
+	}
+	return len(docs), ""
 }
 
 // normID accepts hex, base64-ish and 0x-prefixed ids. OTLP/JSON mandates hex.

@@ -1132,6 +1132,23 @@ export function StatusPill({ status }: { status: string }) {
   return <Pill state={m.state}>{m.label}</Pill>;
 }
 
+// CSV 导出的唯一实现（链路列表「导出所选」与服务端导出链接之外的本地导出都走这里）。
+// 两个细节必须保留：UTF-8 BOM（Excel 打开中文不乱码）、引号转义（值里有逗号/引号/换行时不串列）。
+export function exportCsv(filename: string, headers: string[], rows: (string | number | null | undefined)[][]) {
+  const esc = (v: string | number | null | undefined) => {
+    const s = v == null ? '' : String(v);
+    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const csv = [headers, ...rows].map(r => r.map(esc).join(',')).join('\r\n');
+  const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename.endsWith('.csv') ? filename : `${filename}.csv`;
+  a.click();
+  // 立即回收会让部分浏览器拿到空 blob，推迟到下一轮事件循环
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
 // 轻量提示：右下角 2s 自动消失
 export function toast(msg: string) {
   const el = document.createElement('div');

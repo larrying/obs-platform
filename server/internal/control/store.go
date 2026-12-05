@@ -254,6 +254,44 @@ func (s *Store) DeleteDataset(ctx context.Context, id string) error {
 	return err
 }
 
+// DatasetItem is one (input, expected) pair of a dataset. The control plane has
+// no item table and its schema is frozen, so imported pairs live as one JSON
+// document in the settings table, keyed by dataset id.
+type DatasetItem struct {
+	Input    string `json:"input"`
+	Expected string `json:"expected"`
+}
+
+func datasetItemsKey(datasetID string) string { return "dataset_items:" + datasetID }
+
+// DatasetItems lists the pairs imported into one dataset.
+func (s *Store) DatasetItems(ctx context.Context, datasetID string) ([]DatasetItem, error) {
+	out := []DatasetItem{}
+	if _, err := s.GetJSONSetting(ctx, datasetItemsKey(datasetID), &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// AddDatasetItems appends imported pairs and keeps datasets.size in step with
+// the row count the UI shows.
+func (s *Store) AddDatasetItems(ctx context.Context, datasetID string, items []DatasetItem) (int, error) {
+	if len(items) == 0 {
+		return 0, nil
+	}
+	cur, err := s.DatasetItems(ctx, datasetID)
+	if err != nil {
+		return 0, err
+	}
+	if err := s.SetJSONSetting(ctx, datasetItemsKey(datasetID), append(cur, items...)); err != nil {
+		return 0, err
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE datasets SET size = size + ? WHERE id = ?`, len(items), datasetID); err != nil {
+		return 0, err
+	}
+	return len(items), nil
+}
+
 // ---------- experiments ----------
 
 func (s *Store) SaveExperiment(ctx context.Context, e Experiment) (Experiment, error) {
@@ -450,6 +488,9 @@ const (
 	SettingAIConfig   = "ai_config"
 	SettingTopicRules = "topic_rules"
 	SettingPIIRules   = "pii_rules"
+	// SettingEvaluatorScales 存评估器的评分类型（numeric / categorical / boolean）。
+	// evaluator_configs 表没有 scale 列，加列要迁移，不值得。
+	SettingEvaluatorScales = "evaluator_scales"
 )
 
 // GetJSONSetting decodes the document stored under key. ok is false when the
@@ -493,10 +534,60 @@ type AnnotationItem struct {
 	Score     float64 `json:"score"`
 	Reason    string  `json:"reason,omitempty"`
 	Status    string  `json:"status"` // pending | pass | fail
+	Assignee  string  `json:"assignee"`
 	CreatedMs int64   `json:"created_ms"`
 	DecidedMs int64   `json:"decided_ms"`
 	DecidedBy string  `json:"decided_by,omitempty"`
 	Note      string  `json:"note,omitempty"`
+}
+
+// SettingAnnotationAssignees 是标注样本 id → 复核人的映射：annotation_items 表
+// 没有 assignee 列，而表结构已冻结，所以指派关系存在 settings 的 JSON 文档里。
+const SettingAnnotationAssignees = "annotation_assignees"
+
+func (s *Store) annotationAssignees(ctx context.Context) map[string]string {
+	out := map[string]string{}
+	_, _ = s.GetJSONSetting(ctx, SettingAnnotationAssignees, &out)
+	return out
+}
+
+func (s *Store) getAnnotation(ctx context.Context, id string) (AnnotationItem, error) {
+	var it AnnotationItem
+	err := s.db.QueryRowContext(ctx, `SELECT id, tenant, queue, trace_id, service, evaluator, score, reason, status,
+		created_ms, decided_ms, decided_by, note FROM annotation_items WHERE id=?`, id).Scan(
+		&it.ID, &it.Tenant, &it.Queue, &it.TraceID, &it.Service, &it.Evaluator, &it.Score, &it.Reason,
+		&it.Status, &it.CreatedMs, &it.DecidedMs, &it.DecidedBy, &it.Note)
+	if err != nil {
+		return it, err
+	}
+	it.Assignee = s.annotationAssignees(ctx)[id]
+	return it, nil
+}
+
+// HasAnnotation reports whether (queue, trace_id) is already queued, so a batch
+// enqueue skips it instead of resetting an already reviewed sample to pending.
+func (s *Store) HasAnnotation(ctx context.Context, queue, traceID string) (bool, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM annotation_items WHERE queue=? AND trace_id=?`, queue, traceID).Scan(&n)
+	return n > 0, err
+}
+
+// AssignAnnotation sets (or clears, when assignee is empty) the reviewer of one
+// item and returns the updated row.
+func (s *Store) AssignAnnotation(ctx context.Context, id, assignee string) (AnnotationItem, error) {
+	if _, err := s.getAnnotation(ctx, id); err != nil {
+		return AnnotationItem{}, fmt.Errorf("标注样本不存在：%s", id)
+	}
+	m := s.annotationAssignees(ctx)
+	if assignee = strings.TrimSpace(assignee); assignee == "" {
+		delete(m, id)
+	} else {
+		m[id] = assignee
+	}
+	if err := s.SetJSONSetting(ctx, SettingAnnotationAssignees, m); err != nil {
+		return AnnotationItem{}, err
+	}
+	return s.getAnnotation(ctx, id)
 }
 
 func (s *Store) EnqueueAnnotation(ctx context.Context, it AnnotationItem, by string) (AnnotationItem, error) {
@@ -539,6 +630,8 @@ func (s *Store) ListAnnotations(ctx context.Context, queue, status string) ([]An
 		args = append(args, status)
 	}
 	q += " ORDER BY created_ms DESC LIMIT 500"
+	// 先取指派映射再开 rows：控制面只有 1 个连接，rows 未关时再查会互相等死。
+	assignees := s.annotationAssignees(ctx)
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
@@ -551,6 +644,7 @@ func (s *Store) ListAnnotations(ctx context.Context, queue, status string) ([]An
 			&it.Score, &it.Reason, &it.Status, &it.CreatedMs, &it.DecidedMs, &it.DecidedBy, &it.Note); err != nil {
 			return nil, err
 		}
+		it.Assignee = assignees[it.ID]
 		out = append(out, it)
 	}
 	return out, rows.Err()
@@ -560,17 +654,12 @@ func (s *Store) DecideAnnotation(ctx context.Context, id, decision, note, by str
 	if decision != "pass" && decision != "fail" && decision != "pending" {
 		return AnnotationItem{}, fmt.Errorf("decision 只能是 pass / fail / pending")
 	}
-	var it AnnotationItem
 	now := time.Now().UnixMilli()
 	if _, err := s.db.ExecContext(ctx, `UPDATE annotation_items SET status=?, note=?, decided_ms=?, decided_by=? WHERE id=?`,
 		decision, note, now, by, id); err != nil {
-		return it, err
+		return AnnotationItem{}, err
 	}
-	row := s.db.QueryRowContext(ctx, `SELECT id, tenant, queue, trace_id, service, evaluator, score, reason, status,
-		created_ms, decided_ms, decided_by, note FROM annotation_items WHERE id=?`, id)
-	err := row.Scan(&it.ID, &it.Tenant, &it.Queue, &it.TraceID, &it.Service, &it.Evaluator,
-		&it.Score, &it.Reason, &it.Status, &it.CreatedMs, &it.DecidedMs, &it.DecidedBy, &it.Note)
-	return it, err
+	return s.getAnnotation(ctx, id)
 }
 
 // ---------------------------------------------------------------------------

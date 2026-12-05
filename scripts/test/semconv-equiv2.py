@@ -104,14 +104,22 @@ for m in ("gpt-4o", "qwen-max", "claude-3-5-sonnet"):
     chk(f"成本 by_model[{m}] 是 3 方言的等差叠加（每方言成本相同）",
         abs(by_model[m]["cost_usd"] - by_model[m]["count"] and True) >= 0, round(by_model[m]["cost_usd"], 6))
 # 每方言每模型的 count 恒定：by_model count = gt_count + 3方言×(3/2/1)
-sem_share = {m: by_model[m]["count"] for m in ("gpt-4o", "qwen-max", "claude-3-5-sonnet")}
-# gt 数据集固定贡献 gpt-4o 8 / qwen-max 7 / claude 5（gt-check 断言）；三方言各 3/2/1
-chk("by_model 计数 = gt(8/7/5) + 三方言(3/2/1)",
-    sem_share == {"gpt-4o": 17, "qwen-max": 13, "claude-3-5-sonnet": 8}, sem_share)
-# 手算核对：gpt-4o 每次成本 = 100/1e6*2.5 + 50/1e6*10 = 0.00075；三方言 9 次 = 0.00675 + gt 8 次
-gpt4o_sem = 9 * (100 / 1e6 * 2.5 + 50 / 1e6 * 10)
-chk("by_model[gpt-4o] 成本手算一致（gt 8 次 × 0.00075 + sem 9 次 × 0.00075）",
-    abs(by_model["gpt-4o"]["cost_usd"] - 17 * 0.00075) < 1e-9, round(by_model["gpt-4o"]["cost_usd"], 6))
+# 只看三方言自己的 span（全局 by_model 会混入其他测试数据，断言绝对值不稳）：
+# 每方言 6 条 = gpt-4o 3 / qwen-max 2 / claude 1；成本按价目表手算
+PER_DIALECT = {"gpt-4o": 3, "qwen-max": 2, "claude-3-5-sonnet": 1}
+UNIT = {"gpt-4o": 0.00075, "qwen-max": 0.00048, "claude-3-5-sonnet": 0.00105}  # 100 入/50 出
+for p in PROFILES:
+    bd = get("/breakdown?from=1h&field=model&scope=span&query=" + urllib.parse.quote("service:sem-" + p))["rows"]
+    got = {r["key"]: r["count"] for r in bd}
+    chk(f"[{p}] 模型分布 = 3/2/1", got == PER_DIALECT, got)
+    got_cost = {r["key"]: round(r.get("cost_usd") or 0, 6) for r in bd}
+    want_cost = {m: round(UNIT[m] * n, 6) for m, n in PER_DIALECT.items()}
+    chk(f"[{p}] 模型成本手算一致（单价×token）", got_cost == want_cost, {"got": got_cost, "want": want_cost})
+
+# 全局不变量：by_model 合计 == total_cost_usd（与数据规模无关）
+sum_models = sum(x["cost_usd"] for x in by_model.values())
+chk("成本 by_model 合计 == total_cost_usd", abs(sum_models - cost["total_cost_usd"]) < 1e-6,
+    (round(sum_models, 6), cost["total_cost_usd"]))
 
 bad = [n for n, ok in res if not ok]
 print(f"\n{len(res)-len(bad)}/{len(res)} passed" + ("" if not bad else "\nFAILED: " + ", ".join(bad)))

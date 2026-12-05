@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AskAI } from '../components/AskAI';
 import { agentApi, type ASpan, type ATraceDetail } from '../data/agentApi';
-import { Card, Empty, JsonTree, KIND_COLOR, ms, nf, PageWrap, Pill, serviceColor, SkeletonRows, Table, TabRow, TagChip, TitleRow, toast, ts, tsFull, usd, Waterfall } from '../ui';
+import { Card, Empty, exportCsv, JsonTree, KIND_COLOR, ms, nf, PageWrap, Pill, serviceColor, SkeletonRows, Table, TabRow, TagChip, TitleRow, toast, ts, tsFull, usd, Waterfall } from '../ui';
 import type { Span } from '../types';
 import { FlameView, TraceStatsView } from '../components/TraceStats';
 
@@ -39,7 +39,6 @@ export default function TracePage() {
   const [spanTab, setSpanTab] = useState<'ov' | 'io' | 'sc' | 'ev' | 'attr'>('ov');
   const [view, setView] = useState('waterfall');
   const [evals, setEvals] = useState<{ evaluator: string; score: number; label: string; reasoning?: string; span_id?: string; threshold?: number; source?: string }[]>([]);
-  const [base, setBase] = useState<Record<string, unknown> | null>(null);
   const [sel, setSel] = useState<Span | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   // 明细接口上限 5000：超出时展示截断提示（summary.span_count 是真实总数）
@@ -98,7 +97,6 @@ export default function TracePage() {
     agentApi.traceEvals(id).then(x => alive && setEvals((x.scores ?? []) as unknown as { evaluator: string; score: number; label: string; reasoning?: string; span_id?: string; threshold?: number; source?: string }[])).catch(() => {});
     // 后端在 trace 详情里已经给出 bottleneck（span_id）；用它做根因高亮（详情请求里已返回，不再重复拉一次）
     if (bottleneck) setRootCause(new Set([bottleneck]));
-    agentApi.baseline(id).then(x => alive && setBase(x)).catch(() => {});
     return () => { alive = false; };
   }, [id]);
 
@@ -220,7 +218,9 @@ export default function TracePage() {
         </span>}
         actions={<><AskAI label="问这条链路" prompt={`这条链路（${sm.service} ${sm.name}，${Math.round(sm.duration_ms)}ms，${sm.error_count} 个错误）卡在哪一步？根因是什么？`}
             facts={{ chips: [`${nf(sm.duration_ms)}ms`, `${sm.span_count} span`, `${sm.error_count} 错误`] }} />
-          <button className="btn" onClick={() => nav('/apps/' + sm.service)}>服务页</button><button className="btn btn-primary" onClick={() => navigator.clipboard?.writeText(location.href)}>复制链接</button></>}
+          <span title={sm.service ? `打开服务页：${sm.service}` : '这条链路没有服务名（service 为空），无法打开服务页'}>
+            <button className="btn" disabled={!sm.service} onClick={() => nav('/apps/' + sm.service)}>服务页</button>
+          </span><button className="btn btn-primary" onClick={() => navigator.clipboard?.writeText(location.href)}>复制链接</button></>}
       />}
       {sm?.session_id && <div className="pad" style={{ padding: '2px 16px 6px' }}>
         <div className="row" style={{ gap: 8, fontSize: 12 }}>
@@ -303,7 +303,7 @@ export default function TracePage() {
           <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => jump(problemIdx + 1)}>↓ 下一处</button>
         </>}
       </div>
-      <TabRow tabs={[['waterfall', '瀑布'], ['span', 'Span 列表', spans.length], ['stats', '统计'], ['flame', '火焰图'], ['evals', '评估', evals.length], ['baseline', '健康基线']]} value={view} onChange={setView} />
+      <TabRow tabs={[['waterfall', '瀑布'], ['span', 'Span 列表', spans.length], ['stats', '统计'], ['flame', '火焰图'], ['evals', '评估', evals.length]]} value={view} onChange={setView} />
           {view === 'waterfall' && (
             <div className="trace-split">
               <div className="trace-main">
@@ -352,7 +352,11 @@ export default function TracePage() {
                         // 其它 span 只看自己的
                         const isRoot = !sel.parentSpanId;
                         const list = isRoot ? evals : evals.filter(e => e.span_id === sel.spanId);
-                        if (!list.length) return <Empty main="该 span 没有评分" why="评估 worker 只对链路根/LLM span 打分；可在评估中心手动触发" />;
+                        // 评估只挂在链路根与 LLM span 上（后端评估 worker 的范畴），其余 span 永远为空：
+                        // 以前一律显示“没有评分”，看 tool/db span 时会被当成 bug。
+                        if (!isRoot && sel.kind !== 'llm') return <Empty main="该 span 类型不参与评估（仅链路根与 LLM span）"
+                          why={`当前 span 是 ${sel.kind} 类；评估器只对链路根 span 与 LLM span 打分。切到链路根 span，或用顶部「评估」tab 看整条链路的评分。`} />;
+                        if (!list.length) return <Empty main="还没有评分" why="评估 worker 只对链路根/LLM span 打分；可在评估中心手动触发" />;
                         return (
                           <table className="tbl dense">
                             <thead><tr><th>评估器</th><th>分数</th><th className="num">阈值</th><th>结论</th><th>理由</th><th>来源</th></tr></thead>
@@ -471,36 +475,6 @@ export default function TracePage() {
               </Card>
             </div>
           )}
-          {view === 'baseline' && (
-            <div className="pad">
-              <Card title="与健康链路对比" sub={(base as { note?: string })?.note ?? '同服务、同入口的健康基线窗口'}>
-                {!base ? <Empty main="没有基线数据" why="该服务窗口内没有足够健康样本" /> : (() => {
-                  const cur = (base as { current?: Record<string, number | string> }).current ?? {};
-                  const hea = (base as { healthy?: Record<string, number | string> }).healthy ?? {};
-                  const keys = ['duration_ms', 'span_count', 'error_count', 'input_tokens', 'output_tokens', 'cost_usd'];
-                  return (
-                    <table className="tbl">
-                      <thead><tr><th>指标</th><th className="num">本次</th><th className="num">健康基线</th><th className="num">差值</th></tr></thead>
-                      <tbody>
-                        {keys.map(k => {
-                          const a = Number(cur[k] ?? 0), b = Number(hea[k] ?? 0);
-                          const d = b ? ((a - b) / b) * 100 : 0;
-                          return (
-                            <tr key={k}>
-                              <td>{k}</td>
-                              <td className="num">{k.endsWith('ms') ? ms(a) : nf(a)}</td>
-                              <td className="num">{k.endsWith('ms') ? ms(b) : nf(b)}</td>
-                              <td className="num" style={{ color: d > 0 ? 'var(--bad)' : d < 0 ? 'var(--ok)' : 'var(--t3)' }}>{b ? (d > 0 ? '+' : '') + d.toFixed(1) + '%' : '—'}</td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  );
-                })()}
-              </Card>
-            </div>
-          )}
           {view === 'span' && (
             <div className="pad">
               <Card title="Span 列表" sub={`${spans.length} 个 · 按开始时间`}
@@ -511,11 +485,9 @@ export default function TracePage() {
                     {[...new Set(spans.map(x => x.service))].map(sv => <option key={sv} value={sv}>{sv}</option>)}
                   </select>
                   <button className="btn btn-ghost" onClick={() => {
-                    const head = ['span_id', 'parent', 'service', 'kind', 'name', 'start', 'duration_ms', 'status'];
-                    const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
-                    const csv = [head.join(','), ...spans.map(r => [r.spanId, r.parentSpanId, r.service, r.kind, r.name, tsFull(r.start), r.duration, r.status].map(esc).join(','))].join('\n');
-                    const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
-                    const a = document.createElement('a'); a.href = url; a.download = `spans-${id}.csv`; a.click(); URL.revokeObjectURL(url);
+                    exportCsv(`spans-${id}.csv`,
+                      ['span_id', 'parent', 'service', 'kind', 'name', 'start', 'duration_ms', 'status'],
+                      spans.map(r => [r.spanId, r.parentSpanId, r.service, r.kind, r.name, tsFull(r.start), r.duration, r.status]));
                     toast(`已导出 ${spans.length} 个 span`);
                   }}>导出 CSV</button>
                 </div>}>

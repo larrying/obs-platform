@@ -2,8 +2,10 @@ package api
 
 import (
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"sort"
 	"strings"
@@ -204,6 +206,102 @@ func (s *Server) handleDatasetByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, map[string]any{"dataset": d})
+}
+
+// handleDatasetItemsImport loads (input, expected) pairs from CSV text: without a
+// way to bring samples in, a dataset can only be produced out of stored traces.
+func (s *Server) handleDatasetItemsImport(w http.ResponseWriter, r *http.Request) {
+	if s.ctl == nil {
+		writeErr(w, 503, "control plane unavailable")
+		return
+	}
+	id := r.PathValue("id")
+	if _, err := s.ctl.GetDataset(r.Context(), id); err != nil {
+		writeErr(w, 404, "dataset not found")
+		return
+	}
+	var body struct {
+		CSV string `json:"csv"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	if strings.TrimSpace(body.CSV) == "" {
+		writeErr(w, 400, "csv 不能为空")
+		return
+	}
+	items, skipped, errs, err := parseDatasetCSV(body.CSV)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	if errs == nil {
+		errs = []string{}
+	}
+	n, err := s.ctl.AddDatasetItems(r.Context(), id, items)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"imported": n, "skipped": skipped, "errors": errs})
+}
+
+// parseDatasetCSV reads the header case-insensitively (input|query and
+// expected|output|answer, the column names Langfuse-style exports use) and keeps
+// going on a broken row: a bad line must not throw away the rest of the file.
+func parseDatasetCSV(text string) (items []control.DatasetItem, skipped int, errs []string, err error) {
+	// Excel 导出的 CSV 开头带 BOM，不去掉的话表头会变成 "\ufeffinput" 而认不出 input 列。
+	text = strings.TrimPrefix(text, "\ufeff")
+	rd := csv.NewReader(strings.NewReader(text))
+	rd.FieldsPerRecord = -1 // 容忍缺列/多列，行级问题进 errors
+	header, err := rd.Read()
+	if err != nil {
+		return nil, 0, nil, fmt.Errorf("读取 CSV 表头失败：%v", err)
+	}
+	inIdx, expIdx := -1, -1
+	for i, h := range header {
+		switch strings.ToLower(strings.TrimSpace(h)) {
+		case "input", "query":
+			if inIdx < 0 {
+				inIdx = i
+			}
+		case "expected", "output", "answer":
+			if expIdx < 0 {
+				expIdx = i
+			}
+		}
+	}
+	if inIdx < 0 {
+		return nil, 0, nil, fmt.Errorf("CSV 表头缺少 input（或 query）列")
+	}
+	const maxErrs = 10
+	for {
+		rec, rerr := rd.Read()
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			if len(errs) < maxErrs {
+				errs = append(errs, rerr.Error())
+			}
+			continue
+		}
+		in := cell(rec, inIdx)
+		if in == "" {
+			skipped++
+			continue
+		}
+		items = append(items, control.DatasetItem{Input: in, Expected: cell(rec, expIdx)})
+	}
+	return items, skipped, errs, nil
+}
+
+func cell(rec []string, i int) string {
+	if i < 0 || i >= len(rec) {
+		return ""
+	}
+	return strings.TrimSpace(rec[i])
 }
 
 // ---------------------------------------------------------------------------

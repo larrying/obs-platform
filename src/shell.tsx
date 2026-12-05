@@ -35,7 +35,7 @@ const GROUPS: { title: string; icon: 'grid' | 'layers' | 'search' | 'gear'; item
     ['/topology', '服务地图'],
     ['/problems', '错误追踪'],
   ] },
-  { title: '日志', icon: 'search', items: [['/logs', '日志探索'], ['/logs/patterns', '模式'], ['/logs/pipelines', '管道']] },
+  { title: '日志', icon: 'search', items: [['/logs', '日志探索'], ['/logs/patterns', '模式']] },
   // 指标 = 查询工具；基础设施 = 资源清单（Datadog 也是两条独立 L1，
   // 用"和"把两者拼在一条会让用户说不清这个分组是干嘛的）
   { title: '指标', icon: 'search', items: [['/metrics', '指标探索']] },
@@ -195,7 +195,6 @@ export default function Shell() {
     { group: '页面', label: '错误追踪', hint: '/problems', run: () => nav('/problems') },
     { group: '页面', label: '日志探索', hint: '/logs', run: () => nav('/logs') },
     { group: '页面', label: '日志模式', hint: '/logs/patterns', run: () => nav('/logs/patterns') },
-    { group: '页面', label: '日志管道', hint: '/logs/pipelines', run: () => nav('/logs/pipelines') },
     { group: '页面', label: '指标探索', hint: '/metrics', run: () => nav('/metrics') },
     { group: '页面', label: '主机', hint: '/hosts', run: () => nav('/hosts') },
     { group: '页面', label: '容器', hint: '/containers', run: () => nav('/containers') },

@@ -36,7 +36,6 @@ import DataSources from './pages/datasources';
 import Events from './pages/events';
 import Containers from './pages/containers';
 import LogPatterns from './pages/logpatterns';
-import LogPipelines from './pages/logpipelines';
 
 // 先建但还没做的页面统一走占位，避免死链（也避免假装有数据）
 function Todo({ name }: { name: string }) {
@@ -65,7 +64,6 @@ const router = createHashRouter([
       { path: 'patterns', element: <LlmTopics /> },
       { path: 'logs', element: <Logs /> },
       { path: 'logs/patterns', element: <LogPatterns /> },
-      { path: 'logs/pipelines', element: <LogPipelines /> },
       { path: 'annotations', element: <Annotations /> },
       { path: 'datasources', element: <DataSources /> },
       { path: 'events', element: <Events /> },

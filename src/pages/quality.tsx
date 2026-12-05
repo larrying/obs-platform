@@ -3,8 +3,131 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AskAI } from '../components/AskAI';
 import { agentApi, type AEvaluator, type AExperiment, type APrompt, type APromptVersion, type AScore } from '../data/agentApi';
+import type { MetricPoint } from '../types';
 import { Chart, ErrorState, usd, winMs, NextSteps, winToRange } from '../ui';
 import { Card, Drawer, Empty, Field, Input, Kpi, Modal, PageWrap, Pill, Select, SkeletonRows, Table, TabRow, TitleRow, nf, pct, toast } from '../ui';
+
+// ---------- 评估器评分类型（A1）：数值区间 / 分类 / 布尔 ----------
+// 接口字段为 evaluator.scale；后端先于前端上线，未下发时按老行为（0–1 数值）兜底。
+type ScaleKind = 'numeric' | 'categorical' | 'boolean';
+interface EvalScale { kind: ScaleKind; min?: number; max?: number; categories?: string[] }
+type XEvaluator = AEvaluator & { scale?: EvalScale };
+
+const SCALE_KINDS: [ScaleKind, string][] = [['numeric', '数值'], ['categorical', '分类'], ['boolean', '布尔']];
+
+const splitCats = (s: string) => s.split(',').map(x => x.trim()).filter(Boolean);
+
+function normScale(s?: EvalScale): EvalScale {
+  if (s?.kind === 'categorical') return { kind: 'categorical', categories: s.categories ?? [] };
+  if (s?.kind === 'boolean') return { kind: 'boolean' };
+  return { kind: 'numeric', min: s?.min ?? 0, max: s?.max ?? 1 };
+}
+
+// 阈值 / 开关 / 评分类型都走同一个接口；每次都带全字段，避免后端把 scale 覆盖成默认值。
+async function saveEvaluatorConfig(body: { name: string; enabled: boolean; threshold: number; scale?: EvalScale }): Promise<AEvaluator[]> {
+  const res = await fetch('/api/v1/evaluator-configs', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error((await res.text()).trim().slice(0, 160) || `HTTP ${res.status}`);
+  const j = await res.json() as { evaluators?: AEvaluator[] };
+  if (!Array.isArray(j.evaluators)) throw new Error('响应里没有 evaluators');
+  return j.evaluators;
+}
+
+/** 评分类型单元格：改 kind 后按需补 categorical/数值区间，点保存才提交 */
+function ScaleEditor({ ev, onSaved }: { ev: XEvaluator; onSaved: (list: AEvaluator[]) => void }) {
+  const [base, setBase] = useState<EvalScale>(() => normScale(ev.scale));
+  const [kind, setKind] = useState<ScaleKind>(base.kind);
+  const [cats, setCats] = useState((base.categories ?? []).join(', '));
+  const [min, setMin] = useState(String(base.min ?? 0));
+  const [max, setMax] = useState(String(base.max ?? 1));
+  const [busy, setBusy] = useState(false);
+  const minN = Number(min), maxN = Number(max);
+  const draft: EvalScale = kind === 'numeric'
+    ? { kind, min: minN, max: maxN }
+    : kind === 'categorical' ? { kind, categories: splitCats(cats) } : { kind };
+  const dirty = JSON.stringify(draft) !== JSON.stringify(base);
+
+  const save = async () => {
+    if (kind === 'numeric' && !(isFinite(minN) && isFinite(maxN) && maxN > minN)) { toast('数值区间需要 min < max'); return; }
+    if (kind === 'categorical' && (draft.categories ?? []).length === 0) { toast('分类至少填一个值'); return; }
+    setBusy(true);
+    try {
+      const list = await saveEvaluatorConfig({ name: ev.name, enabled: ev.enabled, threshold: ev.threshold, scale: draft });
+      onSaved(list);
+      setBase(draft);
+      // 后端没回显 scale = 还没实现，别让用户以为已经生效
+      const echoed = list.find(x => x.name === ev.name) as XEvaluator | undefined;
+      toast(echoed?.scale ? '已保存评分类型' : '已提交；后端暂未回显评分类型');
+    } catch (e) { toast('保存失败：' + String((e as Error).message ?? e)); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <span className="row" style={{ gap: 4 }}>
+      <select className="btn" style={{ height: 24, fontSize: 11.5 }} value={kind} title="评分类型"
+        onChange={e => setKind(e.target.value as ScaleKind)}>
+        {SCALE_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+      </select>
+      {kind === 'numeric' && (
+        <span className="row" style={{ gap: 2 }}>
+          <input className="input" style={{ width: 46, height: 24, textAlign: 'right' }} value={min} title="最小值" onChange={e => setMin(e.target.value)} />
+          <span className="dim">–</span>
+          <input className="input" style={{ width: 46, height: 24, textAlign: 'right' }} value={max} title="最大值" onChange={e => setMax(e.target.value)} />
+        </span>
+      )}
+      {kind === 'categorical' && (
+        <input className="input" style={{ width: 150, height: 24 }} value={cats} title="分类（逗号分隔）"
+          placeholder="好, 一般, 差" onChange={e => setCats(e.target.value)} />
+      )}
+      {dirty && <button className="btn btn-ghost" style={{ height: 24 }} disabled={busy} onClick={save}>{busy ? '保存中…' : '保存'}</button>}
+    </span>
+  );
+}
+
+/** U8：真开关（乐观切换 + 失败回滚） */
+function EnabledSwitch({ ev, onSaved }: { ev: XEvaluator; onSaved: (list: AEvaluator[]) => void }) {
+  const [on, setOn] = useState(ev.enabled);
+  const [busy, setBusy] = useState(false);
+  const flip = async () => {
+    const next = !on;
+    setOn(next); setBusy(true);
+    try {
+      onSaved(await saveEvaluatorConfig({ name: ev.name, enabled: next, threshold: ev.threshold, scale: ev.scale }));
+      toast((next ? '已启用 ' : '已停用 ') + ev.name);
+    } catch (e) {
+      setOn(!next); // 回滚
+      toast('切换失败：' + String((e as Error).message ?? e));
+    } finally { setBusy(false); }
+  };
+  return (
+    <button role="switch" aria-checked={on} aria-label={(on ? '停用 ' : '启用 ') + ev.name} disabled={busy}
+      className="btn btn-ghost" style={{ height: 24, gap: 6, opacity: busy ? 0.6 : 1 }}
+      title={on ? '点击停用' : '点击启用'} onClick={flip}>
+      <span style={{ position: 'relative', width: 26, height: 14, borderRadius: 7, background: on ? 'var(--ok)' : 'var(--line)', transition: 'background .12s' }}>
+        <span style={{ position: 'absolute', top: 1, left: on ? 13 : 1, width: 12, height: 12, borderRadius: '50%', background: '#fff', boxShadow: '0 1px 2px rgba(0,0,0,.25)', transition: 'left .12s' }} />
+      </span>
+      <span style={{ fontSize: 11.5, color: on ? 'var(--t2)' : 'var(--t3)' }}>{on ? '启用' : '停用'}</span>
+    </button>
+  );
+}
+
+// ---------- 评估趋势（A2）：GET /evaluations/series?group_by=evaluator ----------
+interface EvalSeriesPoint { ts_ms: number; groups: { key: string; count: number; passed: number; avg: number }[] }
+
+/** 每个评估器一条通过率（%）线；空桶（count=0）不画，否则会掉到 0% */
+function toPassRateSeries(points: EvalSeriesPoint[]): { name: string; points: MetricPoint[] }[] {
+  const order: string[] = [];
+  const byKey = new Map<string, MetricPoint[]>();
+  for (const p of points) {
+    for (const g of p.groups ?? []) {
+      if (!g?.key || !g.count) continue;
+      if (!byKey.has(g.key)) { byKey.set(g.key, []); order.push(g.key); }
+      byKey.get(g.key)!.push({ ts: Number(p.ts_ms), value: (g.passed / g.count) * 100 });
+    }
+  }
+  return order.map(k => ({ name: k, points: byKey.get(k)! }));
+}
 
 
 export default function Quality() {
@@ -15,7 +138,7 @@ export default function Quality() {
   const win = winObj.win;
   const setWin = (v: string) => setWinObj({ win: v });
   const [tab, setTab] = useHashTab('evals');
-  const [evs, setEvs] = useState<AEvaluator[]>([]);
+  const [evs, setEvs] = useState<XEvaluator[]>([]);
   const [scores, setScores] = useState<AScore[]>([]);
   const [scoresTotal, setScoresTotal] = useState(0);
   const [prompts, setPrompts] = useState<APrompt[]>([]);
@@ -33,6 +156,14 @@ export default function Quality() {
   const [formErr, setFormErr] = useState('');
   const [stats, setStats] = useState<{ evaluator: string; count: number; passed: number; avg_score: number }[]>([]);
   const [trend, setTrend] = useState<{ ts_ms: number; count: number; passed: number }[]>([]);
+  // A2：新接口 /evaluations/series 的每条线；接口未就绪时退回上面的 trend
+  const [evalSeries, setEvalSeries] = useState<{ name: string; points: MetricPoint[] }[]>([]);
+  const [seriesErr, setSeriesErr] = useState('');
+  const [imp, setImp] = useState<{ id: string; name: string } | null>(null);
+  const [impCsv, setImpCsv] = useState('');
+  const [impRes, setImpRes] = useState<{ imported: number; skipped: number; errors: string[] } | null>(null);
+  const [impErr, setImpErr] = useState('');
+  const [impBusy, setImpBusy] = useState(false);
   const [judgeMode, setJudgeMode] = useState('');
   const [datasets, setDatasets] = useState<{ id: string; name?: string; size?: number; query?: string; from_ms?: number; to_ms?: number; created_ms?: number }[]>([]);
   const [loading, setLoading] = useState(true);
@@ -59,6 +190,39 @@ export default function Quality() {
     return () => { alive = false; };
   }, [win]);
 
+  // A2：通过率趋势（每个评估器一条线）。接口 404/500 时只记错，不影响整页
+  useEffect(() => {
+    let alive = true;
+    const q = new URLSearchParams({ from: win, group_by: 'evaluator', step_ms: '60000' });
+    fetch('/api/v1/evaluations/series?' + q.toString())
+      .then(async r => { if (!r.ok) throw new Error('HTTP ' + r.status); return await r.json() as { points?: EvalSeriesPoint[] }; })
+      .then(j => {
+        if (!alive) return;
+        setSeriesErr(''); setEvalSeries(toPassRateSeries(j.points ?? []));
+      })
+      .catch((e: Error) => { if (!alive) return; setSeriesErr(e.message); setEvalSeries([]); });
+    return () => { alive = false; };
+  }, [win]);
+
+  // A3：CSV 导入（Paste 或选文件）→ POST /datasets/{id}/items/import
+  const importCsv = async () => {
+    if (!imp) return;
+    setImpBusy(true); setImpErr(''); setImpRes(null);
+    try {
+      const res = await fetch(`/api/v1/datasets/${encodeURIComponent(imp.id)}/items/import`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ csv: impCsv }),
+      });
+      if (!res.ok) throw new Error((await res.text()).trim().slice(0, 200) || `HTTP ${res.status}`);
+      const j = await res.json() as { imported?: number; skipped?: number; errors?: string[] };
+      const r = { imported: Number(j.imported ?? 0), skipped: Number(j.skipped ?? 0), errors: Array.isArray(j.errors) ? j.errors.map(String) : [] };
+      setImpRes(r);
+      toast(`已导入 ${r.imported} 条${r.skipped ? `，跳过 ${r.skipped} 条` : ''}`);
+      // 列表刷新失败不回滚导入结果（导入已经成功，不能报成失败）
+      try { setDatasets((await agentApi.datasets()).datasets ?? []); } catch { /* ignore */ }
+    } catch (e) { setImpErr('导入失败：' + String((e as Error).message ?? e)); }
+    finally { setImpBusy(false); }
+  };
+
   return (
     <PageWrap>
       <TitleRow title={tab === 'prompts' ? 'Prompt 管理' : tab === 'experiments' ? '实验' : '评估中心'} actions={<>
@@ -81,16 +245,30 @@ export default function Quality() {
             ))}
           </div>
         )}
-        {trend.length > 1 && (
-          <div style={{ marginBottom: 10 }}>
-            <Card title="通过率趋势" sub={`${win} · 每桶通过/总数`}>
-              <Chart height={150} range={winToRange(win)} series={[{
-                name: '通过率 %',
-                points: trend.map(t => ({ ts: t.ts_ms, value: t.count ? (t.passed / t.count) * 100 : 0 })),
-              }]} />
-            </Card>
-          </div>
-        )}
+        {tab === 'evals' && (() => {
+          // 新接口无数据时退回旧的 /evaluations?series（单点/空都画：单点用柱状，不能整块隐藏）
+          const lines = evalSeries.length ? evalSeries
+            : trend.length ? [{ name: '通过率 %', points: trend.map(t => ({ ts: t.ts_ms, value: t.count ? (t.passed / t.count) * 100 : 0 })) }]
+              : [];
+          const maxPts = lines.reduce((m, l) => Math.max(m, l.points.length), 0);
+          const single = maxPts === 1;
+          return (
+            <div style={{ marginBottom: 10 }}>
+              <Card title="通过率趋势" sub={`${win} · 每个评估器一条线 · 每桶通过率 %`}>
+                {loading ? <SkeletonRows n={2} /> : lines.length === 0 ? (
+                  <Empty main="窗口内没有评分"
+                    why={seriesErr ? `趋势接口不可用（${seriesErr}）· 评估 worker 每 60s 跑一次，稍后再看` : '评估 worker 每 60s 跑一次，产生评分后这里会出现通过率曲线'} />
+                ) : (
+                  <>
+                    {single && <div className="dim" style={{ fontSize: 11.5, marginBottom: 6 }}>窗口内只有 1 个时间点（评分太少），先按柱状显示</div>}
+                    <Chart height={150} range={winToRange(win)}
+                      series={lines.map(l => ({ name: l.name, points: l.points, chart: single ? 'bar' as const : 'line' as const }))} />
+                  </>
+                )}
+              </Card>
+            </div>
+          );
+        })()}
         {tab === 'evals' && (
           <Card title="评估器" sub="这里列的就是 worker 真正会跑的（含阈值）；阈值同时用于 KPI 与行颜色"
             right={
@@ -100,12 +278,13 @@ export default function Quality() {
               }}>对当前窗口跑一次</button>
             }>
             {err ? <ErrorState msg={err} onRetry={() => setWin(win)} /> : loading ? <SkeletonRows n={6} /> : evs.length === 0 ? <Empty main="没有评估器" why="检查 worker 是否启用" /> : (
-              <Table<AEvaluator>
+              <Table<XEvaluator>
                 dense
                 cols={[
                   { key: 'name', label: '评估器', render: r => <span className="mono">{r.name}</span> },
                   { key: 'kind', label: '类型', render: r => <Pill state="plain">{r.kind === 'llm' ? '模型 judge' : '规则'}</Pill> },
                   { key: 'description', label: '说明' },
+                  { key: 'scale', label: '评分类型', render: r => <ScaleEditor ev={r} onSaved={setEvs} /> },
                   { key: 'stats', label: '窗口内', render: r => {
                     const st = stats.find(x => x.evaluator === r.name);
                     if (!st) return <span className="dim">0 条</span>;
@@ -117,19 +296,11 @@ export default function Quality() {
                       onBlur={async e => {
                         const v = Number(e.target.value);
                         if (!isFinite(v) || v <= 0 || v > 1) { toast('阈值需在 (0,1]'); return; }
-                        try { const res = await agentApi.setEvaluatorConfig(r.name, r.enabled, v); setEvs(res.evaluators ?? evs); toast('已保存阈值'); }
+                        try { setEvs(await saveEvaluatorConfig({ name: r.name, enabled: r.enabled, threshold: v, scale: r.scale })); toast('已保存阈值'); }
                         catch (err) { toast('保存失败：' + String((err as Error).message)); }
                       }} />
                   ) },
-                  { key: 'enabled', label: '状态', render: r => (
-                    <button className={'btn btn-ghost'} style={{ height: 24 }}
-                      onClick={async () => {
-                        try { const res = await agentApi.setEvaluatorConfig(r.name, !r.enabled, r.threshold); setEvs(res.evaluators ?? evs); toast(r.enabled ? '已停用' : '已启用'); }
-                        catch (err) { toast('保存失败：' + String((err as Error).message)); }
-                      }}>
-                      <Pill state={r.enabled ? 'ok' : 'nodata'}>{r.enabled ? '启用' : '停用'}</Pill>
-                    </button>
-                  ) },
+                  { key: 'enabled', label: '状态', render: r => <EnabledSwitch ev={r} onSaved={setEvs} /> },
                 ]}
                 rows={evs}
               />
@@ -175,13 +346,21 @@ export default function Quality() {
             {datasets.length === 0 ? <Empty main="还没有数据集"
               why="数据集是回归测试的固定样本：按当前时间窗采样一次，之后改 Prompt 也能用同一批样本对比"
               action={<button className="btn btn-primary" onClick={() => { setFormErr(''); setDlg('dataset'); }}>+ 新建数据集</button>} /> : (
-              <Table dense cols={[
-                { key: 'id', label: 'ID', render: r => <span className="mono">{String(r.id).slice(0, 16)}</span> },
-                { key: 'name', label: '名称', render: r => String(r.name ?? '—') },
-                { key: 'size', label: '样本', right: true, render: r => (r.size != null ? String(r.size) : '—') },
-                { key: 'query', label: '查询', render: r => String(r.query ?? '全部') },
-                { key: 'window', label: '窗口', render: r => (Number(r.from_ms) ? `${new Date(Number(r.from_ms)).toLocaleTimeString('zh-CN', { hour12: false })}` : '—') },
-              ]} rows={datasets as unknown as Record<string, unknown>[]} />
+              <Table dense
+                cols={[
+                  { key: 'id', label: 'ID', render: r => <span className="mono">{String(r.id).slice(0, 16)}</span> },
+                  { key: 'name', label: '名称', render: r => String(r.name ?? '—') },
+                  { key: 'size', label: '样本', right: true, render: r => (r.size != null ? String(r.size) : '—') },
+                  { key: 'query', label: '查询', render: r => String(r.query ?? '全部') },
+                  { key: 'window', label: '窗口', render: r => (Number(r.from_ms) ? `${new Date(Number(r.from_ms)).toLocaleTimeString('zh-CN', { hour12: false })}` : '—') },
+                ]}
+                rows={datasets as unknown as Record<string, unknown>[]}
+                rowActions={r => (
+                  <button className="btn btn-ghost" style={{ height: 22 }}
+                    onClick={() => { setImp({ id: String(r.id), name: String(r.name ?? r.id) }); setImpCsv(''); setImpRes(null); setImpErr(''); }}>
+                    导入 CSV
+                  </button>
+                )} />
             )}
           </Card>
           <div style={{ height: 10 }} />
@@ -279,6 +458,37 @@ export default function Quality() {
             </dl>
           </div>
         </Drawer>
+      )}
+
+      {imp && (
+        <Modal title={`导入 CSV · ${imp.name}`} onClose={() => setImp(null)} footer={<>
+          <button className="btn" onClick={() => setImp(null)}>关闭</button>
+          <button className="btn btn-primary" disabled={impBusy || !impCsv.trim()} onClick={importCsv}>{impBusy ? '导入中…' : '导入'}</button>
+        </>}>
+          <Field label="CSV 内容" hint="首行表头；也可从文件读取">
+            <textarea className="input mono" style={{ minHeight: 140 }} value={impCsv} onChange={e => setImpCsv(e.target.value)}
+              placeholder={'input,expected\n你好,您好'} />
+          </Field>
+          <Field label="从文件读取">
+            <input className="input" type="file" accept=".csv,text/csv,text/plain"
+              onChange={async e => {
+                const f = e.target.files?.[0];
+                if (!f) return;
+                try { setImpCsv(await f.text()); setImpErr(''); } catch (err) { setImpErr('读取文件失败：' + String(err)); }
+              }} />
+          </Field>
+          {impRes && (
+            <div style={{ fontSize: 12, marginTop: 4 }}>
+              <div>已导入 <b>{impRes.imported}</b> 条{impRes.skipped ? `，跳过 ${impRes.skipped} 条` : ''}</div>
+              {impRes.errors.length > 0 && (
+                <div style={{ color: 'var(--bad)', maxHeight: 120, overflow: 'auto', marginTop: 4 }}>
+                  {impRes.errors.slice(0, 20).map((x, i) => <div key={i}>· {x}</div>)}
+                </div>
+              )}
+            </div>
+          )}
+          {impErr && <div className="field-error">{impErr}</div>}
+        </Modal>
       )}
 
       {dlg === 'exp' && (
