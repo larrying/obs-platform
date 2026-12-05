@@ -1,4 +1,7 @@
-# AI 可观测：与 Langfuse 全功能对比（2026-12）
+# AI 可观测：与 Langfuse 全功能对比（概览版，2026-12）
+
+> 本文是**概览**。源码级逐文件对比（带 `文件:行`）见 [`docs/compare/`](compare/README.md)：
+> `00-object-model.md`（prisma 字段级）/ `01-traces-sessions.md` / `02-evals-scores.md` / `03-datasets-prompts-platform.md`。
 
 > 方法：以 **Langfuse 源码**（`web/src/features/` 共 61 个特性目录，已拉取到 /tmp/refs/langfuse）为清单逐项核对，而不是看官网首页。
 > 我方基线：HEAD `dcac4c8`（AI 可观测 38 项计划全部完成）。
