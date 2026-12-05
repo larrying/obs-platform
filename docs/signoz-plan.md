@@ -1,4 +1,7 @@
-# APM / 日志 / 指标 / 基础设施：参考 SigNoz 重写计划
+# APM / 日志 / 指标 / 基础设施：参考 SigNoz 重写计划（v1，已被 rebuild-plan.md 取代）
+
+> ⚠️ 本文的"迁移/收敛"部分已过时：用户决策为**废弃全部 mock 页、不留历史包袱**。
+> 以 [`docs/rebuild-plan.md`](rebuild-plan.md) 为准（v2）。本文保留源码级接口细节与工期估算供参考。
 
 > 源码基线：**SigNoz `7e9a1f4`**（2026-12-04），`frontend/src` 2636 个 tsx、95 个 `components/` 目录、79 个 `container/` 目录。
 > 源码级分析全文在 `/tmp/signoz/{1-logs-traces,2-metrics-infra,3-foundation}.md`（合计 231KB，全部带 `文件:行`）。
