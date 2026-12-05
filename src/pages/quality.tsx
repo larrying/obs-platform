@@ -2,7 +2,7 @@ import { useUrlState, useHashTab } from '../hooks';
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AskAI } from '../components/AskAI';
-import { agentApi, type AEvaluator, type AExperiment, type ADatasetItem, type APrompt, type APromptVersion, type AScore, type AScoreCategory, type AScoreScale } from '../data/agentApi';
+import { agentApi, type AEvaluator, type AExperiment, type ADatasetItem, type APrompt, type APromptVersion, type APromptVersionRelease, type APromptSaveBody, type AScore, type AScoreCategory, type AScoreScale } from '../data/agentApi';
 import type { MetricPoint } from '../types';
 import { Chart, ErrorState, usd, winMs, NextSteps, winToRange } from '../ui';
 import { Card, Drawer, Empty, Field, Input, Kpi, Modal, PageWrap, Pill, Select, SkeletonRows, Table, TabRow, TitleRow, nf, pct, toast } from '../ui';
@@ -195,7 +195,7 @@ export default function Quality() {
   const [diffA, setDiffA] = useState('');
   const [fail, setFail] = useState<AScore | null>(null);
   const [diffB, setDiffB] = useState('');
-  const [pf, setPf] = useState({ name: '', version: 'v1', body: '' });
+  const [pf, setPf] = useState({ name: '', version: 'v1', body: '', commit_message: '', tags: '', temperature: '', max_tokens: '' });
   const [df, setDf] = useState({ name: '', query: '' });
   const [formErr, setFormErr] = useState('');
   const [stats, setStats] = useState<{ evaluator: string; count: number; passed: number; avg_score: number }[]>([]);
@@ -525,9 +525,20 @@ export default function Quality() {
           </Card>
         </>)}
         {subTab === 'prompts' && mergedTab && (() => {
-          const allVersions = prompts.flatMap(p => p.versions ?? []);
+          // 发布字段（labels / tags / config / commit_message）是 P1-7 加的；APrompt.versions
+          // 仍按老契约声明，这里按发布视图取用。
+          const allVersions = prompts.flatMap(p => (p.versions ?? []) as APromptVersionRelease[]);
           const keyOf = (v: APromptVersion) => `${v.name}@${v.version}`;
           const pick = (k: string) => allVersions.find(v => keyOf(v) === k);
+          const isProd = (v: APromptVersionRelease) => (v.labels ?? []).includes('production');
+          // 只移动 production 指针（POST set_label），不新建版本；后端会把它从旧版本上摘掉
+          const promote = async (v: APromptVersionRelease) => {
+            try {
+              await agentApi.setPromptLabel(v.name, 'production', v.version);
+              setPrompts((await agentApi.prompts()).prompts ?? []);
+              toast(`${v.version} 已成为 production`);
+            } catch (e) { toast('切换生产版本失败：' + String(e)); }
+          };
           return (
             <Card title="Prompt 版本" sub="按名称聚合 · 版本正文可对比 · 附带真实使用量（调用/错误/成本）"
               right={<button className="lnk" onClick={() => { setFormErr(''); setDlg('prompt'); }}>+ 新建版本</button>}>
@@ -563,6 +574,39 @@ export default function Quality() {
                       })}
                     </div>
                   )}
+                  <div className="row" style={{ gap: 6, marginBottom: 4 }}>
+                    <b style={{ fontSize: 12 }}>版本明细</b>
+                    <span className="dim" style={{ fontSize: 11 }}>production 为线上生效版本 · 一个 label 只指向一个版本</span>
+                  </div>
+                  <Table<APromptVersionRelease> dense
+                    cols={[
+                      { key: 'name', label: '名称', render: r => <span className="mono">{r.name}</span> },
+                      { key: 'version', label: '版本', render: r => <Pill state="plain">{r.version}</Pill> },
+                      { key: 'labels', label: 'labels', render: r => ((r.labels ?? []).length
+                        ? <span className="row" style={{ gap: 4, flexWrap: 'wrap' }}>{(r.labels ?? []).map(l => (
+                          <span key={l} className="pill" style={l === 'production'
+                            ? { background: 'var(--primary)' }
+                            : { background: 'var(--surface-2)', color: 'var(--t2)' }}>{l}</span>
+                        ))}</span>
+                        : <span className="dim">—</span>) },
+                      { key: 'commit', label: 'commit message', render: r => (r.commit_message
+                        ? <span title={r.commit_message}>{r.commit_message.length > 40 ? r.commit_message.slice(0, 40) + '…' : r.commit_message}</span>
+                        : <span className="dim">—</span>) },
+                      { key: 'tags', label: 'tags', render: r => ((r.tags ?? []).length
+                        ? <span className="row" style={{ gap: 4, flexWrap: 'wrap' }}>{(r.tags ?? []).map(t => <Pill key={t} state="plain">{t}</Pill>)}</span>
+                        : <span className="dim">—</span>) },
+                    ]}
+                    rows={allVersions}
+                    rowActions={r => ((r.created_ms ?? 0) === 0
+                      // 只统计到使用量、没有正文的版本不能当生产版本：那里没东西可回滚
+                      ? <span className="dim" style={{ fontSize: 11 }}>未注册版本</span>
+                      : <button className="btn btn-ghost" style={{ height: 24 }} disabled={isProd(r)}
+                          title={isProd(r) ? '已经是线上生效版本' : '把 production 指向这一版'}
+                          onClick={() => void promote(r)}>{isProd(r) ? '已是生产版本' : '设为生产版本'}</button>)} />
+                  <div className="row" style={{ gap: 6, margin: '12px 0 4px' }}>
+                    <b style={{ fontSize: 12 }}>按名称汇总的使用量</b>
+                    <span className="dim" style={{ fontSize: 11 }}>调用/错误/成本来自真实链路</span>
+                  </div>
                   <Table<APrompt> dense
                     cols={[
                       { key: 'name', label: '名称', render: r => <span className="mono">{r.name}</span> },
@@ -774,8 +818,23 @@ export default function Quality() {
           <button className="btn" onClick={() => setDlg('')}>取消</button>
           <button className="btn btn-primary" onClick={async () => {
             if (!pf.name.trim() || !pf.version.trim()) { setFormErr('名称与版本必填'); return; }
+            // temperature / max_tokens 可空；填了就必须是数字，否则宁可不发
+            const num = (s: string) => (s.trim() === '' ? undefined : Number(s));
+            const temp = num(pf.temperature), maxTok = num(pf.max_tokens);
+            if ((temp !== undefined && !Number.isFinite(temp)) || (maxTok !== undefined && !Number.isFinite(maxTok))) {
+              setFormErr('temperature / max_tokens 要填数字'); return;
+            }
+            const tags = pf.tags.split(',').map(t => t.trim()).filter(Boolean);
+            const body: APromptSaveBody = {
+              name: pf.name.trim(), version: pf.version.trim(), body: pf.body,
+              // 空 tags 不传：后端把「没传」当成保留旧值（同名版本重存时不误清空）
+              tags: tags.length ? tags : undefined,
+              commit_message: pf.commit_message.trim() || undefined,
+              config: (temp === undefined && maxTok === undefined) ? undefined
+                : { ...(temp === undefined ? {} : { temperature: temp }), ...(maxTok === undefined ? {} : { max_tokens: maxTok }) },
+            };
             try {
-              await agentApi.createPrompt(pf.name.trim(), pf.version.trim(), pf.body);
+              await agentApi.createPromptVersion(body);
               toast('已创建 ' + pf.name + ' ' + pf.version);
               setPrompts((await agentApi.prompts()).prompts ?? []);
               setDlg('');
@@ -789,6 +848,16 @@ export default function Quality() {
           <Field label="模板内容" hint="支持 {{变量}}">
             <textarea className="input mono" value={pf.body} onChange={e => setPf({ ...pf, body: e.target.value })} placeholder="你是客服助手，请基于以下上下文回答：{{context}}" />
           </Field>
+          <Field label="commit message" hint="这次改了什么（可留空）">
+            <Input value={pf.commit_message} onChange={v => setPf({ ...pf, commit_message: v })} placeholder="收紧退款话术，去掉歧义表述" />
+          </Field>
+          <Field label="tags" hint="逗号分隔（可留空）">
+            <Input value={pf.tags} onChange={v => setPf({ ...pf, tags: v })} placeholder="退款, 客服" />
+          </Field>
+          <div className="grid2">
+            <Field label="temperature" hint="可空"><Input value={pf.temperature} onChange={v => setPf({ ...pf, temperature: v })} placeholder="0.2" mono /></Field>
+            <Field label="max_tokens" hint="可空"><Input value={pf.max_tokens} onChange={v => setPf({ ...pf, max_tokens: v })} placeholder="512" mono /></Field>
+          </div>
           {formErr && <div className="field-error">{formErr}</div>}
         </Modal>
       )}

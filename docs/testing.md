@@ -128,3 +128,9 @@ gt-check / acc-check / edge-check / dialect-check / semconv-equiv*
 ```
 
 反例（会误报）：先跑 `ui-plan4` 再跑 `gt-check` → 「评分列表 total = 120」失败（实际 124）。
+
+### 套件顺序补充
+
+`scripts/test/ui-plan5.mjs` 会为验证“分页/pin”追加 20 条确定性数据（gt-dataset），
+因此它必须**排在其它 UI 套件之后**；否则后续 `ui-llm` 会看到 24 条链路（12×2）而误报。
+推荐顺序：数据类 → ui-eval/plan2/plan3/plan4/llm/nav/... → **ui-plan5 最后**。

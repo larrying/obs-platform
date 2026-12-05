@@ -434,6 +434,14 @@ export const agentApi = {
     sendJSON<{ item: ADatasetItem; deleted: boolean }>(`/datasets/${encodeURIComponent(id)}/items/${encodeURIComponent(itemId)}`, 'DELETE'),
   runDatasetItem: (id: string, itemId: string) =>
     post<ADatasetItemRun>(`/datasets/${encodeURIComponent(id)}/items/${encodeURIComponent(itemId)}/run`, {}),
+  // P1-7 Prompt 发布能力：整版保存可带 labels/tags/config/commit_message；
+  // 带 set_label 时只移动 label 指针（发布 / 回滚），不新建版本
+  createPromptVersion: (x: APromptSaveBody) => post<{ prompt: APromptVersionRelease }>('/prompts', x),
+  setPromptLabel: (name: string, label: string, version: string) =>
+    post<APromptLabelResult>('/prompts', { name, set_label: label, version }),
+  // 线上读 prompt：GET /prompts?name=x&label=production（不存在就 404）
+  promptByLabel: (name: string, label: string) =>
+    get<{ prompt: APromptVersionRelease; label: string }>('/prompts', { name, label }),
 };
 
 // ---------- 第四批：A13 人工评分 / A11 监控器 / A5 Playground ----------
@@ -539,3 +547,20 @@ async function sendJSON<T>(path: string, method: 'PATCH' | 'DELETE', body?: unkn
   if (!res.ok) throw new Error(`${res.status} ${(await res.text()).slice(0, 160)}`);
   return (await res.json().catch(() => ({}))) as T;
 }
+
+// ---------- P1-7 Prompt 发布能力（labels / config / commit_message / tags） ----------
+/** 一版的推理参数：可空，空表示沿用线上默认 */
+export interface APromptConfig { temperature?: number; max_tokens?: number; [key: string]: number | string | undefined }
+/** 版本的发布信息：labels 是指针（production = 线上生效版本），一个 label 只指向一个版本 */
+export interface APromptRelease {
+  labels?: string[]; tags?: string[];
+  config?: APromptConfig;
+  commit_message?: string;
+}
+/** GET /prompts 的版本条目：APromptVersion 加上发布信息 */
+export type APromptVersionRelease = APromptVersion & APromptRelease;
+/** POST /prompts 的入参：整版保存；带 set_label 时只切 label（不新建版本） */
+export interface APromptSaveBody extends APromptRelease {
+  name: string; version: string | number; body?: string; model?: string; notes?: string; set_label?: string;
+}
+export interface APromptLabelResult { prompt: APromptVersionRelease; label: string }

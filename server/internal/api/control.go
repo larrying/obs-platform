@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -21,14 +22,78 @@ import (
 // Prompts: registered prompt versions + their runtime footprint.
 // ---------------------------------------------------------------------------
 
+// promptSaveReq 是 POST /api/v1/prompts 的入参。同一个端点两个语义：
+// 带 set_label 时只切 label（发布/回滚），否则整版保存。
+// version 允许写成 3 或 "3"：UI 里的版本号既有 "v2" 也有递增数字。
+type promptSaveReq struct {
+	Name          string          `json:"name"`
+	Version       json.RawMessage `json:"version"`
+	Body          string          `json:"body"`
+	Model         string          `json:"model"`
+	Notes         string          `json:"notes"`
+	Labels        []string        `json:"labels"`
+	Tags          []string        `json:"tags"`
+	Config        map[string]any  `json:"config"`
+	CommitMessage string          `json:"commit_message"`
+	SetLabel      string          `json:"set_label"`
+}
+
+// promptVersion 把 JSON 里的 version（字符串或数字）统一成 prompts 表里的字符串。
+func promptVersion(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err == nil {
+		return strings.TrimSpace(s)
+	}
+	var n json.Number
+	if err := json.Unmarshal(raw, &n); err == nil {
+		return strings.TrimSpace(n.String())
+	}
+	return ""
+}
+
+func promptHasLabel(p control.Prompt, label string) bool {
+	for _, l := range p.Labels {
+		if l == label {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Server) handlePrompts(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost {
-		var body control.Prompt
-		if err := decodeJSON(r, &body); err != nil {
+		if s.ctl == nil {
+			writeErr(w, 503, "control plane unavailable")
+			return
+		}
+		var req promptSaveReq
+		if err := decodeJSON(r, &req); err != nil {
 			writeErr(w, 400, err.Error())
 			return
 		}
-		p, err := s.ctl.SavePrompt(r.Context(), body, userOf(r).User)
+		version := promptVersion(req.Version)
+		// {"name":"x","set_label":"production","version":3}：只移动 label 指针，
+		// 不新建版本。版本不存在给 404，而不是默默造一个没有正文的版本。
+		if label := strings.TrimSpace(req.SetLabel); label != "" {
+			p, err := s.ctl.SetPromptLabel(r.Context(), req.Name, label, version)
+			if errors.Is(err, control.ErrPromptNotFound) {
+				writeErr(w, 404, err.Error())
+				return
+			}
+			if err != nil {
+				writeErr(w, 400, err.Error())
+				return
+			}
+			writeJSON(w, 200, map[string]any{"prompt": p, "label": label})
+			return
+		}
+		p, err := s.ctl.SavePrompt(r.Context(), control.Prompt{
+			Name: req.Name, Version: version, Body: req.Body, Model: req.Model, Notes: req.Notes,
+			Labels: req.Labels, Tags: req.Tags, Config: req.Config, CommitMessage: req.CommitMessage,
+		}, userOf(r).User)
 		if err != nil {
 			writeErr(w, 400, err.Error())
 			return
@@ -43,6 +108,35 @@ func (s *Server) handlePrompts(w http.ResponseWriter, r *http.Request) {
 	list, err := s.ctl.ListPrompts(r.Context())
 	if err != nil {
 		writeErr(w, 500, err.Error())
+		return
+	}
+	// ?name=x&label=production 解析 label 指针指向的版本（线上读 prompt、回滚都靠它）。
+	// 只给 name 时返回这个 prompt 的全部版本。
+	if name := strings.TrimSpace(r.URL.Query().Get("name")); name != "" {
+		label := strings.TrimSpace(r.URL.Query().Get("label"))
+		matched := []control.Prompt{}
+		for _, p := range list {
+			if p.Name != name {
+				continue
+			}
+			if label != "" && !promptHasLabel(p, label) {
+				continue
+			}
+			matched = append(matched, p)
+		}
+		if len(matched) == 0 {
+			if label != "" {
+				writeErr(w, 404, fmt.Sprintf("%s 没有指向任何版本的 label %s", name, label))
+			} else {
+				writeErr(w, 404, fmt.Sprintf("prompt %s 不存在", name))
+			}
+			return
+		}
+		if label != "" {
+			writeJSON(w, 200, map[string]any{"prompt": matched[0], "label": label})
+			return
+		}
+		writeJSON(w, 200, map[string]any{"prompts": matched})
 		return
 	}
 	f, _ := s.filter(r)

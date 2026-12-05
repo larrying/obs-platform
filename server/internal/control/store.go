@@ -10,6 +10,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -28,6 +29,14 @@ type Prompt struct {
 	Notes     string `json:"notes"`
 	CreatedMs int64  `json:"created_ms"`
 	CreatedBy string `json:"created_by"`
+	// 发布能力：Labels 是「哪一版在线上」的指针（production / latest …），
+	// Tags 是版本的自由标签，Config 是这版要跑的推理参数，CommitMessage 说明改了什么。
+	// 这些字段不是版本正文，正文在 prompts 表（schema 冻结），发布信息存在 settings
+	// 的 JSON 文档里，读取时按 name+version 拼回 Prompt。
+	Labels        []string       `json:"labels,omitempty"`
+	Tags          []string       `json:"tags,omitempty"`
+	Config        map[string]any `json:"config,omitempty"`
+	CommitMessage string         `json:"commit_message,omitempty"`
 }
 
 type Dataset struct {
@@ -159,8 +168,125 @@ func newID(prefix string) string {
 
 // ---------- prompts ----------
 
+// promptRelease 是一个版本的发布信息。它和正文分开存：正文在 prompts 表里，
+// 而 prompts 表的 schema 已冻结（加列要迁移），所以 labels/tags/config/commit_message
+// 单个 JSON 文档存在 settings 里，读取时按 name+version 拼回 Prompt。
+type promptRelease struct {
+	Name          string         `json:"name"`
+	Version       string         `json:"version"`
+	Labels        []string       `json:"labels,omitempty"`
+	Tags          []string       `json:"tags,omitempty"`
+	Config        map[string]any `json:"config,omitempty"`
+	CommitMessage string         `json:"commit_message,omitempty"`
+}
+
+// SettingPromptReleases 存全部版本的发布信息（一个 JSON 数组文档）。
+const SettingPromptReleases = "prompt_releases"
+
+// ErrPromptNotFound 表示 (name, version) 没有保存过正文。只切 label 时不能凭空造版本，
+// 否则 label 会指向一个没有正文的版本。
+var ErrPromptNotFound = errors.New("prompt 版本不存在")
+
+func (s *Store) promptReleases(ctx context.Context) ([]promptRelease, error) {
+	out := []promptRelease{}
+	if _, err := s.GetJSONSetting(ctx, SettingPromptReleases, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (s *Store) savePromptReleases(ctx context.Context, list []promptRelease) error {
+	return s.SetJSONSetting(ctx, SettingPromptReleases, list)
+}
+
+// promptReleaseIndex 返回 (name, version) 在文档里的下标，没有就是 -1。
+func promptReleaseIndex(list []promptRelease, name, version string) int {
+	for i := range list {
+		if list[i].Name == name && list[i].Version == version {
+			return i
+		}
+	}
+	return -1
+}
+
+// dedupeStrings 去掉空白、空项和重复项（保留首次出现的顺序）：labels/tags 是用户在
+// 输入框里手敲的逗号列表，重复的 label 会让唯一性判断看起来生效其实没生效。
+func dedupeStrings(in []string) []string {
+	out := make([]string, 0, len(in))
+	seen := make(map[string]bool, len(in))
+	for _, v := range in {
+		v = strings.TrimSpace(v)
+		if v == "" || seen[v] {
+			continue
+		}
+		seen[v] = true
+		out = append(out, v)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func dropString(in []string, drop string) []string {
+	out := make([]string, 0, len(in))
+	for _, v := range in {
+		if v != drop {
+			out = append(out, v)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// applyPromptRelease 把这次的发布信息合并进文档并返回写好的那一条。
+// nil 字段表示「这次没传」，保留旧值（新建时自然为空）；显式传空数组/空串才清空。
+// labels 的唯一性也在这里维护：一个 label 在同一 prompt 下只能指向一个版本，
+// 所以写入前先把这些 label 从同名的其它版本上摘掉，否则「production 是哪一版」
+// 会有两个答案（前端会把两个版本都标成生产）。
+func applyPromptRelease(list []promptRelease, p Prompt) ([]promptRelease, promptRelease) {
+	idx := promptReleaseIndex(list, p.Name, p.Version)
+	cur := promptRelease{Name: p.Name, Version: p.Version}
+	if idx >= 0 {
+		cur = list[idx]
+	}
+	if p.Labels != nil {
+		cur.Labels = dedupeStrings(p.Labels)
+	}
+	if p.Tags != nil {
+		cur.Tags = dedupeStrings(p.Tags)
+	}
+	if p.Config != nil {
+		cur.Config = p.Config
+	}
+	if p.CommitMessage != "" {
+		cur.CommitMessage = p.CommitMessage
+	}
+	for _, l := range cur.Labels {
+		for i := range list {
+			if list[i].Name == p.Name && list[i].Version != p.Version {
+				list[i].Labels = dropString(list[i].Labels, l)
+			}
+		}
+	}
+	if idx >= 0 {
+		list[idx] = cur
+	} else {
+		list = append(list, cur)
+	}
+	return list, cur
+}
+
+func (p *Prompt) applyRelease(rel promptRelease) {
+	p.Labels, p.Tags, p.Config, p.CommitMessage = rel.Labels, rel.Tags, rel.Config, rel.CommitMessage
+}
+
 func (s *Store) SavePrompt(ctx context.Context, p Prompt, by string) (Prompt, error) {
-	if strings.TrimSpace(p.Name) == "" || strings.TrimSpace(p.Version) == "" {
+	p.Name = strings.TrimSpace(p.Name)
+	p.Version = strings.TrimSpace(p.Version)
+	if p.Name == "" || p.Version == "" {
 		return p, fmt.Errorf("name 和 version 必填")
 	}
 	if p.CreatedMs == 0 {
@@ -169,15 +295,74 @@ func (s *Store) SavePrompt(ctx context.Context, p Prompt, by string) (Prompt, er
 	if p.ID == "" {
 		p.ID = newID("pr")
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO prompts (id, name, version, body, model, notes, created_ms, created_by)
+	releases, err := s.promptReleases(ctx)
+	if err != nil {
+		return p, err
+	}
+	releases, rel := applyPromptRelease(releases, p)
+	// 先落正文再改指针：正文写失败时宁可这次 label 没切成功，也不要 label 指向一个
+	// 不存在的版本（那会让线上读到空正文）。
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO prompts (id, name, version, body, model, notes, created_ms, created_by)
 		VALUES (?,?,?,?,?,?,?,?)
 		ON CONFLICT(name, version) DO UPDATE SET body=excluded.body, model=excluded.model,
 		notes=excluded.notes, created_ms=excluded.created_ms, created_by=excluded.created_by`,
-		p.ID, p.Name, p.Version, p.Body, p.Model, p.Notes, p.CreatedMs, by)
-	return p, err
+		p.ID, p.Name, p.Version, p.Body, p.Model, p.Notes, p.CreatedMs, by); err != nil {
+		return p, err
+	}
+	if err := s.savePromptReleases(ctx, releases); err != nil {
+		return p, err
+	}
+	p.applyRelease(rel)
+	return p, nil
+}
+
+// PromptVersion 读一个版本（正文 + 发布信息）。ErrPromptNotFound 表示这版没存过正文。
+func (s *Store) PromptVersion(ctx context.Context, name, version string) (Prompt, error) {
+	p := Prompt{}
+	err := s.db.QueryRowContext(ctx, `SELECT id,name,version,body,model,notes,created_ms,created_by
+		FROM prompts WHERE name=? AND version=?`, name, version).
+		Scan(&p.ID, &p.Name, &p.Version, &p.Body, &p.Model, &p.Notes, &p.CreatedMs, &p.CreatedBy)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Prompt{}, fmt.Errorf("%w: %s@%s", ErrPromptNotFound, name, version)
+	}
+	if err != nil {
+		return Prompt{}, err
+	}
+	releases, err := s.promptReleases(ctx)
+	if err != nil {
+		return Prompt{}, err
+	}
+	if i := promptReleaseIndex(releases, p.Name, p.Version); i >= 0 {
+		p.applyRelease(releases[i])
+	}
+	return p, nil
+}
+
+// SetPromptLabel 只切 label 指针，不新建版本：版本必须是已存在的正文版本。
+// 返回值是切换后的版本（带上生效后的 labels），前端据此提示「vN 已成为 production」。
+func (s *Store) SetPromptLabel(ctx context.Context, name, label, version string) (Prompt, error) {
+	name, label, version = strings.TrimSpace(name), strings.TrimSpace(label), strings.TrimSpace(version)
+	if name == "" || label == "" || version == "" {
+		return Prompt{}, fmt.Errorf("name / version / label 必填")
+	}
+	p, err := s.PromptVersion(ctx, name, version)
+	if err != nil {
+		return Prompt{}, err
+	}
+	// 追加到这一版自己的 labels 上：同一个版本可以同时是 production 和 latest。
+	p.Labels = append(append([]string{}, p.Labels...), label)
+	return s.SavePrompt(ctx, p, p.CreatedBy)
 }
 
 func (s *Store) ListPrompts(ctx context.Context) ([]Prompt, error) {
+	releases, err := s.promptReleases(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byVersion := make(map[[2]string]promptRelease, len(releases))
+	for _, rel := range releases {
+		byVersion[[2]string{rel.Name, rel.Version}] = rel
+	}
 	rows, err := s.db.QueryContext(ctx, `SELECT id,name,version,body,model,notes,created_ms,created_by
 		FROM prompts ORDER BY name, created_ms DESC`)
 	if err != nil {
@@ -188,15 +373,30 @@ func (s *Store) ListPrompts(ctx context.Context) ([]Prompt, error) {
 	for rows.Next() {
 		var p Prompt
 		if err := rows.Scan(&p.ID, &p.Name, &p.Version, &p.Body, &p.Model, &p.Notes, &p.CreatedMs, &p.CreatedBy); err == nil {
+			if rel, ok := byVersion[[2]string{p.Name, p.Version}]; ok {
+				p.applyRelease(rel)
+			}
 			out = append(out, p)
 		}
 	}
-	return out, nil
+	return out, rows.Err()
 }
 
 func (s *Store) DeletePrompt(ctx context.Context, name, version string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM prompts WHERE name=? AND version=?`, name, version)
-	return err
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM prompts WHERE name=? AND version=?`, name, version); err != nil {
+		return err
+	}
+	// 版本删了，发布信息也要删：留着的话 deleted 版本的 production label 仍然会解析到
+	// 一个不存在的版本，线上读 prompt 就拿到空正文。
+	releases, err := s.promptReleases(ctx)
+	if err != nil {
+		return err
+	}
+	idx := promptReleaseIndex(releases, name, version)
+	if idx < 0 {
+		return nil
+	}
+	return s.savePromptReleases(ctx, append(releases[:idx], releases[idx+1:]...))
 }
 
 // ---------- datasets ----------

@@ -810,6 +810,22 @@ export function JsonTree({ data, name, depth = 0, onValueClick }: { data: unknow
   );
 }
 
+// 瀑布视图的布局 / 虚拟化参数，对标 Langfuse 的 TRACE_VIEW_CONFIG（trace 视图），
+// 以后跟上游对照时一一对应：
+//   TRACE_VIEW_CONFIG.rowHeight        = 28 → ROW_H
+//   TRACE_VIEW_CONFIG.virtualThreshold = 350 → VIRTUAL_THRESHOLD
+//   TRACE_VIEW_CONFIG.offsetScroll     = 100 → OVERSCAN（这里按行数：视口上下各 100 行）
+//   TRACE_VIEW_CONFIG.indentPx         = 12 → INDENT_PX
+//   TRACE_VIEW_CONFIG.maxIndentDepth   = 5  → MAX_INDENT_DEPTH
+// ROW_H 同时用于虚拟滚动的 top 计算与 .wf-row 的 inline height（styles.css 里的 26px
+// 会被 inline 覆盖）：两者必须一致，否则行绝对定位的 top 与真实行高对不上，滚动越远错位越大。
+const ROW_H = 28;
+const VIRTUAL_THRESHOLD = 350;
+const OVERSCAN = 100;
+const INDENT_PX = 12;
+const MAX_INDENT_DEPTH = 5;
+const BASE_INDENT_PX = 6;
+
 export function Waterfall({ spans, onSelect, bare, collapsed, onToggle, zoom, onZoom, flat = false, rootCause, selectedId, search = '', colorBy = 'service', focusId, onFocus, t0: t0Prop, t1: t1Prop, onTagClick }: {
   spans: Span[]; onSelect?: (s: Span) => void; bare?: boolean;
   collapsed?: Set<string>; onToggle?: (id: string) => void;
@@ -900,18 +916,15 @@ export function Waterfall({ spans, onSelect, bare, collapsed, onToggle, zoom, on
     setDrag(null);
   };
 
-  // ---- 虚拟滚动（Jaeger 的做法）：行高固定 26px，只渲染视口内 ±overscan 的行。
-  // 小链路（≤ 行数阈值）保持原样不套内层滚动，像素级不变。
-  const ROW_H = 26;
-  const VIRTUAL_THRESHOLD = 120;
-  const OVERSCAN = 12;
+  // ---- 虚拟滚动（Jaeger 的做法）：行高固定 ROW_H，只渲染视口内 ±OVERSCAN 行。
+  // 小链路（≤ VIRTUAL_THRESHOLD 行）保持原样不套内层滚动，像素级不变。
   const virtual = rows.length > VIRTUAL_THRESHOLD;
   const [vp, setVp] = useState<[number, number]>([0, 40]);
   const vRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const el = vRef.current; if (!el) return;
-    const a = Math.max(0, Math.floor(el.scrollTop / 26) - 12);
-    const b = Math.min(rows.length, Math.ceil((el.scrollTop + el.clientHeight) / 26) + 12);
+    const a = Math.max(0, Math.floor(el.scrollTop / ROW_H) - OVERSCAN);
+    const b = Math.min(rows.length, Math.ceil((el.scrollTop + el.clientHeight) / ROW_H) + OVERSCAN);
     setVp([a, b]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [virtual, rows.length]);
@@ -951,14 +964,21 @@ export function Waterfall({ spans, onSelect, bare, collapsed, onToggle, zoom, on
           return (
             <div className="wf-row" key={s.spanId} onClick={() => onSelect?.(s)}
               style={{
+                height: ROW_H,
                 ...(virtual ? { position: 'absolute' as const, top: rowTop(i), left: 0, right: 0 } : {}),
                 ...(selectedId === s.spanId ? { background: 'var(--surface-3)' } : {}),
                 opacity: search && !hit.has(s.spanId) ? 0.35 : 1,
               }}>
-              <div className="wf-name" style={{ paddingLeft: 6 + d * 14 }}>
+              <div className="wf-name" style={{ paddingLeft: BASE_INDENT_PX + Math.min(d, MAX_INDENT_DEPTH) * INDENT_PX }}>
                 {hasKids && !flat ? (
                   <button className="wf-caret" onClick={e => { e.stopPropagation(); onToggle?.(s.spanId); }}>{isCollapsed ? '▸' : '▾'}</button>
                 ) : <span style={{ width: 12, flex: '0 0 12px' }} />}
+                {d > MAX_INDENT_DEPTH && (
+                  <span title={`层级 ${d}：左侧缩进最多 ${MAX_INDENT_DEPTH} 层，更深的用徽标表示`}
+                    style={{ fontSize: 10, lineHeight: '14px', color: 'var(--t3)', border: '1px solid var(--line)', borderRadius: 8, padding: '0 4px', flex: '0 0 auto' }}>
+                    +{d - MAX_INDENT_DEPTH}
+                  </span>
+                )}
                 <i className="dot" style={{ background: colorBy === 'service' ? serviceColor(s.service, serviceList) : (KIND_COLOR[s.kind] ?? '#8a949e') }} />
                 <span className="wf-kind">{s.kind}</span>
                 <span className="wf-text">{s.name}</span>

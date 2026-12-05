@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AskAI } from '../components/AskAI';
+import { IOPreview } from '../components/IOPreview';
 import { agentApi, apiMissing, type AEvalConfig, type ASpan, type ATraceDetail } from '../data/agentApi';
 import { errText } from '../hooks';
 import { Card, Empty, exportCsv, JsonTree, KIND_COLOR, ms, nf, PageWrap, Pill, serviceColor, SkeletonRows, Table, TabRow, TagChip, TitleRow, toast, ts, tsFull, usd, Waterfall } from '../ui';
@@ -515,13 +516,14 @@ export default function TracePage() {
                         </dl>
                       )}
                       {spanTab === 'io' && (() => {
-                        const raw = (d?.spans ?? []).find(x => x.span_id === sel.spanId) as unknown as { input_preview?: string; output_preview?: string; error_msg?: string } | undefined;
+                        const raw = (d?.spans ?? []).find(x => x.span_id === sel.spanId) as unknown as { input_preview?: string; output_preview?: string; error_msg?: string; attributes?: Record<string, unknown> } | undefined;
                         return (
-                          <dl className="kv">
-                            <dt>输入</dt><dd className="mono" style={{ whiteSpace: 'pre-wrap' }}>{raw?.input_preview || '—'}</dd>
-                            <dt>输出</dt><dd className="mono" style={{ whiteSpace: 'pre-wrap' }}>{raw?.output_preview || '—'}</dd>
-                            <dt>错误</dt><dd className="mono" style={{ color: raw?.error_msg ? 'var(--bad)' : 'var(--t3)' }}>{raw?.error_msg || '—'}</dd>
-                          </dl>
+                          <>
+                            <IOPreview input={raw?.input_preview} output={raw?.output_preview} raw={raw?.attributes} />
+                            <dl className="kv" style={{ marginTop: 8 }}>
+                              <dt>错误</dt><dd className="mono" style={{ color: raw?.error_msg ? 'var(--bad)' : 'var(--t3)' }}>{raw?.error_msg || '—'}</dd>
+                            </dl>
+                          </>
                         );
                       })()}
                       {spanTab === 'sc' && (() => {

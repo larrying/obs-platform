@@ -6,9 +6,9 @@ import { setCopilotFacts } from '../data/copilot';
 import { SavedViews, type SavedView, SAVED_KEY } from './SavedViews';
 import StructuredFilter from './StructuredFilter';
 import { agentApi, winParams, type AScore, type ATrace, type SeriesPoint } from '../data/agentApi';
-import { Card, Chart, ColumnChooser, Empty, exportCsv, Facets, Field, Modal, ms, nf, PageWrap, Pill, Select, SkeletonRows, Table, TimeRange, TitleRow, toast, ts, usd, winToRange } from '../ui';
+import { Card, Chart, ColumnChooser, Empty, exportCsv, Facets, Field, Modal, ms, nf, PageWrap, Pill, Select, SkeletonRows, Table, TimeRange, TitleRow, toast, ts, usd, winMs, winToRange } from '../ui';
 import type { FacetGroup } from '../ui';
-import { useAutoRefresh, useGlobalWin } from '../hooks';
+import { useAutoRefresh, useGlobalWin, useUrlState } from '../hooks';
 import { sysName } from '../data/systems';
 
 // system 由顶栏全局作用域控制，不再作为分面（避免“点了另一个系统却是空列表”）
@@ -27,6 +27,17 @@ const DEFAULT_HIDDEN: Record<'apm' | 'llm', string[]> = {
   apm: ['app', 'session_id', 'models', 'tokens', 'tools', 'eval'],
   llm: ['name', 'span_count', 'start_ms'],
 };
+const ALL_COL_KEYS = ALL_COLS.map(c => c.key);
+const PAGE_SIZES = [25, 50, 100, 200];
+// 排序走后端：order 只认后端白名单（store.go 的 validate: start_ms/duration_ms/span_count/cost_usd），
+// 其它列点列头时退回 start_ms。URL 里写成 `key:dir`，如 `duration_ms:asc`。
+const SORT_KEYS = new Set(['start_ms', 'duration_ms', 'span_count', 'cost_usd']);
+const DEFAULT_SORT = 'start_ms:desc';
+const SORT_LABEL: Record<string, string> = { start_ms: '开始', duration_ms: '耗时', span_count: 'Span', cost_usd: '成本' };
+function parseSort(raw: string): { key: string; dir: 'asc' | 'desc' } {
+  const [k, d] = raw.split(':');
+  return { key: SORT_KEYS.has(k) ? k : 'start_ms', dir: d === 'asc' ? 'asc' : 'desc' };
+}
 
 
 export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | 'llm' }) {
@@ -41,9 +52,16 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
   const [q, setQ] = useState(sp.get('query') ?? (profile === 'llm' ? 'ml_app:*' : ''));
   const [tick, setTick] = useState(0);
   const [rows, setRows] = useState<ATrace[]>([]);
-  const [pageSize, setPageSize] = useState(50);
-  const [page, setPage] = useState(0);
-  const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>({ key: 'start_ms', dir: 'desc' });
+  // 分页 / 排序 / 可见列 / 冻结窗口都写在 URL 上（刷新、分享、后退都能还原），
+  // 页面状态只是它的投影；默认值不写进 URL，链接保持短。
+  const [urlView, setUrlView] = useUrlState({ page: '0', size: '50', sort: DEFAULT_SORT, columns: '', pin: '' });
+  const pageSize = PAGE_SIZES.includes(Number(urlView.size)) ? Number(urlView.size) : 50;
+  const pageIndex = Math.max(0, Number(urlView.page) || 0);
+  // 冻结窗口：翻页时把列表的右边界钉住（见 goPage），0 = 未冻结
+  const pinMs = Number(urlView.pin) > 0 ? Number(urlView.pin) : 0;
+  const parsedSort = parseSort(urlView.sort);
+  const sortKey = parsedSort.key, sortDir = parsedSort.dir;
+  const sort = useMemo(() => ({ key: sortKey, dir: sortDir }), [sortKey, sortDir]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const picked = useRef<Map<string, ATrace>>(new Map());
   const [cursor, setCursor] = useState(-1);
@@ -118,19 +136,27 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
   const [hotTotal, setHotTotal] = useState(0);
   const [exc, setExc] = useState<{ type: string; message: string; count: number }[]>([]);
   const colKey = `obs:traceCols:${profile}`;
-  const [hidden, setHidden] = useState<Set<string>>(() => {
+  // 可见列：URL ?columns= 优先（链接可分享到「看到同样的列」）；URL 没带时
+  // 沿用 localStorage 的上次选择，再退回视角默认。切换列时两边都写，
+  // 这样不带 columns 的旧链接打开后也不会跳回默认列。
+  const visibleCols = useMemo<Set<string>>(() => {
+    if (urlView.columns) {
+      const known = new Set(ALL_COL_KEYS);
+      return new Set(urlView.columns.split(',').map(x => x.trim()).filter(x => known.has(x)));
+    }
     try {
-      const raw = localStorage.getItem(colKey) ?? localStorage.getItem('obs:traceCols');
-      return raw ? new Set(JSON.parse(raw)) : new Set(DEFAULT_HIDDEN[profile]);
-    } catch { return new Set(DEFAULT_HIDDEN[profile]); }
-  });
+      const stored = localStorage.getItem(colKey) ?? localStorage.getItem('obs:traceCols');
+      const hiddenKeys = stored ? (JSON.parse(stored) as string[]) : DEFAULT_HIDDEN[profile];
+      return new Set(ALL_COL_KEYS.filter(k => !hiddenKeys.includes(k)));
+    } catch { return new Set(ALL_COL_KEYS.filter(k => !DEFAULT_HIDDEN[profile].includes(k))); }
+  }, [urlView.columns, colKey, profile]);
+  const hidden = useMemo(() => new Set(ALL_COL_KEYS.filter(k => !visibleCols.has(k))), [visibleCols]);
   const toggleCol = (k: string) => {
-    setHidden(prev => {
-      const next = new Set(prev);
-      next.has(k) ? next.delete(k) : next.add(k);
-      localStorage.setItem(colKey, JSON.stringify([...next]));
-      return next;
-    });
+    const next = new Set(visibleCols);
+    if (next.has(k)) next.delete(k); else next.add(k);
+    const shown = ALL_COL_KEYS.filter(x => next.has(x)); // 保持 ALL_COLS 的列顺序
+    setUrlView({ columns: shown.join(',') });
+    try { localStorage.setItem(colKey, JSON.stringify(ALL_COL_KEYS.filter(x => !next.has(x)))); } catch { /* 隐私模式下不可写 */ }
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -200,11 +226,14 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
     setSp(next, { replace: true });
   }, [win, q, range, groupBy, setSp]);
 
+  // 冻结窗口：pin 存在时列表右边界固定，翻页/排序都用同一个 to，
+  // 持续写入的新行不会把 offset 分页挤位（之前会重复/漏行）。
+  const queryRange = range ?? (pinMs ? { from: pinMs - winMs(win), to: pinMs } : null);
   // 三段数据各自成败：查询出错只影响表格，曲线/分面坏了不连坐（Datadog 也是各自降级）
   useEffect(() => {
     let alive = true;
     setLoading(true);
-    agentApi.tracesQuery(win, q, pageSize, page * pageSize, range, sort, false, sysParam || undefined)
+    agentApi.tracesQuery(win, q, pageSize, pageIndex * pageSize, queryRange, sort, false, sysParam || undefined)
       .then(t => {
         if (!alive) return;
         setQErr('');
@@ -231,7 +260,7 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
       })
       .catch(() => { if (alive) setFacets([]); });
     return () => { alive = false; };
-  }, [win, q, range, tick, page, pageSize, sort]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [win, q, range, pinMs, tick, pageIndex, pageSize, sort]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 勾选态从查询串反解（刷新/分享链接后侧栏仍然是对的）
   const selFromQ = useMemo(() => {
@@ -273,9 +302,40 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
     }
   }, [panel]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 条件变化 → 回第一页；翻页本身不清空选择（选择按 trace_id 存）
-  useEffect(() => { setPage(0); setCursor(-1); }, [win, q, range, pageSize, sort]);
-  useEffect(() => { setCursor(-1); }, [page]);
+  // 视图条件（查询/窗口/时段/页大小）变了 → 回第一页并解除冻结；
+  // 翻页本身不清空选择（选择按 trace_id 存）。排序变化只回第 1 页、保留 pin
+  // （同一个冻结窗口内换序，不应该把数据窗口也换掉）。
+  // 首帧不动：分享链接里的 page/pin 要能原样还原（否则刚打开就被抹掉）。
+  const viewSig = JSON.stringify([win, q, range, pageSize]);
+  const prevSig = useRef(viewSig);
+  // 首帧的 q/win 可能由多个来源（URL 同步、默认查询、收藏视图）依次写入，
+  // 这些“挂载期”的变化不是用户操作，不能把分享链接里的 page/pin 抹掉。
+  const mountedAt = useRef(Date.now());
+  useEffect(() => {
+    if (prevSig.current === viewSig) return;
+    prevSig.current = viewSig;
+    if (Date.now() - mountedAt.current < 1500) return; // 挂载期收敛，保持 URL 原样
+    setUrlView({ page: '0', pin: '' });
+    setCursor(-1);
+  }, [viewSig]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setCursor(-1); }, [pageIndex]);
+
+  // 回第一页（换条件时）：page 从 URL 里删掉，同时解除冻结
+  const resetPaging = () => setUrlView({ page: '0', pin: '' });
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  // 翻页：第一次离开第 1 页时把右边界冻住（显式时段用 range.to，否则用 now），
+  // 后续翻页/排序都带着这个 pin；回到第 1 页时清除（恢复实时窗口）。
+  const goPage = (n: number) => {
+    const nextPage = Math.max(0, Math.min(totalPages - 1, n));
+    if (nextPage === 0) { setUrlView({ page: '0', pin: '' }); return; }
+    setUrlView({ page: String(nextPage), pin: String(pinMs || range?.to || Date.now()) });
+  };
+  // 点列头：同一列再一次点击翻方向，换列则从降序开始（方向由我们决定，
+  // 因为 Table 的受控 sort 传了 null，它只负责告诉我们「点了哪一列」）。
+  const applySort = (key: string) => {
+    const dir: 'asc' | 'desc' = key === sortKey && sortDir === 'desc' ? 'asc' : 'desc';
+    setUrlView({ sort: `${key}:${dir}`, page: '0' });
+  };
   const chips = useMemo(() => {
     const out: string[] = [];
     let depth = 0, cur = '';
@@ -338,7 +398,7 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
         <div className="queryrow" style={{ gap: 6 }}>
           <div className="seg">
             {[['ml_app:*', '全部 LLM 调用'], ['ml_app:* status:error', '失败的 LLM 调用'], ['ml_app:* kind:tool', '工具调用'], ['ml_app:* finish_reason:length', '被截断的输出']].map(([k, label]) => (
-              <button key={k} className={q === k ? 'on' : ''} onClick={() => { setQ(k); setPage(0); }}>{label}</button>
+              <button key={k} className={q === k ? 'on' : ''} onClick={() => { setQ(k); resetPaging(); }}>{label}</button>
             ))}
           </div>
           <span className="spacer" />
@@ -358,7 +418,7 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
         <div className="qbox">
           <span className="q-label dim">查询</span>
           <QueryInput value={q} facets={facets} onCommit={(next) => {
-            setQ(next); setPage(0);
+            setQ(next); resetPaging();
             const hist = JSON.parse(localStorage.getItem('obs:queryHistory') ?? '[]') as string[];
             localStorage.setItem('obs:queryHistory', JSON.stringify([next, ...hist.filter(x => x !== next)].slice(0, 10)));
           }} />
@@ -611,7 +671,9 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
           {!loading && !groupBy && rows.length > 0 && (
             <Table<ATrace>
               dense
-              sort={sort}
+              // 明细已由服务端排序（sort 直接传给 /traces 的 order/desc）：
+              // Table 再排一次只会排当前页，所以受控 sort 固定传 null，列头只用来发请求。
+              sort={null}
               selectable
               selected={new Set(rows.map((r, i) => (selected.has(r.trace_id) ? i : -1)).filter(i => i >= 0))}
               activeIndex={cursor}
@@ -621,7 +683,7 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
                 if (on) picked.current.set(row.trace_id, row); else picked.current.delete(row.trace_id);
                 setSelected(prev => { const n = new Set(prev); on ? n.add(row.trace_id) : n.delete(row.trace_id); return n; });
               }}
-              onSort={s => { setSort(s); setPage(0); }}
+              onSort={s => applySort(s.key)}
               rowTone={r => (r.error_count ? 'bad' : 'ok')}
               // 点行直达瀑布详情（对齐 Datadog/Jaeger/Langfuse；行内按钮已 stopPropagation）
               onRow={r => nav('/trace/' + r.trace_id + (isLlm ? '?type=llm' : ''))}
@@ -672,13 +734,18 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
           )}
           {!loading && !groupBy && total > 0 && (
             <div className="pager">
-              <span className="dim">第 {page + 1} / {Math.max(1, Math.ceil(total / pageSize))} 页 · 共 {nf(total)} 条</span>
+              <span className="dim">第 {pageIndex + 1} / {totalPages} 页 · 共 {nf(total)} 条 · 按{SORT_LABEL[sortKey] ?? sortKey}{sortDir === 'desc' ? '降序' : '升序'}</span>
               <span className="spacer" />
-              <select className="btn" value={pageSize} onChange={e => { setPageSize(Number(e.target.value)); setPage(0); }}>
-                {[25, 50, 100, 200].map(n => <option key={n} value={n}>{n} 条/页</option>)}
+              {pinMs > 0 && (
+                <button className="btn btn-ghost" style={{ height: 24 }}
+                  title="翻页冻结窗口的右边界：翻页/排序都沿用这个时间点，新写入的行不会把分页挤错位；点一下解除并回到实时窗口"
+                  onClick={() => setUrlView({ pin: '', page: '0' })}>⏸ 冻结至 {new Date(pinMs).toLocaleTimeString('zh-CN', { hour12: false })} · 解除</button>
+              )}
+              <select className="btn" value={pageSize} onChange={e => setUrlView({ size: e.target.value, page: '0', pin: '' })}>
+                {PAGE_SIZES.map(n => <option key={n} value={n}>{n} 条/页</option>)}
               </select>
-              <button className="btn" disabled={page === 0} title={page === 0 ? '已经是第一页' : '上一页'} onClick={() => setPage(p => Math.max(0, p - 1))}>上一页</button>
-              <button className="btn" disabled={(page + 1) * pageSize >= total} title={(page + 1) * pageSize >= total ? '已经是最后一页' : '下一页'} onClick={() => setPage(p => p + 1)}>下一页</button>
+              <button className="btn" disabled={pageIndex === 0} title={pageIndex === 0 ? '已经是第一页' : '上一页'} onClick={() => goPage(pageIndex - 1)}>上一页</button>
+              <button className="btn" disabled={pageIndex + 1 >= totalPages} title={pageIndex + 1 >= totalPages ? '已经是最后一页' : '下一页'} onClick={() => goPage(pageIndex + 1)}>下一页</button>
             </div>
           )}
         </div>
@@ -689,7 +756,7 @@ export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | '
             onCancel={() => setStructOpen(false)}
             onApply={expr => {
               // 拼出来的是普通 DSL 字符串，直接写回查询框（与手输完全等价，可继续手改）
-              setQ(expr); setPage(0); setStructOpen(false);
+              setQ(expr); resetPaging(); setStructOpen(false);
             }} />
         </Modal>
       )}
