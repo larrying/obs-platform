@@ -73,7 +73,7 @@ export interface AProblemContext {
   queries: Record<string, string>;
 }
 export interface AAlert { id: string; rule_id?: string; group?: string; rule_name: string; title: string; severity: string; status: string; message: string; value?: number; threshold?: number; started_ms?: number; ended_ms?: number; silenced?: boolean; notified?: boolean; service?: string }
-export interface AEvaluator { name: string; kind: string; target: string; description: string; threshold: number; enabled: boolean }
+export interface AEvaluator { name: string; kind: string; target: string; description: string; threshold: number; enabled: boolean; archived?: boolean }
 export interface AScore {
   id: number; run_id: string; trace_id: string; span_id?: string; evaluator: string;
   score: number; label: string; reasoning?: string; ts_ms?: number;
@@ -258,6 +258,10 @@ export interface AAnnotationItem {
   score: number; reason?: string; status: 'pending' | 'pass' | 'fail';
   assignee?: string;
   created_ms: number; decided_ms?: number; decided_by?: string; note?: string;
+  /** 领取锁：locked_until_ms 为空表示当前没人持有（过期锁按未锁算） */
+  locked_by?: string; locked_at?: number; locked_until_ms?: number;
+  /** 这条锁是不是当前请求者持有的（后端按登录态判定） */
+  locked_by_me?: boolean;
 }
 export interface AAnnotationQueue { queue: string; pending: number; done: number; total: number }
 /** 整队列进度（annotations 页顶部的进度条）；total = pending + pass + fail */
@@ -352,7 +356,7 @@ export const agentApi = {
   assignAnnotation: (id: string, assignee: string) =>
     post<{ item: AAnnotationItem }>('/annotations', { id, assignee }),
   decideAnnotation: (id: string, decision: 'pass' | 'fail' | 'pending', note = '') =>
-    post<{ item: AAnnotationItem }>(`/annotations/${encodeURIComponent(id)}/decide`, { decision, note }),
+    post<AAnnotationDecideResult>(`/annotations/${encodeURIComponent(id)}/decide`, { decision, note }),
   prompts: () => get<{ prompts: APrompt[]; usage?: { name?: string; version?: string; count?: number }[] }>('/prompts'),
   cost: (from: string) => get<ACost>('/platform/cost', { from }),
   // 价目表（每百万 token 的美元单价）：[输入, 输出]
@@ -405,12 +409,31 @@ export const agentApi = {
     post<{ score: AManualScore }>('/scores', x),
   deleteScore: (id: number) => del<{ deleted?: number; trace_id?: string }>('/scores', { id }),
   // A11 监控器：同一路径 POST 新建/更新（带 id 即更新），删除按 id
+  // 评估计划（kind=eval_schedule）与指标监控（kind=metric）走同一个端点，入参形状不同
   monitors: () => get<{ monitors: AMonitor[]; total?: number }>('/monitors'),
-  saveMonitor: (x: AMonitorInput) => post<{ monitor: AMonitor }>('/monitors', x),
-  runMonitor: (id: string) => post<AMonitorRun>(`/monitors/${encodeURIComponent(id)}/run`, {}),
+  // P0-5 标注队列闭环：next=1 领取并锁定下一条；after=<id> 是只读游标翻页
+  annotationNext: (queue = '') =>
+    get<AAnnotationNext>('/annotations', { next: 1, ...(queue ? { queue } : {}) }),
+  annotationsAfter: (after: string, queue = '', limit = 50) =>
+    get<AAnnotationPage>('/annotations', { after, limit, ...(queue ? { queue } : {}) }),
+  saveMonitor: (x: (AMonitorInput & { kind?: AMonitorKind }) | AMetricMonitorInput) => post<{ monitor: AMonitor }>('/monitors', x),
+  runMonitor: (id: string) => post<AMonitorRunAny>(`/monitors/${encodeURIComponent(id)}/run`, {}),
   deleteMonitor: (id: string) => del<{ deleted?: string; total?: number }>('/monitors', { id }),
   // A5 Playground：用选定的 prompt 版本 + 变量真跑一次模型
   playgroundRun: (x: APlaygroundInput) => post<APlaygroundResult>('/playground/run', x),
+  // P0-3 数据集条目：CRUD + 从链路加入 + 纯文本条目「跑一次模型再评估」
+  datasetItems: (id: string) =>
+    get<{ items: ADatasetItem[]; total: number; active?: number; archived?: number }>(
+      `/datasets/${encodeURIComponent(id)}/items`),
+  addDatasetItem: (id: string, x: ADatasetItemInput) =>
+    post<{ item: ADatasetItem }>(`/datasets/${encodeURIComponent(id)}/items`, x),
+  patchDatasetItem: (id: string, itemId: string, x: ADatasetItemInput & { status?: 'active' | 'archived' }) =>
+    sendJSON<{ item: ADatasetItem }>(`/datasets/${encodeURIComponent(id)}/items/${encodeURIComponent(itemId)}`, 'PATCH', x),
+  // 软删：条目不消失，状态变 archived（GET 仍返回，抽屉里看得见）
+  deleteDatasetItem: (id: string, itemId: string) =>
+    sendJSON<{ item: ADatasetItem; deleted: boolean }>(`/datasets/${encodeURIComponent(id)}/items/${encodeURIComponent(itemId)}`, 'DELETE'),
+  runDatasetItem: (id: string, itemId: string) =>
+    post<ADatasetItemRun>(`/datasets/${encodeURIComponent(id)}/items/${encodeURIComponent(itemId)}/run`, {}),
 };
 
 // ---------- 第四批：A13 人工评分 / A11 监控器 / A5 Playground ----------
@@ -428,11 +451,18 @@ export interface AMonitorResult { matched?: number; n?: number; scored?: number;
 export interface AMonitor {
   id: string; name: string; query?: string; every_minutes?: number; evaluators?: string[]; enabled?: boolean;
   last_run_ms?: number; last_result?: AMonitorResult | string;
+  /** eval_schedule（评估计划，默认）| metric（指标监控） */
+  kind?: AMonitorKind;
+  view?: AMonitorView; metric?: AMonitorMetric; window_minutes?: number;
+  alert_threshold?: number; warning_threshold?: number; comparator?: '>' | '<';
+  last_value?: number; last_severity?: 'ok' | 'warning' | 'alert'; alert_started_ms?: number;
 }
 /** POST /monitors：带 id 表示更新（启用/停用），不带 id 表示新建 */
 export interface AMonitorInput { id?: string; name: string; query?: string; every_minutes: number; evaluators: string[]; enabled: boolean }
 /** POST /monitors/{id}/run：这一次真跑了多少链路、出了多少评分、几条错误 */
 export interface AMonitorRun { monitor_id?: string; matched?: number; n: number; scored: number; errors: number; took_ms: number; messages?: string[] }
+/** 同一个 /run 回包：评估计划返回 n/scored/errors，指标监控返回 value/threshold/severity */
+export type AMonitorRunAny = AMonitorRun & Partial<AMetricRun>;
 /** POST /playground/run 的入参：prompt 传模板原文，变量替换与 warnings 由后端做 */
 export interface APlaygroundInput {
   prompt: string; vars: Record<string, string>; model?: string; temperature?: number; max_tokens?: number;
@@ -441,4 +471,71 @@ export interface APlaygroundResult {
   output: string; model?: string; latency_ms?: number;
   usage?: { input_tokens?: number; output_tokens?: number };
   cost_usd?: number; warnings?: string[];
+}
+
+// ---------- P0-4 / P0-5 / P1-6：量表取值、标注锁、指标监控 ----------
+/** 分类量表的一档：value 是它对应的 0..1 显式分值（旧数据是纯字符串，后端读时折算） */
+export interface AScoreCategory { label: string; value: number }
+/** 评分量表：numeric / categorical / boolean / text（text 不打分，只记自由文本） */
+export interface AScoreScale {
+  kind: 'numeric' | 'categorical' | 'boolean' | 'text';
+  min?: number; max?: number; categories?: AScoreCategory[];
+  description?: string; archived?: boolean;
+}
+/** GET /evaluator-configs 的新形状：多了 archived 与带分值的量表（AEvalConfig 仍兼容老字段） */
+export type AEvaluatorConfigView = AEvalConfig & { archived?: boolean; scale?: AScoreScale };
+/** POST /annotations/{id}/decide：除了样本，还回报人工评分有没有回写成功 */
+export interface AAnnotationDecideResult { item: AAnnotationItem; score_written?: boolean; score_warn?: string }
+/** GET /annotations?next=1：领取到的样本；队列空了就是 null */
+export interface AAnnotationNext { item: AAnnotationItem | null }
+/** GET /annotations?after=<id>：游标之后的 N 条（只读，不锁） */
+export interface AAnnotationPage { items: AAnnotationItem[]; cursor?: string }
+export type AMonitorKind = 'eval_schedule' | 'metric';
+export type AMonitorView = 'traces' | 'spans';
+export type AMonitorMetric = 'count' | 'error_rate' | 'p95_ms' | 'cost_usd';
+/** POST /monitors（kind=metric）：阈值必填，filter 与 query 同义 */
+export interface AMetricMonitorInput {
+  id?: string; kind: 'metric'; name: string; view: AMonitorView; filter?: string;
+  metric: AMonitorMetric; window_minutes: number;
+  alert_threshold: number; warning_threshold?: number; comparator: '>' | '<'; enabled: boolean;
+}
+/** POST /monitors/{id}/run（kind=metric）：本轮的指标值、判定线与严重度 */
+export interface AMetricRun {
+  monitor_id?: string; kind?: string; view?: string; metric?: string;
+  value: number; threshold: number; severity: 'ok' | 'warning' | 'alert'; matched: boolean;
+  /** 窗口内没有数据：此时 severity 恒为 ok，且不更新最近值 */
+  no_data?: boolean;
+  took_ms: number; messages?: string[];
+}
+
+// ---------- P0-3 数据集条目 ----------
+/** 一条数据集样本：source_trace_id 非空=来自链路（可回放），空的=纯文本（要先跑模型） */
+export interface ADatasetItem {
+  id: string; input: string; expected?: string; metadata?: Record<string, string>;
+  source_trace_id?: string; source_span_id?: string;
+  status?: 'active' | 'archived'; created_ms?: number;
+  last_output?: string; last_run_ms?: number; last_cost_usd?: number;
+}
+/** POST /datasets/{id}/items：只给 source_trace_id 也行，input/expected 会从链路里取 */
+export interface ADatasetItemInput {
+  input?: string; expected?: string; metadata?: Record<string, string>;
+  source_trace_id?: string; source_span_id?: string;
+}
+/** POST /datasets/{id}/items/{itemId}/run：模型输出 + 回写的规则评估分数 */
+export interface ADatasetItemRun {
+  item: ADatasetItem; output?: string; model?: string; latency_ms?: number; cost_usd?: number;
+  trace_id?: string; warnings?: string[];
+  scores?: { evaluator: string; score: number; label: string; reasoning?: string }[];
+}
+
+/** PATCH / DELETE 共用入口：数据集条目的改与软删要带 JSON body，现有 get/post/del 不覆盖 PATCH */
+async function sendJSON<T>(path: string, method: 'PATCH' | 'DELETE', body?: unknown): Promise<T> {
+  const res = await fetch(withEnv(path), {
+    method,
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    cache: 'no-store',
+  });
+  if (!res.ok) throw new Error(`${res.status} ${(await res.text()).slice(0, 160)}`);
+  return (await res.json().catch(() => ({}))) as T;
 }

@@ -114,3 +114,17 @@ python3 scripts/test/semconv-equiv.py
 
 同一份语义数据（服务/模型/token/错误/会话/耗时）用三种属性方言各发一遍，
 `/traces`、`/breakdown` 的数字必须完全一致 —— 这是「别名层」没有改变口径的硬证据。
+
+## 执行顺序（有硬性依赖）
+
+数据类断言（`gt-check` / `acc-check` / `edge-check` / `semconv-equiv*`）要求**窗口内只有确定性数据集**，
+而 UI 套件会写入评分（`ui-plan3` 人工评分、`ui-plan4` 判定回写与数据集跑模型）、`edge-check` 会写边界 span。
+因此必须按这个顺序跑，否则 `gt-check` 会看到 120 → 124 条评分、28 条链路而误报：
+
+```
+fresh_reset            # 干净实例 + gt-dataset
+gt-check / acc-check / edge-check / dialect-check / semconv-equiv*
+再跑所有 ui-*.mjs
+```
+
+反例（会误报）：先跑 `ui-plan4` 再跑 `gt-check` → 「评分列表 total = 120」失败（实际 124）。

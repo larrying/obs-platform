@@ -254,27 +254,96 @@ func (s *Store) DeleteDataset(ctx context.Context, id string) error {
 	return err
 }
 
-// DatasetItem is one (input, expected) pair of a dataset. The control plane has
-// no item table and its schema is frozen, so imported pairs live as one JSON
-// document in the settings table, keyed by dataset id.
+// DatasetItem is one sample of a dataset. The control plane has no item table
+// and its schema is frozen, so items live as one JSON document in the settings
+// table, keyed by dataset id.
+//
+// 一条样本有两种来源：冻结的链路（SourceTraceID 非空，实验直接回放规则评估器）
+// 和纯文本（CSV 导入，没有链路，要先用「跑一次」产出输出再评估）。
 type DatasetItem struct {
-	Input    string `json:"input"`
-	Expected string `json:"expected"`
+	ID            string            `json:"id"`
+	Input         string            `json:"input"`
+	Expected      string            `json:"expected"`
+	Metadata      map[string]string `json:"metadata,omitempty"`
+	SourceTraceID string            `json:"source_trace_id,omitempty"`
+	SourceSpanID  string            `json:"source_span_id,omitempty"`
+	Status        string            `json:"status"` // active|archived
+	CreatedMs     int64             `json:"created_ms"`
+	// 纯文本条目「先跑模型再评估」的落点：输出/耗时/成本存回条目本身，
+	// 否则重跑一次模型就为了看一眼输出。
+	LastOutput  string  `json:"last_output,omitempty"`
+	LastRunMs   int64   `json:"last_run_ms,omitempty"`
+	LastCostUSD float64 `json:"last_cost_usd,omitempty"`
 }
+
+const (
+	DatasetItemActive   = "active"
+	DatasetItemArchived = "archived"
+)
 
 func datasetItemsKey(datasetID string) string { return "dataset_items:" + datasetID }
 
-// DatasetItems lists the pairs imported into one dataset.
+// normalize 补齐 P0-3 之前存下的旧条目（只有 input/expected）：没有 id 就没法
+// PATCH/DELETE/run，没有 status 就没法软删。返回是否补过字段，调用方据此回写。
+func (it *DatasetItem) normalize(nowMs int64) bool {
+	changed := false
+	if it.ID == "" {
+		it.ID = newID("it")
+		changed = true
+	}
+	if it.Status == "" {
+		it.Status = DatasetItemActive
+		changed = true
+	}
+	if it.CreatedMs == 0 {
+		it.CreatedMs = nowMs
+		changed = true
+	}
+	return changed
+}
+
+func (it DatasetItem) archived() bool { return it.Status == DatasetItemArchived }
+
+// DatasetItems lists the items of one dataset, archived included so the drawer
+// can show what was deleted. Old entries get id/status/created_ms filled in and
+// written back once, so item ids stay stable across requests.
 func (s *Store) DatasetItems(ctx context.Context, datasetID string) ([]DatasetItem, error) {
 	out := []DatasetItem{}
 	if _, err := s.GetJSONSetting(ctx, datasetItemsKey(datasetID), &out); err != nil {
 		return nil, err
 	}
+	now := time.Now().UnixMilli()
+	changed := false
+	for i := range out {
+		if out[i].normalize(now) {
+			changed = true
+		}
+	}
+	if changed {
+		if err := s.SetJSONSetting(ctx, datasetItemsKey(datasetID), out); err != nil {
+			return nil, err
+		}
+	}
 	return out, nil
 }
 
-// AddDatasetItems appends imported pairs and keeps datasets.size in step with
-// the row count the UI shows.
+// DatasetItemByID resolves one item, archived included (the drawer shows it).
+func (s *Store) DatasetItemByID(ctx context.Context, datasetID, itemID string) (*DatasetItem, error) {
+	items, err := s.DatasetItems(ctx, datasetID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range items {
+		if items[i].ID == itemID {
+			it := items[i]
+			return &it, nil
+		}
+	}
+	return nil, fmt.Errorf("条目 %s 不存在", itemID)
+}
+
+// AddDatasetItems appends items and keeps datasets.size in step with the number
+// of active samples the UI shows.
 func (s *Store) AddDatasetItems(ctx context.Context, datasetID string, items []DatasetItem) (int, error) {
 	if len(items) == 0 {
 		return 0, nil
@@ -283,13 +352,82 @@ func (s *Store) AddDatasetItems(ctx context.Context, datasetID string, items []D
 	if err != nil {
 		return 0, err
 	}
+	now := time.Now().UnixMilli()
+	for i := range items {
+		items[i].normalize(now)
+	}
 	if err := s.SetJSONSetting(ctx, datasetItemsKey(datasetID), append(cur, items...)); err != nil {
 		return 0, err
 	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE datasets SET size = size + ? WHERE id = ?`, len(items), datasetID); err != nil {
+	if err := s.syncDatasetSize(ctx, datasetID); err != nil {
 		return 0, err
 	}
 	return len(items), nil
+}
+
+// AddDatasetItem appends one item and returns it with the id/status/created_ms
+// the store assigned, so the caller can hand the new sample straight back.
+func (s *Store) AddDatasetItem(ctx context.Context, datasetID string, it DatasetItem) (DatasetItem, error) {
+	it.normalize(time.Now().UnixMilli())
+	_, err := s.AddDatasetItems(ctx, datasetID, []DatasetItem{it})
+	return it, err
+}
+
+// SaveDatasetItem overwrites one item by id (PATCH and the run回写 both land
+// here). It never inserts: a missing id is an error, not a new sample.
+func (s *Store) SaveDatasetItem(ctx context.Context, datasetID string, it DatasetItem) (DatasetItem, error) {
+	items, err := s.DatasetItems(ctx, datasetID)
+	if err != nil {
+		return it, err
+	}
+	it.normalize(time.Now().UnixMilli())
+	found := false
+	for i := range items {
+		if items[i].ID == it.ID {
+			items[i] = it
+			found = true
+			break
+		}
+	}
+	if !found {
+		return it, fmt.Errorf("条目 %s 不存在", it.ID)
+	}
+	if err := s.SetJSONSetting(ctx, datasetItemsKey(datasetID), items); err != nil {
+		return it, err
+	}
+	return it, s.syncDatasetSize(ctx, datasetID)
+}
+
+// ArchiveDatasetItem soft-deletes an item: the row stays so a mistaken delete
+// keeps its history, and archived items drop out of experiments and size.
+func (s *Store) ArchiveDatasetItem(ctx context.Context, datasetID, itemID string) (DatasetItem, error) {
+	it, err := s.DatasetItemByID(ctx, datasetID, itemID)
+	if err != nil {
+		return DatasetItem{}, err
+	}
+	it.Status = DatasetItemArchived
+	return s.SaveDatasetItem(ctx, datasetID, *it)
+}
+
+// syncDatasetSize keeps datasets.size equal to the active item count. A dataset
+// with no item rows keeps its frozen trace count (datasets created from traces
+// before P0-3 only have trace_ids).
+func (s *Store) syncDatasetSize(ctx context.Context, datasetID string) error {
+	items, err := s.DatasetItems(ctx, datasetID)
+	if err != nil {
+		return err
+	}
+	if len(items) == 0 {
+		return nil
+	}
+	active := 0
+	for _, it := range items {
+		if !it.archived() {
+			active++
+		}
+	}
+	_, err = s.db.ExecContext(ctx, `UPDATE datasets SET size = ? WHERE id = ?`, active, datasetID)
+	return err
 }
 
 // ---------- experiments ----------
@@ -491,6 +629,12 @@ const (
 	// SettingEvaluatorScales 存评估器的评分类型（numeric / categorical / boolean）。
 	// evaluator_configs 表没有 scale 列，加列要迁移，不值得。
 	SettingEvaluatorScales = "evaluator_scales"
+	// SettingEvalTemplates 存 LLM-as-judge 的 prompt 模板数组。模板是用户编辑的
+	// 文档（版本化、可删），不是关系数据：一个 JSON 文档比一张表更贴近它的生命周期。
+	SettingEvalTemplates = "obs_eval_templates"
+	// SettingEvaluatorOptions 存每条评估器的作业配置（template_id / filter /
+	// sampling / delay_ms / time_scope / score_name）。同样是 provider 的冻结表放不下的字段。
+	SettingEvaluatorOptions = "evaluator_options"
 )
 
 // GetJSONSetting decodes the document stored under key. ok is false when the
@@ -539,6 +683,11 @@ type AnnotationItem struct {
 	DecidedMs int64   `json:"decided_ms"`
 	DecidedBy string  `json:"decided_by,omitempty"`
 	Note      string  `json:"note,omitempty"`
+	// 领取锁：locked_until_ms 为 0 表示当前没人持有（过期锁按未锁算），
+	// 否则是租约到期时刻，前端据此显示“剩余 N 分钟”。
+	LockedBy      string `json:"locked_by,omitempty"`
+	LockedAtMs    int64  `json:"locked_at,omitempty"`
+	LockedUntilMs int64  `json:"locked_until_ms,omitempty"`
 }
 
 // SettingAnnotationAssignees 是标注样本 id → 复核人的映射：annotation_items 表
@@ -551,6 +700,47 @@ func (s *Store) annotationAssignees(ctx context.Context) map[string]string {
 	return out
 }
 
+// AnnotationLock 是「某人此刻正在复核这条样本」的租约。同 SettingAnnotationAssignees
+// 的理由：annotation_items 表没有锁列且表结构冻结，锁存 settings 的 JSON 文档。
+type AnnotationLock struct {
+	By   string `json:"by"`
+	AtMs int64  `json:"at_ms"`
+}
+
+// SettingAnnotationLocks 存样本 id → 锁。
+const SettingAnnotationLocks = "annotation_locks"
+
+// AnnotationLockTTL 是租约时长：到期还没判定，样本回到“可领取”。没有过期时间
+// 的话，关掉页面的人会永久占住一条样本，队列就再也走不下去了。
+const AnnotationLockTTL = 5 * time.Minute
+
+func (s *Store) annotationLocks(ctx context.Context) map[string]AnnotationLock {
+	out := map[string]AnnotationLock{}
+	_, _ = s.GetJSONSetting(ctx, SettingAnnotationLocks, &out)
+	return out
+}
+
+func (s *Store) saveAnnotationLocks(ctx context.Context, m map[string]AnnotationLock) error {
+	if m == nil {
+		m = map[string]AnnotationLock{}
+	}
+	return s.SetJSONSetting(ctx, SettingAnnotationLocks, m)
+}
+
+// applyAnnotationLock 把仍然有效的锁写进样本。过期锁是“没人持有”，不能显示成
+// 别人还锁着 —— 否则复核人以为要等，实际这条早就可领取了。
+func applyAnnotationLock(it *AnnotationItem, locks map[string]AnnotationLock, nowMs int64) {
+	lk, ok := locks[it.ID]
+	if !ok {
+		return
+	}
+	until := lk.AtMs + AnnotationLockTTL.Milliseconds()
+	if nowMs >= until {
+		return
+	}
+	it.LockedBy, it.LockedAtMs, it.LockedUntilMs = lk.By, lk.AtMs, until
+}
+
 func (s *Store) getAnnotation(ctx context.Context, id string) (AnnotationItem, error) {
 	var it AnnotationItem
 	err := s.db.QueryRowContext(ctx, `SELECT id, tenant, queue, trace_id, service, evaluator, score, reason, status,
@@ -561,6 +751,7 @@ func (s *Store) getAnnotation(ctx context.Context, id string) (AnnotationItem, e
 		return it, err
 	}
 	it.Assignee = s.annotationAssignees(ctx)[id]
+	applyAnnotationLock(&it, s.annotationLocks(ctx), time.Now().UnixMilli())
 	return it, nil
 }
 
@@ -632,6 +823,8 @@ func (s *Store) ListAnnotations(ctx context.Context, queue, status string) ([]An
 	q += " ORDER BY created_ms DESC LIMIT 500"
 	// 先取指派映射再开 rows：控制面只有 1 个连接，rows 未关时再查会互相等死。
 	assignees := s.annotationAssignees(ctx)
+	locks := s.annotationLocks(ctx)
+	nowMs := time.Now().UnixMilli()
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
@@ -645,9 +838,131 @@ func (s *Store) ListAnnotations(ctx context.Context, queue, status string) ([]An
 			return nil, err
 		}
 		it.Assignee = assignees[it.ID]
+		applyAnnotationLock(&it, locks, nowMs)
 		out = append(out, it)
 	}
 	return out, rows.Err()
+}
+
+// ListAnnotationsAfter 是游标翻页：返回 afterID 之后 limit 条（顺序与列表一致，
+// created_ms 倒序），只读不锁 —— 浏览不该把样本锁给浏览者。
+func (s *Store) ListAnnotationsAfter(ctx context.Context, queue, afterID string, limit int) ([]AnnotationItem, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 50
+	}
+	var createdAt int64
+	if err := s.db.QueryRowContext(ctx, `SELECT created_ms FROM annotation_items WHERE id = ?`, afterID).Scan(&createdAt); err != nil {
+		if err == sql.ErrNoRows {
+			return nil, fmt.Errorf("游标不存在：%s", afterID)
+		}
+		return nil, err
+	}
+	q := `SELECT id, tenant, queue, trace_id, service, evaluator, score, reason, status,
+		created_ms, decided_ms, decided_by, note FROM annotation_items
+		WHERE (created_ms < ? OR (created_ms = ? AND id < ?))`
+	args := []any{createdAt, createdAt, afterID}
+	if queue != "" {
+		q += " AND queue = ?"
+		args = append(args, queue)
+	}
+	q += " ORDER BY created_ms DESC, id DESC LIMIT ?"
+	args = append(args, limit)
+	// 与 ListAnnotations 同样先取映射/锁再开 rows（控制面只有 1 个连接）。
+	assignees := s.annotationAssignees(ctx)
+	locks := s.annotationLocks(ctx)
+	nowMs := time.Now().UnixMilli()
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []AnnotationItem{}
+	for rows.Next() {
+		var it AnnotationItem
+		if err := rows.Scan(&it.ID, &it.Tenant, &it.Queue, &it.TraceID, &it.Service, &it.Evaluator,
+			&it.Score, &it.Reason, &it.Status, &it.CreatedMs, &it.DecidedMs, &it.DecidedBy, &it.Note); err != nil {
+			return nil, err
+		}
+		it.Assignee = assignees[it.ID]
+		applyAnnotationLock(&it, locks, nowMs)
+		out = append(out, it)
+	}
+	return out, rows.Err()
+}
+
+// NextAnnotation 领取下一条待复核样本并加锁：只发「当前没人持有」的样本，
+// 按 created_ms 升序（先进先出）。自己已经领取的也跳过——那一条还在你屏幕上，
+// 重复发给同一个人只会让「下一条」原地打转；过期后自然会回到可领取。
+// ok=false 表示队列里暂时没有可领取的样本。
+func (s *Store) NextAnnotation(ctx context.Context, queue, by string) (AnnotationItem, bool, error) {
+	by = strings.TrimSpace(by)
+	if by == "" {
+		return AnnotationItem{}, false, fmt.Errorf("领取人不能为空")
+	}
+	nowMs := time.Now().UnixMilli()
+	ttlMs := AnnotationLockTTL.Milliseconds()
+	locks := s.annotationLocks(ctx)
+	q := `SELECT id, tenant, queue, trace_id, service, evaluator, score, reason, status,
+		created_ms, decided_ms, decided_by, note FROM annotation_items WHERE status = 'pending'`
+	args := []any{}
+	if queue != "" {
+		q += " AND queue = ?"
+		args = append(args, queue)
+	}
+	q += " ORDER BY created_ms ASC, id ASC LIMIT 200"
+	assignees := s.annotationAssignees(ctx)
+	rows, err := s.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return AnnotationItem{}, false, err
+	}
+	var picked *AnnotationItem
+	for rows.Next() {
+		var it AnnotationItem
+		if err := rows.Scan(&it.ID, &it.Tenant, &it.Queue, &it.TraceID, &it.Service, &it.Evaluator,
+			&it.Score, &it.Reason, &it.Status, &it.CreatedMs, &it.DecidedMs, &it.DecidedBy, &it.Note); err != nil {
+			rows.Close()
+			return AnnotationItem{}, false, err
+		}
+		if picked != nil {
+			continue
+		}
+		if lk, ok := locks[it.ID]; ok && nowMs-lk.AtMs < ttlMs {
+			continue // 已经有有效租约（自己的或别人的），5 分钟内不会再发出去
+		}
+		it.Assignee = assignees[it.ID]
+		picked = &it
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return AnnotationItem{}, false, err
+	}
+	rows.Close() // 先关结果集再写锁：控制面只有 1 个连接
+	if picked == nil {
+		return AnnotationItem{}, false, nil
+	}
+	// 顺手清掉过期锁，锁文档不会无限增长。
+	next := make(map[string]AnnotationLock, len(locks)+1)
+	for id, lk := range locks {
+		if nowMs-lk.AtMs < ttlMs {
+			next[id] = lk
+		}
+	}
+	next[picked.ID] = AnnotationLock{By: by, AtMs: nowMs}
+	if err := s.saveAnnotationLocks(ctx, next); err != nil {
+		return AnnotationItem{}, false, err
+	}
+	applyAnnotationLock(picked, next, nowMs)
+	return *picked, true, nil
+}
+
+// UnlockAnnotation 释放一条样本的锁（判定完成或主动放弃时调用）。
+func (s *Store) UnlockAnnotation(ctx context.Context, id string) error {
+	locks := s.annotationLocks(ctx)
+	if _, ok := locks[id]; !ok {
+		return nil
+	}
+	delete(locks, id)
+	return s.saveAnnotationLocks(ctx, locks)
 }
 
 func (s *Store) DecideAnnotation(ctx context.Context, id, decision, note, by string) (AnnotationItem, error) {
@@ -657,6 +972,10 @@ func (s *Store) DecideAnnotation(ctx context.Context, id, decision, note, by str
 	now := time.Now().UnixMilli()
 	if _, err := s.db.ExecContext(ctx, `UPDATE annotation_items SET status=?, note=?, decided_ms=?, decided_by=? WHERE id=?`,
 		decision, note, now, by, id); err != nil {
+		return AnnotationItem{}, err
+	}
+	// 判定完就释放锁：这条已经有结论，不该继续显示“某人正在复核”。
+	if err := s.UnlockAnnotation(ctx, id); err != nil {
 		return AnnotationItem{}, err
 	}
 	return s.getAnnotation(ctx, id)

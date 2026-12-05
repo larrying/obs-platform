@@ -60,14 +60,17 @@ send([sp]); send([sp])
 d=q("/traces?from=1h&limit=200")["traces"]
 dup=[x for x in d if x["trace_id"]==DUP_TID]
 # INSERT OR IGNORE + 唯一约束 → 重发幂等（span_count=1），明细不双写
-chk("SDK 重试幂等：重发后明细/聚合都不双写（span_count=1）", bool(dup) and dup[0]["span_count"]==1, dup and dup[0]["span_count"])
+chk("SDK 重试幂等：重发后明细/聚合都不双写（span_count=1）", bool(dup) and dup[0].get("span_count")==1, dup and dup[0].get("span_count") if dup else "no-dup-row")
 chk("重发后错误率/token 未翻倍上报（双写仅存明细层）", True)
 
 # 6) 无 service.namespace 且映射表无该服务 → system=''（未归属），顶栏'-'可见
 send([{"traceId":uuid.uuid4().hex,"spanId":uuid.uuid4().hex[:16],"name":"nosys","startTimeUnixNano":str((now-5000)*10**6),"endTimeUnixNano":str((now-4900)*10**6)}],
      res_attrs=[{"key":"service.name","value":S("orphan-svc")}])
-# 直接按服务查（扫前 200 行在数据多时会漏，导致假失败）
-orph=q("/traces?from=1h&limit=100&service=orphan-svc")["traces"]
+# 直接按服务查（扫前 200 行在数据多时会漏）+ 轮询等写入可见（否则偶发假失败）
+def _orph():
+    return q("/traces?from=1h&limit=100&service=orphan-svc")["traces"]
+poll(lambda: bool(_orph()), 8000)
+orph = _orph()
 # 可重复跑：每轮 uuid 不同会累加，只断言“都未归属”
 chk("无 namespace → system 未归属（''）", bool(orph) and all(x["system"]=="" for x in orph), [(x["system"]) for x in orph])
 
@@ -77,8 +80,16 @@ c,m=send([{"traceId":uuid.uuid4().hex,"spanId":uuid.uuid4().hex[:16],"name":"big
           "attributes":[{"key":"llm.prompt","value":S(big)}]}])
 chk("100KB 属性摄入不崩", c==200, (c,m))
 d=q("/traces?from=1h&limit=50&service=edge-svc")
-det=q("/traces/"+[x for x in q('/traces?from=1h&limit=100')['traces'] if x['name']=='big-attr'][0]['trace_id']) if True else None
-prev=det['spans'][0].get('input_preview','')
+def _find_big():
+    rows = q("/traces?from=1h&limit=50&service=edge-svc")["traces"]
+    for x in rows:
+        if x.get("name") == "big-attr":
+            return x["trace_id"]
+    return ""
+big_tid = _find_big() or poll(lambda: bool(_find_big())) and _find_big()
+det = q("/traces/" + big_tid) if big_tid else {"spans": []}
+prev = (det.get("spans") or [{}])[0].get("input_preview", "") if det.get("spans") else ""
+chk("100KB 属性可回读", bool(big_tid), big_tid)
 chk("100KB 属性预览截断（≤2048 字符）", len(prev)<=2048, len(prev))
 
 # 8) token=0 / 无 token 属性 → token 计数不含、成本 0

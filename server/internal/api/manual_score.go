@@ -209,26 +209,27 @@ func manualScoreValue(sc scoreScale, label string, score *float64) (float64, err
 	return *score, nil
 }
 
-// categoryScore maps a categorical/boolean label onto [0,1]: the first category
-// means 1.0 (pass), the last 0.0 (fail) and the ones in between are spread
-// linearly, so a 3-value scale reads 1 / 0.5 / 0 next to numeric scores. A
-// boolean evaluator without configured categories accepts true/false.
+// categoryScore maps a categorical/boolean label onto [0,1]: the category's own
+// value wins — a categorical scale carries an explicit 0..1 per category, and the
+// legacy string[] form was already converted into the same positional spread
+// (first = 1, last = 0) when it was read, so both forms go through one path.
+// A boolean evaluator without configured categories accepts true/false.
 func categoryScore(sc scoreScale, label string) (float64, error) {
 	cats := sc.Categories
 	if sc.Kind == "boolean" && len(cats) == 0 {
-		cats = []string{"true", "false"}
+		cats = []scoreCategory{{Label: "true", Value: 1}, {Label: "false", Value: 0}}
 	}
 	want := strings.TrimSpace(label)
-	for i, c := range cats {
-		if !strings.EqualFold(strings.TrimSpace(c), want) {
-			continue
+	for _, c := range cats {
+		if strings.EqualFold(strings.TrimSpace(c.Label), want) {
+			return c.Value, nil
 		}
-		if len(cats) == 1 {
-			return 1, nil
-		}
-		return 1 - float64(i)/float64(len(cats)-1), nil
 	}
-	return 0, fmt.Errorf("label %q 不是该评估器的取值（可选：%s）", label, strings.Join(cats, " / "))
+	labels := make([]string, 0, len(cats))
+	for _, c := range cats {
+		labels = append(labels, c.Label)
+	}
+	return 0, fmt.Errorf("label %q 不是该评估器的取值（可选：%s）", label, strings.Join(labels, " / "))
 }
 
 // scoreAttribution is what a score inherits from its trace. Without it a score

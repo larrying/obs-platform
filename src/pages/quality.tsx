@@ -2,25 +2,47 @@ import { useUrlState, useHashTab } from '../hooks';
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AskAI } from '../components/AskAI';
-import { agentApi, type AEvaluator, type AExperiment, type APrompt, type APromptVersion, type AScore } from '../data/agentApi';
+import { agentApi, type AEvaluator, type AExperiment, type ADatasetItem, type APrompt, type APromptVersion, type AScore, type AScoreCategory, type AScoreScale } from '../data/agentApi';
 import type { MetricPoint } from '../types';
 import { Chart, ErrorState, usd, winMs, NextSteps, winToRange } from '../ui';
 import { Card, Drawer, Empty, Field, Input, Kpi, Modal, PageWrap, Pill, Select, SkeletonRows, Table, TabRow, TitleRow, nf, pct, toast } from '../ui';
 
-// ---------- 评估器评分类型（A1）：数值区间 / 分类 / 布尔 ----------
+// ---------- 评估器评分类型（A1）：数值区间 / 分类 / 布尔 / 文本 ----------
 // 接口字段为 evaluator.scale；后端先于前端上线，未下发时按老行为（0–1 数值）兜底。
-type ScaleKind = 'numeric' | 'categorical' | 'boolean';
-interface EvalScale { kind: ScaleKind; min?: number; max?: number; categories?: string[] }
-type XEvaluator = AEvaluator & { scale?: EvalScale };
+// 分类档位带显式分值（0..1）；旧数据的纯字符串数组由后端按旧顺序折算成 1…0。
+type ScaleKind = AScoreScale['kind'];
+type EvalScale = AScoreScale;
+type XEvaluator = AEvaluator & { scale?: EvalScale; archived?: boolean };
 
-const SCALE_KINDS: [ScaleKind, string][] = [['numeric', '数值'], ['categorical', '分类'], ['boolean', '布尔']];
+const SCALE_KINDS: [ScaleKind, string][] = [
+  ['numeric', '数值'], ['categorical', '分类'], ['boolean', '布尔'], ['text', '文本'],
+];
 
-const splitCats = (s: string) => s.split(',').map(x => x.trim()).filter(Boolean);
+/** 分类档位输入框的语法：`好=1, 一般=0.6, 差=0`；只写名字则按顺序补分值（首 1 末 0） */
+const splitCats = (s: string): AScoreCategory[] => {
+  const parts = s.split(',').map(x => x.trim()).filter(Boolean);
+  return parts.map((p, i) => {
+    const [label, rawValue] = p.split(/[=:]/).map(x => x.trim());
+    const v = rawValue === undefined || rawValue === '' ? NaN : Number(rawValue);
+    const fallback = parts.length <= 1 ? 1 : 1 - i / (parts.length - 1);
+    return { label, value: isFinite(v) ? v : fallback };
+  });
+};
+const catsToText = (cats?: AScoreCategory[]) => (cats ?? []).map(c => `${c.label}=${c.value}`).join(', ');
+
+// 接口报错是「状态码 + 原始响应体」：这里抠出中文 error 文案，
+// 尤其是 503「模型未配置」那类可照着做的提示不能让用户看 JSON。
+const errText = (e: unknown) => {
+  const s = String((e as Error)?.message ?? e);
+  const m = s.match(/"error"\s*:\s*"([^"]*)"/);
+  return (m ? m[1] : s.replace(/^\d{3}\s*/, '')).trim();
+};
 
 function normScale(s?: EvalScale): EvalScale {
-  if (s?.kind === 'categorical') return { kind: 'categorical', categories: s.categories ?? [] };
-  if (s?.kind === 'boolean') return { kind: 'boolean' };
-  return { kind: 'numeric', min: s?.min ?? 0, max: s?.max ?? 1 };
+  const shared = { ...(s?.description ? { description: s.description } : {}), ...(s?.archived ? { archived: true } : {}) };
+  if (s?.kind === 'categorical') return { kind: 'categorical', categories: s.categories ?? [], ...shared };
+  if (s?.kind === 'boolean' || s?.kind === 'text') return { kind: s.kind, ...shared };
+  return { kind: 'numeric', min: s?.min ?? 0, max: s?.max ?? 1, ...shared };
 }
 
 // 阈值 / 开关 / 评分类型都走同一个接口；每次都带全字段，避免后端把 scale 覆盖成默认值。
@@ -28,44 +50,54 @@ async function saveEvaluatorConfig(body: { name: string; enabled: boolean; thres
   const res = await fetch('/api/v1/evaluator-configs', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
-  if (!res.ok) throw new Error((await res.text()).trim().slice(0, 160) || `HTTP ${res.status}`);
+  if (!res.ok) throw new Error((await res.text()).trim().slice(0, 200) || `HTTP ${res.status}`);
   const j = await res.json() as { evaluators?: AEvaluator[] };
   if (!Array.isArray(j.evaluators)) throw new Error('响应里没有 evaluators');
   return j.evaluators;
 }
 
-/** 评分类型单元格：改 kind 后按需补 categorical/数值区间，点保存才提交 */
+/** 评分类型单元格：改 kind 后按需补分类/数值区间/文本说明，点保存才提交 */
 function ScaleEditor({ ev, onSaved }: { ev: XEvaluator; onSaved: (list: AEvaluator[]) => void }) {
   const [base, setBase] = useState<EvalScale>(() => normScale(ev.scale));
   const [kind, setKind] = useState<ScaleKind>(base.kind);
-  const [cats, setCats] = useState((base.categories ?? []).join(', '));
+  const [cats, setCats] = useState(catsToText(base.categories));
   const [min, setMin] = useState(String(base.min ?? 0));
   const [max, setMax] = useState(String(base.max ?? 1));
+  const [desc, setDesc] = useState(base.description ?? '');
   const [busy, setBusy] = useState(false);
   const minN = Number(min), maxN = Number(max);
+  const archived = base.archived === true;
+  const shared = { ...(desc.trim() ? { description: desc.trim() } : {}), ...(archived ? { archived: true } : {}) };
   const draft: EvalScale = kind === 'numeric'
-    ? { kind, min: minN, max: maxN }
-    : kind === 'categorical' ? { kind, categories: splitCats(cats) } : { kind };
+    ? { kind, min: minN, max: maxN, ...shared }
+    : kind === 'categorical' ? { kind, categories: splitCats(cats), ...shared }
+    : { kind, ...shared };
   const dirty = JSON.stringify(draft) !== JSON.stringify(base);
 
-  const save = async () => {
-    if (kind === 'numeric' && !(isFinite(minN) && isFinite(maxN) && maxN > minN)) { toast('数值区间需要 min < max'); return; }
-    if (kind === 'categorical' && (draft.categories ?? []).length === 0) { toast('分类至少填一个值'); return; }
+  const save = async (patch?: Partial<EvalScale>) => {
+    const target: EvalScale = { ...draft, ...patch };
+    if (target.kind === 'numeric' && !(isFinite(minN) && isFinite(maxN) && maxN > minN)) { toast('数值区间需要 min < max'); return; }
+    if (target.kind === 'categorical' && (target.categories ?? []).length === 0) { toast('分类至少填一个档位'); return; }
+    if (target.kind === 'categorical' && (target.categories ?? []).some(c => !(c.value >= 0 && c.value <= 1))) { toast('分类分值必须在 0~1 之间'); return; }
     setBusy(true);
     try {
-      const list = await saveEvaluatorConfig({ name: ev.name, enabled: ev.enabled, threshold: ev.threshold, scale: draft });
+      const list = await saveEvaluatorConfig({ name: ev.name, enabled: ev.enabled, threshold: ev.threshold, scale: target });
       onSaved(list);
-      setBase(draft);
+      setBase(target);
       // 后端没回显 scale = 还没实现，别让用户以为已经生效
       const echoed = list.find(x => x.name === ev.name) as XEvaluator | undefined;
       toast(echoed?.scale ? '已保存评分类型' : '已提交；后端暂未回显评分类型');
-    } catch (e) { toast('保存失败：' + String((e as Error).message ?? e)); }
-    finally { setBusy(false); }
+    } catch (e) {
+      // 改 kind 会被后端拒（409 创建后不可改）：选择器退回真实值，否则 UI 会一直显示未生效的类型
+      const msg = String((e as Error).message ?? e);
+      if (/409|不可修改/.test(msg)) { setKind(base.kind); toast('评分类型创建后不可改：' + msg.replace(/^409\s*/, '')); }
+      else toast('保存失败：' + msg);
+    } finally { setBusy(false); }
   };
 
   return (
-    <span className="row" style={{ gap: 4 }}>
-      <select className="btn" style={{ height: 24, fontSize: 11.5 }} value={kind} title="评分类型"
+    <span className="row" style={{ gap: 4, opacity: archived ? 0.55 : 1 }}>
+      <select className="btn" style={{ height: 24, fontSize: 11.5 }} value={kind} title={archived ? '已归档：不参与 worker 评估' : '评分类型'}
         onChange={e => setKind(e.target.value as ScaleKind)}>
         {SCALE_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
       </select>
@@ -77,10 +109,17 @@ function ScaleEditor({ ev, onSaved }: { ev: XEvaluator; onSaved: (list: AEvaluat
         </span>
       )}
       {kind === 'categorical' && (
-        <input className="input" style={{ width: 150, height: 24 }} value={cats} title="分类（逗号分隔）"
-          placeholder="好, 一般, 差" onChange={e => setCats(e.target.value)} />
+        <input className="input" style={{ width: 190, height: 24 }} value={cats} title="分类档位（名字=分值，逗号分隔）"
+          placeholder="好=1, 一般=0.6, 差=0" onChange={e => setCats(e.target.value)} />
       )}
-      {dirty && <button className="btn btn-ghost" style={{ height: 24 }} disabled={busy} onClick={save}>{busy ? '保存中…' : '保存'}</button>}
+      {kind === 'text' && (
+        <input className="input" style={{ width: 190, height: 24 }} value={desc} title="文本量表的说明（自由文本不打分）"
+          placeholder="说明这个评估器该写什么样的文本" onChange={e => setDesc(e.target.value)} />
+      )}
+      {dirty && <button className="btn btn-ghost" style={{ height: 24 }} disabled={busy} onClick={() => void save()}>{busy ? '保存中…' : '保存'}</button>}
+      <button className="btn btn-ghost" style={{ height: 24, fontSize: 11 }} disabled={busy}
+        title={archived ? '取消归档：重新参与评估' : '归档：保留历史评分，但不再参与 worker 评估'}
+        onClick={() => void save({ archived: !archived })}>{archived ? '已归档 ↺' : '归档'}</button>
     </span>
   );
 }
@@ -171,6 +210,17 @@ export default function Quality() {
   const [impBusy, setImpBusy] = useState(false);
   const [judgeMode, setJudgeMode] = useState('');
   const [datasets, setDatasets] = useState<{ id: string; name?: string; size?: number; query?: string; from_ms?: number; to_ms?: number; created_ms?: number }[]>([]);
+  // P0-3 数据集条目：抽屉（列表/编辑/删除/跑一次）+ 「从链路加入」
+  const [itemsDs, setItemsDs] = useState<{ id: string; name: string } | null>(null);
+  const [dsItems, setDsItems] = useState<ADatasetItem[]>([]);
+  const [dsItemsErr, setDsItemsErr] = useState('');
+  const [dsItemsBusy, setDsItemsBusy] = useState(false);
+  const [editItem, setEditItem] = useState<ADatasetItem | null>(null);
+  const [editForm, setEditForm] = useState({ input: '', expected: '' });
+  const [addOpen, setAddOpen] = useState(false);
+  const [addTrace, setAddTrace] = useState('');
+  const [addErr, setAddErr] = useState('');
+  const [recent, setRecent] = useState<{ trace_id: string; service?: string; preview_in?: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
 
@@ -208,6 +258,69 @@ export default function Quality() {
       .catch((e: Error) => { if (!alive) return; setSeriesErr(e.message); setEvalSeries([]); });
     return () => { alive = false; };
   }, [win]);
+
+  // P0-3：数据集条目抽屉（GET/POST/PATCH/DELETE /datasets/{id}/items）
+  const loadItems = async (id: string) => {
+    setDsItemsBusy(true); setDsItemsErr('');
+    try {
+      const j = await agentApi.datasetItems(id);
+      setDsItems(j.items ?? []);
+    } catch (e) { setDsItemsErr(errText(e)); }
+    finally { setDsItemsBusy(false); }
+  };
+  // 条目数就是数据集 size：改完条目列表后一并刷新，不然列表里的“样本”是旧的
+  const refreshDatasets = async () => {
+    try { setDatasets((await agentApi.datasets()).datasets ?? []); } catch { /* ignore */ }
+  };
+  const openItems = (ds: { id: string; name: string }) => {
+    setItemsDs(ds); setDsItems([]); setDsItemsErr(''); setAddOpen(false);
+    void loadItems(ds.id);
+  };
+  const runItem = async (it: ADatasetItem) => {
+    if (!itemsDs) return;
+    try {
+      const j = await agentApi.runDatasetItem(itemsDs.id, it.id);
+      setDsItems(prev => prev.map(x => (x.id === it.id ? j.item : x)));
+      const n = j.scores?.length ?? 0;
+      toast(`已跑一次：${n} 个评估器出分${j.warnings?.length ? ' · ' + j.warnings[0] : ''}`);
+    } catch (e) { toast('跑失败：' + errText(e)); }
+  };
+  const archiveItem = async (it: ADatasetItem) => {
+    if (!itemsDs) return;
+    try {
+      const j = await agentApi.deleteDatasetItem(itemsDs.id, it.id);
+      setDsItems(prev => prev.map(x => (x.id === it.id ? j.item : x)));
+      toast('已删除（状态置 archived，实验不再计入）');
+      void refreshDatasets();
+    } catch (e) { toast('删除失败：' + errText(e)); }
+  };
+  const saveItem = async () => {
+    if (!itemsDs || !editItem) return;
+    try {
+      const j = await agentApi.patchDatasetItem(itemsDs.id, editItem.id, { input: editForm.input, expected: editForm.expected });
+      setDsItems(prev => prev.map(x => (x.id === editItem.id ? j.item : x)));
+      setEditItem(null); toast('已保存');
+    } catch (e) { toast('保存失败：' + errText(e)); }
+  };
+  // 「从链路加入」弹窗：
+  const loadRecent = async () => {
+    try {
+      const j = await agentApi.tracesQuery(win, '', 5);
+      setRecent((j.traces ?? []).map(t => ({ trace_id: t.trace_id, service: t.service, preview_in: t.preview_in })));
+    } catch { setRecent([]); }
+  };
+  const addFromTrace = async () => {
+    if (!itemsDs) return;
+    const id = addTrace.trim();
+    if (!id) { setAddErr('请填 trace_id，或从下面挑一条'); return; }
+    try {
+      const j = await agentApi.addDatasetItem(itemsDs.id, { source_trace_id: id });
+      setDsItems(prev => [...prev, j.item]);
+      setAddOpen(false); setAddTrace(''); setAddErr('');
+      toast('已加入 1 条来自链路的样本');
+      void refreshDatasets();
+    } catch (e) { setAddErr(errText(e)); }
+  };
 
   // A3：CSV 导入（Paste 或选文件）→ POST /datasets/{id}/items/import
   const importCsv = async () => {
@@ -292,7 +405,12 @@ export default function Quality() {
               <Table<XEvaluator>
                 dense
                 cols={[
-                  { key: 'name', label: '评估器', render: r => <span className="mono">{r.name}</span> },
+                  { key: 'name', label: '评估器', render: r => (
+                    <span className="row" style={{ gap: 6, opacity: r.scale?.archived ? 0.55 : 1 }}>
+                      <span className="mono">{r.name}</span>
+                      {r.scale?.archived && <Pill state="plain">已归档</Pill>}
+                    </span>
+                  ) },
                   { key: 'kind', label: '类型', render: r => <Pill state="plain">{r.kind === 'llm' ? '模型 judge' : '规则'}</Pill> },
                   { key: 'description', label: '说明' },
                   { key: 'scale', label: '评分类型', render: r => <ScaleEditor ev={r} onSaved={setEvs} /> },
@@ -311,7 +429,9 @@ export default function Quality() {
                         catch (err) { toast('保存失败：' + String((err as Error).message)); }
                       }} />
                   ) },
-                  { key: 'enabled', label: '状态', render: r => <EnabledSwitch ev={r} onSaved={setEvs} /> },
+                  { key: 'enabled', label: '状态', render: r => (r.scale?.archived
+                    ? <span title="已归档：不参与 worker 评估，历史评分保留"><Pill state="plain">已归档</Pill></span>
+                    : <EnabledSwitch ev={r} onSaved={setEvs} />) },
                 ]}
                 rows={evs}
               />
@@ -353,24 +473,35 @@ export default function Quality() {
           </Card>
         )}
         {subTab === 'experiments' && mergedTab && (<>
-          <Card title="数据集" sub={`${datasets.length} 个 · 新建时按当前窗口快照`}>
+          <Card title="数据集" sub={`${datasets.length} 个 · 点名称看条目 · 新建时按当前窗口快照（每条链路落一条样本）`}>
             {datasets.length === 0 ? <Empty main="还没有数据集"
               why="数据集是回归测试的固定样本：按当前时间窗采样一次，之后改 Prompt 也能用同一批样本对比"
               action={<button className="btn btn-primary" onClick={() => { setFormErr(''); setDlg('dataset'); }}>+ 新建数据集</button>} /> : (
               <Table dense
                 cols={[
                   { key: 'id', label: 'ID', render: r => <span className="mono">{String(r.id).slice(0, 16)}</span> },
-                  { key: 'name', label: '名称', render: r => String(r.name ?? '—') },
+                  { key: 'name', label: '名称', render: r => (
+                    // 点名称开条目抽屉：样本能看、能改、能删、能跑，才叫数据集
+                    <a onClick={() => openItems({ id: String(r.id), name: String(r.name ?? r.id) })} title="查看 / 编辑数据集条目">
+                      {String(r.name ?? '—')}
+                    </a>
+                  ) },
                   { key: 'size', label: '样本', right: true, render: r => (r.size != null ? String(r.size) : '—') },
                   { key: 'query', label: '查询', render: r => String(r.query ?? '全部') },
                   { key: 'window', label: '窗口', render: r => (Number(r.from_ms) ? `${new Date(Number(r.from_ms)).toLocaleTimeString('zh-CN', { hour12: false })}` : '—') },
                 ]}
                 rows={datasets as unknown as Record<string, unknown>[]}
                 rowActions={r => (
-                  <button className="btn btn-ghost" style={{ height: 22 }}
-                    onClick={() => { setImp({ id: String(r.id), name: String(r.name ?? r.id) }); setImpCsv(''); setImpRes(null); setImpErr(''); }}>
-                    导入 CSV
-                  </button>
+                  <span className="row" style={{ gap: 4 }}>
+                    <button className="btn btn-ghost" style={{ height: 22 }}
+                      onClick={() => openItems({ id: String(r.id), name: String(r.name ?? r.id) })}>
+                      条目
+                    </button>
+                    <button className="btn btn-ghost" style={{ height: 22 }}
+                      onClick={() => { setImp({ id: String(r.id), name: String(r.name ?? r.id) }); setImpCsv(''); setImpRes(null); setImpErr(''); }}>
+                      导入 CSV
+                    </button>
+                  </span>
                 )} />
             )}
           </Card>
@@ -469,6 +600,113 @@ export default function Quality() {
             </dl>
           </div>
         </Drawer>
+      )}
+
+      {itemsDs && (
+        <Drawer width={860} title={`数据集条目 · ${itemsDs.name}`} onClose={() => setItemsDs(null)}>
+          <div className="pad" style={{ paddingTop: 10 }}>
+            <div className="row" style={{ gap: 8, marginBottom: 8 }}>
+              <span className="dim" style={{ fontSize: 12 }}>
+                {dsItems.length} 条 · 来源链路的条目回放真实输出；纯文本条目「跑一次」产出输出并写回评分
+              </span>
+              <span className="spacer" />
+              <button className="btn btn-ghost" onClick={() => void loadItems(itemsDs.id)}>刷新</button>
+              <button className="btn btn-primary" onClick={() => { setAddErr(''); setAddTrace(''); setAddOpen(true); void loadRecent(); }}>
+                + 从链路加入
+              </button>
+            </div>
+            {dsItemsErr ? <ErrorState msg={dsItemsErr} onRetry={() => void loadItems(itemsDs.id)} />
+              : dsItemsBusy && dsItems.length === 0 ? <SkeletonRows n={4} />
+                : dsItems.length === 0 ? <Empty main="这个数据集还没有条目"
+                  why="导入 CSV（纯文本），或从当前窗口的链路里挑一条加入；实验按条目评估"
+                  action={<button className="btn btn-primary" onClick={() => { setAddErr(''); setAddTrace(''); setAddOpen(true); void loadRecent(); }}>+ 从链路加入</button>} />
+                  : (
+                    <Table<ADatasetItem> dense
+                      rowTone={r => (r.status === 'archived' ? 'warn' : undefined)}
+                      cols={[
+                        { key: 'input', label: '输入（前 80 字）', render: r => (
+                          <span title={r.input}>{r.input.length > 80 ? r.input.slice(0, 80) + '…' : r.input}</span>
+                        ) },
+                        { key: 'expected', label: '期望输出', render: r => (r.expected
+                          ? <span title={r.expected}>{r.expected.length > 40 ? r.expected.slice(0, 40) + '…' : r.expected}</span>
+                          : <span className="dim">—</span>) },
+                        { key: 'source', label: '来源', render: r => (r.source_trace_id
+                          ? <Pill state="plain">链路 {r.source_trace_id.slice(0, 8)}</Pill>
+                          : <Pill state="warn">文本</Pill>) },
+                        { key: 'status', label: '状态', render: r => (r.status === 'archived'
+                          ? <Pill state="bad">已删除</Pill> : <Pill state="ok">启用</Pill>) },
+                        { key: 'last', label: '最近一次', render: r => (r.last_run_ms
+                          ? `${r.last_run_ms}ms · ${usd(r.last_cost_usd ?? 0)}` : <span className="dim">未跑</span>) },
+                      ]}
+                      rows={dsItems}
+                      rowActions={r => (
+                        <span className="row" style={{ gap: 4 }}>
+                          <button className="btn btn-ghost" style={{ height: 22 }}
+                            onClick={() => { setEditItem(r); setEditForm({ input: r.input, expected: r.expected ?? '' }); }}>
+                            编辑
+                          </button>
+                          <button className="btn btn-ghost" style={{ height: 22 }} disabled={r.status === 'archived'}
+                            onClick={() => void archiveItem(r)}>
+                            删除
+                          </button>
+                          <button className="btn btn-ghost" style={{ height: 22 }} disabled={!!r.source_trace_id}
+                            title={r.source_trace_id ? '来自链路的条目直接回放评估，无需跑模型' : '用 input 跑一次模型，再用输出回放评估器'}
+                            onClick={() => void runItem(r)}>
+                            跑一次
+                          </button>
+                        </span>
+                      )} />
+                  )}
+          </div>
+        </Drawer>
+      )}
+
+      {editItem && itemsDs && (
+        <Modal title="编辑条目" onClose={() => setEditItem(null)} footer={<>
+          <button className="btn" onClick={() => setEditItem(null)}>取消</button>
+          <button className="btn btn-primary" disabled={!editForm.input.trim()} onClick={() => void saveItem()}>保存</button>
+        </>}>
+          <Field label="输入" hint="必填">
+            <textarea className="input mono" style={{ minHeight: 100 }} value={editForm.input}
+              onChange={e => setEditForm({ ...editForm, input: e.target.value })} />
+          </Field>
+          <Field label="期望输出" hint="可留空；规则评估器不看这一列">
+            <textarea className="input mono" style={{ minHeight: 80 }} value={editForm.expected}
+              onChange={e => setEditForm({ ...editForm, expected: e.target.value })} />
+          </Field>
+          {editItem.last_output && (
+            <div className="dim" style={{ fontSize: 11.5 }}>
+              最近一次模型输出：{editItem.last_output.slice(0, 120)}{editItem.last_output.length > 120 ? '…' : ''}
+            </div>
+          )}
+        </Modal>
+      )}
+
+      {addOpen && itemsDs && (
+        <Modal title={`从链路加入 · ${itemsDs.name}`} onClose={() => setAddOpen(false)} footer={<>
+          <button className="btn" onClick={() => setAddOpen(false)}>取消</button>
+          <button className="btn btn-primary" onClick={() => void addFromTrace()}>加入</button>
+        </>}>
+          <Field label="trace_id" hint="input/expected 会从这条链路里取，不用手抄">
+            <Input mono value={addTrace} onChange={setAddTrace} placeholder="4bf92f3577b34da6a3ce929d0e0e4736" />
+          </Field>
+          <Field label={`当前窗口最近 ${recent.length} 条链路`} hint="点一条即填入">
+            <div style={{ display: 'grid', gap: 4 }}>
+              {recent.length === 0 && <span className="dim" style={{ fontSize: 12 }}>窗口内没有链路（先切大一点的时间窗）</span>}
+              {recent.map(t => (
+                <button key={t.trace_id} className="btn btn-ghost" style={{ justifyContent: 'flex-start', height: 26 }}
+                  onClick={() => setAddTrace(t.trace_id)}>
+                  <span className="mono" style={{ fontSize: 11.5 }}>{t.trace_id.slice(0, 16)}</span>
+                  <span className="dim" style={{ fontSize: 11.5, marginLeft: 8 }}>{t.service || '—'}</span>
+                  <span className="dim" style={{ fontSize: 11.5, marginLeft: 8, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {(t.preview_in ?? '').slice(0, 40)}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </Field>
+          {addErr && <div className="field-error">{addErr}</div>}
+        </Modal>
       )}
 
       {imp && (

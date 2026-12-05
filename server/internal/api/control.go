@@ -370,7 +370,10 @@ func (s *Server) handleExperimentByID(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"experiment": e})
 }
 
-// runExperiment evaluates every trace in the dataset and stores the rollup.
+// runExperiment evaluates every dataset item and stores the rollup. An item with
+// a source trace replays the rule evaluators over the stored trace; a plain-text
+// item has nothing to replay and is reported as pending (run the model on it from
+// the dataset drawer first).
 func (s *Server) runExperiment(id, datasetID string, wanted []string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
@@ -413,23 +416,38 @@ func (s *Server) runExperiment(id, datasetID string, wanted []string) {
 		aggs[e.Name()] = &evAgg{Name: e.Name(), Labels: map[string]int{}}
 	}
 	type row struct {
+		ItemID  string             `json:"item_id"`
 		TraceID string             `json:"trace_id"`
 		Service string             `json:"service"`
 		Status  string             `json:"status"`
 		Scores  map[string]float64 `json:"scores"`
 	}
 	var rows []row
+	// 纯文本条目（无 source_trace_id）没有可回放的输出：单独计数并列出，
+	// 否则「实验跑了 0 条」会让人以为评估器坏了。
+	pendingText := 0
+	var skipped []map[string]any
 	items := 0
-	for _, tid := range d.TraceIDs {
+	for _, it := range s.datasetRunItems(ctx, d) {
 		if ctx.Err() != nil {
 			break
 		}
-		td, err := s.st.GetTrace(ctx, "default", tid)
+		if strings.TrimSpace(it.SourceTraceID) == "" {
+			pendingText++
+			skipped = append(skipped, map[string]any{
+				"item_id": it.ID, "input": truncate(it.Input, 120), "status": "skipped_no_trace",
+			})
+			continue
+		}
+		td, err := s.st.GetTrace(ctx, "default", it.SourceTraceID)
 		if err != nil || td == nil {
+			skipped = append(skipped, map[string]any{
+				"item_id": it.ID, "trace_id": it.SourceTraceID, "status": "trace_not_found",
+			})
 			continue
 		}
 		items++
-		r := row{TraceID: tid, Status: string(td.Summary.Status), Scores: map[string]float64{}}
+		r := row{ItemID: it.ID, TraceID: it.SourceTraceID, Status: string(td.Summary.Status), Scores: map[string]float64{}}
 		r.Service = td.Summary.Service
 		for _, e := range evs {
 			res, ok, err := e.Evaluate(ctx, td)
@@ -472,13 +490,40 @@ func (s *Server) runExperiment(id, datasetID string, wanted []string) {
 		out = append(out, a)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Rate < out[j].Rate })
+	if skipped == nil {
+		skipped = []map[string]any{}
+	}
 	res, _ := json.Marshal(map[string]any{
-		"items": items, "evaluators": out, "rows": rows,
-		"note": "离线回放：用历史链路的真实输出跑规则评估器，不调用模型",
+		"items": items, "pending_text_items": pendingText, "skipped": skipped,
+		"evaluators": out, "rows": rows,
+		"note": "离线回放：有链路的条目用历史真实输出跑规则评估器，不调用模型；纯文本条目需先在数据集里「跑一次」才有输出可评估",
 	})
 	_, _ = s.ctl.SaveExperiment(ctx, control.Experiment{
 		ID: id, Status: "done", Results: res, FinishedMs: time.Now().UnixMilli(),
 	})
+}
+
+// datasetRunItems resolves the items an experiment evaluates. Archived items are
+// out (deleted means deleted). A dataset frozen before P0-3 has no item rows at
+// all — for those the frozen trace_ids stand in as items, so an old dataset does
+// not silently evaluate nothing.
+func (s *Server) datasetRunItems(ctx context.Context, d *control.Dataset) []control.DatasetItem {
+	items, err := s.ctl.DatasetItems(ctx, d.ID)
+	if err == nil && len(items) > 0 {
+		out := make([]control.DatasetItem, 0, len(items))
+		for _, it := range items {
+			if it.Status == control.DatasetItemArchived {
+				continue
+			}
+			out = append(out, it)
+		}
+		return out
+	}
+	legacy := make([]control.DatasetItem, 0, len(d.TraceIDs))
+	for _, tid := range d.TraceIDs {
+		legacy = append(legacy, control.DatasetItem{SourceTraceID: tid, Status: control.DatasetItemActive})
+	}
+	return legacy
 }
 
 func round2x(v float64) float64 { return float64(int(v*100+0.5)) / 100 }

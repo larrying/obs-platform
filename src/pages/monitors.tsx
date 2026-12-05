@@ -1,9 +1,15 @@
-// 监控器（A11）：按查询 DSL 定时对新链路跑一组评估器（Langfuse monitors 等价）。
-// 配置存在控制面，不是某个时间窗的数据视图；「立即运行」会真跑一次并回报 n / scored / errors。
+// 监控器页：一个端点（/api/v1/monitors）两种语义，列表分两段展示。
+//   - 评估计划（kind=eval_schedule）：按查询 DSL 定时对新链路跑一组评估器。
+//   - 指标监控（kind=metric）：按查询 DSL 算一个聚合指标（链数/错误率/P95/成本），
+//     与阈值比较，越界写入 alerts —— 这才是真正的“指标监控”。
 // 接口没上线（404/501）时走空态 + 禁用新建，不假装有数据、也不白屏。
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { agentApi, apiMissing, type AEvalConfig, type AMonitor, type AMonitorResult, type AMonitorRun } from '../data/agentApi';
+import {
+  agentApi, apiMissing,
+  type AEvalConfig, type AMetricMonitorInput, type AMetricRun, type AMonitorMetric,
+  type AMonitorResult, type AMonitorRunAny, type AMonitorView, type AMonitor,
+} from '../data/agentApi';
 import { errText } from '../hooks';
 import { Card, Empty, ErrorState, Field, Modal, NextSteps, PageWrap, Pill, SkeletonRows, Table, TitleRow, nf, toast, ts } from '../ui';
 
@@ -18,8 +24,26 @@ function resultText(r: AMonitorResult | string | undefined): { text: string; ton
   };
 }
 
-const emptyForm = { name: '', query: '', every_minutes: '15', evaluators: [] as string[], enabled: true };
+const METRIC_LABEL: Record<AMonitorMetric, string> = { count: '链数', error_rate: '错误率', p95_ms: 'P95 延迟', cost_usd: '成本' };
+const METRIC_UNIT: Record<AMonitorMetric, string> = { count: '条', error_rate: '%', p95_ms: 'ms', cost_usd: ' USD' };
+const SEVERITY_TONE = { ok: 'ok', warning: 'warn', alert: 'bad' } as const;
+const SEVERITY_TEXT = { ok: '正常', warning: '预警', alert: '告警' } as const;
+
+/** 指标数值的显示口径：错误率/P95 保留一位，成本两位，链数整数 */
+function metricText(v: number | undefined, metric: AMonitorMetric | undefined): string {
+  if (v == null || !isFinite(v)) return '—';
+  const unit = METRIC_UNIT[metric ?? 'count'] ?? '';
+  const n = metric === 'cost_usd' ? v.toFixed(2) : metric === 'count' ? nf(Math.round(v)) : v.toFixed(1);
+  return n + unit;
+}
+
+const emptyForm = {
+  name: '', query: '', every_minutes: '15', evaluators: [] as string[], enabled: true,
+  view: 'traces' as AMonitorView, filter: '', metric: 'error_rate' as AMonitorMetric,
+  window_minutes: '15', alert_threshold: '5', warning_threshold: '', comparator: '>' as '>' | '<',
+};
 type Form = typeof emptyForm;
+type Kind = 'eval_schedule' | 'metric';
 
 export default function Monitors() {
   const nav = useNavigate();
@@ -30,8 +54,9 @@ export default function Monitors() {
   const [missing, setMissing] = useState(false);
   const [busy, setBusy] = useState('');
   // 「立即运行」的结果就地显示在这一行（列表刷新后仍能看到刚才那一次的数字）
-  const [runs, setRuns] = useState<Record<string, AMonitorRun>>({});
+  const [runs, setRuns] = useState<Record<string, AMonitorRunAny>>({});
   const [dlg, setDlg] = useState(false);
+  const [kind, setKind] = useState<Kind>('eval_schedule');
   const [form, setForm] = useState<Form>(emptyForm);
   const [formErr, setFormErr] = useState('');
   const [saving, setSaving] = useState(false);
@@ -49,7 +74,7 @@ export default function Monitors() {
   }, []);
   useEffect(load, [load, tick]);
 
-  // 评估器候选：拿不到就只影响「新建」里的多选（列表照常显示）
+  // 评估器候选：拿不到就只影响「新建评估计划」里的多选（列表照常显示）
   useEffect(() => {
     let alive = true;
     agentApi.evaluatorConfigs()
@@ -58,14 +83,29 @@ export default function Monitors() {
     return () => { alive = false; };
   }, []);
 
+  const isMetric = (m: AMonitor) => m.kind === 'metric';
+  const schedules = items.filter(m => !isMetric(m));
+  const metrics = items.filter(isMetric);
+
   const setEnabled = async (m: AMonitor, next: boolean) => {
     setBusy(m.id);
     setItems(prev => prev.map(x => (x.id === m.id ? { ...x, enabled: next } : x))); // 乐观切换
     try {
-      await agentApi.saveMonitor({
-        id: m.id, name: m.name, query: m.query ?? '', every_minutes: m.every_minutes ?? 15,
-        evaluators: m.evaluators ?? [], enabled: next,
-      });
+      if (isMetric(m)) {
+        // 指标监控是整体替换：关开关也要把阈值/窗口原样带回去，否则会被默认值覆盖
+        await agentApi.saveMonitor({
+          id: m.id, kind: 'metric', name: m.name, view: m.view ?? 'traces', filter: m.query ?? '',
+          metric: m.metric ?? 'error_rate', window_minutes: m.window_minutes ?? 15,
+          alert_threshold: m.alert_threshold ?? 0, comparator: m.comparator ?? '>',
+          ...(m.warning_threshold != null ? { warning_threshold: m.warning_threshold } : {}),
+          enabled: next,
+        });
+      } else {
+        await agentApi.saveMonitor({
+          id: m.id, name: m.name, query: m.query ?? '', every_minutes: m.every_minutes ?? 15,
+          evaluators: m.evaluators ?? [], enabled: next,
+        });
+      }
       toast(next ? '已启用 ' + m.name : '已停用 ' + m.name);
     } catch (e) {
       setItems(prev => prev.map(x => (x.id === m.id ? { ...x, enabled: !next } : x))); // 回滚
@@ -78,14 +118,20 @@ export default function Monitors() {
     try {
       const r = await agentApi.runMonitor(m.id);
       setRuns(prev => ({ ...prev, [m.id]: r }));
-      toast(`已运行：${nf(Number(r.n ?? 0))} 条，评分 ${nf(Number(r.scored ?? 0))}，错误 ${nf(Number(r.errors ?? 0))}`);
+      if (isMetric(m)) {
+        toast(r.no_data ? '窗口内没有数据，本轮未判定'
+          : `${SEVERITY_TEXT[r.severity ?? 'ok']}：${metricText(r.value, m.metric)}（阈值 ${m.comparator ?? '>'} ${r.threshold ?? m.alert_threshold}）`);
+      } else {
+        toast(`已运行：${nf(Number(r.n ?? 0))} 条，评分 ${nf(Number(r.scored ?? 0))}，错误 ${nf(Number(r.errors ?? 0))}`);
+      }
+      setTick(t => t + 1);
     } catch (e) {
       toast(apiMissing(e) ? '监控器接口暂未就绪' : '运行失败：' + errText(e));
     } finally { setBusy(''); }
   };
 
   const remove = async (m: AMonitor) => {
-    if (!window.confirm(`删除监控器「${m.name}」？删除后不再定时跑评估。`)) return;
+    if (!window.confirm(`删除「${m.name}」？删除后不再定时运行。`)) return;
     setBusy(m.id);
     try {
       await agentApi.deleteMonitor(m.id);
@@ -96,17 +142,42 @@ export default function Monitors() {
     } finally { setBusy(''); }
   };
 
+  const openNew = (k: Kind) => { setKind(k); setForm(emptyForm); setFormErr(''); setDlg(true); };
+
   const save = async () => {
     const name = form.name.trim();
-    const every = Math.round(Number(form.every_minutes));
     if (!name) { setFormErr('名称必填'); return; }
-    // 后端硬规则：1~4 分钟是非法配置，提前拦住比等 400 好
-    if (!isFinite(every) || every < 5 || every > 1440) { setFormErr('间隔必须是 5~1440 分钟的整数'); return; }
-    if (!form.evaluators.length) { setFormErr('至少选一个评估器（否则跑了也不会有评分）'); return; }
     setSaving(true); setFormErr('');
     try {
-      await agentApi.saveMonitor({ name, query: form.query.trim(), every_minutes: every, evaluators: form.evaluators, enabled: form.enabled });
-      toast('已创建监控器');
+      if (kind === 'metric') {
+        const window = Math.round(Number(form.window_minutes));
+        const alert = Number(form.alert_threshold);
+        const warn = form.warning_threshold.trim() === '' ? undefined : Number(form.warning_threshold);
+        if (!isFinite(window) || window < 1 || window > 1440) { setFormErr('窗口必须是 1~1440 分钟的整数'); return; }
+        if (!isFinite(alert)) { setFormErr('告警阈值必须是数字（0 也是合法值）'); return; }
+        if (warn !== undefined && !isFinite(warn)) { setFormErr('预警阈值必须是数字，或留空'); return; }
+        // 预警必须比告警先跨过，后端也会再验一次（这里挡住能省一次 400）
+        if (warn !== undefined && ((form.comparator === '>' && warn >= alert) || (form.comparator === '<' && warn <= alert))) {
+          setFormErr(form.comparator === '>' ? '预警阈值必须小于告警阈值' : '预警阈值必须大于告警阈值');
+          return;
+        }
+        const body: AMetricMonitorInput = {
+          kind: 'metric', name, view: form.view, filter: form.filter.trim(), metric: form.metric,
+          window_minutes: window, alert_threshold: alert, comparator: form.comparator, enabled: form.enabled,
+          ...(warn !== undefined ? { warning_threshold: warn } : {}),
+        };
+        await agentApi.saveMonitor(body);
+      } else {
+        const every = Math.round(Number(form.every_minutes));
+        // 后端硬规则：1~4 分钟是非法配置，提前拦住比等 400 好
+        if (!isFinite(every) || every < 5 || every > 1440) { setFormErr('间隔必须是 5~1440 分钟的整数'); return; }
+        if (!form.evaluators.length) { setFormErr('至少选一个评估器（否则跑了也不会有评分）'); return; }
+        await agentApi.saveMonitor({
+          kind: 'eval_schedule', name, query: form.query.trim(), every_minutes: every,
+          evaluators: form.evaluators, enabled: form.enabled,
+        });
+      }
+      toast(kind === 'metric' ? '已创建指标监控' : '已创建评估计划');
       setDlg(false);
       setTick(t => t + 1);
     } catch (e) {
@@ -114,27 +185,40 @@ export default function Monitors() {
     } finally { setSaving(false); }
   };
 
+  const runActions = (m: AMonitor) => (<>
+    <button className="btn btn-ghost" style={{ height: 22 }} disabled={busy === m.id}
+      title={m.enabled ? '停用后不再定时运行' : '启用后按间隔定时运行'}
+      onClick={() => void setEnabled(m, !m.enabled)}>{m.enabled ? '停用' : '启用'}</button>
+    <button className="btn btn-ghost" style={{ height: 22 }} disabled={busy === m.id}
+      title={isMetric(m) ? '立刻算一次当前窗口的指标并按阈值判定' : '立刻对当前窗口跑一次（不影响定时计划）'}
+      onClick={() => void runNow(m)}>{busy === m.id ? '…' : '立即运行'}</button>
+    <button className="btn btn-ghost" style={{ height: 22 }} disabled={busy === m.id}
+      title="删除这个监控器" onClick={() => void remove(m)}>删除</button>
+  </>);
+
   return (
     <PageWrap>
-      <TitleRow title="评估监控器" actions={<>
-        <span className="dim" style={{ fontSize: 12 }}>按查询定时对新链路跑评估器 · 不是告警规则</span>
+      <TitleRow title="评估计划与指标监控" actions={<>
+        <span className="dim" style={{ fontSize: 12 }}>监控器分两类：评估计划跑评估器，指标监控算阈值 · 不是告警规则</span>
         <button className="btn btn-primary" disabled={missing} title={missing ? '监控器接口还没就绪（/api/v1/monitors）' : '新建一个定时评估'}
-          onClick={() => { setForm(emptyForm); setFormErr(''); setDlg(true); }}>+ 新建监控器</button>
+          onClick={() => openNew('eval_schedule')}>+ 新建评估计划</button>
+        <button className="btn" disabled={missing} title={missing ? '监控器接口还没就绪' : '新建一个指标阈值监控'}
+          onClick={() => openNew('metric')}>+ 新建指标监控</button>
       </>} />
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
-        <Card title="监控器" sub={`${items.length} 个 · 间隔只描述节奏，真实触发由外部 cron 调 /run（或用「立即运行」手动跑一轮）`}>
-          {err ? <ErrorState msg={err} onRetry={() => setTick(t => t + 1)} />
-            : missing ? (
+        {err ? <Card title="加载失败"><ErrorState msg={err} onRetry={() => setTick(t => t + 1)} /></Card>
+          : missing ? (
+            <Card title="监控器">
               <Empty main="监控器接口还没就绪"
-                why="后端 /api/v1/monitors 返回 404/501（正在实现）。接口上线后这里会列出定时评估规则，现在不会显示假数据。"
+                why="后端 /api/v1/monitors 返回 404/501（正在实现）。接口上线后这里会列出评估计划与指标监控，现在不会显示假数据。"
                 action={<button className="btn" onClick={() => setTick(t => t + 1)}>重试</button>} />
-            ) : loading ? <SkeletonRows n={4} />
-              : items.length === 0 ? (
-                <Empty main="还没有监控器"
-                  why="监控器 = 查询条件 + 一组评估器 + 间隔：例如每 15 分钟对 status:error 的链路跑 pii_leak 与 latency"
-                  action={<button className="btn btn-primary" disabled={missing}
-                    title={missing ? '监控器接口还没就绪' : '新建一个定时评估'}
-                    onClick={() => { setForm(emptyForm); setFormErr(''); setDlg(true); }}>+ 新建监控器</button>} />
+            </Card>
+          ) : loading ? <Card title="监控器"><SkeletonRows n={4} /></Card> : (<>
+            <Card title="评估计划" sub={`${schedules.length} 个 · 间隔只描述节奏，真实触发由外部 cron 调 /run（或用「立即运行」手动跑一轮）`}>
+              {schedules.length === 0 ? (
+                <Empty main="还没有评估计划"
+                  why="评估计划 = 查询条件 + 一组评估器 + 间隔：例如每 15 分钟对 status:error 的链路跑 pii_leak 与 latency"
+                  action={<button className="btn btn-primary" onClick={() => openNew('eval_schedule')}>+ 新建评估计划</button>} />
               ) : (
                 <Table<AMonitor>
                   dense
@@ -143,9 +227,7 @@ export default function Monitors() {
                     { key: 'every_minutes', label: '间隔', render: m => `每 ${nf(Number(m.every_minutes ?? 0))} 分钟` },
                     { key: 'query', label: '查询', render: m => <span className="mono dim">{m.query || '全部链路'}</span> },
                     { key: 'evaluators', label: '评估器', render: m => (
-                      <span title={(m.evaluators ?? []).join(', ') || '未配置'}>
-                        {(m.evaluators ?? []).length} 个
-                      </span>
+                      <span title={(m.evaluators ?? []).join(', ') || '未配置'}>{(m.evaluators ?? []).length} 个</span>
                     ) },
                     { key: 'enabled', label: '状态', render: m => (m.enabled ? <Pill state="ok">启用</Pill> : <Pill state="plain">停用</Pill>) },
                     { key: 'last_run_ms', label: '上次运行', render: m => (m.last_run_ms ? <span className="mono">{ts(m.last_run_ms)}</span> : <span className="dim">从未</span>) },
@@ -155,64 +237,150 @@ export default function Monitors() {
                       return r.text === '—' ? <span className="dim">—</span> : <span title={msgs || undefined}><Pill state={r.tone}>{r.text}</Pill></span>;
                     } },
                   ]}
-                  rows={items}
-                  rowActions={m => (<>
-                    <button className="btn btn-ghost" style={{ height: 22 }} disabled={busy === m.id}
-                      title={m.enabled ? '停用后不再定时评估' : '启用后按间隔定时评估'}
-                      onClick={() => setEnabled(m, !m.enabled)}>{m.enabled ? '停用' : '启用'}</button>
-                    <button className="btn btn-ghost" style={{ height: 22 }} disabled={busy === m.id}
-                      title="立刻对当前窗口跑一次（不影响定时计划）" onClick={() => runNow(m)}>{busy === m.id ? '…' : '立即运行'}</button>
-                    <button className="btn btn-ghost" style={{ height: 22 }} disabled={busy === m.id}
-                      title="删除这个监控器" onClick={() => remove(m)}>删除</button>
-                  </>)}
+                  rows={schedules}
+                  rowActions={runActions}
                 />
               )}
-        </Card>
+            </Card>
+
+            <Card title="指标监控" sub={`${metrics.length} 个 · 越界会写进 alerts（与指标告警规则同一张表，RuleID 前缀 monitor:）`}>
+              {metrics.length === 0 ? (
+                <Empty main="还没有指标监控"
+                  why="指标监控 = 视图 + 查询条件 + 指标 + 阈值：例如每 15 分钟对 status:error 算错误率，> 5% 预警、> 15% 告警"
+                  action={<button className="btn btn-primary" onClick={() => openNew('metric')}>+ 新建指标监控</button>} />
+              ) : (
+                <Table<AMonitor>
+                  dense
+                  rowTone={m => (lastSeverity(m, runs[m.id]) === 'alert' ? 'bad' : lastSeverity(m, runs[m.id]) === 'warning' ? 'warn' : 'ok')}
+                  cols={[
+                    { key: 'name', label: '名称', render: m => <span className="mono">{m.name}</span> },
+                    { key: 'metric', label: '指标', render: m => (
+                      <span title={`${m.view ?? 'traces'} · 每 ${m.window_minutes ?? 15} 分钟窗口`}>
+                        {METRIC_LABEL[(m.metric ?? 'count') as AMonitorMetric]} · {m.view === 'spans' ? 'span' : '链路'}
+                      </span>
+                    ) },
+                    { key: 'query', label: '筛选', render: m => <span className="mono dim">{m.query || '全部'}</span> },
+                    { key: 'threshold', label: '阈值', render: m => (
+                      <span className="mono">
+                        {m.comparator ?? '>'} {m.alert_threshold ?? '—'}
+                        {m.warning_threshold != null ? <span className="dim">（预警 {m.warning_threshold}）</span> : null}
+                      </span>
+                    ) },
+                    { key: 'last_value', label: '最近值', right: true, render: m => {
+                      const run = runs[m.id];
+                      const v = run?.value ?? m.last_value;
+                      const sev = lastSeverity(m, run);
+                      if (v == null) return <span className="dim">未检查</span>;
+                      return <Pill state={SEVERITY_TONE[sev]}>{metricText(v, m.metric)} · {SEVERITY_TEXT[sev]}</Pill>;
+                    } },
+                    { key: 'enabled', label: '状态', render: m => (m.enabled ? <Pill state="ok">启用</Pill> : <Pill state="plain">停用</Pill>) },
+                    { key: 'last_run_ms', label: '上次检查', render: m => (m.last_run_ms ? <span className="mono">{ts(m.last_run_ms)}</span> : <span className="dim">从未</span>) },
+                  ]}
+                  rows={metrics}
+                  rowActions={runActions}
+                />
+              )}
+            </Card>
+          </>)}
       </div>
 
       {dlg && (
-        <Modal title="新建监控器" onClose={() => setDlg(false)} footer={<>
+        <Modal title={kind === 'metric' ? '新建指标监控' : '新建评估计划'} onClose={() => setDlg(false)} footer={<>
           <button className="btn" onClick={() => setDlg(false)}>取消</button>
-          <button className="btn btn-primary" disabled={saving} title={saving ? '正在保存' : '保存并开始定时评估'} onClick={save}>
+          <button className="btn btn-primary" disabled={saving} title={saving ? '正在保存' : '保存并开始定时运行'} onClick={() => void save()}>
             {saving ? '保存中…' : '保存'}
           </button>
         </>}>
-          <Field label="名称" hint="同一个查询下区分用途">
-            <input className="input" value={form.name} placeholder="错误链路 · PII 与延迟" onChange={e => setForm({ ...form, name: e.target.value })} />
-          </Field>
-          <Field label="查询 DSL" hint="留空 = 全部链路；语法与链路页搜索一致">
-            <input className="input mono" value={form.query} placeholder="status:error service:cs-agent" onChange={e => setForm({ ...form, query: e.target.value })} />
-          </Field>
-          <div className="grid2">
-            <Field label="间隔（分钟）" hint="5~1440；定时触发由外部 cron 调 /run">
-              <input className="input" value={form.every_minutes} onChange={e => setForm({ ...form, every_minutes: e.target.value })} />
-            </Field>
-            <Field label="启用">
-              <label className="row" style={{ gap: 8, fontSize: 13, height: 34 }}>
-                <input type="checkbox" checked={form.enabled} onChange={e => setForm({ ...form, enabled: e.target.checked })} />
-                <span>{form.enabled ? '保存后立即生效' : '先存为停用'}</span>
-              </label>
-            </Field>
+          <div className="seg" style={{ marginBottom: 10 }} role="tablist" aria-label="监控器类型">
+            <button className={kind === 'eval_schedule' ? 'on' : ''} onClick={() => { setKind('eval_schedule'); setFormErr(''); }}>评估计划</button>
+            <button className={kind === 'metric' ? 'on' : ''} onClick={() => { setKind('metric'); setFormErr(''); }}>指标监控</button>
           </div>
-          <Field label="评估器" hint={evs.length ? `已选 ${form.evaluators.length} / ${evs.length}` : '评估器列表不可用（/api/v1/evaluator-configs）'}>
-            {evs.length === 0 ? (
-              <div className="dim" style={{ fontSize: 12 }}>拿不到评估器列表，无法配置；可先在「评估」页确认评估器已就绪。</div>
-            ) : (
-              <div style={{ maxHeight: 180, overflow: 'auto', border: '1px solid var(--line)', borderRadius: 4, padding: 8 }}>
-                {evs.map(e => (
-                  <label key={e.name} className="row" style={{ gap: 8, fontSize: 12.5, padding: '3px 0' }}>
-                    <input type="checkbox" checked={form.evaluators.includes(e.name)}
-                      onChange={ev => setForm(f => ({
-                        ...f,
-                        evaluators: ev.target.checked ? [...f.evaluators, e.name] : f.evaluators.filter(x => x !== e.name),
-                      }))} />
-                    <span className="mono">{e.name}</span>
-                    <span className="dim">{e.kind === 'llm' ? '模型 judge' : '规则'}{e.enabled ? '' : ' · 停用中'}</span>
-                  </label>
-                ))}
-              </div>
-            )}
+          <Field label="名称" hint="同一个查询下区分用途">
+            <input className="input" value={form.name}
+              placeholder={kind === 'metric' ? '错误率 · cs-agent' : '错误链路 · PII 与延迟'}
+              onChange={e => setForm({ ...form, name: e.target.value })} />
           </Field>
+          <Field label={kind === 'metric' ? '筛选 DSL' : '查询 DSL'} hint="留空 = 全部链路；语法与链路页搜索一致">
+            <input className="input mono" value={kind === 'metric' ? form.filter : form.query}
+              placeholder="status:error service:cs-agent"
+              onChange={e => setForm(kind === 'metric' ? { ...form, filter: e.target.value } : { ...form, query: e.target.value })} />
+          </Field>
+
+          {kind === 'metric' ? (<>
+            <div className="grid2">
+              <Field label="视图" hint="链路级指标更贴近用户体感">
+                <select className="input" value={form.view} onChange={e => setForm({ ...form, view: e.target.value as AMonitorView })}>
+                  <option value="traces">链路（traces）</option>
+                  <option value="spans">Span（spans）</option>
+                </select>
+              </Field>
+              <Field label="指标" hint={form.view === 'spans' ? 'span 级不支持 P95（没有现成聚合）' : undefined}>
+                <select className="input" value={form.metric} onChange={e => setForm({ ...form, metric: e.target.value as AMonitorMetric })}>
+                  <option value="count">链数 / 条数</option>
+                  <option value="error_rate">错误率 %</option>
+                  <option value="p95_ms" disabled={form.view === 'spans'}>P95 延迟 ms</option>
+                  <option value="cost_usd">成本 USD</option>
+                </select>
+              </Field>
+            </div>
+            <div className="grid2">
+              <Field label="窗口（分钟）" hint="每次 /run 统计最近这么长的数据">
+                <input className="input" value={form.window_minutes} onChange={e => setForm({ ...form, window_minutes: e.target.value })} />
+              </Field>
+              <Field label="比较方式">
+                <select className="input" value={form.comparator} onChange={e => setForm({ ...form, comparator: e.target.value as '>' | '<' })}>
+                  <option value=">">大于阈值（{'>'}）</option>
+                  <option value="<">小于阈值（{'<'}）</option>
+                </select>
+              </Field>
+            </div>
+            <div className="grid2">
+              <Field label="告警阈值" hint="跨过即写入 alerts（severity=critical）">
+                <input className="input" value={form.alert_threshold} onChange={e => setForm({ ...form, alert_threshold: e.target.value })} />
+              </Field>
+              <Field label="预警阈值（可选）" hint="比告警更早跨过的那条线">
+                <input className="input" value={form.warning_threshold} placeholder="留空 = 不设预警"
+                  onChange={e => setForm({ ...form, warning_threshold: e.target.value })} />
+              </Field>
+            </div>
+          </>) : (<>
+            <div className="grid2">
+              <Field label="间隔（分钟）" hint="5~1440；定时触发由外部 cron 调 /run">
+                <input className="input" value={form.every_minutes} onChange={e => setForm({ ...form, every_minutes: e.target.value })} />
+              </Field>
+              <Field label="启用">
+                <label className="row" style={{ gap: 8, fontSize: 13, height: 34 }}>
+                  <input type="checkbox" checked={form.enabled} onChange={e => setForm({ ...form, enabled: e.target.checked })} />
+                  <span>{form.enabled ? '保存后立即生效' : '先存为停用'}</span>
+                </label>
+              </Field>
+            </div>
+            <Field label="评估器" hint={evs.length ? `已选 ${form.evaluators.length} / ${evs.length}` : '评估器列表不可用（/api/v1/evaluator-configs）'}>
+              {evs.length === 0 ? (
+                <div className="dim" style={{ fontSize: 12 }}>拿不到评估器列表，无法配置；可先在「评估」页确认评估器已就绪。</div>
+              ) : (
+                <div style={{ maxHeight: 180, overflow: 'auto', border: '1px solid var(--line)', borderRadius: 4, padding: 8 }}>
+                  {evs.map(e => (
+                    <label key={e.name} className="row" style={{ gap: 8, fontSize: 12.5, padding: '3px 0' }}>
+                      <input type="checkbox" checked={form.evaluators.includes(e.name)}
+                        onChange={ev => setForm(f => ({
+                          ...f,
+                          evaluators: ev.target.checked ? [...f.evaluators, e.name] : f.evaluators.filter(x => x !== e.name),
+                        }))} />
+                      <span className="mono">{e.name}</span>
+                      <span className="dim">{e.kind === 'llm' ? '模型 judge' : '规则'}{e.enabled ? '' : ' · 停用中'}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </Field>
+          </>)}
+          {kind === 'metric' && (
+            <label className="row" style={{ gap: 8, fontSize: 12.5, marginTop: 6 }}>
+              <input type="checkbox" checked={form.enabled} onChange={e => setForm({ ...form, enabled: e.target.checked })} />
+              <span>{form.enabled ? '保存后立即生效' : '先存为停用'}</span>
+            </label>
+          )}
           {formErr && <div className="field-error">{formErr}</div>}
         </Modal>
       )}
@@ -225,4 +393,10 @@ export default function Monitors() {
       </div>
     </PageWrap>
   );
+}
+
+/** 最近一次严重度：优先用刚跑出来的结果，其次用后端存的 last_severity */
+function lastSeverity(m: AMonitor, run?: AMonitorRunAny): 'ok' | 'warning' | 'alert' {
+  const fromRun = (run as AMetricRun | undefined)?.severity;
+  return (fromRun ?? m.last_severity ?? 'ok') as 'ok' | 'warning' | 'alert';
 }

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -14,16 +15,27 @@ import (
 	"github.com/obsplatform/obs/server/internal/store"
 )
 
-// 监控器（A11）：Langfuse monitors 的等价物 —— 一个「筛选条件 + 评估器集合」，
-// 对新链路批量跑评估。存储走控制面 JSON setting（不建表、不改 schema）：
+// 监控器（A11）：一个端点、两种语义（用 kind 区分，接口路径不变）：
 //
-//	obs_monitors = [ {id,name,query,every_minutes,evaluators,enabled,last_run_ms,last_result}, ... ]
+//	kind=eval_schedule（默认）——「筛选条件 + 评估器集合」，对新链路批量跑评估。
+//	kind=metric       ——「视图 + 筛选 + 指标 + 阈值」，算一个聚合值并与阈值比。
+//
+// 前者是「评估计划」，后者才是真正的指标监控。存储走控制面 JSON setting
+// （不建表、不改 schema）：
+//
+//	obs_monitors = [ {id,kind,name,query,every_minutes,evaluators,...}, ... ]
 //
 // 平台自己不在 handler 里起常驻 goroutine：定时触发由外部 cron 调
 // POST /api/v1/monitors/{id}/run（例如 `*/15 * * * * curl -fsS -X POST
 // localhost:18700/api/v1/monitors/<id>/run`）。handler 只做一次性、有上限的执行：
 // 「多久跑一次」只是一份配置，进程重启不会改变调度，也不需要常驻 goroutine。
 const settingMonitors = "obs_monitors"
+
+// 监控器的两种语义：eval_schedule 是历史行为，metric 是新增的指标阈值监控。
+const (
+	monitorKindEvalSchedule = "eval_schedule"
+	monitorKindMetric       = "metric"
+)
 
 // 单次 /run 的预算：候选池 200 条、最多评估 50 条。
 // 规则评估器是内存计算，50 条 GetTrace + 评分在秒级完成；不设上限时一个宽窗口
@@ -43,18 +55,36 @@ type monitorLastResult struct {
 }
 
 type monitor struct {
-	ID           string             `json:"id"`
-	Name         string             `json:"name"`
-	Query        string             `json:"query"`
-	EveryMinutes int                `json:"every_minutes"`
-	Evaluators   []string           `json:"evaluators"`
-	Enabled      bool               `json:"enabled"`
-	LastRunMs    int64              `json:"last_run_ms"`
-	LastResult   *monitorLastResult `json:"last_result,omitempty"`
+	ID   string `json:"id"`
+	Kind string `json:"kind"` // eval_schedule | metric
+	Name string `json:"name"`
+
+	// 评估计划（kind=eval_schedule）
+	Query        string   `json:"query,omitempty"`
+	EveryMinutes int      `json:"every_minutes,omitempty"`
+	Evaluators   []string `json:"evaluators,omitempty"`
+
+	// 指标监控（kind=metric）
+	View             string   `json:"view,omitempty"` // traces | spans
+	Metric           string   `json:"metric,omitempty"`
+	WindowMinutes    int      `json:"window_minutes,omitempty"`
+	AlertThreshold   *float64 `json:"alert_threshold,omitempty"`
+	WarningThreshold *float64 `json:"warning_threshold,omitempty"`
+	Comparator       string   `json:"comparator,omitempty"`
+
+	Enabled    bool               `json:"enabled"`
+	LastRunMs  int64              `json:"last_run_ms"`
+	LastResult *monitorLastResult `json:"last_result,omitempty"`
+	// 指标监控的最近一次结论：列表行直接显示值与严重度颜色。
+	LastValue      *float64 `json:"last_value,omitempty"`
+	LastSeverity   string   `json:"last_severity,omitempty"` // ok|warning|alert
+	AlertStartedMs int64    `json:"alert_started_ms,omitempty"`
 }
 
 // GET    /api/v1/monitors
-// POST   /api/v1/monitors  {name,query,every_minutes,evaluators,enabled,id?}
+// POST   /api/v1/monitors  {kind?,name,query,every_minutes,evaluators,enabled,id?}
+//                         {kind:"metric",name,view,filter,metric,window_minutes,
+//                          alert_threshold,warning_threshold?,comparator,enabled}
 // DELETE /api/v1/monitors?id=
 //
 // POST 是整体替换而不是局部补丁：字段缺失按默认值落库（enabled=true、
@@ -70,12 +100,23 @@ func (s *Server) handleMonitors(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"monitors": list, "total": len(list)})
 	case http.MethodPost:
 		var body struct {
-			ID           string   `json:"id"`
-			Name         string   `json:"name"`
+			ID   string `json:"id"`
+			Kind string `json:"kind"`
+			Name string `json:"name"`
+
 			Query        string   `json:"query"`
+			Filter       string   `json:"filter"` // metric 监控的 DSL 字段名（与 query 同义）
 			EveryMinutes int      `json:"every_minutes"`
 			Evaluators   []string `json:"evaluators"`
-			Enabled      *bool    `json:"enabled"`
+
+			View             string   `json:"view"`
+			Metric           string   `json:"metric"`
+			WindowMinutes    int      `json:"window_minutes"`
+			AlertThreshold   *float64 `json:"alert_threshold"`
+			WarningThreshold *float64 `json:"warning_threshold"`
+			Comparator       string   `json:"comparator"`
+
+			Enabled *bool `json:"enabled"`
 		}
 		if err := decodeJSON(r, &body); err != nil {
 			writeErr(w, http.StatusBadRequest, "invalid body: "+err.Error())
@@ -84,24 +125,41 @@ func (s *Server) handleMonitors(w http.ResponseWriter, r *http.Request) {
 		body.ID = strings.TrimSpace(body.ID)
 		body.Name = strings.TrimSpace(body.Name)
 		body.Query = strings.TrimSpace(body.Query)
+		if body.Query == "" {
+			// 指标监控按指标语义叫 filter，入库仍用 query：一个字段一种存法。
+			body.Query = strings.TrimSpace(body.Filter)
+		}
 		if body.Name == "" {
 			writeErr(w, http.StatusBadRequest, "name 不能为空")
 			return
 		}
-		if body.EveryMinutes == 0 {
-			body.EveryMinutes = 5 // 不写就取最小值；1~4 分钟属于非法配置
+		list := s.loadMonitors(r)
+		idx := -1
+		for i := range list {
+			if (body.ID != "" && list[i].ID == body.ID) || list[i].Name == body.Name {
+				idx = i
+				break
+			}
 		}
-		if body.EveryMinutes < 5 {
-			writeErr(w, http.StatusBadRequest, "every_minutes 必须 ≥ 5 分钟")
+		// kind 推断顺序：显式指定 > 沿用已有那条 > 带 metric 字段即指标监控 > 评估计划。
+		// 最后一档保证老客户端（不带 kind 的 POST）行为完全不变。
+		kind := strings.TrimSpace(body.Kind)
+		if kind == "" {
+			switch {
+			case idx >= 0 && list[idx].Kind != "":
+				kind = list[idx].Kind
+			case strings.TrimSpace(body.Metric) != "":
+				kind = monitorKindMetric
+			default:
+				kind = monitorKindEvalSchedule
+			}
+		}
+		if kind != monitorKindEvalSchedule && kind != monitorKindMetric {
+			writeErr(w, http.StatusBadRequest, "kind 只能是 eval_schedule（评估计划）/ metric（指标监控）")
 			return
 		}
-		if body.EveryMinutes > 24*60 {
-			writeErr(w, http.StatusBadRequest, "every_minutes 不能超过 1440（一天）")
-			return
-		}
-		evs, err := normalizeMonitorEvaluators(body.Evaluators)
-		if err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
+		if idx >= 0 && list[idx].Kind != "" && list[idx].Kind != kind {
+			writeErr(w, http.StatusConflict, "监控器「"+list[idx].Name+"」的类型已是 "+list[idx].Kind+"，创建后不可修改；请新建一个")
 			return
 		}
 		// query 用同一套 DSL 解析器校验：写错到运行时才暴露的话，用户看到的是
@@ -112,26 +170,44 @@ func (s *Server) handleMonitors(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		m := monitor{
-			ID: body.ID, Name: body.Name, Query: body.Query,
-			EveryMinutes: body.EveryMinutes, Evaluators: evs, Enabled: true,
-		}
+		m := monitor{ID: body.ID, Kind: kind, Name: body.Name, Query: body.Query, Enabled: true}
 		if body.Enabled != nil {
 			m.Enabled = *body.Enabled
 		}
-		list := s.loadMonitors(r)
-		idx := -1
-		for i := range list {
-			if (m.ID != "" && list[i].ID == m.ID) || list[i].Name == m.Name {
-				idx = i
-				break
+		if kind == monitorKindMetric {
+			if err := normalizeMetricMonitor(&m, body.View, body.Metric, body.WindowMinutes,
+				body.AlertThreshold, body.WarningThreshold, body.Comparator); err != nil {
+				writeErr(w, http.StatusBadRequest, err.Error())
+				return
 			}
+		} else {
+			if body.EveryMinutes == 0 {
+				body.EveryMinutes = 5 // 不写就取最小值；1~4 分钟属于非法配置
+			}
+			if body.EveryMinutes < 5 {
+				writeErr(w, http.StatusBadRequest, "every_minutes 必须 ≥ 5 分钟")
+				return
+			}
+			if body.EveryMinutes > 24*60 {
+				writeErr(w, http.StatusBadRequest, "every_minutes 不能超过 1440（一天）")
+				return
+			}
+			evs, err := normalizeMonitorEvaluators(body.Evaluators)
+			if err != nil {
+				writeErr(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			m.EveryMinutes, m.Evaluators = body.EveryMinutes, evs
 		}
 		if idx >= 0 {
 			// 幂等更新：重复 POST 不能堆出一串同名监控器，也不能丢掉历史结果
-			m.ID = list[idx].ID
-			m.LastRunMs = list[idx].LastRunMs
-			m.LastResult = list[idx].LastResult
+			prev := list[idx]
+			m.ID = prev.ID
+			m.LastRunMs = prev.LastRunMs
+			m.LastResult = prev.LastResult
+			m.LastValue = prev.LastValue
+			m.LastSeverity = prev.LastSeverity
+			m.AlertStartedMs = prev.AlertStartedMs
 			list[idx] = m
 		} else {
 			if m.ID == "" {
@@ -197,6 +273,27 @@ func (s *Server) handleMonitorRun(w http.ResponseWriter, r *http.Request) {
 	}
 	if idx < 0 {
 		writeErr(w, http.StatusNotFound, "monitor not found: "+id)
+		return
+	}
+	if list[idx].Kind == monitorKindMetric {
+		start := time.Now()
+		res, messages := s.runMetricMonitor(r.Context(), &list[idx], time.Now().UnixMilli())
+		took := time.Since(start).Milliseconds()
+		list[idx].LastRunMs = time.Now().UnixMilli()
+		if res.HasData {
+			// 没数据时不覆盖上一轮的最近值/严重度：否则列表会显示一个假的“0 正常”。
+			list[idx].LastValue = &res.Value
+			list[idx].LastSeverity = res.Severity
+		}
+		if err := s.saveMonitors(r.Context(), list); err != nil {
+			messages = append(messages, "保存监控器结果失败："+err.Error())
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"monitor_id": id, "kind": monitorKindMetric, "view": list[idx].View, "metric": list[idx].Metric,
+			"value": res.Value, "threshold": res.Threshold, "severity": res.Severity,
+			"matched": res.Severity != metricSeverityOK, "no_data": !res.HasData,
+			"took_ms": took, "messages": messages,
+		})
 		return
 	}
 	sinceMinutes := 60
@@ -482,6 +579,221 @@ func newMonitorID() string {
 	return "mon_" + strconv.FormatInt(time.Now().UnixNano(), 36)
 }
 
+// 指标监控的严重度。warning 是接近阈值、alert 是跨过阈值，ok 是正常。
+const (
+	metricSeverityOK      = "ok"
+	metricSeverityWarning = "warning"
+	metricSeverityAlert   = "alert"
+)
+
+// normalizeMetricMonitor 校验并补全指标监控字段。阈值必须显式给：默认值无从猜，
+// 而 *float64 能区分“没给”和“给了 0”（error_rate > 0 是合法配置）。
+func normalizeMetricMonitor(m *monitor, view, metric string, windowMinutes int, alert, warning *float64, comparator string) error {
+	m.View = strings.TrimSpace(view)
+	if m.View == "" {
+		m.View = "traces"
+	}
+	if m.View != "traces" && m.View != "spans" {
+		return fmt.Errorf("view 只能是 traces / spans")
+	}
+	m.Metric = strings.TrimSpace(metric)
+	switch m.Metric {
+	case "count", "error_rate", "p95_ms", "cost_usd":
+	default:
+		return fmt.Errorf("metric 只能是 count / error_rate / p95_ms / cost_usd")
+	}
+	if m.View == "spans" && m.Metric == "p95_ms" {
+		// span 级 P95 没有现成聚合（Breakdown 只给每个分组自己的 P95，合成一个是错的），
+		// 与其给个假数，不如在保存时就说清楚。
+		return fmt.Errorf("view=spans 暂不支持 p95_ms（延迟请看链路口径 view=traces）")
+	}
+	if windowMinutes == 0 {
+		windowMinutes = 15
+	}
+	if windowMinutes < 1 || windowMinutes > 24*60 {
+		return fmt.Errorf("window_minutes 必须是 1~1440 的整数（分钟）")
+	}
+	m.WindowMinutes = windowMinutes
+	if alert == nil {
+		return fmt.Errorf("alert_threshold 必填：没有阈值就不知道何时该告")
+	}
+	m.Comparator = strings.TrimSpace(comparator)
+	if m.Comparator == "" {
+		m.Comparator = ">"
+	}
+	if m.Comparator != ">" && m.Comparator != "<" {
+		return fmt.Errorf("comparator 只能是 > 或 <")
+	}
+	m.AlertThreshold, m.WarningThreshold = alert, warning
+	if warning != nil {
+		// 预警必须比告警先一步被跨过，否则“预警”永远不会出现。
+		if m.Comparator == ">" && !(*warning < *alert) {
+			return fmt.Errorf("comparator=> 时 warning_threshold 必须小于 alert_threshold")
+		}
+		if m.Comparator == "<" && !(*warning > *alert) {
+			return fmt.Errorf("comparator=< 时 warning_threshold 必须大于 alert_threshold")
+		}
+	}
+	return nil
+}
+
+// metricRunResult 是一轮指标监控的结论（也是 /run 的回包主体）。
+// Threshold 是实际用于判定的那条线（ok/warning 时为预警线，alert 时为告警线）。
+// HasData=false 表示窗口内一条数据也没有：调用方不能拿它当“指标为 0”。
+type metricRunResult struct {
+	Value     float64
+	Threshold float64
+	Severity  string
+	HasData   bool
+}
+
+// runMetricMonitor 算一次指标、定严重度，越界则写进 alerts。写告警用的是规则
+// 告警同一个落库路径（store.SaveAlert，alert.RuleID 用 monitor:<id> 前缀区分）——
+// 这样监控器的告警会和指标规则告警一起出现在告警页/事件页，不需要第二张表。
+func (s *Server) runMetricMonitor(ctx context.Context, m *monitor, nowMs int64) (metricRunResult, []string) {
+	var messages []string
+	addMsg := func(msg string) {
+		if len(messages) < 5 {
+			messages = append(messages, msg)
+		}
+	}
+	res := metricRunResult{Severity: metricSeverityOK}
+	if m.AlertThreshold != nil {
+		res.Threshold = *m.AlertThreshold
+	}
+	value, hasData, err := s.monitorMetricValue(ctx, *m)
+	if err != nil {
+		addMsg("计算指标失败：" + err.Error())
+		return res, messages
+	}
+	res.Value, res.HasData = value, hasData
+	// 窗口内没数据不算越界：把“断流”当成 0 会静默漏报，干脆保持 ok 并在消息里说清。
+	if !hasData {
+		addMsg("窗口内没有数据，本轮不判定")
+		return res, messages
+	}
+	switch {
+	case compareMetric(value, m.Comparator, *m.AlertThreshold):
+		res.Severity = metricSeverityAlert
+	case m.WarningThreshold != nil && compareMetric(value, m.Comparator, *m.WarningThreshold):
+		res.Severity = metricSeverityWarning
+		res.Threshold = *m.WarningThreshold
+	}
+	alertID := monitorAlertID(m.ID)
+	if res.Severity == metricSeverityOK {
+		// 恢复正常：把之前开的告警关掉（UpdateAlertStatus 对不存在的 id 是空操作）。
+		if m.AlertStartedMs > 0 {
+			if err := s.st.UpdateAlertStatus(ctx, alertID, "closed"); err != nil {
+				addMsg("关闭告警失败：" + err.Error())
+			}
+			m.AlertStartedMs = 0
+		}
+		return res, messages
+	}
+	if m.AlertStartedMs == 0 {
+		m.AlertStartedMs = nowMs
+	}
+	severity := "warning"
+	if res.Severity == metricSeverityAlert {
+		severity = "critical"
+	}
+	a := &store.Alert{
+		ID: alertID, RuleID: "monitor:" + m.ID, RuleName: m.Name, Tenant: "default",
+		Title:    fmt.Sprintf("%s · %s %s %s", m.Name, m.Metric, m.Comparator, formatMetricNum(res.Threshold)),
+		Severity: severity, Status: "open",
+		Message: fmt.Sprintf("当前值 %s，阈值 %s%s，窗口 %d 分钟（%s/%s）",
+			formatMetricNum(value), m.Comparator, formatMetricNum(res.Threshold), m.WindowMinutes, m.View, m.Metric),
+		Value: value, Threshold: res.Threshold, StartedMs: m.AlertStartedMs,
+	}
+	if err := s.st.SaveAlert(ctx, a); err != nil {
+		addMsg("写告警失败：" + err.Error())
+	}
+	return res, messages
+}
+
+// monitorAlertID 固定到每个监控器一条告警行：Store.SaveAlert 是 UPSERT（且不会把
+// 已 ack/closed 的行重新拉回 open），同一件事不会每次 /run 都堆一条新告警。
+func monitorAlertID(monitorID string) string {
+	return "al_mon_" + monitorID
+}
+
+// compareMetric 与 alert 包的比较口径一致：v 与阈值按 comparator 比较。
+func compareMetric(v float64, comparator string, threshold float64) bool {
+	if comparator == "<" {
+		return v < threshold
+	}
+	return v > threshold
+}
+
+// formatMetricNum 是告警文案里的数字格式：整数不带小数点，其余保留两位。
+func formatMetricNum(v float64) string {
+	if v == math.Trunc(v) && math.Abs(v) < 1e15 {
+		return strconv.FormatFloat(v, 'f', 0, 64)
+	}
+	return strconv.FormatFloat(v, 'f', 2, 64)
+}
+
+// monitorMetricValue 用现有聚合算指标（不新建查询）：
+//
+//	view=traces → store.Overview（与概览页 / 告警引擎同一口径）
+//	view=spans  → store.Breakdown(service) 求和（span 级 count/errors/cost）
+//
+// hasData=false 表示窗口内一条都没有，调用方必须把它和“指标为 0”区分开。
+func (s *Server) monitorMetricValue(ctx context.Context, m monitor) (float64, bool, error) {
+	window := m.WindowMinutes
+	if window <= 0 {
+		window = 15
+	}
+	f, err := s.filter(monitorRequest(ctx, monitor{Query: m.Query}, window))
+	if err != nil {
+		return 0, false, err
+	}
+	f.Preview = false
+	if m.View == "spans" {
+		rows, err := s.st.Breakdown(ctx, f, "service")
+		if err != nil {
+			return 0, false, err
+		}
+		var total, errs int64
+		var cost float64
+		for _, r := range rows {
+			total += r.Count
+			errs += r.Errors
+			cost += r.CostUSD
+		}
+		switch m.Metric {
+		case "count":
+			return float64(total), total > 0, nil
+		case "error_rate":
+			if total == 0 {
+				return 0, false, nil
+			}
+			return float64(errs) / float64(total) * 100, true, nil
+		case "cost_usd":
+			return cost, total > 0, nil
+		}
+		return 0, false, fmt.Errorf("view=spans 不支持 metric=%s", m.Metric)
+	}
+	o, err := s.st.Overview(ctx, f)
+	if err != nil {
+		return 0, false, err
+	}
+	switch m.Metric {
+	case "count":
+		return float64(o.Traces), o.Traces > 0, nil
+	case "error_rate":
+		if o.Traces == 0 {
+			return 0, false, nil
+		}
+		return o.ErrorRate, true, nil
+	case "p95_ms":
+		return o.P95, o.Traces > 0, nil
+	case "cost_usd":
+		return o.CostUSD, o.Traces > 0, nil
+	}
+	return 0, false, fmt.Errorf("未知指标 %q", m.Metric)
+}
+
 func (s *Server) loadMonitors(r *http.Request) []monitor {
 	list := []monitor{}
 	if s.ctl == nil {
@@ -490,6 +802,12 @@ func (s *Server) loadMonitors(r *http.Request) []monitor {
 	_, _ = s.ctl.GetJSONSetting(r.Context(), settingMonitors, &list)
 	if list == nil {
 		list = []monitor{}
+	}
+	for i := range list {
+		if list[i].Kind == "" {
+			// 这次改造前存的监控器都是评估计划：不写回默认值就会在列表里变成空 kind。
+			list[i].Kind = monitorKindEvalSchedule
+		}
 	}
 	return list
 }

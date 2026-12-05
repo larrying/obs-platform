@@ -48,7 +48,7 @@ const GROUPS: { title: string; icon: 'grid' | 'layers' | 'search' | 'gear'; item
   ] },
   { title: '告警', icon: 'gear', items: [
     ['/alerts', '监控器'],
-    ['/monitors', '评估监控器'],
+    ['/monitors', '评估计划'],
     ['/slo', 'SLO'],
     ['/alerts?tab=channels', '告警投递'],
     ['/events', '事件'],
@@ -216,7 +216,7 @@ export default function Shell() {
     { group: '页面', label: '主机', hint: '/hosts', run: () => nav('/hosts') },
     { group: '页面', label: '容器', hint: '/containers', run: () => nav('/containers') },
     { group: '页面', label: '监控器', hint: '/alerts', run: () => nav('/alerts') },
-    { group: '页面', label: '评估监控器', hint: '/monitors', run: () => nav('/monitors') },
+    { group: '页面', label: '评估计划', hint: '/monitors', run: () => nav('/monitors') },
     { group: '页面', label: '事件', hint: '/events', run: () => nav('/events') },
     { group: '页面', label: 'SLO', hint: '/slo', run: () => nav('/slo') },
     { group: '页面', label: '数据源', hint: '/datasources', run: () => nav('/datasources') },

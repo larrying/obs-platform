@@ -40,13 +40,32 @@ export default function Annotations() {
   const decide = async (it: AAnnotationItem, decision: 'pass' | 'fail') => {
     setBusy(it.id);
     try {
-      await agentApi.decideAnnotation(it.id, decision, note);
-      toast(decision === 'pass' ? '已标记通过' : '已标记失败');
+      const r = await agentApi.decideAnnotation(it.id, decision, note);
+      // 判定成功会把结论写回 eval_scores（source=human）：写回失败要单独说，不能只报“已标记”
+      toast(r.score_warn ? (decision === 'pass' ? '已标记通过' : '已标记失败') + '：' + r.score_warn
+        : (decision === 'pass' ? '已标记通过' : '已标记失败') + ' · 已写回评分');
       setNote('');
       setTick(t => t + 1);
     } catch (e) { toast('提交失败：' + errText(e)); }
     finally { setBusy(''); }
   };
+
+  // 「下一条」：GET /annotations?next=1 领取并锁定一条（5 分钟租约），直接展现在表格首行。
+  // 拿到的可能是别的队列的样本，所以插进列表而不是只刷当前筛选。
+  const nextOne = async () => {
+    setBusy('next');
+    try {
+      const r = await agentApi.annotationNext(queue);
+      if (!r.item) { toast('队列里暂时没有可领取的样本'); return; }
+      const it = r.item;
+      setItems(prev => [it, ...prev.filter(x => x.id !== it.id)]);
+      toast('已领取 ' + it.trace_id.slice(-12) + '（5 分钟内其他人拿不到这条）');
+    } catch (e) { toast('领取失败：' + errText(e)); }
+    finally { setBusy(''); }
+  };
+
+  // 锁标记：locked_until_ms 为空 = 没人持有（后端已把过期锁当作未锁）。
+  const lockLeftMin = (it: AAnnotationItem) => Math.max(0, Math.ceil(((it.locked_until_ms ?? 0) - Date.now()) / 60000));
 
   // 指派复核人（POST /api/v1/annotations {id, assignee}）；空字符串 = 取消指派
   const saveAssignee = async (it: AAnnotationItem) => {
@@ -93,6 +112,8 @@ export default function Annotations() {
           ))}
         </div>
         <span className="spacer" />
+        <button className="btn" disabled={busy === 'next'} title="按先进先出领取一条并锁定 5 分钟；别人正在复核的会跳过"
+          onClick={() => void nextOne()}>{busy === 'next' ? '领取中…' : '下一条'}</button>
         <span className="dim" style={{ fontSize: 11.5 }}>样本来自 LLM 链路；结论以 human 来源写回评分</span>
       </div>
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
@@ -146,6 +167,14 @@ export default function Annotations() {
                 { key: 'score', label: '分数', right: true, render: r => (r.score > 0 ? r.score.toFixed(2) : '—') },
                 { key: 'reason', label: '入队原因', render: r => <span className="dim clamp1" style={{ maxWidth: 320 }}>{r.reason || '—'}</span> },
                 { key: 'status', label: '状态', render: r => <Pill state={r.status === 'pass' ? 'ok' : r.status === 'fail' ? 'bad' : 'warn'}>{r.status === 'pass' ? '通过' : r.status === 'fail' ? '失败' : '待复核'}</Pill> },
+                // 领取锁：我自己的锁 vs 别人锁定（带剩余分钟），避免两个人同时复核同一条
+                { key: 'lock', label: '锁', render: r => {
+                  if (!r.locked_until_ms) return <span className="dim">—</span>;
+                  const left = lockLeftMin(r);
+                  return r.locked_by_me
+                    ? <Pill state="ok">我锁定 · 剩 {left} 分</Pill>
+                    : <span title={`${r.locked_by ?? '他人'} 正在复核，5 分钟租约到期后释放`}><Pill state="warn">{r.locked_by || '他人'} · 剩 {left} 分</Pill></span>;
+                } },
                 // A7：指派复核人（点一下就地输入，Enter/失焦保存，Esc 取消）
                 { key: 'assignee', label: '指派', render: r => (assignId === r.id ? (
                   <input className="input" autoFocus value={assignDraft} style={{ height: 22, width: 110, fontSize: 11.5 }}
@@ -180,7 +209,7 @@ export default function Annotations() {
           <div className="row" style={{ gap: 8, marginTop: 8 }}>
             <input className="input" style={{ flex: 1, maxWidth: 420 }} value={note}
               onChange={e => setNote(e.target.value)} placeholder="复核备注（可选，随判定一起保存）" />
-            <span className="dim" style={{ fontSize: 11.5 }}>判定会写入审计，并以 human 来源回写评分</span>
+            <span className="dim" style={{ fontSize: 11.5 }}>判定会写入审计，并以 human 来源回写评分（human_review，通过 1 / 失败 0）</span>
           </div>
         </Card>
 

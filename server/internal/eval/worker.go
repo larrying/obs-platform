@@ -6,9 +6,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"log"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/obsplatform/obs/server/internal/query"
 	"github.com/obsplatform/obs/server/internal/store"
 
 	"github.com/obsplatform/obs/server/internal/model"
@@ -55,6 +57,56 @@ func traceSamplePercent(id string) int {
 		h *= 16777619
 	}
 	return int(h % 100)
+}
+
+// EvaluatorOptions is the per-evaluator job configuration (Langfuse calls it a
+// JobConfiguration): which traces the evaluator sees, how many, how late, and
+// which template its judge renders. The control plane stores it as one JSON
+// document (control.SettingEvaluatorOptions) because evaluator_configs has no
+// columns for it and its schema is frozen.
+type EvaluatorOptions struct {
+	TemplateID string `json:"template_id,omitempty"`
+	Filter     string `json:"filter,omitempty"`   // search-bar DSL, same parser as the UI
+	Sampling   int    `json:"sampling,omitempty"` // 1-100, overrides Config.SamplePercent
+	DelayMs    int64  `json:"delay_ms,omitempty"` // only judge traces that started this long ago
+	TimeScope  string `json:"time_scope,omitempty"`
+	// ScoreName 是“这条评估器产出的分数叫什么”，目前只做存储与回显：
+	// 评分行的 evaluator 列同时是去重键（TracesForEvalFresh 按它 join eval_scores
+	// 过滤已评分的链路），改名字会让同一条链路每个 tick 都重评一次，所以 worker
+	// 写完名字前需要先把去重键与展示名拆开。
+	ScoreName string `json:"score_name,omitempty"`
+}
+
+var evalOptions = struct {
+	mu sync.RWMutex
+	m  map[string]EvaluatorOptions
+}{m: map[string]EvaluatorOptions{}}
+
+// EvaluatorOptionsFor returns the live options of one evaluator (zero value =
+// current default behaviour).
+func EvaluatorOptionsFor(name string) EvaluatorOptions {
+	evalOptions.mu.RLock()
+	defer evalOptions.mu.RUnlock()
+	return evalOptions.m[name]
+}
+
+// SetEvaluatorOptions applies one evaluator's options to the live worker.
+func SetEvaluatorOptions(name string, o EvaluatorOptions) {
+	evalOptions.mu.Lock()
+	evalOptions.m[name] = o
+	evalOptions.mu.Unlock()
+}
+
+// SetEvaluatorOptionsMap replaces the whole live map (the control-plane document
+// is the source of truth, so a removed entry must disappear here too).
+func SetEvaluatorOptionsMap(m map[string]EvaluatorOptions) {
+	cp := make(map[string]EvaluatorOptions, len(m))
+	for k, v := range m {
+		cp[k] = v
+	}
+	evalOptions.mu.Lock()
+	evalOptions.m = cp
+	evalOptions.mu.Unlock()
 }
 
 type Worker struct {
@@ -162,13 +214,30 @@ func (w *Worker) run(ctx context.Context, batch int) Summary {
 		if !Enabled(ev.Name()) {
 			continue
 		}
+		// 每条评估器自己的作业配置（模板绑定 / filter / sampling / delay / time_scope）
+		opts := EvaluatorOptionsFor(ev.Name())
+		ev = w.bindTemplate(ev)
+		// delay_ms：只评估已经“落地”足够久的链路，给上游写入留出迟到窗口。
+		cutoffMs := time.Now().UnixMilli() - opts.DelayMs
+		// filter：用与搜索框同一个 DSL 解析器圈出候选链路；解析失败不静默——
+		// 配置里的非法 filter 已经在 API 层拦下，这里只报错并跳过这条评估器。
+		var allowed map[string]bool
+		if f := strings.TrimSpace(opts.Filter); f != "" {
+			ids, err := w.filterTraceIDs(ctx, f, from, cutoffMs)
+			if err != nil {
+				sum.Errors = append(sum.Errors, ev.Name()+" filter: "+err.Error())
+				continue
+			}
+			allowed = ids
+		}
 		// Pull a wider set and keep traces that actually have an LLM call —
 		// evaluating health-check traces yields no signal.
 		// 一半取最新（新数据立刻有结论），一半取最久未评分（清积压）。
 		// 只取最新时，高吞吐会把旧链路永久挤出窗口；只取最旧时，刚发的一条要等很久。
 		// 新数据：只处理最近 3 分钟，最新的先评（datadog 同样先保证“刚发生的”有结论）。
 		// 3 分钟以外没轮到的属于抽样丢弃 —— 有界、可解释，且不会无限积压。
-		recent := time.Now().Add(-3 * time.Minute).UnixMilli()
+		// delay_ms 推迟了可评估的边界，窗口同步后移，否则大延迟会把新轨道全部滤空。
+		recent := time.Now().Add(-3*time.Minute).UnixMilli() - opts.DelayMs
 		if recent < from {
 			recent = from
 		}
@@ -182,10 +251,14 @@ func (w *Worker) run(ctx context.Context, batch int) Summary {
 			continue
 		}
 		// 积压：窗口里最久未评分的，每 tick 清一批（与“新数据”互不遮挡）。
-		oldest, err := w.st.TracesForEvalOldest(ctx, ev.Name(), from, batch/2+1)
-		if err != nil {
-			sum.Errors = append(sum.Errors, ev.Name()+": "+err.Error())
-			continue
+		// time_scope=new 表示“只看新数据，不回填历史”，跳过积压轨道。
+		var oldest []model.TraceSummary
+		if opts.TimeScope != "new" {
+			oldest, err = w.st.TracesForEvalOldest(ctx, ev.Name(), from, batch/2+1)
+			if err != nil {
+				sum.Errors = append(sum.Errors, ev.Name()+": "+err.Error())
+				continue
+			}
 		}
 		seen := make(map[string]bool, len(fresh)+len(oldest))
 		traces := make([]model.TraceSummary, 0, freshLimit)
@@ -199,6 +272,12 @@ func (w *Worker) run(ctx context.Context, batch int) Summary {
 				if len(tr.Models) == 0 || seen[tr.TraceID] {
 					continue
 				}
+				if tr.StartMs > cutoffMs {
+					continue
+				}
+				if allowed != nil && !allowed[tr.TraceID] {
+					continue
+				}
 				seen[tr.TraceID] = true
 				traces = append(traces, tr)
 				n++
@@ -209,7 +288,12 @@ func (w *Worker) run(ctx context.Context, batch int) Summary {
 		addPick(oldest, batch)
 		// 采样（对标 Langfuse JobConfiguration.sampling）：按 trace_id 稳定哈希取模，
 		// 保证同一条链路每次判定一致；此前 SamplePercent 只是配置字段，run() 从不读取（死配置）。
-		if pct := w.cfg.SamplePercent; pct > 0 && pct < 100 {
+		// 单条评估器配置了 sampling 时以它为准（更具体的配置胜过全局环境变量）。
+		pct := w.cfg.SamplePercent
+		if opts.Sampling > 0 {
+			pct = opts.Sampling
+		}
+		if pct > 0 && pct < 100 {
 			kept := traces[:0]
 			for _, tr := range traces {
 				if traceSamplePercent(tr.TraceID) < pct {
@@ -306,6 +390,50 @@ func (w *Worker) run(ctx context.Context, batch int) Summary {
 		log.Printf("eval worker: %d 个错误，首个：%s", len(sum.Errors), sum.Errors[0])
 	}
 	return sum
+}
+
+// bindTemplate swaps the built-in judge for the template-bound one. Resolution
+// order: the config's template_id, then a template with the evaluator's name
+// (that is how the two built-ins apply), then the built-in judge unchanged.
+// A disabled or missing template falls back rather than silently stopping the
+// evaluator.
+func (w *Worker) bindTemplate(ev Evaluator) Evaluator {
+	if ev.Kind() != "llm" || w.judge == nil {
+		return ev
+	}
+	opts := EvaluatorOptionsFor(ev.Name())
+	var (
+		tmpl EvalTemplate
+		ok   bool
+	)
+	if opts.TemplateID != "" {
+		tmpl, ok = TemplateByID(opts.TemplateID)
+	} else {
+		tmpl, ok = templateByName(ev.Name())
+	}
+	if !ok || !tmpl.Enabled {
+		return ev
+	}
+	return templateJudge{name: ev.Name(), judge: w.judge, tmpl: tmpl}
+}
+
+// filterTraceIDs 把配置里的 DSL 编译成候选链路集合。走同一套 query 解析器 +
+// ListTraces，所以 filter 的语义与搜索框、API 的 ?query= 完全一致（不会出现
+// “UI 筛得到、评估器筛不到” 两套规则）。
+func (w *Worker) filterTraceIDs(ctx context.Context, dsl string, fromMs, toMs int64) (map[string]bool, error) {
+	f, err := query.Parse(dsl, store.Filter{FromMs: fromMs, ToMs: toMs, Limit: 1000})
+	if err != nil {
+		return nil, err
+	}
+	traces, _, err := w.st.ListTraces(ctx, f)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(traces))
+	for _, tr := range traces {
+		out[tr.TraceID] = true
+	}
+	return out, nil
 }
 
 func (w *Worker) mode() string {

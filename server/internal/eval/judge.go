@@ -11,19 +11,21 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/obsplatform/obs/server/internal/model"
 )
 
 // JudgeConfig points at any OpenAI-compatible chat endpoint.
 // OpenCode Go needs the extra x-opencode-session header.
 type JudgeConfig struct {
-	BaseURL      string        `yaml:"base_url"`
-	Model        string        `yaml:"model"`
-	APIKey       string        `yaml:"api_key"`
-	SessionID    string        `yaml:"session_id"`
-	Timeout      time.Duration `yaml:"timeout"`
-	Mock         bool          `yaml:"mock"`
-	MaxPerRun    int           `yaml:"max_per_run"`
-	Temperature  float64       `yaml:"temperature"`
+	BaseURL     string        `yaml:"base_url"`
+	Model       string        `yaml:"model"`
+	APIKey      string        `yaml:"api_key"`
+	SessionID   string        `yaml:"session_id"`
+	Timeout     time.Duration `yaml:"timeout"`
+	Mock        bool          `yaml:"mock"`
+	MaxPerRun   int           `yaml:"max_per_run"`
+	Temperature float64       `yaml:"temperature"`
 }
 
 func (c JudgeConfig) Enabled() bool { return c.Mock || (c.BaseURL != "" && c.APIKey != "") }
@@ -124,6 +126,32 @@ func (j *Judge) Score(ctx context.Context, system, user string) (float64, string
 		j.onUsage(j.cfg.Model, int64(cr.Usage.PromptTokens), int64(cr.Usage.CompletionTokens))
 	}
 	return parseVerdict(cr.Choices[0].Message.Content)
+}
+
+// templateJudge is the LLM evaluator backed by a control-plane template: the
+// rendered template is the system message (it replaces the previously hardcoded
+// prompt), the declared variables are the user message. Nothing else about the
+// judge call changes, so a template that declares no vars reproduces the old
+// request byte for byte.
+type templateJudge struct {
+	name  string
+	judge *Judge
+	tmpl  EvalTemplate
+}
+
+func (tj templateJudge) Name() string { return tj.name }
+func (tj templateJudge) Kind() string { return "llm" }
+
+func (tj templateJudge) Evaluate(ctx context.Context, t *model.TraceDetail) (Result, bool, error) {
+	if _, answer, _ := promptParts(t); answer == "" {
+		return Result{}, false, nil // nothing to judge
+	}
+	system, user := RenderJudgePrompt(tj.tmpl, t)
+	score, label, reason, err := tj.judge.Score(ctx, system, user)
+	if err != nil {
+		return Result{}, false, err
+	}
+	return Result{Evaluator: tj.name, Score: score, Label: label, Reasoning: reason, Source: "llm"}, true, nil
 }
 
 // parseVerdict tolerates markdown fences and extra prose around the JSON.

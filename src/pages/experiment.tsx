@@ -16,12 +16,19 @@ const CMP_METRICS: { key: keyof AExperimentSummary; label: string; fmt: (v: numb
 ];
 
 interface TopFail { label: string; count: number }
-interface ExpRow { trace_id?: string; service?: string; status?: string; scores?: Record<string, number> }
+interface ExpRow { item_id?: string; trace_id?: string; service?: string; status?: string; scores?: Record<string, number> }
+interface SkippedItem { item_id?: string; input?: string; trace_id?: string; status?: string }
 interface ExpResult {
   experiment: {
     id: string; name?: string; dataset?: string; dataset_id?: string; prompt_name?: string; prompt_version?: string;
     model?: string; status?: string; error?: string; rerun_of?: string; mode?: string;
-    results?: { evaluators?: { name: string; count: number; passed: number; pass_rate: number; top_fail?: TopFail[] }[]; items?: number; rows?: ExpRow[] };
+    results?: {
+      evaluators?: { name: string; count: number; passed: number; pass_rate: number; top_fail?: TopFail[] }[];
+      items?: number; rows?: ExpRow[];
+      /** 纯文本条目（无 source_trace_id）数：没参与评估，要先去数据集里「跑一次」 */
+      pending_text_items?: number;
+      skipped?: SkippedItem[]; note?: string;
+    };
   };
 }
 
@@ -68,6 +75,8 @@ export default function ExperimentPage() {
 
   const evals = d?.results?.evaluators ?? [];
   const rows = d?.results?.rows ?? [];
+  const pendingText = d?.results?.pending_text_items ?? 0;
+  const skipped = d?.results?.skipped ?? [];
   const cmpRows = (evals ?? []).map(a => {
     const b = (cmp?.results?.evaluators ?? []).find(x => x.name === a.name);
     const av = Number(a.pass_rate) <= 1 ? Number(a.pass_rate) * 100 : Number(a.pass_rate);
@@ -119,8 +128,30 @@ export default function ExperimentPage() {
               <Kpi label="数据集" value={d.dataset || '—'} />
               <Kpi label="Prompt" value={d.prompt_name ? `${d.prompt_name} ${d.prompt_version ?? ''}` : '—'} />
               <Kpi label="模型" value={d.model || '沿用线上'} />
-              <Kpi label="样本" value={String(d?.results?.items ?? rows.length ?? '—')} />
+              <Kpi label="可评估条目" value={String(d?.results?.items ?? rows.length ?? '—')} />
+              {pendingText > 0 && (
+                <Kpi label="纯文本待跑" value={String(pendingText)} tone="warn"
+                  foot="先在数据集里「跑一次」才有输出可评估" />
+              )}
             </div>
+            {pendingText > 0 && (
+              // 跑了实验但一半条目没参与，不能在结果里默默消失
+              <Card title="这次实验没评估全部条目" sub={`${pendingText} 条纯文本条目没有链路，已被标记为 skipped_no_trace`}>
+                <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+                  <span style={{ fontSize: 12.5 }}>
+                    纯文本条目要先跑一次模型才有输出可评估：质量 › 实验与数据集 › 点数据集名称 › 条目「跑一次」，跑完重跑本实验即可计入。
+                  </span>
+                  <span className="spacer" />
+                  <button className="btn btn-ghost" onClick={() => nav('/quality?tab=experiments')}>去数据集</button>
+                </div>
+                {skipped.length > 0 && (
+                  <div className="dim" style={{ fontSize: 11.5, marginTop: 6 }}>
+                    {skipped.slice(0, 5).map(s => `· ${s.status ?? 'skipped'} ${(s.input ?? '').slice(0, 40)}`).join('  ')}
+                  </div>
+                )}
+              </Card>
+            )}
+            <div style={{ height: 10 }} />
             <Card title="评估器通过率" sub={`${evals.length} 个评估器`} right={
               <span className="row" style={{ gap: 6 }}>
                 <select className="btn" value={cmpId} onChange={e => setCmpId(e.target.value)}>
@@ -180,7 +211,7 @@ export default function ExperimentPage() {
               </select>
             }>
               {cmpRuns.length > 0 && cmpRuns.every(r => (r.summary?.items ?? 0) === 0) ? (
-                <Empty main="这些实验没有可评估样本" why="实验只在「有 trace_id 的数据集样本」上评分；CSV 导入的样本（input/expected 文本）没有对应链路，所以条数为 0。请用「新建数据集」按时间窗快照采样，再跑实验。" />
+                <Empty main="这些实验没有可评估条目" why="实验只评估「有链路」的条目（回放真实输出）；纯文本条目需要先在数据集里「跑一次」，或在新建数据集时按时间窗快照采样。" />
               ) : others.length === 0 ? <Empty main="没有可对比的实验" why="先跑第二个实验（可用右上角“重跑”）" />
                 : cmpIds.length === 0 ? <Empty main="选择其他实验后显示指标对比" why="右上角多选，最多 3 个其他实验" />
                   : cmpErr ? <Empty main="对比加载失败" why={cmpErr} />
