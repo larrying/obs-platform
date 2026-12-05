@@ -602,6 +602,15 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/service-systems", s.handleServiceSystems)
 	s.mux.HandleFunc("GET /api/v1/service-types", s.handleServiceTypes)
 	s.mux.HandleFunc("POST /api/v1/service-types", s.handleServiceTypes)
+	// P0-1 评估模板（仅 LLM-as-judge）
+	s.mux.HandleFunc("GET /api/v1/eval-templates", s.handleEvalTemplates)
+	s.mux.HandleFunc("POST /api/v1/eval-templates", s.handleEvalTemplates)
+	s.mux.HandleFunc("DELETE /api/v1/eval-templates/{id}", s.handleEvalTemplateByID)
+	// P0-3 数据集条目
+	s.mux.HandleFunc("GET /api/v1/datasets/{id}/items", s.handleDatasetItems)
+	s.mux.HandleFunc("POST /api/v1/datasets/{id}/items", s.handleDatasetItems)
+	s.mux.HandleFunc("PATCH /api/v1/datasets/{id}/items/{itemId}", s.handleDatasetItemByID)
+	s.mux.HandleFunc("DELETE /api/v1/datasets/{id}/items/{itemId}", s.handleDatasetItemByID)
 	s.mux.HandleFunc("GET /api/v1/scores", s.handleManualScores)
 	s.mux.HandleFunc("POST /api/v1/scores", s.handleManualScores)
 	s.mux.HandleFunc("DELETE /api/v1/scores", s.handleManualScores)
