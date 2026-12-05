@@ -138,6 +138,11 @@ export default function Quality() {
   const win = winObj.win;
   const setWin = (v: string) => setWinObj({ win: v });
   const [tab, setTab] = useHashTab('evals');
+  // X2：prompts 与 experiments 合并成一个 tab（内部二级 seg）。
+  // 老链接 ?tab=prompts / ?tab=experiments 原样复用：二级选中状态就是 tab 值本身，
+  // 所以两条旧 URL 既能直达，侧栏也会高亮到各自那一项。
+  const mergedTab = tab === 'prompts' || tab === 'experiments';
+  const subTab = tab === 'experiments' ? 'experiments' : 'prompts';
   const [evs, setEvs] = useState<XEvaluator[]>([]);
   const [scores, setScores] = useState<AScore[]>([]);
   const [scoresTotal, setScoresTotal] = useState(0);
@@ -225,7 +230,7 @@ export default function Quality() {
 
   return (
     <PageWrap>
-      <TitleRow title={tab === 'prompts' ? 'Prompt 管理' : tab === 'experiments' ? '实验' : '评估中心'} actions={<>
+      <TitleRow title={mergedTab ? 'Prompt 与实验' : '评估中心'} actions={<>
         <button className="btn" onClick={async () => {
           const name = prompt('评估器名称', 'quality')?.trim();
           if (!name) return;
@@ -233,8 +238,14 @@ export default function Quality() {
         }}>运行评估</button>
         <span className="dim" style={{ fontSize: 12, marginLeft: 8 }}>{nf(scoresTotal || scores.length)} 条评分{(scoresTotal || 0) > scores.length ? `（显示最近 ${scores.length} 条）` : ''}</span>
       </>} />
-      <TabRow tabs={[['evals', '评估器', evs.length], ['scores', '评分记录', scores.length], ['prompts', 'Prompt 版本', prompts.length], ['experiments', '实验', exps.length]]} value={tab} onChange={setTab} />
+      <TabRow tabs={[['evals', '评估器', evs.length], ['scores', '评分记录', scores.length], ['prompts', 'Prompt 与实验', prompts.length + exps.length]]} value={mergedTab ? 'prompts' : tab} onChange={setTab} />
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
+        {mergedTab && (
+          <div className="seg" style={{ marginBottom: 10 }} role="tablist" aria-label="Prompt 与实验">
+            <button className={subTab === 'prompts' ? 'on' : ''} onClick={() => setTab('prompts')}>Prompt 版本</button>
+            <button className={subTab === 'experiments' ? 'on' : ''} onClick={() => setTab('experiments')}>实验与数据集</button>
+          </div>
+        )}
         {tab === 'evals' && stats.length > 0 && (
           <div className="kpis" style={{ marginBottom: 10 }}>
             {stats.slice(0, 4).map(st => (
@@ -341,7 +352,7 @@ export default function Quality() {
             )}
           </Card>
         )}
-        {tab === 'experiments' && (<>
+        {subTab === 'experiments' && mergedTab && (<>
           <Card title="数据集" sub={`${datasets.length} 个 · 新建时按当前窗口快照`}>
             {datasets.length === 0 ? <Empty main="还没有数据集"
               why="数据集是回归测试的固定样本：按当前时间窗采样一次，之后改 Prompt 也能用同一批样本对比"
@@ -382,7 +393,7 @@ export default function Quality() {
             )}
           </Card>
         </>)}
-        {tab === 'prompts' && (() => {
+        {subTab === 'prompts' && mergedTab && (() => {
           const allVersions = prompts.flatMap(p => p.versions ?? []);
           const keyOf = (v: APromptVersion) => `${v.name}@${v.version}`;
           const pick = (k: string) => allVersions.find(v => keyOf(v) === k);
@@ -568,6 +579,9 @@ export default function Quality() {
           ['看评分记录（含理由）', () => setTab('scores')],
           ['回 LLM 链路看调用', () => nav('/llm/traces')],
           ['按 Prompt 版本对比', () => setTab('prompts')],
+        ] : mergedTab ? [
+          ['跑一次 Playground 试玩 Prompt', () => nav('/llm/playground')],
+          ['回 LLM 链路看调用', () => nav('/llm/traces')],
         ] : [
           ['看评分记录', () => setTab('scores')],
           ['回 LLM 链路', () => nav('/llm/traces')],

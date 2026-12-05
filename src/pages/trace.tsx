@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AskAI } from '../components/AskAI';
-import { agentApi, type ASpan, type ATraceDetail } from '../data/agentApi';
+import { agentApi, apiMissing, type AEvalConfig, type ASpan, type ATraceDetail } from '../data/agentApi';
+import { errText } from '../hooks';
 import { Card, Empty, exportCsv, JsonTree, KIND_COLOR, ms, nf, PageWrap, Pill, serviceColor, SkeletonRows, Table, TabRow, TagChip, TitleRow, toast, ts, tsFull, usd, Waterfall } from '../ui';
 import type { Span } from '../types';
 import { FlameView, TraceStatsView } from '../components/TraceStats';
@@ -29,6 +30,161 @@ function Ruler({ total }: { total: number }) {
 
 function nf404(err: string): boolean { return /not found|404/i.test(err); }
 
+// ---------- A13 人工评分（Span 级） ----------
+// 量表跟着评估器配置走（A1 的 scale）：数值=滑块+数字框、分类=下拉、布尔=是/否。
+// 分数在接口里只有一个数值字段，所以分类值按选项顺序折算（第 1 项 = 1.00 … 最后一项 = 0.00），
+// label 保留分类名；布尔 1/0 对应 是/否。数值结论沿用模型 judge 的分档，读法与自动评分一致。
+type SMKind = 'numeric' | 'categorical' | 'boolean';
+const SCALE_TEXT: Record<SMKind, string> = { numeric: '数值', categorical: '分类', boolean: '布尔' };
+
+/** 一条评分（/traces/{id}/evaluations；人工评分的 source=human，带 id 可删） */
+interface SpanEval { id?: number; evaluator: string; score: number; label: string; reasoning?: string; span_id?: string; threshold?: number; source?: string }
+
+function scaleOf(ev?: AEvalConfig): { kind: SMKind; categories: string[] } {
+  const kind = ev?.scale?.kind === 'categorical' ? 'categorical' : ev?.scale?.kind === 'boolean' ? 'boolean' : 'numeric';
+  return { kind, categories: ev?.scale?.categories ?? [] };
+}
+
+function labelForScore(score: number): string {
+  if (score >= 0.85) return 'good';
+  if (score >= 0.7) return 'acceptable';
+  if (score >= 0.4) return 'weak';
+  return 'bad';
+}
+
+function ManualScoreForm({ traceId, spanId, onSaved }: { traceId: string; spanId: string; onSaved: () => void }) {
+  const [evs, setEvs] = useState<AEvalConfig[]>([]);
+  const [state, setState] = useState<'loading' | 'ready' | 'missing' | 'error'>('loading');
+  const [loadErr, setLoadErr] = useState('');
+  const [name, setName] = useState('');
+  const [num, setNum] = useState('1');
+  const [cat, setCat] = useState('');
+  const [bool, setBool] = useState('1');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    setState('loading');
+    agentApi.evaluatorConfigs()
+      .then(r => {
+        if (!alive) return;
+        const list = r.evaluators ?? [];
+        setEvs(list);
+        setName(prev => (prev && list.some(x => x.name === prev) ? prev : (list[0]?.name ?? '')));
+        setState('ready');
+      })
+      .catch(e => {
+        if (!alive) return;
+        if (apiMissing(e)) setState('missing');
+        else { setState('error'); setLoadErr(errText(e)); }
+      });
+    return () => { alive = false; };
+  }, []);
+
+  const ev = evs.find(x => x.name === name);
+  const { kind: rawKind, categories } = scaleOf(ev);
+  // 分类评估器还没配分类值时退回数值控件（否则下拉是空的，submit 会算出无意义的分）
+  const kind: SMKind = rawKind === 'categorical' && categories.length === 0 ? 'numeric' : rawKind;
+  const catValue = categories.includes(cat) ? cat : (categories[0] ?? '');
+
+  // 分类/布尔分都按 label 存（后端以 label 为准），选项顺序折算：第 1 项 = 1.00 … 最后一项 = 0.00
+  const ordinal = (v: string): number => {
+    const i = Math.max(0, categories.indexOf(v));
+    return categories.length <= 1 ? 1 : (categories.length - 1 - i) / (categories.length - 1);
+  };
+  const scoreOf = (): { score: number; label: string } => {
+    if (kind === 'categorical') return { score: ordinal(catValue), label: catValue };
+    if (kind === 'boolean') {
+      if (categories.length) return { score: ordinal(catValue), label: catValue };
+      // 没有配分类值的布尔评估器后端只认 true/false（是/否在按钮上，label 走线上取值）
+      return bool === '1' ? { score: 1, label: 'true' } : { score: 0, label: 'false' };
+    }
+    const v = Math.min(1, Math.max(0, Number(num) || 0));
+    return { score: v, label: labelForScore(v) };
+  };
+  const draft = scoreOf();
+  const humanLabel = draft.label === 'true' ? '是' : draft.label === 'false' ? '否' : draft.label;
+
+  const submit = async () => {
+    if (!name) return;
+    setBusy(true);
+    try {
+      await agentApi.createScore({ trace_id: traceId, span_id: spanId, evaluator: name, score: draft.score, label: draft.label,
+        ...(note.trim() ? { reasoning: note.trim() } : {}) });
+      toast('已保存人工评分');
+      setNote('');
+      onSaved();
+    } catch (e) {
+      toast(apiMissing(e) ? '评分接口暂未就绪（501）' : '保存失败：' + errText(e));
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <div style={{ marginTop: 12, borderTop: '1px solid var(--line)', paddingTop: 10 }}>
+      <div className="row" style={{ gap: 8, marginBottom: 8 }}>
+        <b style={{ fontSize: 12.5 }}>人工评分</b>
+        <span className="dim" style={{ fontSize: 11.5 }}>给当前 span 打分 · 量表来自评估器配置</span>
+      </div>
+      {state === 'missing' ? (
+        <div className="dim" style={{ fontSize: 12 }}>评分接口暂未就绪（/api/v1/scores 返回 501），上线后这里就能直接打分。</div>
+      ) : state === 'error' ? (
+        <div className="field-error">评估器列表加载失败：{loadErr}</div>
+      ) : state === 'loading' ? (
+        <SkeletonRows n={1} />
+      ) : evs.length === 0 ? (
+        <div className="dim" style={{ fontSize: 12 }}>还没有评估器配置，无法人工打分（先在「评估」页启用评估器）。</div>
+      ) : (
+        <div style={{ display: 'grid', gap: 8, maxWidth: 660 }}>
+          <div className="row" style={{ gap: 8 }}>
+            <span className="dim" style={{ fontSize: 11.5, width: 48 }}>评估器</span>
+            <select className="btn" style={{ height: 28, minWidth: 220 }} value={name} title="选择评估器" onChange={e => setName(e.target.value)}>
+              {evs.map(x => <option key={x.name} value={x.name}>{x.name}（{SCALE_TEXT[scaleOf(x).kind]}）</option>)}
+            </select>
+          </div>
+          <div className="row" style={{ gap: 8 }}>
+            <span className="dim" style={{ fontSize: 11.5, width: 48 }}>评分</span>
+            {kind === 'numeric' && <>
+              <input type="range" min={0} max={1} step={0.01} value={Number(num)} title="拖动打分（0–1）"
+                style={{ width: 220 }} onChange={e => setNum(e.target.value)} />
+              <input className="input" type="number" min={0} max={1} step={0.01} value={num} title="直接输入 0–1"
+                style={{ width: 76, height: 28 }} onChange={e => setNum(e.target.value)} />
+            </>}
+            {kind === 'categorical' && (
+              <select className="btn" style={{ height: 28, minWidth: 200 }} value={catValue} title="选择分类值" onChange={e => setCat(e.target.value)}>
+                {categories.map(c => <option key={c} value={c}>{c}</option>)}
+              </select>
+            )}
+            {kind === 'boolean' && (categories.length > 0 ? (
+              <select className="btn" style={{ height: 28, minWidth: 200 }} value={catValue} title="选择取值" onChange={e => setCat(e.target.value)}>
+                {categories.map(c => <option key={c} value={c}>{c}</option>)}
+              </select>
+            ) : (
+              <div className="seg" style={{ height: 28 }}>
+                <button className={bool === '1' ? 'on' : ''} onClick={() => setBool('1')}>是</button>
+                <button className={bool === '0' ? 'on' : ''} onClick={() => setBool('0')}>否</button>
+              </div>
+            ))}
+          </div>
+          <div className="row" style={{ gap: 8 }}>
+            <span className="dim" style={{ fontSize: 11.5, width: 48 }}>备注</span>
+            <input className="input" style={{ height: 28, flex: 1 }} maxLength={500} value={note}
+              placeholder="为什么给这个分（可选，最多 500 字）" onChange={e => setNote(e.target.value)} />
+          </div>
+          <div className="row" style={{ gap: 8 }}>
+            <span style={{ width: 48 }} />
+            <button className="btn btn-primary" disabled={busy || !name}
+              title={!name ? '先选择一个评估器' : '提交这条人工评分（source=human）'} onClick={submit}>
+              {busy ? '提交中…' : '提交人工评分'}
+            </button>
+            <span className="dim" style={{ fontSize: 11.5 }}>写为 {humanLabel} · 分数 {draft.score.toFixed(2)}</span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function TracePage() {
   const { id = '' } = useParams();
   const [sp, setSp] = useSearchParams();
@@ -38,7 +194,7 @@ export default function TracePage() {
   const [err, setErr] = useState<string | null>(null);
   const [spanTab, setSpanTab] = useState<'ov' | 'io' | 'sc' | 'ev' | 'attr'>('ov');
   const [view, setView] = useState('waterfall');
-  const [evals, setEvals] = useState<{ evaluator: string; score: number; label: string; reasoning?: string; span_id?: string; threshold?: number; source?: string }[]>([]);
+  const [evals, setEvals] = useState<SpanEval[]>([]);
   const [sel, setSel] = useState<Span | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   // 明细接口上限 5000：超出时展示截断提示（summary.span_count 是真实总数）
@@ -60,6 +216,23 @@ export default function TracePage() {
   const [q, setQ] = useState('');
   const [onlyErr, setOnlyErr] = useState(false);
   const [onlyCritical, setOnlyCritical] = useState(false);
+
+  // 评估/人工评分共用同一个列表：人工评分写进 eval_scores 并标 source=human，
+  // 所以提交或删除后重拉一次就能看到新行。
+  const reloadEvals = useCallback(() => {
+    agentApi.traceEvals(id).then(x => setEvals((x.scores ?? []) as unknown as SpanEval[])).catch(() => {});
+  }, [id]);
+
+  const deleteEval = async (e: SpanEval) => {
+    if (e.id == null) return;
+    try {
+      await agentApi.deleteScore(e.id);
+      toast('已删除人工评分');
+      reloadEvals();
+    } catch (err) {
+      toast(apiMissing(err) ? '评分接口暂未就绪（501）' : '删除失败：' + errText(err));
+    }
+  };
 
 
   useEffect(() => {
@@ -99,11 +272,11 @@ export default function TracePage() {
       }
     }).catch(e => alive && setErr(String(e.message ?? e)))
       .finally(() => alive && setLoading(false));
-    agentApi.traceEvals(id).then(x => alive && setEvals((x.scores ?? []) as unknown as { evaluator: string; score: number; label: string; reasoning?: string; span_id?: string; threshold?: number; source?: string }[])).catch(() => {});
+    reloadEvals();
     // 后端在 trace 详情里已经给出 bottleneck（span_id）；用它做根因高亮（详情请求里已返回，不再重复拉一次）
     if (bottleneck) setRootCause(new Set([bottleneck]));
     return () => { alive = false; };
-  }, [id]);
+  }, [id, reloadEvals]);
 
   const spans: Span[] = useMemo(() => (d?.spans ?? []).map(s => ({
     spanId: s.span_id, parentSpanId: s.parent_span_id,
@@ -359,27 +532,38 @@ export default function TracePage() {
                         const list = isRoot ? evals : evals.filter(e => e.span_id === sel.spanId);
                         // 评估只挂在链路根与 LLM span 上（后端评估 worker 的范畴），其余 span 永远为空：
                         // 以前一律显示“没有评分”，看 tool/db span 时会被当成 bug。
-                        if (!isRoot && sel.kind !== 'llm') return <Empty main="该 span 类型不参与评估（仅链路根与 LLM span）"
-                          why={`当前 span 是 ${sel.kind} 类；评估器只对链路根 span 与 LLM span 打分。切到链路根 span，或用顶部「评估」tab 看整条链路的评分。`} />;
-                        if (!list.length) return <Empty main="还没有评分" why="评估 worker 只对链路根/LLM span 打分；可在评估中心手动触发" />;
+                        // 但人工评分（A13）对任何 span 都开放，所以只有表格这块降级成说明，下方表单照旧渲染。
+                        const autoOnly = !isRoot && sel.kind !== 'llm';
                         return (
-                          <table className="tbl dense">
-                            <thead><tr><th>评估器</th><th>分数</th><th className="num">阈值</th><th>结论</th><th>理由</th><th>来源</th></tr></thead>
-                            <tbody>{list.map((e, i) => {
-                              const th = e.threshold ?? 0.7;
-                              const pass = e.score >= th;
-                              return (
-                                <tr key={i}>
-                                  <td className="mono">{e.evaluator}</td>
-                                  <td className="num tnum">{e.score.toFixed(2)}</td>
-                                  <td className="num tnum">{th.toFixed(2)}</td>
-                                  <td><Pill state={pass ? 'ok' : 'bad'}>{pass ? '通过' : '未通过'}</Pill></td>
-                                  <td className="dim">{e.reasoning || e.label || '—'}</td>
-                                  <td className="dim">{e.source === 'human' ? '人工' : e.source === 'judge' ? '模型' : '规则'}</td>
-                                </tr>
-                              );
-                            })}</tbody>
-                          </table>
+                          <>
+                            {autoOnly ? <Empty main="该 span 类型不参与自动评估（仅链路根与 LLM span）"
+                              why={`当前 span 是 ${sel.kind} 类；评估器只对链路根 span 与 LLM span 打分。你仍可在下方给这段 span 打人工分。`} />
+                              : !list.length ? <Empty main="还没有评分" why="评估 worker 只对链路根/LLM span 打分；可在评估中心手动触发，或用下方人工评分" />
+                              : (
+                              <table className="tbl dense">
+                                <thead><tr><th>评估器</th><th>分数</th><th className="num">阈值</th><th>结论</th><th>理由</th><th>来源</th><th style={{ width: 56 }} /></tr></thead>
+                                <tbody>{list.map((e, i) => {
+                                  const th = e.threshold ?? 0.7;
+                                  const pass = e.score >= th;
+                                  return (
+                                    <tr key={e.id != null ? 'id' + e.id : i}>
+                                      <td className="mono">{e.evaluator}</td>
+                                      <td className="num tnum">{e.score.toFixed(2)}</td>
+                                      <td className="num tnum">{th.toFixed(2)}</td>
+                                      <td><Pill state={pass ? 'ok' : 'bad'}>{pass ? '通过' : '未通过'}</Pill></td>
+                                      <td className="dim">{e.reasoning || e.label || '—'}</td>
+                                      <td className="dim">{e.source === 'human' ? '人工' : e.source === 'judge' ? '模型' : '规则'}</td>
+                                      <td>{e.source === 'human' && e.id != null && (
+                                        <button className="btn btn-ghost" style={{ height: 22 }} title="删除这条人工评分"
+                                          onClick={() => deleteEval(e)}>删除</button>
+                                      )}</td>
+                                    </tr>
+                                  );
+                                })}</tbody>
+                              </table>
+                            )}
+                            <ManualScoreForm traceId={id} spanId={sel.spanId} onSaved={reloadEvals} />
+                          </>
                         );
                       })()}
                       {spanTab === 'ev' && (() => {

@@ -177,14 +177,14 @@ D2 · D3 · A6 · A4 · A14 · U11 · M1 · M2
 ### 第三批（已完成，60fb478）
 A8 评论 · M3 公式 · M4 Watchdog · M5 透视+散点 · M6 燃尽 · openapi 121 ops
 
-### 第四批（进行中，3 条并行车道）
+### 第四批（已完成）
 | 项 | 车道 | 说明 |
 |---|---|---|
-| A13 Span 级人工评分 | 1 后端 + 3 前端 | `/api/v1/scores`；量表跟随 A1 的 scale |
-| A2 补分组 | 1 后端 | group_by 扩到 model/prompt_version/app/system |
-| A11 监控器 | 2 后端 + 3 前端 | 配置存控制面 JSON，`/run` 立即评估 |
-| A5 Playground | 2 后端 + 3 前端 | 选 Prompt + 变量 → 真跑模型，返回耗时/token/成本 |
-| X2 合并实验 tab | 3 前端 | 4 tab → 3 tab，旧 URL 兼容 |
+| A13 Span 级人工评分 | ✅ | `GET/POST/DELETE /api/v1/scores`；数值/分类/布尔三量表，分类按 categories 顺序线性归一；span「评分」tab 有表单，human 行可删 |
+| A2 补分组 | ✅ | `group_by=evaluator\|all\|model\|prompt_version\|app\|system`（双后端） |
+| A11 监控器 | ✅ | 配置存 JSON setting；`/run` 返回 `{matched,n,scored,errors,took_ms}`，按评估器粒度去重 |
+| A5 Playground | ✅ | `/llm/playground`：Prompt 版本 + `{{var}}` → 真跑模型，返回 output/latency/usage/cost |
+| X2 合并实验 tab | ✅ | 4 tab → 3 tab（Prompt 与实验合并），`?tab=prompts\|experiments` 旧链接仍可直达 |
 
 ### 明确不做
 A10 Trace Graph（DAG）。

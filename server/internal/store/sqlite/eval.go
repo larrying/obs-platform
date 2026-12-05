@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"strings"
 	"time"
@@ -100,6 +101,34 @@ func (d *DB) ScoresForTrace(ctx context.Context, traceID string) ([]store.EvalSc
 	return out, rows.Err()
 }
 
+// EvalScoreByID loads one score by its row id (manual-score DELETE needs the
+// row's source and trace before removing it).
+func (d *DB) EvalScoreByID(ctx context.Context, id int64) (*store.EvalScore, error) {
+	var s store.EvalScore
+	err := d.r.QueryRowContext(ctx, `SELECT id, run_id, trace_id, span_id, evaluator, score,
+		label, reasoning, source, ts_ms, COALESCE(NULLIF(threshold,0),0.7),
+		COALESCE(service,''), COALESCE(agent,''), COALESCE(model,''), COALESCE(prompt_version,''),
+		COALESCE(app,''), COALESCE(system,'')
+		FROM eval_scores WHERE id = ?`, id).Scan(&s.ID, &s.RunID, &s.TraceID, &s.SpanID,
+		&s.Evaluator, &s.Score, &s.Label, &s.Reasoning, &s.Source, &s.TsMs, &s.Threshold,
+		&s.Service, &s.Agent, &s.Model, &s.PromptVersion, &s.App, &s.System)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &s, nil
+}
+
+// DeleteEvalScore removes one score row. The source='human' guard is repeated in
+// SQL: a single mis-checked handler must not be able to drop a rule/judge score.
+func (d *DB) DeleteEvalScore(ctx context.Context, s store.EvalScore) error {
+	_, err := d.w.ExecContext(ctx, `DELETE FROM eval_scores WHERE id = ? AND source = 'human'`, s.ID)
+	return err
+}
+
+// EvalStats aggregates per evaluator over a window.
 func (d *DB) EvalStats(ctx context.Context, fromMs int64, system string) ([]store.EvalEvaluatorStat, error) {
 	q := `SELECT evaluator, COUNT(*),
 		SUM(CASE WHEN score >= threshold THEN 1 ELSE 0 END), AVG(score), MAX(ts_ms)
@@ -494,15 +523,21 @@ func (d *DB) EvalSeries(ctx context.Context, fromMs, toMs, stepMs int64) ([]stor
 // EvalSeriesByGroup buckets scores per evaluator (or into the single "all"
 // line) so the trend can be broken down instead of collapsing every evaluator
 // into one pass rate. A score passes at its own threshold: latency and PII do
-// not share a cut-off.
+// not share a cut-off. groupBy=model|prompt_version|app|system splits the same
+// buckets by that attribution column instead (empty values → "(unknown)":
+// scores written before the column existed must not vanish from the chart).
 func (d *DB) EvalSeriesByGroup(ctx context.Context, fromMs, toMs, stepMs int64, groupBy string) ([]store.EvalGroupPoint, error) {
 	if stepMs < 60000 {
 		stepMs = 60000
 	}
-	q := `SELECT (ts_ms/?)*? AS b, evaluator, COUNT(*),
+	col, ok := store.EvalGroupColumn(groupBy)
+	if !ok {
+		col = "evaluator"
+	}
+	q := `SELECT (ts_ms/?)*? AS b, COALESCE(NULLIF(` + col + `,''),'(unknown)') AS k, COUNT(*),
 		SUM(CASE WHEN score >= COALESCE(NULLIF(threshold,0),0.7) THEN 1 ELSE 0 END), SUM(score)
 		FROM eval_scores WHERE ts_ms >= ? AND ts_ms < ?
-		GROUP BY b, evaluator ORDER BY b`
+		GROUP BY b, k ORDER BY b`
 	rows, err := d.r.QueryContext(ctx, q, stepMs, stepMs, fromMs, toMs)
 	if err != nil {
 		return nil, err

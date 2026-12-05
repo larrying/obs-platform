@@ -36,6 +36,8 @@ import DataSources from './pages/datasources';
 import Events from './pages/events';
 import Containers from './pages/containers';
 import LogPatterns from './pages/logpatterns';
+import Playground from './pages/playground';
+import Monitors from './pages/monitors';
 
 // 先建但还没做的页面统一走占位，避免死链（也避免假装有数据）
 function Todo({ name }: { name: string }) {
@@ -79,8 +81,10 @@ const router = createHashRouter([
       { path: 'problems/compare', element: <Compare /> },
       { path: 'problems/:id', element: <ProblemPage /> },
       { path: 'alerts', element: <Alerts /> },
+      { path: 'monitors', element: <Monitors /> },
       { path: 'alerts/:id', element: <AlertPage /> },
       { path: 'quality', element: <Quality /> },
+      { path: 'llm/playground', element: <Playground /> },
       { path: 'experiments/:id', element: <ExperimentPage /> },
       { path: 'cost', element: <Cost /> },
       { path: 'platform/storage', element: <StoragePage /> },

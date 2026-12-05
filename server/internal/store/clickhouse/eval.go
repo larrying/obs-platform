@@ -70,9 +70,29 @@ func (d *DB) SaveEvalScores(ctx context.Context, list []store.EvalScore) error {
 
 func (d *DB) ScoresForTrace(ctx context.Context, traceID string) ([]store.EvalScore, error) {
 	b := &q{}
-	b.write("SELECT run_id, trace_id, span_id, evaluator, score, label, reasoning, source, ts_ms" +
+	b.write("SELECT run_id, trace_id, span_id, evaluator, score, label, reasoning, source, ts_ms," +
+		" threshold, service, agent, model, prompt_version, app, system" +
 		" FROM eval_scores WHERE trace_id = " + b.s(traceID) + " ORDER BY ts_ms DESC LIMIT 100")
 	return d.scanScores(ctx, b)
+}
+
+// EvalScoreByID has no ClickHouse equivalent: obs.eval_scores is a MergeTree
+// keyed by evaluator+ts_ms with no id column, so a row cannot be addressed by id
+// there. DeleteEvalScore takes the score's identity instead.
+func (d *DB) EvalScoreByID(ctx context.Context, id int64) (*store.EvalScore, error) {
+	return nil, store.ErrEvalScoreNoID
+}
+
+// DeleteEvalScore removes the row matching the score's identity instead of an id
+// (ClickHouse has none). Synchronous mutation: the caller re-reads right after,
+// and an async delete would still show the score and look like a failed DELETE.
+func (d *DB) DeleteEvalScore(ctx context.Context, s store.EvalScore) error {
+	b := &q{}
+	sql := "ALTER TABLE obs.eval_scores DELETE WHERE trace_id = " + b.s(s.TraceID) +
+		" AND span_id = " + b.s(s.SpanID) + " AND evaluator = " + b.s(s.Evaluator) +
+		" AND ts_ms = " + b.i(s.TsMs) + " AND source = 'human' SETTINGS mutations_sync=1"
+	_, err := d.post(ctx, sql, b.argsList())
+	return err
 }
 
 func (d *DB) RecentScores(ctx context.Context, limit int) ([]store.EvalScore, error) {
@@ -342,20 +362,27 @@ func (d *DB) EvalSeries(ctx context.Context, fromMs, toMs, stepMs int64) ([]stor
 
 // EvalSeriesByGroup buckets scores per evaluator (or into the single "all"
 // line) on ClickHouse. intDiv is the dialect's floor bucket: toStartOfInterval
-// only accepts time units, not an arbitrary step in milliseconds.
+// only accepts time units, not an arbitrary step in milliseconds. groupBy=model|
+// prompt_version|app|system splits the same buckets by that attribution column
+// (empty values → "(unknown)" instead of disappearing from the chart).
 func (d *DB) EvalSeriesByGroup(ctx context.Context, fromMs, toMs, stepMs int64, groupBy string) ([]store.EvalGroupPoint, error) {
 	if stepMs < 60000 {
 		stepMs = 60000
 	}
+	col, ok := store.EvalGroupColumn(groupBy)
+	if !ok {
+		col = "evaluator"
+	}
 	b := &q{}
-	b.write("SELECT intDiv(ts_ms, " + b.i(stepMs) + ") * " + b.i(stepMs) + " AS b, evaluator," +
+	b.write("SELECT intDiv(ts_ms, " + b.i(stepMs) + ") * " + b.i(stepMs) + " AS b," +
+		" if(empty(" + col + "), '(unknown)', " + col + ") AS k," +
 		" count() AS c, countIf(score >= ifNull(nullIf(threshold, 0), 0.7)) AS p, sum(score) AS s" +
 		" FROM obs.eval_scores WHERE ts_ms >= " + b.i(fromMs) + " AND ts_ms < " + b.i(toMs) +
-		" GROUP BY b, evaluator ORDER BY b")
+		" GROUP BY b, k ORDER BY b")
 	var raw []store.EvalGroupRow
 	if err := d.queryJSON(ctx, b.String(), b.argsList(), func(row map[string]jsonRaw) error {
 		raw = append(raw, store.EvalGroupRow{
-			TsMs: rawInt(row, "b"), Key: rawString(row, "evaluator"),
+			TsMs: rawInt(row, "b"), Key: rawString(row, "k"),
 			Count: rawInt(row, "c"), Passed: rawInt(row, "p"), Sum: rawFloat(row, "s"),
 		})
 		return nil

@@ -399,4 +399,46 @@ export const agentApi = {
     if (params.min_duration_ms) p.min_duration_ms = params.min_duration_ms;
     return get<{ total: number; sessions: ASession[] }>('/sessions', p);
   },
+  // A13 人工评分：量表（scale）跟着评估器配置走，写进 eval_scores 并标 source=human
+  evaluatorConfigs: () => get<{ evaluators: AEvalConfig[] }>('/evaluator-configs'),
+  createScore: (x: { trace_id: string; span_id?: string; evaluator: string; score: number; label: string; reasoning?: string }) =>
+    post<{ score: AManualScore }>('/scores', x),
+  deleteScore: (id: number) => del<{ deleted?: number; trace_id?: string }>('/scores', { id }),
+  // A11 监控器：同一路径 POST 新建/更新（带 id 即更新），删除按 id
+  monitors: () => get<{ monitors: AMonitor[]; total?: number }>('/monitors'),
+  saveMonitor: (x: AMonitorInput) => post<{ monitor: AMonitor }>('/monitors', x),
+  runMonitor: (id: string) => post<AMonitorRun>(`/monitors/${encodeURIComponent(id)}/run`, {}),
+  deleteMonitor: (id: string) => del<{ deleted?: string; total?: number }>('/monitors', { id }),
+  // A5 Playground：用选定的 prompt 版本 + 变量真跑一次模型
+  playgroundRun: (x: APlaygroundInput) => post<APlaygroundResult>('/playground/run', x),
 };
+
+// ---------- 第四批：A13 人工评分 / A11 监控器 / A5 Playground ----------
+/** 一个评估器的评分量表（A1 的 scale）：数值 / 分类 / 布尔 */
+export interface AEvalScale { kind: 'numeric' | 'categorical' | 'boolean'; min?: number; max?: number; categories?: string[] }
+/** GET /evaluator-configs 的评估器条目：评分类型决定人工评分表单长什么样 */
+export interface AEvalConfig { name: string; kind: string; target?: string; description?: string; threshold: number; enabled: boolean; scale?: AEvalScale }
+/** 一条人工评分（POST /scores 的入参与回包形状一致，source=human） */
+export interface AManualScore {
+  id: number; trace_id: string; span_id?: string; evaluator: string;
+  score: number; label: string; reasoning?: string; source?: string; ts_ms?: number;
+}
+/** 定时任务上次运行的结论（/run 的返回同样放这里） */
+export interface AMonitorResult { matched?: number; n?: number; scored?: number; errors?: number; took_ms?: number; error?: string }
+export interface AMonitor {
+  id: string; name: string; query?: string; every_minutes?: number; evaluators?: string[]; enabled?: boolean;
+  last_run_ms?: number; last_result?: AMonitorResult | string;
+}
+/** POST /monitors：带 id 表示更新（启用/停用），不带 id 表示新建 */
+export interface AMonitorInput { id?: string; name: string; query?: string; every_minutes: number; evaluators: string[]; enabled: boolean }
+/** POST /monitors/{id}/run：这一次真跑了多少链路、出了多少评分、几条错误 */
+export interface AMonitorRun { monitor_id?: string; matched?: number; n: number; scored: number; errors: number; took_ms: number; messages?: string[] }
+/** POST /playground/run 的入参：prompt 传模板原文，变量替换与 warnings 由后端做 */
+export interface APlaygroundInput {
+  prompt: string; vars: Record<string, string>; model?: string; temperature?: number; max_tokens?: number;
+}
+export interface APlaygroundResult {
+  output: string; model?: string; latency_ms?: number;
+  usage?: { input_tokens?: number; output_tokens?: number };
+  cost_usd?: number; warnings?: string[];
+}

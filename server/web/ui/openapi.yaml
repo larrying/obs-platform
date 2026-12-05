@@ -6029,6 +6029,191 @@ paths:
           description: OK
         '400':
           $ref: '#/components/responses/NotFound'
+  /api/v1/scores:
+    post:
+      tags:
+      - 评估
+      summary: 人工评分（写入 eval_scores，source=human）
+      description: 量表跟随评估器配置：numeric 需 0–1；categorical 传 label（按 categories 顺序线性归一为 0–1）；boolean 传 true/false。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                trace_id:
+                  type: string
+                span_id:
+                  type: string
+                evaluator:
+                  type: string
+                score:
+                  type: number
+                label:
+                  type: string
+                reasoning:
+                  type: string
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: 校验失败（trace 不存在/未注册评估器/量表不符）
+    get:
+      tags:
+      - 评估
+      summary: 读取某链路/span 的评分（含人工）
+      parameters:
+      - name: trace_id
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: span_id
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+    delete:
+      tags:
+      - 评估
+      summary: 删除人工评分（非 human 返 400）
+      parameters:
+      - name: id
+        in: query
+        required: true
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: OK
+  /api/v1/monitors:
+    get:
+      tags:
+      - 告警与规则
+      summary: 监控器列表
+      responses:
+        '200':
+          description: OK
+    post:
+      tags:
+      - 告警与规则
+      summary: 新建/更新监控器
+      description: 配置存控制面 JSON setting（不建表）。`every_minutes` ≥ 5；定时触发由 cron 调 `/run`。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                id:
+                  type: string
+                name:
+                  type: string
+                query:
+                  type: string
+                every_minutes:
+                  type: integer
+                  minimum: 5
+                evaluators:
+                  type: array
+                  items:
+                    type: string
+                enabled:
+                  type: boolean
+      responses:
+        '200':
+          description: OK
+    delete:
+      tags:
+      - 告警与规则
+      summary: 删除监控器
+      parameters:
+      - name: id
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+  /api/v1/monitors/{id}/run:
+    post:
+      tags:
+      - 告警与规则
+      summary: 立即运行监控器（对匹配且未评分的链路跑评估）
+      description: 单次最多 50 条链路；返回 {n,scored,errors,took_ms}。
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: since_minutes
+        in: query
+        schema:
+          type: integer
+          default: 60
+      responses:
+        '200':
+          description: OK
+  /api/v1/playground/run:
+    post:
+      tags:
+      - AI 助手
+      summary: Playground：用 prompt 模板真跑一次模型
+      description: '`{{var}}` 会用 vars 替换；未提供的变量保留原样并在 warnings 中列出。未配置模型时返回 503 + 可操作中文提示。'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                prompt:
+                  type: string
+                vars:
+                  type: object
+                  additionalProperties:
+                    type: string
+                model:
+                  type: string
+                temperature:
+                  type: number
+                max_tokens:
+                  type: integer
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  output:
+                    type: string
+                  model:
+                    type: string
+                  latency_ms:
+                    type: integer
+                  usage:
+                    type: object
+                    properties:
+                      input_tokens:
+                        type: integer
+                      output_tokens:
+                        type: integer
+                  cost_usd:
+                    type: number
+                  warnings:
+                    type: array
+                    items:
+                      type: string
+        '503':
+          description: 未配置模型（含可操作提示）
 components:
   responses:
     NotFound:

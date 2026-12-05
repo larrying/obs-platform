@@ -14,6 +14,11 @@ import (
 
 var ErrNotFound = errors.New("not found")
 
+// ErrEvalScoreNoID is returned by backends whose eval_scores cannot be addressed
+// by a row id (ClickHouse keys the table by evaluator+ts_ms), so the API can say
+// "not supported here" instead of pretending the score does not exist.
+var ErrEvalScoreNoID = errors.New("eval_scores has no row id on this backend")
+
 // Filter is the universal query filter. It is produced by the query-language
 // parser (see internal/query) and consumed by every Store implementation.
 type Filter struct {
@@ -399,6 +404,22 @@ type EvalGroupRow struct {
 	Sum    float64
 }
 
+// EvalGroupColumn maps a /evaluations/series group_by value onto the eval_scores
+// column the trend splits on, and reports whether that value is allowed. The
+// whitelist lives here because both backends splice the column into SQL: a
+// caller-supplied column name must never reach the query text unchecked.
+// "evaluator" and "all" both split on the evaluator column — "all" is folded
+// into a single line afterwards by MergeEvalGroups.
+func EvalGroupColumn(groupBy string) (string, bool) {
+	switch groupBy {
+	case "evaluator", "all":
+		return "evaluator", true
+	case "model", "prompt_version", "app", "system":
+		return groupBy, true
+	}
+	return "", false
+}
+
 // MergeEvalGroups folds per-evaluator rows into bucketed points; groupBy="all"
 // collapses every evaluator of a bucket into one "all" line. Rows must be
 // ordered by bucket.
@@ -508,6 +529,13 @@ type Store interface {
 	// instead of silently showing the first 100).
 	EvalScoresCount(ctx context.Context, fromMs, toMs int64, app, system string) (int64, error)
 	ScoresForTrace(ctx context.Context, traceID string) ([]EvalScore, error)
+	// EvalScoreByID loads one score row by its id. ClickHouse's eval_scores has
+	// no id column (it is keyed by evaluator+ts_ms), so it answers
+	// ErrEvalScoreNoID there and DELETE-by-id is a SQLite-only path.
+	EvalScoreByID(ctx context.Context, id int64) (*EvalScore, error)
+	// DeleteEvalScore removes one score row. SQLite keys on the row id; ClickHouse
+	// deletes the row matching the score's identity because it has none.
+	DeleteEvalScore(ctx context.Context, s EvalScore) error
 	EvalStats(ctx context.Context, fromMs int64, system string) ([]EvalEvaluatorStat, error)
 	RecentScores(ctx context.Context, limit int) ([]EvalScore, error)
 	// SpansByTraceIDs loads spans for a bounded trace set (hotspot analysis).
