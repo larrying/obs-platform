@@ -6,7 +6,10 @@
 // 接口到位后新增一个 internal 实现即可，调用方（/api/v1/query）不用改。
 package logs
 
-import "context"
+import (
+	"context"
+	"errors"
+)
 
 // Query 是一次日志查询。所有字段都可缺省，缺省即"不限"。
 type Query struct {
@@ -52,6 +55,18 @@ type Source interface {
 	Fields(ctx context.Context) ([]Field, error)
 	// Context 返回某条日志前后各 n 条（同一来源，按时间序）。
 	Context(ctx context.Context, id string, before, after int) ([]Record, error)
+}
+
+// FilterError 表示过滤表达式本身有问题（字段不支持、语法坏）。
+// 上层应把它翻译成 400，而不是 500 —— 这类错误是用户输入问题，不是服务故障。
+type FilterError struct{ Msg string }
+
+func (e *FilterError) Error() string { return e.Msg }
+
+// IsFilterError 判断错误是否为过滤表达式错误。
+func IsFilterError(err error) bool {
+	var fe *FilterError
+	return errors.As(err, &fe)
 }
 
 // Field 是字段字典的一项。

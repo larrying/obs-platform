@@ -127,8 +127,10 @@ export async function fetchLogContext(
 // 过滤 DSL ⇄ 结构化 chips
 // ---------------------------------------------------------------------------
 
-/** 后端 parseFilter 真正解释的字段（顺序即 chips 下拉顺序）。 */
-export const CHIP_FIELDS = ['severity', 'service', 'body'] as const;
+/** 后端 parseFilter 真正解释的字段（顺序即 chips 下拉顺序）。
+ *  与 facets 侧栏的白名单保持一致：facets 能展示的字段必须能点成 chips，
+ *  否则会出现「侧栏能点、点了不生效」的假过滤（这是明确禁止的）。 */
+export const CHIP_FIELDS = ['severity', 'service', 'host', 'pod', 'http.status_code', 'body'] as const;
 export type ChipField = (typeof CHIP_FIELDS)[number];
 export type ChipOp = '=' | 'CONTAINS';
 
@@ -141,6 +143,9 @@ export interface FilterChip {
 export const FIELD_OPS: Record<ChipField, ChipOp[]> = {
   severity: ['='],
   service: ['='],
+  host: ['='],
+  pod: ['='],
+  'http.status_code': ['='],
   body: ['CONTAINS'],
 };
 

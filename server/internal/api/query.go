@@ -101,9 +101,7 @@ func (s *Server) handleQuery(w http.ResponseWriter, r *http.Request) {
 	case "metrics":
 		s.queryMetrics(w, r, req, stepMs, began)
 	case "traces":
-		// 明确回答"未接入"，不给一个看起来成功的空结果。
-		writeErr(w, http.StatusNotImplemented,
-			"signal="+req.Signal+" 的统一查询尚未接入（当前仅 logs|metrics）；该信号继续走各自的分页接口")
+		s.queryTraces(w, r, req, stepMs, began)
 	default:
 		writeErr(w, http.StatusBadRequest, "未知 signal："+req.Signal+"（可选 logs|metrics|traces）")
 	}
@@ -135,7 +133,7 @@ func (s *Server) queryLogs(w http.ResponseWriter, r *http.Request, req queryRequ
 	case "rows":
 		rows, err := src.Rows(r.Context(), q)
 		if err != nil {
-			writeErr(w, http.StatusInternalServerError, "日志查询失败："+err.Error())
+			writeLogErr(w, "日志查询失败", err)
 			return
 		}
 		if rows == nil {
@@ -151,7 +149,7 @@ func (s *Server) queryLogs(w http.ResponseWriter, r *http.Request, req queryRequ
 		// 时间序列走"分桶 + 分组"的聚合，一次调用拿全所有分组。
 		rows, err := src.Aggregate(r.Context(), q)
 		if err != nil {
-			writeErr(w, http.StatusInternalServerError, "日志聚合失败："+err.Error())
+			writeLogErr(w, "日志聚合失败", err)
 			return
 		}
 		series := make([]querySeriesPoint, 0, len(rows))
@@ -179,7 +177,7 @@ func (s *Server) queryLogs(w http.ResponseWriter, r *http.Request, req queryRequ
 	default: // scalar
 		rows, err := src.Aggregate(r.Context(), q)
 		if err != nil {
-			writeErr(w, http.StatusInternalServerError, "日志聚合失败："+err.Error())
+			writeLogErr(w, "日志聚合失败", err)
 			return
 		}
 		var total int64
@@ -344,6 +342,17 @@ func writeMetricsErr(w http.ResponseWriter, err error) {
 		return
 	}
 	writeErr(w, http.StatusBadGateway, "指标查询失败："+err.Error())
+}
+
+// writeLogErr 把日志源的错误分成两类：
+// 过滤表达式写错（字段不支持/语法坏）→ 400，让页面就地报错；
+// 其余（源不可用等）→ 500。绝不能把 400 报成 500，否则用户会以为服务挂了。
+func writeLogErr(w http.ResponseWriter, prefix string, err error) {
+	if logs.IsFilterError(err) {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeErr(w, http.StatusInternalServerError, prefix+"："+err.Error())
 }
 
 func labelsKey(labels map[string]string) string {

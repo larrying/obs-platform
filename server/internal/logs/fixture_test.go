@@ -110,3 +110,55 @@ func TestFixtureFilter(t *testing.T) {
 		t.Fatalf("上下文超过 before+after+1：%d", len(ctxRows))
 	}
 }
+
+// DSL 的字段白名单：新增字段必须真的改变结果，未知字段必须报错而不是静默忽略。
+// 这两条是本轮 facets 侧栏的前提（侧栏能点的字段 = 后端真能过滤的字段）。
+func TestFilterFieldWhitelist(t *testing.T) {
+	src := NewFixture()
+	base := Query{FromMs: 60_000, ToMs: 3_600_000}
+	sum := func(q Query) (int64, error) {
+		rows, err := src.Aggregate(context.Background(), q)
+		if err != nil {
+			return 0, err
+		}
+		var n int64
+		for _, r := range rows {
+			n += r.Count
+		}
+		return n, nil
+	}
+	all, err := sum(base)
+	if err != nil {
+		t.Fatalf("基线查询失败：%v", err)
+	}
+
+	cases := []string{
+		"host='cn-north-1-node-p'",
+		"pod='api-gateway-6d9f8c-2xk4p'",
+		"http.status_code='500'",
+		"region='cn-east-2'",
+	}
+	for _, f := range cases {
+		n, err := sum(Query{FromMs: base.FromMs, ToMs: base.ToMs, Filter: f})
+		if err != nil {
+			t.Fatalf("%s 应被接受，却报错：%v", f, err)
+		}
+		if n == 0 || n >= all {
+			t.Fatalf("%s 没有真正收窄结果：%d / %d", f, n, all)
+		}
+	}
+
+	bad := []string{
+		"foo='x'",               // 未知字段
+		"severity CONTAINS 'E'", // 字段不支持该操作
+		"body='x'",              // body 只支持 CONTAINS
+		"severity",              // 缺运算符
+	}
+	for _, f := range bad {
+		if _, err := sum(Query{FromMs: base.FromMs, ToMs: base.ToMs, Filter: f}); err == nil {
+			t.Fatalf("非法表达式 %q 必须报错（静默忽略会造成假过滤）", f)
+		} else if !IsFilterError(err) {
+			t.Fatalf("%q 的错误类型应为 FilterError（供上层转 400），得到 %T", f, err)
+		}
+	}
+}

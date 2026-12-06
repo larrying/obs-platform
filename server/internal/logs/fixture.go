@@ -116,48 +116,165 @@ func (f *Fixture) window(q Query) (fromMin, toMin int64) {
 //
 // 子句之间用 AND 连接；认不出的子句按"匹配所有"处理，避免静默丢掉全部结果。
 type filterSpec struct {
-	severity string
-	service  string
-	contains string
+	exact    map[string]string // 字段 → 期望值（等值匹配）
+	contains string            // body CONTAINS
 }
 
-func parseFilter(expr string) filterSpec {
-	var spec filterSpec
+// filterFields 是 DSL 允许的字段白名单。facets 侧栏展示的字段必须都在这里，
+// 否则会出现「侧栏能点、点了不生效」的假过滤。
+//
+// 别名（OTel 名）也接受：host.name / k8s.pod.name / cloud.region / severity_text。
+var filterFields = map[string]string{
+	"severity":         "severity",
+	"severity_text":    "severity",
+	"service":          "service",
+	"service.name":     "service",
+	"host":             "host",
+	"host.name":        "host",
+	"pod":              "pod",
+	"k8s.pod.name":     "pod",
+	"region":           "region",
+	"cloud.region":     "region",
+	"http.status_code": "http.status_code",
+	"http.method":      "http.method",
+	"http.route":       "http.route",
+}
+
+// parseFilter 把 DSL 解析成过滤器。
+//
+// 关键：**未知字段或无法解析的子句必须返回错误**，不能"忽略该子句、当匹配所有"。
+// 静默忽略会让上层（页面/接口）看起来过滤成功而结果没变 —— 这是假数据，比报错更糟。
+func parseFilter(expr string) (filterSpec, error) {
+	spec := filterSpec{exact: map[string]string{}}
+	expr = strings.TrimSpace(expr)
+	if expr == "" {
+		return spec, nil
+	}
 	for _, clause := range strings.Split(expr, " AND ") {
 		c := strings.TrimSpace(clause)
-		lower := strings.ToLower(c)
-		switch {
-		case strings.Contains(lower, "severity"):
-			// severity 是我们的 DSL 名，severity_text 是 OTel 名，两种都认
-			spec.severity = strings.ToUpper(quotedValue(c))
-		case strings.Contains(lower, "service"):
-			spec.service = quotedValue(c)
-		case strings.Contains(lower, "body") && strings.Contains(lower, "contains"):
-			spec.contains = quotedValue(c)
+		if c == "" {
+			return spec, &FilterError{Msg: fmt.Sprintf("过滤表达式里有空子句：%q", expr)}
 		}
+		// 形式：field='value' / field="value" / field CONTAINS 'value'
+		upper := strings.ToUpper(c)
+		var field, op, rest string
+		if i := strings.Index(upper, " CONTAINS "); i >= 0 {
+			field = strings.TrimSpace(c[:i])
+			op = "CONTAINS"
+			rest = strings.TrimSpace(c[i+len(" CONTAINS "):])
+		} else if i := strings.IndexByte(c, '='); i > 0 {
+			field = strings.TrimSpace(c[:i])
+			op = "="
+			rest = strings.TrimSpace(c[i+1:])
+		} else {
+			return spec, &FilterError{Msg: fmt.Sprintf("无法解析子句 %q：只支持 field='value' 或 field CONTAINS 'value'", c)}
+		}
+		canonical, ok := filterFields[strings.ToLower(field)]
+		if !ok {
+			return spec, &FilterError{Msg: fmt.Sprintf("字段「%s」不支持过滤（可用：severity / service / host / pod / region / http.status_code / http.method / http.route / body）", field)}
+		}
+		value := unquote(rest)
+		if value == "" {
+			return spec, &FilterError{Msg: fmt.Sprintf("子句 %q 缺少取值", c)}
+		}
+		if canonical == "body" {
+			if op != "CONTAINS" {
+				return spec, &FilterError{Msg: "body 只支持 CONTAINS（示例：body CONTAINS 'timeout'）"}
+			}
+			spec.contains = value
+			continue
+		}
+		if op != "=" {
+			return spec, &FilterError{Msg: fmt.Sprintf("字段「%s」只支持等值匹配（=）", canonical)}
+		}
+		if canonical == "severity" {
+			value = strings.ToUpper(value)
+		}
+		spec.exact[canonical] = value
 	}
-	return spec
+	return spec, nil
 }
 
-func quotedValue(clause string) string {
-	i := strings.IndexAny(clause, `'"`)
-	if i < 0 {
-		return ""
+// unquote 去掉成对引号；不成对时按原样返回（交给上层报"取值异常"）。
+func unquote(v string) string {
+	if len(v) >= 2 {
+		if (v[0] == '\'' && v[len(v)-1] == '\'') || (v[0] == '"' && v[len(v)-1] == '"') {
+			return v[1 : len(v)-1]
+		}
 	}
-	quote := clause[i]
-	rest := clause[i+1:]
-	if j := strings.IndexByte(rest, quote); j >= 0 {
-		return rest[:j]
-	}
-	return rest
+	return v
 }
 
 func (spec filterSpec) allowService(service string) bool {
-	return spec.service == "" || spec.service == service
+	if want, ok := spec.exact["service"]; ok && want != service {
+		return false
+	}
+	return true
+}
+
+// allowRecord 把一条记录的取值摊开逐项比对（service/severity 由调用方先行短路）。
+func (spec filterSpec) allowRecord(region, pod, sev string, status int) bool {
+	for field, want := range spec.exact {
+		if field == "service" {
+			continue // 已由 allowService 短路（聚合与列表都在外层先判过）
+		}
+		var got string
+		switch field {
+		case "severity":
+			got = sev
+		case "host":
+			got = hostOfPod(region, pod)
+		case "pod":
+			got = pod
+		case "region":
+			got = region
+		case "http.status_code":
+			got = fmt.Sprintf("%d", status)
+		case "http.method":
+			got = httpMethodOf(region, pod, sev)
+		case "http.route":
+			got = httpRouteOf(region, pod)
+		}
+		if got != want {
+			return false
+		}
+	}
+	return true
 }
 
 func (spec filterSpec) allowSeverity(sev string) bool {
-	return spec.severity == "" || spec.severity == sev
+	if want, ok := spec.exact["severity"]; ok && want != sev {
+		return false
+	}
+	return true
+}
+
+func (spec filterSpec) allowBody(msg string) bool {
+	if spec.contains == "" {
+		return true
+	}
+	return strings.Contains(strings.ToLower(msg), strings.ToLower(spec.contains))
+}
+
+// 记录派生字段的唯一实现：聚合与列表都必须走这里，否则两侧会算出不同的数据。
+func hostOfPod(region, pod string) string { return region + "-node-" + pod[len(pod)-1:] }
+func httpRouteOf(region, pod string) string {
+	_ = region
+	return "/api/v1/" + strings.SplitN(pod, "-", 2)[0]
+}
+func httpMethodOf(region, pod, sev string) string {
+	_ = pod
+	h := fnv1a32(region + "|" + pod + "|" + sev)
+	return []string{"GET", "POST", "PUT", "DELETE"}[int(h%4)]
+}
+func statusOfSeverity(sev string) int {
+	switch sev {
+	case "ERROR":
+		return 500
+	case "WARN":
+		return 429
+	}
+	return 200
 }
 
 // groupValue 把一个字段名映射到当前记录上的取值。
@@ -179,7 +296,10 @@ func groupValue(field, service, region, pod, sev string) string {
 
 // Aggregate 返回聚合行：StepMs=0 且无 GroupBy 时只有一行（总数）。
 func (f *Fixture) Aggregate(_ context.Context, q Query) ([]Row, error) {
-	spec := parseFilter(q.Filter)
+	spec, err := parseFilter(q.Filter)
+	if err != nil {
+		return nil, err
+	}
 	fromMin, toMin := f.window(q)
 
 	if q.StepMs <= 0 && len(q.GroupBy) == 0 {
@@ -191,7 +311,7 @@ func (f *Fixture) Aggregate(_ context.Context, q Query) ([]Row, error) {
 			for _, pod := range svc.Pods {
 				for m := fromMin; m <= toMin; m++ {
 					for _, sev := range minuteRecords(svc.Service, pod, m) {
-						if spec.allowSeverity(sev) {
+						if spec.allowSeverity(sev) && spec.allowRecord(svc.Region, pod, sev, statusOfSeverity(sev)) {
 							total++
 						}
 					}
@@ -213,7 +333,7 @@ func (f *Fixture) Aggregate(_ context.Context, q Query) ([]Row, error) {
 		for _, pod := range svc.Pods {
 			for m := fromMin; m <= toMin; m++ {
 				for _, sev := range minuteRecords(svc.Service, pod, m) {
-					if !spec.allowSeverity(sev) {
+					if !spec.allowSeverity(sev) || !spec.allowRecord(svc.Region, pod, sev, statusOfSeverity(sev)) {
 						continue
 					}
 					vals := make([]string, len(q.GroupBy))
@@ -254,7 +374,10 @@ func (f *Fixture) Aggregate(_ context.Context, q Query) ([]Row, error) {
 
 // Rows 返回记录（新→旧），最多 q.Limit 条。
 func (f *Fixture) Rows(_ context.Context, q Query) ([]Record, error) {
-	spec := parseFilter(q.Filter)
+	spec, err := parseFilter(q.Filter)
+	if err != nil {
+		return nil, err
+	}
 	fromMin, toMin := f.window(q)
 	limit := q.Limit
 	if limit <= 0 {
@@ -273,11 +396,11 @@ func (f *Fixture) Rows(_ context.Context, q Query) ([]Record, error) {
 				sevs := minuteRecords(svc.Service, pod, m)
 				for k := len(sevs) - 1; k >= 0 && len(out) < limit; k-- {
 					sev := sevs[k]
-					if !spec.allowSeverity(sev) {
+					if !spec.allowSeverity(sev) || !spec.allowRecord(svc.Region, pod, sev, statusOfSeverity(sev)) {
 						continue
 					}
 					msg := renderMessage(svc.Service, pod, m, sev, k)
-					if spec.contains != "" && !strings.Contains(strings.ToLower(msg), strings.ToLower(spec.contains)) {
+					if !spec.allowBody(msg) {
 						continue
 					}
 					out = append(out, f.record(svc.Service, svc.Region, pod, m, sev, k, msg))
