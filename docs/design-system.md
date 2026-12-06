@@ -111,3 +111,35 @@
 3. 链路页四视图（复用同一条件栏与 facets，2 天）
 4. 服务页 / 服务详情（2 天）
 5. 地图 / 错误追踪（2 天）
+
+
+---
+
+## 6. SigNoz 皮肤层（`src/sig.css`，2026-12-07）
+
+从 SigNoz 源码取值固化的一套 `sg-*` 类，**只改几何与密度，不换 token**（颜色仍走
+`--page/--surface/--line/--t1/--t3/--brand/--primary`，深浅色自动跟随）。
+
+依据（源码路径）：
+- `components/TanStackTableView/TanStackTable.module.scss`：`border-collapse: separate; border-spacing: 0; table-layout: fixed`，
+  cell padding `0.3rem`，`letter-spacing: -0.07px`，单元格 `overflow:hidden; text-overflow: ellipsis`
+- `components/TanStackTableView/TanStackHeaderRow.module.scss`：表头 `position: sticky; top: 0`
+- `container/ServiceApplication/ServiceApplication.styles.scss`：服务名用 `--bg-robin-500`、`font-weight: 600`、`cursor: pointer`
+
+类名契约（新页面必须复用，不要另造）：
+
+| 类 | 用途 |
+|---|---|
+| `.sg-page` `.sg-toolbar` `.sg-title` `.sg-sub` | 页面容器 / 顶部工具条 / 标题 / 副标题 |
+| `.sg-table` `.sg-th` `.sg-td` `.sg-row` | 表格（sticky 表头、紧凑行、省略号） |
+| `.sg-num` `.sg-mono` | 右对齐等宽数字 / 等宽文本 |
+| `.sg-chip` `.sg-chip.on` | 过滤芯片（22px、3px 圆角） |
+| `.sg-tab` `.sg-tab.on` | 下划线 tab（2px `--brand`） |
+| `.sg-split` `.sg-left` | 左查询/facets 栏（260px）+ 右内容 |
+| `.sg-panel` `.sg-panel-h` | 面板与面板头（32px） |
+| `.sg-badge` `.sg-badge.ok/.warn/.bad` | 状态徽标（11px） |
+| `.sg-btn` `.sg-btn.primary` | 小按钮（28px、3px 圆角） |
+| `.sg-link` | 可点文本（`--primary`） |
+
+应用进度：服务列表 / 基础设施四页（皮肤车道）；日志 / 指标（logs 车道）。
+APM 链路页四视图沿用已有 class，下一轮切换为 `sg-*`。
