@@ -34,12 +34,12 @@ const GROUPS: { title: string; icon: 'grid' | 'layers' | 'search' | 'gear'; item
     ['/apps', '服务'],
     ['/traces', '链路'],
     ['/topology', '服务地图'],
-    ['/problems', '错误追踪'],
+    ['/problems', '异常'],
   ] },
-  { title: '日志', icon: 'search', items: [['/logs', '日志探索'], ['/logs/patterns', '模式']] },
+  { title: '日志', icon: 'search', items: [['/logs', '日志'], ['/logs/patterns', '模式']] },
   // 指标 = 查询工具；基础设施 = 资源清单（Datadog 也是两条独立 L1，
   // 用"和"把两者拼在一条会让用户说不清这个分组是干嘛的）
-  { title: '指标', icon: 'search', items: [['/metrics', '指标探索']] },
+  { title: '指标', icon: 'search', items: [['/metrics', '指标']] },
   { title: '基础设施', icon: 'layers', items: [
     ['/hosts', '主机'],
     ['/containers', '容器'],
@@ -47,7 +47,7 @@ const GROUPS: { title: string; icon: 'grid' | 'layers' | 'search' | 'gear'; item
     ['/middleware', '中间件'],
   ] },
   { title: '告警', icon: 'gear', items: [
-    ['/alerts', '监控器'],
+    ['/alerts', '告警规则'],
     ['/monitors', '评估计划'],
     ['/slo', 'SLO'],
     ['/alerts?tab=channels', '告警投递'],

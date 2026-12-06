@@ -342,8 +342,8 @@ const missing = await b.ev(`(() => {
 })()`);
 chk('深链到不存在的错误 → 空态说明（带 ID）而不是「加载失败」',
   /找不到这个错误/.test(missing.main) && /lost:problem-id/.test(missing.main) && missing.errState === 0, JSON.stringify(missing));
-chk('找不到错误时给出「返回错误追踪」与「重新加载」两个出口',
-  ['返回错误追踪', '重新加载'].every(x => (missing.btns || []).includes(x)), JSON.stringify(missing.btns));
+chk('找不到错误时给出「返回异常」与「重新加载」两个出口',
+  ['返回异常', '重新加载'].every(x => (missing.btns || []).includes(x)), JSON.stringify(missing.btns));
 
 // ------------------------------------------------------- 5. console 无报错
 const consoleErr = await b.call('browser_console_messages', { level: 'error' });

@@ -207,8 +207,8 @@ for (const tab of ['overview', 'metrics', 'operations', 'logs', 'traces', 'llm']
 }
 chk('六个 tab 无数据时都给可执行空态（每个空态至少一个按钮）', emptyTabs.every(x => x.ok), JSON.stringify(emptyTabs).slice(0, 700));
 const logsTab = emptyTabs.find(x => x.want === 'logs') || {};
-chk('日志 tab 空态的可执行出口是「去日志探索 / 改看链路」',
-  /日志/.test(logsTab.on || '') && (logsTab.btns || []).some(t => /去日志探索|改看链路/.test(t)),
+chk('日志 tab 空态的可执行出口是「去日志 / 改看链路」',
+  /日志/.test(logsTab.on || '') && (logsTab.btns || []).some(t => /去日志|改看链路/.test(t)),
   JSON.stringify(logsTab));
 
 // ---------------------------------------------------------------------------

@@ -9,7 +9,14 @@ fail=0
 # 每个套件跑完必须回收 chromium：Playwright MCP 是子进程拉起浏览器的，
 # 套件崩溃/超时时浏览器会被留下（实测单个 RSS 1.1GB），21 套跑下来直接 OOM。
 reap(){ pkill -f playwright-mcp >/dev/null 2>&1; pkill -f chromium >/dev/null 2>&1; sleep 0.3; }
-run(){ printf '%-22s ' "$1"; out=$(timeout 900 node "scripts/test/$1.mjs" "$B" 2>&1); tail=$(echo "$out" | tail -1); echo "$tail"; reap
+run(){ printf '%-22s ' "$1"; out=$(timeout 900 node "scripts/test/$1.mjs" "$B" 2>&1); 
+  # Playwright MCP 偶发自己死掉（exit 13 = unsettled top-level await），
+  # 这不是产品失败：回收浏览器后重跑一次；仍失败才计入失败。
+  if echo "$out" | grep -q "unsettled top-level await"; then
+    reap
+    out=$(timeout 900 node "scripts/test/$1.mjs" "$B" 2>&1)
+  fi
+  tail=$(echo "$out" | tail -1); echo "$tail"; reap
   bad=$(echo "$out" | grep -E '^FAIL|失败: \[' | head -2)
   if [ -n "$bad" ]; then echo "  ↳ $bad"; fail=$((fail+1)); fi
 }

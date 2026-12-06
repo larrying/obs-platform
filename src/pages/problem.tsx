@@ -133,13 +133,13 @@ export default function ProblemPage() {
             <Empty main="找不到这个错误"
               why={`当前问题列表里没有 ID 为「${id}」的错误：它可能已被清理，或这条链接来自别的环境`}
               action={<div className="row" style={{ gap: 8 }}>
-                <button className="btn" onClick={() => nav('/problems')}>返回错误追踪</button>
+                <button className="btn" onClick={() => nav('/problems')}>返回异常</button>
                 <button className="btn btn-ghost" onClick={() => setTick(t => t + 1)}>重新加载</button>
               </div>} />
           </Card>
         )}
         {!loading && !notFound && err && <Card title="加载失败"><ErrorState msg={err} onRetry={() => setTick(t => t + 1)} hint="问题详情接口超时或不可用" /></Card>}
-        {!loading && !err && !p && <Card title="错误详情"><Empty main="找不到这个错误" why="它可能已被关闭并清理，或链接里的 ID 不对" action={<button className="btn" onClick={() => nav('/problems')}>返回错误追踪</button>} /></Card>}
+        {!loading && !err && !p && <Card title="错误详情"><Empty main="找不到这个错误" why="它可能已被关闭并清理，或链接里的 ID 不对" action={<button className="btn" onClick={() => nav('/problems')}>返回异常</button>} /></Card>}
         {!loading && p && ctx && (
           <>
             {p.status === 'ignored' && (
