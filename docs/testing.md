@@ -156,3 +156,21 @@ gt-check / acc-check / edge-check / dialect-check / semconv-equiv*
 
 `ui-plan5`/`ui-plan4` 会写入 `shared-app-<ts>` 之类的额外链路，跑完会污染 `ui-llm`/`ui-system` 的计数断言。
 **顺序上把这类套件排最后，或整体加 `--fresh`**；不要为了变绿去放宽计数。
+
+## 指标页（ui-metrics）—— 真实数据版
+
+`scripts/test/mock-prom.py` 提供确定性 Prometheus（:19099，`value(i)=100+label_hash%13+i*7`）；
+`scripts/test/ui-metrics.mjs` 自己拉起两个临时实例（:18733 配置 mock、:18734 不配置），**不碰 :18700**，结束自行 kill。
+
+18 条断言分三类：
+1. **与接口对照**：目录项数 = `/api/v1/metrics/catalog` 长度；序列数 = `/api/v1/query` 的 `series.length`；
+2. **可手算**：图例 avg/min/max 由脚本用同一份 series 重算并比对；
+3. **失败路径**：非法 PromQL → 400 → `metrics-error` 且保留上次序列；未配置数据源 → 明说「未配置」且不画空图。
+
+注意：主实例（:18700）默认没有配 `OBS_PROM_URL`，指标页会显示「未配置数据源」提示——这是**正确行为**，
+不是缺陷；`ui-ux-audit` 已把该错误块视为「可操作内容」。
+
+## 环境套件（ui-env）自愈
+
+`ui-env` 依赖 `:18792`（test 环境实例）。若未监听，脚本会自动执行 `scripts/demo/test-env.sh` 再等就绪，
+避免"上一步刚好没跑 --fresh"造成的假红。

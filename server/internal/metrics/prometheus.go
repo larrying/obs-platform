@@ -16,6 +16,8 @@ import (
 // Prometheus 协议的实现：只做协议翻译（PromQL → HTTP → Series），不缓存、不落库。
 // 用 POST + form body 而不是 GET：PromQL 表达式可能很长，GET 会撞 URL 长度上限
 // （网关常见 8KB），而且 POST 是 Prometheus 官方推荐的写法。
+// 例外是元数据端点（catalog.go 用到的 label values / labels / metadata）：它们没有
+// 表达式，参数只有 match[] / metric，走 GET + query string。
 
 // PrometheusConfig 是 Prometheus 协议后端的连接参数。
 type PrometheusConfig struct {
@@ -78,12 +80,27 @@ func (p *prometheus) Range(ctx context.Context, q Query) ([]Series, error) {
 	return p.do(ctx, "/api/v1/query_range", form)
 }
 
+// do 执行一次 POST form 查询（/api/v1/query、/api/v1/query_range）。
 func (p *prometheus) do(ctx context.Context, path string, form url.Values) ([]Series, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.base+path, strings.NewReader(form.Encode()))
+	req, err := p.newRequest(ctx, http.MethodPost, path, strings.NewReader(form.Encode()))
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	data, err := p.send(req)
+	if err != nil {
+		return nil, err
+	}
+	return decodeSeries(data)
+}
+
+// newRequest 构造一次带鉴权的请求。鉴权只有一份实现：Bearer 优先、其次 Basic ——
+// 查询端点与目录端点共用，避免两处各写一遍后慢慢漂移。
+func (p *prometheus) newRequest(ctx context.Context, method, path string, body io.Reader) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, method, p.base+path, body)
+	if err != nil {
+		return nil, err
+	}
 	// 显式要 JSON：不带 Accept 时部分网关会协商到 protobuf 或 OpenMetrics。
 	req.Header.Set("Accept", "application/json")
 	if p.token != "" {
@@ -91,7 +108,12 @@ func (p *prometheus) do(ctx context.Context, path string, form url.Values) ([]Se
 	} else if p.user != "" {
 		req.SetBasicAuth(p.user, p.pass)
 	}
+	return req, nil
+}
 
+// send 执行请求并返回响应里的 data 字段；HTTP 4xx/5xx 与 status=error（可能出现在
+// HTTP 200 上）都翻译成 *Error，状态码保留上游值。
+func (p *prometheus) send(req *http.Request) (json.RawMessage, error) {
 	resp, err := p.http.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("请求 Prometheus 失败：%w", err)
@@ -115,7 +137,31 @@ func (p *prometheus) do(ctx context.Context, path string, form url.Values) ([]Se
 		}
 		return nil, &Error{Status: status, Type: pr.ErrorType, Msg: pr.Error}
 	}
-	return decodeSeries(pr.Data)
+	return pr.Data, nil
+}
+
+// getData 发一次 GET 请求并把 data 解到 out。元数据端点（label values / labels /
+// metadata）只带 query 参数，用 GET；鉴权、响应体上限与错误翻译和查询端点完全一致。
+// data 为 null 时视为"后端没有这项信息"，out 保持不变且不报错。
+func (p *prometheus) getData(ctx context.Context, path string, query url.Values, out any) error {
+	req, err := p.newRequest(ctx, http.MethodGet, path, nil)
+	if err != nil {
+		return err
+	}
+	if len(query) > 0 {
+		req.URL.RawQuery = query.Encode()
+	}
+	data, err := p.send(req)
+	if err != nil {
+		return err
+	}
+	if out == nil || len(data) == 0 || string(data) == "null" {
+		return nil
+	}
+	if err := json.Unmarshal(data, out); err != nil {
+		return &Error{Status: http.StatusBadGateway, Msg: "data 字段不合法：" + err.Error()}
+	}
+	return nil
 }
 
 // Error 是 Prometheus 返回的错误。Status 保留上游 HTTP 状态码：调用方靠它区分

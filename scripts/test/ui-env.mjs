@@ -1,8 +1,28 @@
 // 多环境门户 UI 回归：切环境 = 换数据源（不是前端过滤），数字必须来自另一套实例
 // 前置：scripts/test-env.sh（test:18792，5 条数据）+ 门户 :18700 配 OBS_ENVS
 import { start } from '../pwlib.mjs';
+import { spawnSync } from 'node:child_process';
+import { connect } from 'node:net';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 const B = (process.argv[2] || 'http://127.0.0.1:18700').replace(/\/$/, '');
 const b = await start(); const sleep = ms => new Promise(r => setTimeout(r, ms));
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const portOpen = (port) => new Promise(r => {
+  const s = connect({ host: '127.0.0.1', port });
+  s.setTimeout(400);
+  s.once('connect', () => { s.destroy(); r(true); });
+  s.once('error', () => r(false));
+  s.once('timeout', () => { s.destroy(); r(false); });
+});
+// 前置的 test 环境实例（:18792）不在就自己起：
+// 断言「切到 test = 另一套数字」必须有两个实例同时活着，靠"上一步刚好跑过 --fresh"太脆。
+if (!(await portOpen(18792))) {
+  console.log('[env] :18792 未监听 → 启动 scripts/demo/test-env.sh（5+ 条 test 独有数据）');
+  spawnSync('bash', ['scripts/demo/test-env.sh'], { cwd: ROOT, stdio: 'ignore' });
+  for (let i = 0; i < 40 && !(await portOpen(18792)); i++) await new Promise(r => setTimeout(r, 500));
+}
+
 const res = []; const chk = (n, ok, d = '') => { res.push([n, ok]); console.log((ok ? 'PASS  ' : 'FAIL  ') + n + (ok ? '' : '  · ' + d)); };
 const api = async p => (await fetch(B + '/api/v1' + p)).json();
 

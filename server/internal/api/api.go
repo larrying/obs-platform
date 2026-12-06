@@ -658,9 +658,12 @@ func (s *Server) routes() {
 	// 实验对比（最多 4 个）：字面路径比 /experiments/{id} 更具体，ServeMux 会优先匹配。
 	s.mux.HandleFunc("GET /api/v1/experiments/compare", s.handleExperimentsCompare)
 
-	// 统一查询入口（融合体契约）：logs 已接入；metrics/traces 后续并入，
-	// 在那之前明确返回 501，不给看起来成功的空结果。
+	// 统一查询入口（融合体契约）：logs 与 metrics 已接入；traces 仍走各自分页接口，
+	// 明确返回 501，不给看起来成功的空结果。
 	s.mux.HandleFunc("POST /api/v1/query", s.handleQuery)
+	// 指标目录：只读，数据来自公司已有采集系统（Prometheus 协议），本平台不接入不存储。
+	s.mux.HandleFunc("GET /api/v1/metrics/catalog", s.handleMetricsCatalog)
+	s.mux.HandleFunc("GET /api/v1/metrics/{name}/metadata", s.handleMetricMetadata)
 	s.mux.HandleFunc("GET /api/v1/logs/fields", s.handleLogFields)
 	s.mux.HandleFunc("GET /api/v1/logs/{id}/context", s.handleLogContext)
 
