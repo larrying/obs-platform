@@ -56,7 +56,8 @@
 - 宽 260px，可收起（`?facets=0` + `localStorage['obs:facets']`）；
 - 字段白名单（每信号固定）：
   - 日志：`severity / service / host / pod / http.status_code`
-  - 链路：`service / operation / status / peer.service`
+  - 链路：`service / status / system / agent / app`（按后端真实支持的字段；
+    文档曾写 operation/peer.service，但 traces 的过滤白名单没有它们，点了会 400＝假过滤）
   - 错误：`service / type / severity`
 - 每个字段默认 Top5，其余合并为「其余 N」；同一字段内不出现空值（空值计入"其余"）；
 - 点击值 = 叠加/取消该条件（复用 chips 的同一路径，不另写一套）；

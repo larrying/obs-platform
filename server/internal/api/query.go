@@ -46,8 +46,11 @@ type queryRequest struct {
 	Aggregations []queryAggregation `json:"aggregations"` // 聚合
 	Step         string             `json:"step"`         // "60s"/"5m"；空=整窗
 	Limit        int                `json:"limit"`        // rows / 分组数上限
-	Order        string             `json:"order"`        // desc（默认）| asc
-	RequestType  string             `json:"requestType"`  // scalar | series | rows（可省，按 step/limit 推断）
+	// Order 双语义：时间序（desc|asc）或列名（start_ms|duration_ms|cost_usd|span_count）。
+	// 列名排序目前只有 traces 支持；logs/metrics 传列名会 400。
+	Order       string `json:"order"`
+	Dir         string `json:"dir"`         // asc|desc，仅列名排序时使用
+	RequestType string `json:"requestType"` // scalar | series | rows（可省，按 step/limit 推断）
 }
 
 type queryAggregation struct {
@@ -71,9 +74,11 @@ type queryResponse struct {
 	Type string `json:"type"`
 	// Value 是 float64 而不是整数：指标的单值（错误率、耗时、QPS）天生是小数，
 	// 用整数会把 0.023 截成 0。日志的计数是整数，编码出来仍是 5 而不是 5.0。
-	Value  float64            `json:"value,omitempty"`
-	Series []querySeriesPoint `json:"series,omitempty"`
-	Rows   []logs.Record      `json:"rows,omitempty"`
+	// Value 不带 omitempty：0 是合法结果（"命中 0 条"），省略字段会让前端
+	// 分不清"0"和"后端没给这个字段"。
+	Value  float64            `json:"value"`
+	Series []querySeriesPoint `json:"series"`
+	Rows   []logs.Record      `json:"rows"`
 	Next   string             `json:"nextCursor,omitempty"`
 	Stats  queryStats         `json:"stats"`
 }
@@ -167,6 +172,9 @@ func (s *Server) queryLogs(w http.ResponseWriter, r *http.Request, req queryRequ
 		var scanned int64
 		for _, row := range rows {
 			scanned += row.Count
+		}
+		if series == nil {
+			series = []querySeriesPoint{}
 		}
 		writeJSON(w, 200, queryResponse{
 			Type:   "series",
