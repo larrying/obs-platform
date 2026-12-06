@@ -6,12 +6,15 @@ B=http://127.0.0.1:18700
 . scripts/_fresh.sh
 if [ "${1:-}" = "--fresh" ]; then fresh_reset; else fresh_hint "$B"; fi
 fail=0
-run(){ printf '%-22s ' "$1"; out=$(timeout 900 node "scripts/test/$1.mjs" "$B" 2>&1); tail=$(echo "$out" | tail -1); echo "$tail"
+# 每个套件跑完必须回收 chromium：Playwright MCP 是子进程拉起浏览器的，
+# 套件崩溃/超时时浏览器会被留下（实测单个 RSS 1.1GB），21 套跑下来直接 OOM。
+reap(){ pkill -f playwright-mcp >/dev/null 2>&1; pkill -f chromium >/dev/null 2>&1; sleep 0.3; }
+run(){ printf '%-22s ' "$1"; out=$(timeout 900 node "scripts/test/$1.mjs" "$B" 2>&1); tail=$(echo "$out" | tail -1); echo "$tail"; reap
   bad=$(echo "$out" | grep -E '^FAIL|失败: \[' | head -2)
   if [ -n "$bad" ]; then echo "  ↳ $bad"; fail=$((fail+1)); fi
 }
 python3 scripts/test/gt-check.py "$B" >/tmp/gt.log 2>&1 && echo "gt-check               $(tail -1 /tmp/gt.log)" || { echo "gt-check               FAIL"; fail=$((fail+1)); }
-for f in ui-nav ui-nav-groups ui-llm ui-apm ui-infra ui-logs ui-metrics ui-time ui-flows ui-flows2 ui-annotations ui-theme ui-ai-model ui-copilot ui-copilot-entry ui-copilot-pro ui-ux-audit ui-service-types ui-system; do run "$f"; done
+for f in ui-nav ui-nav-groups ui-llm ui-apm ui-infra ui-logs ui-facets ui-metrics ui-time ui-flows ui-flows2 ui-annotations ui-theme ui-ai-model ui-copilot ui-copilot-entry ui-copilot-pro ui-ux-audit ui-service-types ui-system; do run "$f"; done
 # 系统维度专项：会额外灌 3 条链路，必须放在所有断言「20 条」的套件之后
 printf '%-22s ' "system-check"
 if out=$(python3 scripts/test/system-check.py "$B" http://127.0.0.1:14320 2>&1); then
