@@ -1,363 +1,197 @@
-import { useGlobalWin } from '../hooks';
-// 资源页：主机 / 容器 / 数据库 / 中间件共用一套「资源清单 + 资源详情」模板。
+// 基础设施：主机 / 数据库 / 中间件三个页共用一个组件，按 kind 分流到不同端点。
 //
-// 设计约束（上一轮 review 的结论）：
-// - KPI 必须由实例行聚合而来，图表也由同一批序列生成 —— 一屏只有一套数；
-// - 每个资源都能下钻到详情，详情里给出「关联资源」而不是死胡同；
-// - 资源之间用统一命名（主机 = NODES），容器/DB 实例都挂在 node 上。
+// 数据全部来自公司已有的 Prometheus 协议采集（我们只查询、不接入）。本页没有任何示例数据：
+// 行、图、标签、状态都原样来自 /api/v1/infra/*，接口没给就显示「—」，接口失败就报错并
+// 保留上一次成功结果，503 明说「数据源未配置」。
+//
+// 版式与交互（docs/design-system.md §2/§4、docs/interaction-design.md P2/P3/P5）：
+//   - dense 表格（--h-row-dense 32px）：名称 / 健康色 / 核心 3~5 个指标 / 状态；
+//   - 不放 KPI 卡（KPI 只在概览页），行内指标就是 KPI；
+//   - 点行 → 右侧抽屉（P3），URL ?activeId=，Esc 关闭，不跳页；
+//   - 搜索与排序都在前端（实例数少），列头 title 写明「前端排序、不回源」；
+//   - 四态：骨架（>800ms 才出现）/ 原地错误块（含 503 文案 + 重试）/ 空态（一个可执行动作）/ 正常。
+//
+// DOM 契约（主线据此写测试）：
+//   infra-page、infra-kind-<host|db|middleware>、infra-search、infra-error、infra-empty、
+//   infra-skeleton、infra-row-<name>、infra-detail、infra-close、infra-source-badge。
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { CTRS, DOMAINS, series, type DomainSpec, type Row } from '../data/mock';
-import { AskAI } from '../components/AskAI';
-import { Card, Chart, Empty, Kpi, NextSteps, PageWrap, Pill, Table, TimeRange, TitleRow, winToRange } from '../ui';
+import { Badge } from '@obs/ui';
+import { useGlobalWin, useUrlState } from '../hooks';
+import { NextSteps, TimeRange, TitleRow, winLabel, winToRange } from '../ui';
+import { INFRA_PATH, type InfraKind } from '../components/infra/infraApi';
+import { DEFAULT_SORT, InfraTable, filterRows, sortRows, type InfraSort } from '../components/infra/InfraTable';
+import { InfraDrawer } from '../components/infra/InfraDrawer';
+import { InfraEmpty, InfraError, InfraSkeleton } from '../components/infra/InfraStates';
+import { KIND_LABEL } from '../components/infra/format';
+import { useInfraList } from '../components/infra/useInfra';
 
-type Kind = 'host' | 'db' | 'middleware';
-
-/** 单位决定小数位：百分比/秒/无量纲保留 1 位，计数类取整（1.1s 不要显示成 1s）。 */
-function fmt(v: number, unit: string) {
-  if (!Number.isFinite(v)) return '—';
-  const dec = unit === '%' || unit === 's' || unit === '' ? 1 : 0;
-  return v.toFixed(dec);
-}
-
-const LABEL: Record<Kind, string> = { host: '主机', db: '数据库', middleware: '中间件' };
-// 每个资源类型的详情页路径（主机走路由，其余用抽屉）
-const DETAIL_PATH: Record<Kind, string | null> = { host: '/hosts/', db: null, middleware: null };
-
-const HINT: Record<Kind, { scrape: string; env: string }> = {
-  host: { scrape: 'node_exporter', env: 'OBS_PROM_URL=' },
-  db: { scrape: 'mysqld_exporter / redis_exporter', env: 'OBS_PROM_URL=' },
-  middleware: { scrape: 'kafka_exporter / nginx_exporter', env: 'OBS_PROM_URL=' },
+/** 每类资源的采集器：空态与卡片副标题里要说清「该看谁在抓」，而不是只给一句「没有数据」。 */
+const SCRAPE: Record<InfraKind, string> = {
+  host: 'node_exporter',
+  db: 'mysqld_exporter / redis_exporter',
+  middleware: 'kafka_exporter / nginx_exporter',
 };
 
-/** 实例行 → 每行一套序列：KPI/图表/表格都从这里取，保证数字对得上。 */
-function instanceSeries(spec: DomainSpec, win: string) {
-  const rows = spec.rows as Row[];
-  const nameKey = spec.id === 'host' ? 'host' : 'name';
-  return rows.map(r => {
-    const name = String(r[nameKey]);
-    const metrics: Record<string, number> = {};
-    for (const k of spec.kpis) {
-      // 锚点 = 该实例在这一列上的当前值；没有这一列说明该指标不适用这个实例
-      const raw = k.col ? Number(r[k.col]) : NaN;
-      if (!Number.isFinite(raw)) continue;
-      metrics[k.key] = raw;
-    }
-    return { name, row: r, metrics };
-  });
-}
-
-/** 每个 KPI 在哪些实例上适用（实例行里有对应列）。 */
-/** 该实例行是否适用某个 KPI/图（列存在 + where 条件匹配）。 */
-function appliesTo(r: Row, m: { col?: string; where?: [string, string] }) {
-  if (!m.col) return false;
-  const v = Number(r[m.col]);
-  if (!Number.isFinite(v)) return false;
-  if (m.where && String(r[m.where[0]] ?? '') !== m.where[1]) return false;
-  return true;
-}
-
-function applicable(spec: DomainSpec) {
-  const rows = spec.rows as Row[];
-  return spec.kpis.map(k => ({
-    ...k,
-    vals: rows.filter(r => appliesTo(r, k)).map(r => Number(r[k.col ?? ''])),
-  }));
-}
-
-
-/** Host Map（Datadog Infrastructure Host Map 的等价）：
- *  每个主机一个格子，Fill by 选中指标（绿→红），Group by 可用区；点格子下钻详情。
- *  自绘 grid 而不用 ECharts：格子数少（≤几百），自绘交互更直接（hover/点击/字号可控）。 */
-function HostMap({ spec, win, nav }: { spec: DomainSpec; win: string; nav: ReturnType<typeof useNavigate> }) {
-  const [fill, setFill] = useState('cpu');
-  const [group, setGroup] = useState('zone');
-  const rows = spec.rows as Row[];
-  const units: Record<string, string> = { cpu: '%', mem: '%', disk: '%', load: '' };
-  const fillKey = units[fill] !== undefined ? fill : 'cpu';
-  const groups = new Map<string, Row[]>();
-  for (const r of rows) {
-    const k = String(group === 'zone' ? r.zone : group === 'state' ? r.state : '全部');
-    (groups.get(k) || groups.set(k, []).get(k)!).push(r);
-  }
-  const color = (v: number) => {
-    // 绿(120)→黄(55)→红(5)：按 0-100 归一
-    const t = Math.min(100, Math.max(0, v)) / 100;
-    const hue = 120 - 115 * t;
-    return `hsl(${hue}, 62%, ${48 - 8 * t}%)`;
-  };
-  return (
-    <Card title="Host Map" sub={`${rows.length} 台主机 · 格子颜色 = ${fill.toUpperCase()} 填充 · 点格子下钻`}
-      right={<div className="row" style={{ gap: 6 }}>
-        <span className="dim" style={{ fontSize: 11.5 }}>Fill by</span>
-        <div className="seg">
-          {(['cpu', 'mem', 'disk', 'load'] as const).map(k => (
-            <button key={k} className={fill === k ? 'on' : ''} onClick={() => setFill(k)}>{k.toUpperCase()}</button>
-          ))}
-        </div>
-        <span className="dim" style={{ fontSize: 11.5, marginLeft: 6 }}>Group by</span>
-        <div className="seg">
-          {(['zone', 'state'] as const).map(k => (
-            <button key={k} className={group === k ? 'on' : ''} onClick={() => setGroup(k)}>{k === 'zone' ? '可用区' : '状态'}</button>
-          ))}
-        </div>
-      </div>}>
-      <div className="row" style={{ gap: 14, flexWrap: 'wrap', alignItems: 'flex-start', padding: '6px 2px' }}>
-        {[...groups.entries()].map(([g, list]) => (
-          <div key={g}>
-            <div className="dim" style={{ fontSize: 11, margin: '2px 0 6px' }}>{g} · {list.length} 台</div>
-            <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(4, Math.ceil(list.length / 2))}, 104px)`, gap: 8 }}>
-              {list.map(r => {
-                const v = Number(r[fillKey] ?? 0);
-                const st = String(r.state ?? 'ok');
-                return (
-                  <button key={String(r.host)} onClick={() => nav('/hosts/' + encodeURIComponent(String(r.host)))}
-                    style={{ position: 'relative', height: 64, borderRadius: 8, border: st === 'bad' ? '2px solid var(--bad)' : '1px solid var(--line-2)',
-                      background: `color-mix(in srgb, ${color(v)} 18%, var(--surface))`,
-                      cursor: 'pointer', textAlign: 'left', padding: '8px 10px', overflow: 'hidden' }}
-                    title={`${r.host} · ${fillKey}=${v}${units[fillKey]}`}>
-                    <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--t1)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{String(r.host)}</div>
-                    <div className="tnum" style={{ fontSize: 17, fontWeight: 700, color: color(v) }}>{v}<span style={{ fontSize: 11, fontWeight: 500 }}>{units[fillKey]}</span></div>
-                    <div style={{ position: 'absolute', bottom: 6, left: 10, right: 10, height: 4, borderRadius: 2, background: 'var(--line)' }}>
-                      <div style={{ width: `${v}%`, height: '100%', borderRadius: 2, background: color(v) }} />
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ))}
-      </div>
-      <div className="row" style={{ gap: 10, fontSize: 11, color: 'var(--t3)', padding: '2px 4px' }}>
-        <span className="row" style={{ gap: 4 }}><i style={{ width: 10, height: 10, borderRadius: 2, background: color(0) }} />0%</span>
-        <span className="row" style={{ gap: 4 }}><i style={{ width: 10, height: 10, borderRadius: 2, background: color(50) }} />50%</span>
-        <span className="row" style={{ gap: 4 }}><i style={{ width: 10, height: 10, borderRadius: 2, background: color(100) }} />100%+</span>
-        <span>边框红 = 状态 bad</span>
-      </div>
-    </Card>
-  );
-}
-
-export default function MetricPage({ kind }: { kind: Kind }) {
-  const { name } = useParams();
+export default function InfraPage({ kind }: { kind: InfraKind }) {
   const nav = useNavigate();
+  const { name: routeName } = useParams();
   const [win, setWin] = useGlobalWin('6h');
-  const [sel, setSel] = useState<string>('');
-  const spec = DOMAINS[kind];
-  const inst = useMemo(() => instanceSeries(spec, win), [spec, win]);
+  const [u, setU] = useUrlState({ q: '', sort: '', dir: '', activeId: '' });
+  // 刷新时重新取「现在」：时间窗锚点不刷新会一直停在首次渲染的时刻（6h 窗口越看越旧）。
+  const [rangeTick, setRangeTick] = useState(0);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const range = useMemo(() => winToRange(win), [win, rangeTick]);
 
-  const goDetail = (n: string) => {
-    const base = DETAIL_PATH[kind];
-    if (base) nav(base + encodeURIComponent(n));
-    else setSel(n);
+  const list = useInfraList(kind, range);
+  const rows = list.data?.rows ?? [];
+  const sort: InfraSort = {
+    key: u.sort || DEFAULT_SORT[kind].key,
+    dir: (u.dir || DEFAULT_SORT[kind].dir) === 'asc' ? 'asc' : 'desc',
+  };
+  const visible = sortRows(filterRows(rows, u.q), sort);
+
+  // 深链两代都认：?activeId=（本页契约）与 /hosts/<name>（既有路由，主线仍可能在用）。
+  const activeName = kind === 'host' && !u.activeId ? (routeName ?? '') : u.activeId;
+  const activeRow = activeName ? rows.find(r => r.name === activeName) ?? null : null;
+  const openDetail = (name: string) => setU({ activeId: name });
+  const closeDetail = () => {
+    if (u.activeId) setU({ activeId: '' });
+    if (kind === 'host' && routeName) nav('/hosts');
   };
 
-  if (name && kind === 'host') {
-    const one = inst.find(x => x.name === name);
-    if (!one) {
-      return (
-        <PageWrap>
-          <TitleRow title="主机" crumb={<button className="btn btn-ghost" onClick={() => nav('/hosts')}>基础设施 ›</button>} />
-          <div className="pad"><Empty main={`找不到主机 ${name}`} why="可能已被移除，或不在当前数据源里"
-            action={<button className="btn btn-primary" onClick={() => nav('/hosts')}>返回主机列表</button>} /></div>
-        </PageWrap>
-      );
-    }
-    return <HostDetail host={one.name} metrics={one.metrics} row={one.row} spec={spec} win={win} setWin={setWin} nav={nav} />;
-  }
+  const source = list.data?.source ?? '';
+  const sourceText = source || (list.error?.status === 503 ? '未配置数据源' : '—');
+  const sourceTitle = list.data
+    ? `列表接口返回的数据源：${source || '（没有返回 source 字段）'}`
+    : list.error
+      ? `列表接口失败：HTTP ${list.error.status}（${list.error.message}）`
+      : '正在检查数据源';
 
-  // ---- KPI：只对“有这一列”的实例求均值（KPI 与下表必定对得上）
-  const kpi = applicable(spec).map(k => {
-    const vals = k.vals;
-    const v = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
-    const worst = vals.length ? Math.max(...vals) : 0;
-    return { ...k, value: v, worst, bad: k.bad != null && worst >= k.bad, n: vals.length };
-  });
+  const emptyAction = u.q.trim()
+    ? { label: '清空搜索', run: () => setU({ q: '' }) }
+    : { label: '扩大到过去 24 小时', run: () => setWin('24h') };
 
-  const charts = spec.charts.map(c => {
-    // 图 = 适用实例的序列求和：每条序列以该实例的当前值为锚点，再叠加波动
-    const rows = (spec.rows as Row[]).filter(r => appliesTo(r, c));
-    const total = rows.reduce((a, r) => a + Number(r[c.col ?? '']), 0);
-    const base = total || c.base;
-    const raw = series(`${spec.id}_agg_${c.key}`, win, base, Math.max(1, base * 0.06), c.cap, c.unit);
-    // series 带昼夜系数，末点未必等于当前合计；按末点缩放一次，
-    // 保证"图的最右端 = KPI 的合计值"，用户不会看到两个数打架。
-    const last = raw.length ? raw[raw.length - 1].value : 0;
-    const k = last > 0 ? base / last : 1;
-    const pts = raw.map(p => ({ ...p, value: p.value * k }));
-    return { ...c, pts, n: rows.length };
-  });
-
-  const selected = sel ? inst.find(x => x.name === sel) : null;
+  const label = KIND_LABEL[kind];
+  const total = list.data?.total ?? 0;
+  const truncNote = list.data && total > rows.length ? ` · 接口共 ${total} 个，本次返回 ${rows.length} 个` : '';
 
   return (
-    <PageWrap>
-      <TitleRow title={<span className="row" style={{ gap: 8 }}>{LABEL[kind]}<Pill state="plain">示例数据</Pill></span>}
-        actions={<>
-          <button className="btn" disabled title={`接入 ${HINT[kind].scrape} 后开放`}>新建告警</button>
-          <TimeRange value={win} onChange={setWin} />
-        </>} />
+    <div className="page" data-testid="infra-page">
+      <TitleRow
+        title={
+          <span className="row" style={{ gap: 8 }}>
+            {label}
+            <Badge variant={list.error?.status === 503 ? 'warn' : 'muted'} data-testid="infra-source-badge" title={sourceTitle}>
+              {sourceText}
+            </Badge>
+          </span>
+        }
+        actions={
+          <>
+            <button
+              className="btn"
+              onClick={() => {
+                // 两个都调：rangeTick 把时间窗锚点推到「现在」（6h 窗口跟着走），
+                // retry 保证绝对时间窗（from~to）这种 key 不变的场景也会重发一次请求。
+                setRangeTick(t => t + 1);
+                list.retry();
+              }}
+              disabled={list.loading}
+              title="重新查询（时间窗锚点刷新到现在）"
+            >
+              {list.loading ? '刷新中…' : '刷新'}
+            </button>
+            <TimeRange value={win} onChange={setWin} />
+          </>
+        }
+      />
+
       <div className="queryrow">
-        <span className="dim" style={{ fontSize: 11.5 }}>数据源 Prometheus · {HINT[kind].scrape} · 共 {inst.length} 个实例</span>
-        <span className="spacer" />
-        <span className="dim" style={{ fontSize: 11.5 }}>KPI = 各实例均值，与下表同源</span>
-      </div>
-      <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
-        <div className="kpis" style={{ marginBottom: 10 }}>
-          {kpi.map(k => (
-            <Kpi key={k.key} label={k.label}
-              value={`${fmt(k.value, k.unit)}${k.unit}`}
-              tone={k.bad ? 'bad' : 'neutral'}
-              foot={`${k.n} 个实例均值${k.bad ? ` · 最高 ${k.worst.toFixed(0)}${k.unit}` : ''}`} />
-          ))}
-        </div>
-        {kind === 'host' && <div style={{ marginBottom: 10 }}><HostMap spec={spec} win={win} nav={nav} /></div>}
-        <div className="grid2" style={{ marginBottom: 10 }}>
-          {charts.map(c => (
-            <Card key={c.key} title={c.label} sub={`${win} · ${c.n} 个实例合计`}>
-              <Chart height={190} range={winToRange(win)} series={[{ name: c.label, points: c.pts }]} />
-            </Card>
-          ))}
-        </div>
-        <Card title="实例" sub={`${inst.length} 个 · 点一行看详情`}>
-          <Table<Row>
-            rowTone={r => (String(r.state) === 'bad' ? 'bad' : String(r.state) === 'warn' ? 'warn' : 'ok')}
-            onRow={r => goDetail(String(r[spec.id === 'host' ? 'host' : 'name']))}
-            cols={spec.cols.map(c => c.key === 'state'
-              ? {
-                key: c.key, label: c.label, render: (r: Row) => {
-                  const v = String(r.state);
-                  return <Pill state={v === 'ok' ? 'ok' : v === 'warn' ? 'warn' : 'bad'}>{v === 'ok' ? 'OK' : v === 'warn' ? 'WARN' : 'ALERT'}</Pill>;
-                },
-              }
-              : { key: c.key, label: c.label, right: c.right })} rows={spec.rows} />
-        </Card>
-        <NextSteps items={[
-          ['用 PromQL 查这些指标', () => nav('/metrics' + (kind === 'host' ? '' : ''))],
-          ['看依赖这些资源的服务', () => nav('/apps?type=standard')],
-          ['相关日志', () => nav('/logs')],
-        ]} />
-      </div>
-
-      {selected && (
-        <ResourceDrawer
-          title={`${LABEL[kind]} · ${selected.name}`}
-          row={selected.row}
-          metrics={selected.metrics}
-          spec={spec}
-          onClose={() => setSel('')}
-          onOpenTraces={() => nav('/traces?query=' + encodeURIComponent(`service:${String(selected.row.name)}`))}
-          onOpenLogs={() => nav('/logs?q=' + encodeURIComponent(selected.name))}
+        <input
+          className="input"
+          data-testid="infra-search"
+          value={u.q}
+          onChange={e => setU({ q: e.target.value })}
+          placeholder="搜索名称 / 引擎 / 区域 / 标签值"
+          aria-label={`搜索${label}`}
+          style={{ width: 280 }}
         />
-      )}
-    </PageWrap>
-  );
-}
+        <span className="dim" style={{ fontSize: 11.5 }}>列头可点：前端排序（不回源）</span>
+        <span className="spacer" />
+        <span className="dim" style={{ fontSize: 11.5 }}>
+          Prometheus 协议 · 采集 {SCRAPE[kind]} · {visible.length}/{rows.length} 个{truncNote}
+        </span>
+      </div>
 
-/** 实例详情抽屉（数据库/中间件用）：指标 + 角色 + 关联入口。 */
-function ResourceDrawer({ title, row, metrics, spec, onClose, onOpenTraces, onOpenLogs }: {
-  title: string; row: Row; metrics: Record<string, number>; spec: DomainSpec;
-  onClose: () => void; onOpenTraces: () => void; onOpenLogs: () => void;
-}) {
-  return (
-    <div className="drawer-mask" onClick={onClose}>
-      <aside className="drawer" onClick={e => e.stopPropagation()}>
-        <div className="drawer-head">
-          <div style={{ fontWeight: 600, fontSize: 14, flex: 1 }}>{title}</div>
-          <button className="btn btn-ghost" onClick={onClose}>✕</button>
-        </div>
-        <div className="pad" style={{ paddingTop: 12 }}>
-          <div className="kpis" style={{ marginBottom: 10 }}>
-            {spec.kpis.filter(k => Number.isFinite(Number(row[k.col ?? '']))).map(k => {
-              const v = Number(row[k.col ?? '']);
-              return (
-                <Kpi key={k.key} label={k.label} value={`${fmt(v, k.unit)}${k.unit}`}
-                  tone={k.bad != null && v >= k.bad ? 'bad' : 'neutral'}
-                  foot={k.bad != null ? `阈值 ${k.bad}${k.unit}` : '示例数据'} />
-              );
-            })}
+      <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
+        <section className="card" data-testid={`infra-kind-${kind}`}>
+          <header className="card-head">
+            <div className="card-title">{label}</div>
+            <div className="card-sub">
+              {winLabel(win)} · 数据源 {source || '未知'} · 行内指标取自 /api/v1/infra/{INFRA_PATH[kind]}
+            </div>
+          </header>
+          <div className="card-body" style={{ padding: 0 }}>
+            {/* 失败保留上一次成功的结果：错误块就地插在表格上方，而不是把列表一起清空 */}
+            {list.error ? (
+              <InfraError failure={list.error} kind={kind} onRetry={list.retry} />
+            ) : null}
+
+            {!list.data ? (
+              list.error ? null : list.slow ? (
+                <InfraSkeleton />
+              ) : (
+                <div style={{ minHeight: 160 }} />
+              )
+            ) : rows.length === 0 ? (
+              <InfraEmpty
+                title={`这段时间窗内没有采到任何${label}`}
+                desc={`${winLabel(win)} 内 Prometheus 没有返回${label}。先确认 ${SCRAPE[kind]} 正在被抓取，或者把时间范围放宽后重试。`}
+                actionLabel={emptyAction.label}
+                onAction={emptyAction.run}
+              />
+            ) : visible.length === 0 ? (
+              <InfraEmpty
+                title={`没有匹配「${u.q.trim()}」的${label}`}
+                desc="搜索只过滤当前已返回的行（名称 / 引擎 / 区域 / 标签值）。清空搜索即可看全部。"
+                actionLabel="清空搜索"
+                onAction={() => setU({ q: '' })}
+              />
+            ) : (
+              <InfraTable
+                kind={kind}
+                rows={visible}
+                sort={sort}
+                onSort={s => setU({ sort: s.key, dir: s.dir })}
+                activeId={activeName}
+                onOpen={openDetail}
+              />
+            )}
           </div>
-          <Card title="实例属性">
-            <dl className="kv" style={{ padding: 0 }}>
-              {Object.entries(row).map(([k, v]) => (
-                <div key={k} style={{ display: 'contents' }}><dt>{k}</dt><dd className="mono">{String(v)}</dd></div>
-              ))}
-            </dl>
-          </Card>
-          <div className="row" style={{ gap: 8, marginTop: 10 }}>
-            <AskAI label="问这个实例" send={false}
-              entity={{ kind: '实例', label: title, to: spec.id === 'db' ? '/databases' : '/middleware' }}
-              prompt={`${title}：${Object.entries(row).map(([k, v]) => `${k}=${v}`).join('，')}。当前指标是否异常？该先做什么？`}
-              facts={{ chips: [title] }} />
-            <button className="btn" onClick={onOpenTraces}>查这个实例的链路</button>
-            <button className="btn btn-ghost" onClick={onOpenLogs}>查相关日志</button>
-          </div>
-          <div className="dim" style={{ fontSize: 11.5, marginTop: 8 }}>
-            示例数据：接入 Prometheus 后这里显示真实 exporter 指标与实例标签。
-          </div>
-        </div>
-      </aside>
+        </section>
+
+        <NextSteps
+          items={[
+            ['用 PromQL 查同一批指标', () => nav('/metrics')],
+            ['看容器（挂在这些主机上）', () => nav('/containers')],
+            ['看接入与数据源配置', () => nav('/datasources')],
+          ]}
+        />
+      </div>
+
+      {activeName ? (
+        <InfraDrawer
+          kind={kind}
+          name={activeName}
+          row={activeRow}
+          range={range}
+          winText={winLabel(win)}
+          onClose={closeDetail}
+          onOpenLogs={() => nav('/logs?q=' + encodeURIComponent(activeName))}
+          onOpenTraces={() => nav('/traces?query=' + encodeURIComponent(activeName))}
+        />
+      ) : null}
     </div>
   );
 }
-
-/** 主机详情：指标 + 该机上的容器 + 该机上的服务，避免"主机是终点"。 */
-function HostDetail({ host, metrics, row, spec, win, setWin, nav }: {
-  host: string; metrics: Record<string, number>; row: Row; spec: DomainSpec;
-  win: string; setWin: (v: string) => void;
-  nav: (p: string) => void;
-}) {
-  // 容器按 node 归属（node 名与主机名统一后才有这个关系）
-  const onHost = CTRS.filter(c => c.node === host);
-  return (
-    <PageWrap>
-      <TitleRow crumb={<button className="btn btn-ghost" onClick={() => nav('/hosts')}>基础设施 ›</button>}
-        title={<span className="row" style={{ gap: 8 }}><span className="mono">{host}</span><Pill state="ok">运行中</Pill><Pill state="plain">示例数据</Pill></span>}
-        actions={<TimeRange value={win} onChange={setWin} />} />
-      <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
-        <div className="kpis" style={{ marginBottom: 10 }}>
-          {spec.kpis.map(k => {
-            const v = Number(row[k.col ?? '']);
-            return (
-              <Kpi key={k.key} label={k.label}
-                value={Number.isFinite(v) ? `${fmt(v, k.unit)}${k.unit}` : '—'}
-                tone={k.bad != null && v >= k.bad ? 'bad' : 'neutral'}
-                foot={k.bad != null ? `阈值 ${k.bad}${k.unit}` : `可用区 ${String(row.zone ?? '—')}`} />
-            );
-          })}
-        </div>
-        <div className="grid2" style={{ marginBottom: 10 }}>
-          {spec.charts.map(c => (
-            <Card key={c.key} title={c.label} sub={`${host} · ${win}`}>
-              <Chart height={190} range={winToRange(win)} series={[{ name: c.label, points: series(`host_${host}_${c.key}`, win, c.base, c.amp, c.cap, c.unit) }]} />
-            </Card>
-          ))}
-        </div>
-        <Card title="该主机上的容器" sub={`${onHost.length} 个`}>
-          {onHost.length === 0 ? (
-            <Empty main="这台机器上没有采到容器" why="cAdvisor / kubelet 未接入时只能看到主机指标" />
-          ) : (
-            <Table dense
-              onRow={r => nav('/containers/' + encodeURIComponent(String((r as { name: string }).name)))}
-              rowTone={r => (String((r as { status: string }).status) === 'crash' ? 'bad' : 'ok')}
-              cols={[
-                { key: 'name', label: '容器', render: r => <span className="mono">{String((r as { name: string }).name)}</span> },
-                { key: 'image', label: '镜像', render: r => <span className="dim mono">{String((r as { image: string }).image)}</span> },
-                { key: 'cpu', label: 'CPU %', right: true },
-                { key: 'mem', label: '内存 %', right: true },
-                { key: 'restarts', label: '重启', right: true },
-                { key: 'status', label: '状态', render: r => <Pill state={String((r as { status: string }).status) === 'crash' ? 'bad' : 'ok'}>{String((r as { status: string }).status)}</Pill> },
-              ]}
-              rows={onHost as unknown as Row[]} />
-          )}
-        </Card>
-        <NextSteps items={[
-          ['看这台机器的日志', () => nav('/logs?q=' + encodeURIComponent(host))],
-          ['用 PromQL 查它的指标', () => nav('/metrics')],
-          ['回到主机列表', () => nav('/hosts')],
-        ]} />
-      </div>
-    </PageWrap>
-  );
-}
-

@@ -223,6 +223,20 @@ router location 不动、页面继续用旧 system 拉数）。为保证“换�
 - 工具类评估器（tool_failure/tool_args_invalid）对无工具调用的链路不产分（6×4=24 而非 36）
 - langfuse prompt.name/version 在评分归因与 Prompt 使用统计里正确出现（v1/v2 各计）
 
+## 日志 fixture 不含 trace_id / span_id（日志→链路跳转暂时无真实数据）
+
+现象：`server/internal/logs/fixture.go` 造出的日志记录从不填 `trace_id` / `span_id`，
+所以日志详情抽屉的「关联」区在演示环境里恒为灰色的「—」（提示「该日志不是从 trace
+上下文写入的」）。这是**如实呈现**，不是渲染 bug：演示日志确实没有 trace 上下文，
+填假 ID 只会造一条点过去 404 的死链。
+
+影响：P4 跨信号跳转（日志 → 链路 / span）在真实数据上暂时只能靠手工粘贴 trace id 验证；
+`scripts/test/ui-entity.mjs` 用 fetch 拦截把本环境真实的 trace/span ID 注入 rows 响应来覆盖
+这一段（注入的是真实 ID，点过去能真的打开那条链路）。
+
+解除条件：内部日志系统 API 接入（`internal/logs` 新增真实 Source 实现，Record 已带这两个
+omitempty 字段）后，日志自然带上 trace 上下文，此时应把 ui-entity 的 mock 降级为可选。
+
 ## 演示数据会随时间滑出时间窗（待定方案）
 
 现象：`OBS_DEMO_SEED=1` 只在首次启动灌一次演示数据；此后数据随窗口滑出，

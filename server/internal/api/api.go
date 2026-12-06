@@ -694,6 +694,9 @@ func (s *Server) routes() {
 	// 指标目录：只读，数据来自公司已有采集系统（Prometheus 协议），本平台不接入不存储。
 	s.mux.HandleFunc("GET /api/v1/metrics/catalog", s.handleMetricsCatalog)
 	s.mux.HandleFunc("GET /api/v1/metrics/{name}/metadata", s.handleMetricMetadata)
+	// 基础设施四页的只读聚合端点（主机/容器/数据库/中间件）：数据来自公司采集系统的
+	// Prometheus 协议，本平台不接入不存储；未配置时统一 503 并说明原因。
+	s.infraRoutes()
 	s.mux.HandleFunc("GET /api/v1/logs/fields", s.handleLogFields)
 	s.mux.HandleFunc("GET /api/v1/logs/{id}/context", s.handleLogContext)
 
