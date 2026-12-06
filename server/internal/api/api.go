@@ -28,6 +28,7 @@ import (
 	"github.com/obsplatform/obs/server/internal/cost"
 	"github.com/obsplatform/obs/server/internal/eval"
 	"github.com/obsplatform/obs/server/internal/ingest"
+	"github.com/obsplatform/obs/server/internal/logs"
 	"github.com/obsplatform/obs/server/internal/query"
 	"github.com/obsplatform/obs/server/internal/store"
 	webassets "github.com/obsplatform/obs/server/web"
@@ -57,6 +58,7 @@ type Server struct {
 	ai              *ai.Client
 	aiDeep          *ai.Client
 	ctl             *control.Store
+	logs            logs.Source
 }
 
 // cachedPayload is a short-lived HTTP response cache for dashboard aggregates.
@@ -136,6 +138,15 @@ func New(cfg *config.Config, st store.Store, pipe *ingest.Pipeline, costs *cost.
 	// 运行期可编辑的配置（价格表 / AI / 话题规则 / PII 规则）同样从控制面恢复：
 	// 不恢复的话，重启后页面里的修改会被 YAML 默认值悄悄覆盖。
 	s.applyPersistedRuntimeConfig(context.Background())
+	// 日志源：fixture（确定性演示）或 internal（内部日志系统，接口未到位）。
+	// 统一查询入口 /api/v1/query 与日志页都读这里，换实现不改调用方。
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("OBS_LOGSTORE"))) {
+	case "internal":
+		log.Printf("logs: OBS_LOGSTORE=internal，内部日志 API 尚未接入 → 日志查询返回空")
+		s.logs = logs.EmptySource{}
+	default:
+		s.logs = logs.NewFixture()
+	}
 	s.mux = http.NewServeMux()
 	s.routes()
 	return s
@@ -646,6 +657,12 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/experiments", s.handleExperiments)
 	// 实验对比（最多 4 个）：字面路径比 /experiments/{id} 更具体，ServeMux 会优先匹配。
 	s.mux.HandleFunc("GET /api/v1/experiments/compare", s.handleExperimentsCompare)
+
+	// 统一查询入口（融合体契约）：logs 已接入；metrics/traces 后续并入，
+	// 在那之前明确返回 501，不给看起来成功的空结果。
+	s.mux.HandleFunc("POST /api/v1/query", s.handleQuery)
+	s.mux.HandleFunc("GET /api/v1/logs/fields", s.handleLogFields)
+	s.mux.HandleFunc("GET /api/v1/logs/{id}/context", s.handleLogContext)
 
 	// UI
 	s.mountUI()
