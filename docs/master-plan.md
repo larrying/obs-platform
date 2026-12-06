@@ -39,7 +39,7 @@
 
 ---
 
-## 赛道 B · APM / 日志 / 指标 / 基础设施 → SigNoz
+## 赛道 B · APM / 日志 / 指标 / 基础设施 → SigNoz（v3：**直接 fork SigNoz 前端**，25 人日，详见 `docs/track-b-fork-plan.md`；下方 v2 自研方案作废）
 
 > 详见 `docs/rebuild-plan.md`（v2，无历史包袱）。技术栈：**不引 antd**（SigNoz 自己也在迁离 antd → `TanStackTableView`），改为 **TanStack Table + react-virtuoso + 现有自绘 CSS + ECharts**。
 
