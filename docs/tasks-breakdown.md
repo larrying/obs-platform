@@ -216,3 +216,19 @@ P0(T-001→005) 17d
 3. 至少 1 条 Playwright 断言（真点）；
 4. 无 `antd`/`@signozhq/ui`/`react-query` 新引入（ESLint 拦截）；
 5. 视觉走查：深浅色两套截图各 1 张。
+
+---
+
+## 进度快照（2026-12-06）
+
+| 切片 | 状态 | 产物 |
+|---|---|---|
+| 统一查询 API `POST /api/v1/query`（logs/scalar/series/rows） | ✅ | `server/internal/api/query.go` |
+| 日志源抽象 + 确定性 fixture | ✅ | `server/internal/logs/*`（接收入口不归本平台） |
+| 日志页真实数据版（P1/P2/P3/P5/P6） | ✅ | `src/pages/logs.tsx` + `src/components/logs/*`，`ui-logs` 16 条 |
+| 指标查询适配（PromQL 透传，未配置→503） | ✅ | `server/internal/metrics/*` |
+| 设计系统对齐 Langfuse（token 双向别名 + Table/Card/Breadcrumb） | ✅ | `packages/ui/*`、`src/tw.css` |
+| 指标目录 + metadata 端点 | 🚧 | `api/metrics_api.go`、`metrics/catalog.go` |
+| 指标页真实数据版 | 🚧 | `src/pages/metrics-explorer.tsx`、`src/components/metrics/*`，`ui-metrics` 待跑 |
+| 跨信号实体芯片 P4 | ⬜ | `src/components/EntityChip.tsx` |
+| APM 服务页并入 `/api/v1/query` | ⬜ | — |
