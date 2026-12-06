@@ -174,3 +174,28 @@ gt-check / acc-check / edge-check / dialect-check / semconv-equiv*
 
 `ui-env` 依赖 `:18792`（test 环境实例）。若未监听，脚本会自动执行 `scripts/demo/test-env.sh` 再等就绪，
 避免"上一步刚好没跑 --fresh"造成的假红。
+
+## 套件清单与环境前提（2026-12-07）
+
+| 套件 | 职责 | 环境前提 |
+|---|---|---|
+| `gt-check` | 数据口径（53 条，含三方言） | 需 `--fresh` 灌的确定性数据 |
+| `ui-nav` / `ui-nav-groups` | 导航归属、高亮、菜单项 | — |
+| `ui-llm` | AI 可观测主链路 | 20 条演示链路 |
+| `ui-apm` / `ui-apm-traces` / `ui-apm-services` / `ui-apm-errors` | APM 四页（服务/链路/服务地图/异常） | 链路卡列表、服务详情 6 tab |
+| `ui-logs` | 日志页（真实数据 + 列选择 + CSV） | `/api/v1/query` 的 logs 信号 |
+| `ui-facets` | facets 侧栏（点值 → URL + 计数一致） | 同上 |
+| `ui-metrics` | 指标页 | **自起 mock Prometheus（:19099）+ 两个临时实例（:18733 配、:18734 不配）** |
+| `ui-infra` | 基础设施四页 | **未配 PROM_URL 时应显示 503 降级，且不得出现假数字** |
+| `ui-entity` | 实体芯片跨信号跳转 | 需 6h 内有链路数据（1h 会空） |
+| `ui-time` / `ui-theme` / `ui-flows*` / `ui-annotations` / `ui-ai-model` / `ui-copilot*` / `ui-ux-audit` / `ui-service-types` / `ui-system` | 交互/主题/流程/审计 | 部分会写数据（排在前面） |
+| `system-check` / `env-check` / `ui-env` | 系统维度与多环境门户 | env-check 起 18790/18791，ui-env 需要 18792（缺失时自愈启动） |
+
+### 已知不稳定与对策
+
+1. **Playwright MCP 偶发自杀**：进程退出时 Node 报 `unsettled top-level await`（exit 13）。
+   `run-all.sh` 会 `reap()` 后**重跑一次**，仍失败才计失败。
+2. **obs 长跑 RSS 涨到 1.2~1.5GB**：run-all 每 6 套重启主实例；RSS>700MB 时先抓
+   `/debug/pprof/heap` 与 goroutine 到 `/tmp/obs-mem/` 再重启。见 `known-issues.md`。
+3. **演示数据滑出窗口**：超过 6h 后 `1h` 窗口会空。断言依赖"窗口内有数据"的套件
+   （如 `ui-entity`）用 6h 窗口；需要精确数字时用 `--fresh`。
