@@ -5,13 +5,33 @@
 
 ---
 
-## P0 · 收尾与稳定性（1–1.5 天，先做）
+## 进度快照（2026-12-06 晚）
+
+**已落地的四批**（代码全在，测试各自绿）：
+| 批次 | 内容 | 套件 |
+|---|---|---|
+| A3 | APM 链路页四视图（List/Table/Timeseries/Flame）+ 共用查询条 + facets + 全列服务端排序 | `ui-apm-traces` 25/25 |
+| A4 | 服务列表（健康环/RPS/错误率/P95/依赖/last seen/LLM 列）+ 点行抽屉 + 详情 6 tab | `ui-apm-services` 16/17 |
+| A5 | 错误追踪三层（分组 → 堆栈 + 受影响服务 + 关联链路）+ 404 空态 | `ui-apm-errors` 28/28 |
+| P2 | 实体芯片（trace/span/service/app/session/host）+ 日志抽屉关联区 | `ui-entity` 10/10 |
+| — | facets 侧栏参数化（signal/fields）+ `POST /api/v1/facets` | `ui-facets` 13/13 |
+
+**仍未收尾的 3 个红点**：
+1. `ui-apm` 1 条（已改选择器适配卡片列表，需复跑确认）；
+2. `ui-apm-services` 1 条（"清空搜索后恢复列表" 在整轮跑时偶发 0 行 —— 疑似时间窗漂移，待查）；
+3. `ui-theme` 偶发 1 条（深色截图对比）；`ui-apm` 有个别轮次 MCP 调用挂起（浏览器进程抖动）。
+4. **obs 仍在长跑后被 OOM**（1.5GB）：GOMEMLIMIT 已设但 RSS 仍涨 → 需要定位 off-heap（SQLite 连接/缓存 or 别的），
+   临时兜底：run-all 分批重启 + RSS 看门狗。
+
+## P0 · 收尾与稳定性（1–2 天，先做）
 
 | # | 事项 | 内容 | 验收 |
 |---|---|---|---|
 | P0-1 | **修 OOM**（阻塞） | obs RSS 实测 1.57GB 被内核杀 3 次。三处：① SQLite 读连接 4 × 64MB 页缓存 + 256MB mmap → 降到 2 连接 × 32MB + 64MB mmap；② `respCache` 无上限（sync.Map 只增不减）→ 加 TTL 30s + 每次写前清理过期；③ `GOMEMLIMIT=500MiB` | 连续跑 2 轮全量 `--fresh` 不被杀；`ps` RSS < 700MB |
 | P0-2 | 提交本批 | facets 后端/侧栏 + traces 并入查询 + DSL 扩字段 | `go test`、`tsc`、新套件绿 |
-| P0-3 | 测试基线 | `ui-facets` 注册进 run-all（已做）；每套件后回收 chromium（已做） | 全量 21 套 0 失败 |
+| P0-3 | 测试基线 | 4 个新套件已注册进 run-all；每套件后回收 chromium（已做） | 全量 24 套 0 失败 |
+| P0-4 | **OOM 兜底** | run-all 分批（每 6 套重启 obs）+ `--maxrss` 看门狗：RSS>1GB 记日志并重启 | 连续两轮全量不被杀 |
+| P0-5 | 定位 off-heap | 用 /metrics 与 pprof 抓一次长跑基线，确认是 SQLite 还是别的；能修则修，不能修就落 known-issues | 结论写进 docs/known-issues.md |
 
 ---
 

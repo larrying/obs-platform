@@ -14,7 +14,7 @@ run(){ printf '%-22s ' "$1"; out=$(timeout 900 node "scripts/test/$1.mjs" "$B" 2
   if [ -n "$bad" ]; then echo "  ↳ $bad"; fail=$((fail+1)); fi
 }
 python3 scripts/test/gt-check.py "$B" >/tmp/gt.log 2>&1 && echo "gt-check               $(tail -1 /tmp/gt.log)" || { echo "gt-check               FAIL"; fail=$((fail+1)); }
-for f in ui-nav ui-nav-groups ui-llm ui-apm ui-infra ui-logs ui-facets ui-metrics ui-time ui-flows ui-flows2 ui-annotations ui-theme ui-ai-model ui-copilot ui-copilot-entry ui-copilot-pro ui-ux-audit ui-service-types ui-system; do run "$f"; done
+for f in ui-nav ui-nav-groups ui-llm ui-apm ui-apm-traces ui-apm-services ui-apm-errors ui-entity ui-infra ui-logs ui-facets ui-metrics ui-time ui-flows ui-flows2 ui-annotations ui-theme ui-ai-model ui-copilot ui-copilot-entry ui-copilot-pro ui-ux-audit ui-service-types ui-system; do run "$f"; done
 # 系统维度专项：会额外灌 3 条链路，必须放在所有断言「20 条」的套件之后
 printf '%-22s ' "system-check"
 if out=$(python3 scripts/test/system-check.py "$B" http://127.0.0.1:14320 2>&1); then
