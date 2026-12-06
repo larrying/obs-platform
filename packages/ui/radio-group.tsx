@@ -17,7 +17,7 @@ export const RadioGroupItem = forwardRef<
   <RadioGroupPrimitive.Item
     ref={ref}
     className={cn(
-      'flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-line-2 bg-surface p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:border-primary',
+      'flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-line-2 bg-surface p-0 focus-visible:ring-3 focus-visible:ring-primary/30 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:border-primary',
       className,
     )}
     {...props}

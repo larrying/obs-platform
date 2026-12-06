@@ -28,9 +28,9 @@ chk('容器详情「问这个容器」', await b.ev(`(()=>{const tr=document.que
 
 await b.nav(B+'/?'+Date.now()+'#/logos'); await sleep(1200);
 await b.nav(B+'/?'+Date.now()+'#/logs'); await sleep(2300);
-const logRow=await b.ev(`(()=>{const tr=document.querySelector('.tbl tbody tr');if(!tr)return 'no-row';tr.click();return 'ok'})()`);
+const logRow=await b.ev(`(()=>{const tr=document.querySelector('[data-testid^="logs-row-"]');if(!tr)return 'no-row';tr.click();return 'ok'})()`);
 await sleep(900);
-const logAsk=await b.ev(`[...document.querySelectorAll('.drawer button')].some(x=>/问这条日志/.test(x.textContent))`);
+const logAsk=await b.ev(`[...document.querySelectorAll('button')].some(x=>/问这条日志/.test(x.textContent))`);
 chk('日志抽屉「问这条日志」', logRow==='ok' && logAsk===true, `row=${logRow} ask=${logAsk}`);
 
 // 告警详情：从监控器进入

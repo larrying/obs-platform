@@ -134,3 +134,25 @@ gt-check / acc-check / edge-check / dialect-check / semconv-equiv*
 `scripts/test/ui-plan5.mjs` 会为验证“分页/pin”追加 20 条确定性数据（gt-dataset），
 因此它必须**排在其它 UI 套件之后**；否则后续 `ui-llm` 会看到 24 条链路（12×2）而误报。
 推荐顺序：数据类 → ui-eval/plan2/plan3/plan4/llm/nav/... → **ui-plan5 最后**。
+
+## 日志浏览器（ui-logs）—— 2026-12-06 重写
+
+`src/pages/logs.tsx` 已从 mock 页改为真实数据页（`/api/v1/query` + `/logs/fields` + `/logs/{id}/context`），
+`scripts/test/ui-logs.mjs` 随之按新规格重写（16 条）：
+
+| 断言 | 口径 |
+|---|---|
+| 列表命中数 = 接口 rows.length | 页面数字必须来自接口，不自己算 |
+| ERROR 命中数 = 接口返回 | 同上 |
+| 图表命中数 = 接口 scalar.value；序列求和 = scalar | 图表与单值自洽 |
+| 抽屉 / activeId / Esc / 上下文锚点 | P3 + P6 |
+| `/` 聚焦、非法表达式就地报错且保留结果 | P1 + P6 |
+| 空态有可执行动作 | P5 |
+| Live 暂停后不追加 | P2 |
+
+注意：`ROW_LIMIT=500` 与页面一致；改页面 limit 时同步改脚本，否则会误报"命中数不符"。
+
+## 数据漂移
+
+`ui-plan5`/`ui-plan4` 会写入 `shared-app-<ts>` 之类的额外链路，跑完会污染 `ui-llm`/`ui-system` 的计数断言。
+**顺序上把这类套件排最后，或整体加 `--fresh`**；不要为了变绿去放宽计数。

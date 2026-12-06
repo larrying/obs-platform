@@ -48,6 +48,176 @@
   --text-card-title: 17px;
   --text-kpi: 22px;
   --text-note: 12px;
+
+  /* ==========================================================================
+     上游别名（为复制上游页面而设的别名字）
+     --------------------------------------------------------------------------
+     1) Langfuse / shadcn 变量名：全部用 var() 指向我们自己的语义 token，所以深浅
+        两套自动成立 —— token 本身在 styles.css 的 [data-theme='dark'] 下已经换过
+        值，这里不写第二套色值。
+     2) SigNoz：v1 调色板（--bg-*）与 v2 层语义（--l1/l2/l3）。先 grep
+        /tmp/refs/signoz 确认实际出现的档位再收敛，同一色系的深浅档合并到同一个
+        token（详见文件下方 :root 块）。
+     前缀 --color- 的是 Tailwind 类名（bg-background / text-muted-foreground /
+     border-input …），非 --color- 的是给上游 SCSS 里 var(--x) 用的原始变量。
+     ========================================================================== */
+
+  /* ---- Langfuse / shadcn ---- */
+  --color-background: var(--page); /* 页面底：Input/Select/Card 的底 */
+  --color-foreground: var(--t1); /* 正文 */
+  --color-foreground-secondary: var(--t2);
+  --color-foreground-tertiary: var(--t3);
+  --color-card: var(--surface);
+  --color-card-foreground: var(--t1);
+  --color-popover: var(--surface); /* 浮层底：popover / tooltip / menu / select 面板 */
+  --color-popover-foreground: var(--t1);
+  --color-modal: var(--surface); /* 弹窗底 */
+  --color-modal-foreground: var(--t1);
+  --color-primary-foreground: #ffffff; /* 填充按钮上的字，深浅主题都是白（README 的例外） */
+  --color-secondary: var(--surface-2); /* 次要按钮 / 弱化的块底 */
+  --color-secondary-foreground: var(--t1);
+  --color-tertiary: var(--surface-3);
+  --color-tertiary-foreground: var(--t1);
+  --color-muted: var(--surface-2);
+  --color-muted-foreground: var(--t2); /* text-muted-foreground = 次要文字 */
+  --color-accent: var(--surface-3); /* hover 底 */
+  --color-accent-foreground: var(--t1);
+  --color-destructive: var(--bad);
+  --color-destructive-foreground: #ffffff;
+  --color-border: var(--line); /* 1px 分栏 */
+  --color-border-contrast: var(--line-2); /* 上游比 border 强一档的控件边 */
+  --color-input: var(--line-2); /* 表单边 */
+  --color-ring: var(--primary);
+  --color-skeleton: var(--surface-2);
+  --color-link: var(--primary);
+  --color-link-hover: var(--brand);
+
+  /* 圆角：上游 --radius=8px → sm 4 / md 6 / lg 8。我们用 --r(4px) 推导，
+     三档数值与上游一致（也正好等于 Tailwind 默认值，不会改变老页面观感）。 */
+  --radius: var(--r);
+  --radius-sm: var(--r);
+  --radius-md: calc(var(--r) + 2px);
+  --radius-lg: calc(var(--r) + 4px);
+
+  /* 字号：上游 text-sm=13px / text-xl=18px，Tailwind 默认 14/20 会偏大，对齐到上游
+     （text-sm 的 13px 与我们 text-ctl 同一个档位） */
+  --text-sm: 13px;
+  --text-xl: 18px;
+
+  /* ---- SigNoz 类名（bg-robin-500 / text-cherry-300 …）链到原始变量 ----
+     注意：这里的 slate-* / amber-* 会覆盖 Tailwind 默认同名色阶（本仓没用到默认色阶）。 */
+  --color-robin-200: var(--bg-robin-200);
+  --color-robin-300: var(--bg-robin-300);
+  --color-robin-400: var(--bg-robin-400);
+  --color-robin-500: var(--bg-robin-500);
+  --color-robin-700: var(--bg-robin-700);
+  --color-forest-400: var(--bg-forest-400);
+  --color-forest-700: var(--bg-forest-700);
+  --color-cherry-300: var(--bg-cherry-300);
+  --color-sienna-400: var(--bg-sienna-400);
+  --color-amber-100: var(--bg-amber-100);
+  --color-amber-400: var(--bg-amber-400);
+  --color-sakura-400: var(--bg-sakura-400);
+  --color-vanilla-100: var(--bg-vanilla-100);
+  --color-vanilla-300: var(--bg-vanilla-300);
+  --color-vanilla-400: var(--bg-vanilla-400);
+  --color-ink-400: var(--bg-ink-400);
+  --color-slate-200: var(--bg-slate-200);
+  --color-slate-300: var(--bg-slate-300);
+  --color-slate-400: var(--bg-slate-400);
+  --color-slate-500: var(--bg-slate-500);
+}
+
+/* SigNoz 原始变量（上游 SCSS 直接写 var(--bg-robin-500) / var(--l1-background)）。
+   值全部是 var() 引用，深浅主题随我们的 token 走，没有第二套色值。
+   未别名：--surface-1/2/3（与我们的 --surface-2/3 撞名）、neutral-*/base-*（v2 里极少用）。 */
+:root {
+  /* v1 调色板：500 是主档；100–300 是浅底/描边档，用 color-mix 从主档调和 */
+  --bg-robin-200: color-mix(in srgb, var(--primary) 12%, var(--surface));
+  --bg-robin-300: color-mix(in srgb, var(--primary) 30%, var(--surface));
+  --bg-robin-400: var(--primary);
+  --bg-robin-500: var(--primary);
+  --bg-robin-600: var(--primary);
+  --bg-robin-700: var(--primary);
+
+  --bg-forest-200: color-mix(in srgb, var(--ok) 12%, var(--surface));
+  --bg-forest-300: color-mix(in srgb, var(--ok) 30%, var(--surface));
+  --bg-forest-400: var(--ok);
+  --bg-forest-500: var(--ok);
+  --bg-forest-600: var(--ok);
+  --bg-forest-700: var(--ok);
+
+  --bg-cherry-100: color-mix(in srgb, var(--bad) 8%, var(--surface));
+  --bg-cherry-200: color-mix(in srgb, var(--bad) 12%, var(--surface));
+  --bg-cherry-300: color-mix(in srgb, var(--bad) 30%, var(--surface));
+  --bg-cherry-400: var(--bad);
+  --bg-cherry-500: var(--bad);
+  --bg-cherry-600: var(--bad);
+
+  --bg-amber-100: color-mix(in srgb, var(--warn) 8%, var(--surface));
+  --bg-amber-200: color-mix(in srgb, var(--warn) 12%, var(--surface));
+  --bg-amber-300: color-mix(in srgb, var(--warn) 30%, var(--surface));
+  --bg-amber-400: var(--warn);
+  --bg-amber-500: var(--warn);
+  --bg-amber-600: var(--warn);
+
+  --bg-sakura-200: color-mix(in srgb, var(--brand) 12%, var(--surface));
+  --bg-sakura-300: color-mix(in srgb, var(--brand) 30%, var(--surface));
+  --bg-sakura-400: var(--brand);
+  --bg-sakura-500: var(--brand);
+  --bg-sakura-600: var(--brand);
+  --bg-sakura-800: var(--brand);
+  --bg-sakura-950: var(--brand);
+
+  --bg-sienna-400: var(--warn);
+  --bg-sienna-500: var(--warn);
+
+  --bg-aqua-200: color-mix(in srgb, var(--ok) 12%, var(--surface));
+  --bg-aqua-300: color-mix(in srgb, var(--ok) 30%, var(--surface));
+  --bg-aqua-400: var(--ok);
+  --bg-aqua-500: var(--ok);
+  --bg-aqua-600: var(--ok);
+
+  /* 中性：vanilla=浅色中性（文字/边），ink=深色中性（反相面），slate=面 */
+  --bg-vanilla-100: #ffffff; /* 彩色填充上的前景，深浅主题都是白 */
+  --bg-vanilla-100-rgb: 255, 255, 255;
+  --bg-vanilla-300: var(--line-2);
+  --bg-vanilla-400: var(--t3);
+  --bg-ink-300: var(--surface-3);
+  --bg-ink-400: var(--t2);
+  --bg-ink-500: var(--t1);
+  --bg-slate-100: var(--surface-2);
+  --bg-slate-200: var(--surface-3);
+  --bg-slate-300: var(--line);
+  --bg-slate-400: var(--line-2);
+  --bg-slate-500: var(--t3);
+
+  /* v2 层语义：l1=画布 / l2=卡片 / l3=卡片内嵌层 */
+  --l1-background: var(--page);
+  --l1-background-hover: var(--surface-3);
+  --l1-foreground: var(--t1);
+  --l1-border: var(--line);
+  --l2-background: var(--surface);
+  --l2-background-hover: var(--surface-3);
+  --l2-background-active: var(--surface-2);
+  --l2-foreground: var(--t1);
+  --l2-border: var(--line);
+  --l3-background: var(--surface-2);
+  --l3-background-60: var(--surface-2);
+  --l3-background-hover: var(--surface-3);
+  --l3-foreground: var(--t2);
+  --l3-border: var(--line-2);
+  --primary-background: var(--primary);
+  --primary-foreground: #ffffff;
+  --accent-primary: var(--primary);
+  --accent-forest: var(--ok);
+  --accent-cherry: var(--bad);
+  --accent-amber: var(--warn);
+  --accent-sienna: var(--warn);
+  --text-panel-ink: var(--t1);
+  --text-panel-ink-secondary: var(--t2);
+  --text-panel-surface: var(--surface);
+  --text-panel-border: var(--line);
 }
 
 /* 深色主题下 Tailwind 的 dark: 前缀走 [data-theme="dark"]（与 styles.css 同源） */
@@ -57,7 +227,7 @@
    注意：这里只做"新增别名"，不覆盖 styles.css 里已有的同名规则。 */
 @layer components {
   .tw-card {
-    @apply rounded-ctl border border-line bg-surface;
+    @apply rounded-lg border border-line bg-surface;
   }
   .tw-panel-title {
     @apply text-card-title font-semibold text-t1;

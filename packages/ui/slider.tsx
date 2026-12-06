@@ -24,7 +24,7 @@ export const Slider = forwardRef<
         <SliderPrimitive.Thumb
           key={index}
           aria-label={thumbs.length > 1 ? `数值 ${index + 1}` : '数值'}
-          className="block h-3.5 w-3.5 rounded-full border border-line-2 bg-surface shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+          className="block h-3.5 w-3.5 rounded-full border border-line-2 bg-surface shadow focus-visible:ring-3 focus-visible:ring-primary/30 focus-visible:outline-none"
         />
       ))}
     </SliderPrimitive.Root>

@@ -22,7 +22,7 @@ for (const [name, path] of PAGES) {
     return {
       title:(document.querySelector('.ph-title')?.innerText||'').split('\\n')[0].trim() || (document.querySelector('h1')?.innerText||'').trim(),
       hasNext: txt.includes('下一步'),
-      rows: document.querySelectorAll('.tbl tbody tr, .dash-w, .kpi').length,
+      rows: document.querySelectorAll('.tbl tbody tr, .dash-w, .kpi, [data-testid^="logs-row-"]').length,
       emptyBtn: [...document.querySelectorAll('.empty button')].length,
       disabledNoTip: disabled.filter(x=>!x.title).map(x=>x.textContent.trim()).slice(0,3),
       disabledCount: disabled.length,

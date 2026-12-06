@@ -51,7 +51,7 @@ export const SelectTrigger = forwardRef<
   <SelectPrimitive.Trigger
     ref={ref}
     className={cn(
-      'flex h-ctl w-full min-w-0 items-center justify-between gap-2 rounded-ctl border border-line-2 bg-surface px-2.5 font-sans text-ctl text-t1 data-[placeholder]:text-t3 focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50',
+      'flex h-ctl w-full min-w-0 items-center justify-between gap-1 rounded-md border border-input bg-background px-3 py-2 font-sans text-ctl text-t1 data-[placeholder]:text-t3 focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-primary/30 focus-visible:outline-none disabled:cursor-not-allowed disabled:bg-muted/50 disabled:opacity-50',
       className,
     )}
     {...props}
@@ -86,7 +86,7 @@ export const SelectContent = forwardRef<
         position={position}
         sideOffset={4}
         className={cn(
-          'relative z-50 max-h-[min(20rem,var(--radix-select-content-available-height))] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-ctl border border-line bg-surface text-t1 shadow-lg',
+          'relative z-50 max-h-[min(24rem,var(--radix-select-content-available-height))] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-md border border-line bg-popover text-popover-foreground shadow-md',
           className,
         )}
         {...props}
@@ -140,7 +140,7 @@ export const SelectItem = forwardRef<ComponentRef<typeof SelectPrimitive.Item>, 
         disabled={disabled === true || filteredOut}
         textValue={textValue}
         className={cn(
-          'relative flex w-full cursor-default select-none items-center rounded-sm py-1.5 pl-7 pr-2 font-sans text-ctl text-t1 outline-none data-[highlighted]:bg-surface-2 data-[disabled]:opacity-50',
+          'relative flex w-full cursor-pointer select-none items-center rounded-sm py-1.5 pr-2 pl-8 font-sans text-ctl outline-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50',
           filteredOut && 'hidden',
           className,
         )}
@@ -164,7 +164,7 @@ export const SelectLabel = forwardRef<
 >(({ className, ...props }, ref) => (
   <SelectPrimitive.Label
     ref={ref}
-    className={cn('px-2 py-1.5 font-sans text-note font-medium text-t3', className)}
+    className={cn('py-1.5 pr-2 pl-8 font-sans text-ctl font-medium text-t3', className)}
     {...props}
   />
 ));
@@ -174,6 +174,6 @@ export const SelectSeparator = forwardRef<
   ComponentRef<typeof SelectPrimitive.Separator>,
   ComponentPropsWithoutRef<typeof SelectPrimitive.Separator>
 >(({ className, ...props }, ref) => (
-  <SelectPrimitive.Separator ref={ref} className={cn('my-1 h-px bg-line', className)} {...props} />
+  <SelectPrimitive.Separator ref={ref} className={cn('-mx-1 my-1 h-px bg-line', className)} {...props} />
 ));
 SelectSeparator.displayName = 'SelectSeparator';

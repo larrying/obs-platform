@@ -1,11 +1,15 @@
 package api
 
 import (
+	"errors"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
+	"github.com/obsplatform/obs/server/internal/config"
 	"github.com/obsplatform/obs/server/internal/logs"
+	"github.com/obsplatform/obs/server/internal/metrics"
 )
 
 // ---------------------------------------------------------------------------
@@ -29,6 +33,9 @@ import (
 //	rows     { rows:[…], nextCursor, stats }
 //
 // 加新能力（例如 having、多查询）时改这一个结构体，而不是新增一个平行契约。
+//
+// signal=metrics 与 logs 的区别：本平台不存指标，metrics 分支只把请求翻译成对既有
+// 数据源（Prometheus 协议）的查询，filter 里放的是后端原生表达式（PromQL）。
 
 type queryRequest struct {
 	Signal       string             `json:"signal"`       // logs | metrics | traces
@@ -61,8 +68,10 @@ type querySeriesPoint struct {
 }
 
 type queryResponse struct {
-	Type   string             `json:"type"`
-	Value  int64              `json:"value,omitempty"`
+	Type string `json:"type"`
+	// Value 是 float64 而不是整数：指标的单值（错误率、耗时、QPS）天生是小数，
+	// 用整数会把 0.023 截成 0。日志的计数是整数，编码出来仍是 5 而不是 5.0。
+	Value  float64            `json:"value,omitempty"`
 	Series []querySeriesPoint `json:"series,omitempty"`
 	Rows   []logs.Record      `json:"rows,omitempty"`
 	Next   string             `json:"nextCursor,omitempty"`
@@ -89,10 +98,12 @@ func (s *Server) handleQuery(w http.ResponseWriter, r *http.Request) {
 	switch req.Signal {
 	case "logs":
 		s.queryLogs(w, r, req, stepMs, began)
-	case "metrics", "traces":
+	case "metrics":
+		s.queryMetrics(w, r, req, stepMs, began)
+	case "traces":
 		// 明确回答"未接入"，不给一个看起来成功的空结果。
 		writeErr(w, http.StatusNotImplemented,
-			"signal="+req.Signal+" 的统一查询尚未接入（当前仅 logs）；该信号继续走各自的分页接口")
+			"signal="+req.Signal+" 的统一查询尚未接入（当前仅 logs|metrics）；该信号继续走各自的分页接口")
 	default:
 		writeErr(w, http.StatusBadRequest, "未知 signal："+req.Signal+"（可选 logs|metrics|traces）")
 	}
@@ -177,10 +188,162 @@ func (s *Server) queryLogs(w http.ResponseWriter, r *http.Request, req queryRequ
 		}
 		writeJSON(w, 200, queryResponse{
 			Type:  "scalar",
-			Value: total,
+			Value: float64(total),
 			Stats: queryStats{RowsScanned: total, DurationMs: time.Since(began).Milliseconds()},
 		})
 	}
+}
+
+// queryMetrics 处理 signal=metrics：把请求翻译成对既有指标数据源（Prometheus 协议）的查询。
+//
+// 三处与 logs 不同，都是因为有意的语义差异，不是遗漏：
+//   - req.Filter 装的是**表达式**（Prometheus 即 PromQL），不是我们自己的过滤 DSL；
+//   - groupBy 无意义：指标的维度由表达式的 by() 决定，两边都做分组会打架；
+//   - rows 不可用：指标没有"原始行"，硬给空列表会让页面看起来"查询成功但没有数据"。
+func (s *Server) queryMetrics(w http.ResponseWriter, r *http.Request, req queryRequest, stepMs int64, began time.Time) {
+	expr := strings.TrimSpace(req.Filter)
+	if expr == "" {
+		writeErr(w, http.StatusBadRequest,
+			"指标查询需要 PromQL 表达式：表达式放在 filter 字段，例如 rate(http_requests_total[5m])")
+		return
+	}
+	if len(req.GroupBy) > 0 {
+		writeErr(w, http.StatusBadRequest,
+			"指标查询不支持 groupBy：指标的维度由 PromQL 的 by() 决定，请改写表达式（如 sum by (service) (…)）并清空 groupBy")
+		return
+	}
+
+	kind := req.RequestType
+	if kind == "" {
+		// 与 logs 同一套推断：有 step 就是时间序列，否则是单值。
+		if stepMs > 0 {
+			kind = "series"
+		} else {
+			kind = "scalar"
+		}
+	}
+	switch kind {
+	case "scalar":
+	case "series":
+		if stepMs <= 0 {
+			writeErr(w, http.StatusBadRequest,
+				"指标时间序列需要 step（示例 60s / 5m）：没有 step 无法确定图表分辨率")
+			return
+		}
+	case "rows":
+		writeErr(w, http.StatusBadRequest,
+			"指标没有原始行概念：requestType=rows 不可用，请用 series（图表）或 scalar（单值）")
+		return
+	default:
+		writeErr(w, http.StatusBadRequest, "未知 requestType："+kind+"（可选 scalar|series）")
+		return
+	}
+
+	src, err := newMetricsSourceFromEnv(s.cfg)
+	if err != nil {
+		writeMetricsErr(w, err)
+		return
+	}
+	q := metrics.Query{Expr: expr, FromMs: req.From, ToMs: req.To, StepMs: stepMs}
+
+	if kind == "series" {
+		series, err := src.Range(r.Context(), q)
+		if err != nil {
+			writeMetricsErr(w, err)
+			return
+		}
+		out, points := metricSeriesPoints(series)
+		writeJSON(w, 200, queryResponse{
+			Type:   "series",
+			Series: out,
+			Stats:  queryStats{RowsScanned: points, DurationMs: time.Since(began).Milliseconds(), StepMs: stepMs},
+		})
+		return
+	}
+
+	// scalar：instant 查询（在 to 时刻取一个值）。
+	series, err := src.Instant(r.Context(), q)
+	if err != nil {
+		writeMetricsErr(w, err)
+		return
+	}
+	if len(series) > 1 {
+		// 表达式没有聚合到底（例如直接查 up）：不静默取第一条，如实返回多条序列，
+		// 让页面提示用户加 sum()/by()，而不是显示一个和图表对不上的数。
+		out, points := metricSeriesPoints(series)
+		writeJSON(w, 200, queryResponse{
+			Type:   "series",
+			Series: out,
+			Stats:  queryStats{RowsScanned: points, DurationMs: time.Since(began).Milliseconds()},
+		})
+		return
+	}
+	var value float64
+	if len(series) == 1 && len(series[0].Points) > 0 {
+		value, _ = series[0].Points[0][1].(float64)
+	}
+	writeJSON(w, 200, queryResponse{
+		Type:  "scalar",
+		Value: value,
+		Stats: queryStats{DurationMs: time.Since(began).Milliseconds()},
+	})
+}
+
+// metricSeriesPoints 把指标序列转成响应形状；同时统计点数，作为 stats.rowsScanned。
+// 指标没有"扫描行数"这个概念，用点数代替：前端拿它判断"是不是真的没数据"，
+// 恒为 0 的话看起来和未接入一样。
+func metricSeriesPoints(series []metrics.Series) ([]querySeriesPoint, int64) {
+	out := make([]querySeriesPoint, 0, len(series))
+	var points int64
+	for _, s := range series {
+		pts := s.Points
+		if pts == nil {
+			pts = [][2]any{}
+		}
+		out = append(out, querySeriesPoint{Labels: s.Labels, Points: pts})
+		points += int64(len(pts))
+	}
+	return out, points
+}
+
+// newMetricsSourceFromEnv 按配置与环境变量构造指标源。
+//
+// 端点复用 config.Sources.PrometheusURL（即 OBS_PROM_URL，数据源页读的也是这个字段）；
+// 鉴权在 config 里没有对应字段，所以从环境变量读：
+//   - PROM_TOKEN                  → Authorization: Bearer
+//   - PROM_USER + PROM_PASS       → Basic Auth
+//   - PROM_URL                    → 端点兜底（仅当配置为空时生效，方便只跑查询侧）
+//
+// 三者都没有就是无鉴权的内网 Prometheus，这在公司里是常态。
+func newMetricsSourceFromEnv(cfg *config.Config) (metrics.Source, error) {
+	baseURL := ""
+	if cfg != nil {
+		baseURL = cfg.Sources.PrometheusURL
+	}
+	if strings.TrimSpace(baseURL) == "" {
+		baseURL = os.Getenv("PROM_URL")
+	}
+	return metrics.NewPrometheus(metrics.PrometheusConfig{
+		BaseURL: baseURL,
+		Token:   os.Getenv("PROM_TOKEN"),
+		User:    os.Getenv("PROM_USER"),
+		Pass:    os.Getenv("PROM_PASS"),
+	})
+}
+
+// writeMetricsErr 把指标后端的错误翻译成 HTTP 状态：
+// 未配置 → 503（不是空结果）；表达式写错（上游 400）→ 400；其余上游故障 → 502。
+func writeMetricsErr(w http.ResponseWriter, err error) {
+	if metrics.IsUnavailable(err) {
+		writeErr(w, http.StatusServiceUnavailable, err.Error())
+		return
+	}
+	var pe *metrics.Error
+	if errors.As(err, &pe) && pe.Status == http.StatusBadRequest {
+		writeErr(w, http.StatusBadRequest, "PromQL 表达式不合法："+pe.Msg)
+		return
+	}
+	writeErr(w, http.StatusBadGateway, "指标查询失败："+err.Error())
 }
 
 func labelsKey(labels map[string]string) string {

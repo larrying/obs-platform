@@ -11,7 +11,7 @@ export const CollapsibleTrigger = forwardRef<
   <CollapsiblePrimitive.Trigger
     ref={ref}
     className={cn(
-      'inline-flex items-center gap-1 font-sans text-ctl text-t2 hover:text-t1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-50',
+      'inline-flex items-center gap-1 font-sans text-ctl text-t2 hover:text-t1 focus-visible:ring-3 focus-visible:ring-primary/30 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50',
       className,
     )}
     {...props}

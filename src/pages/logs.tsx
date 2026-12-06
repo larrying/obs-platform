@@ -1,273 +1,522 @@
-import { useMemo, useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { logs as mockLogs, logHistogram, templateOf, type LogRow } from '../data/mock';
-import { useUrlState, useGlobalWin } from '../hooks';
-import { AskAI } from '../components/AskAI';
-import { Card, Drawer, Empty, Facets, Histogram, PageWrap, Pill, ResultsHeader, Table, TagChip, TimeRange, TitleRow, toast, ts, tsFull, winToRange } from '../ui';
-import type { FacetGroup } from '../ui';
+// 日志浏览器（真实数据）：POST /api/v1/query + /logs/fields + /logs/{id}/context。
+//
+// 交互对照 docs/interaction-design.md：
+//   P1 查询条（时间范围芯片 / chips ⇄ DSL / 回车提交 / URL 深链）
+//   P2 四视图（List / Table / Chart / Live，切视图不动查询与时间范围；>350 行虚拟滚动）
+//   P3 详情抽屉（行点击不跳页、Esc 关闭、?activeId=、j/k 上下切换）
+//   P4 实体芯片（详情里的 service chip 点开即按服务过滤）
+//   P5 空态 / 800ms 骨架屏 / 原地错误块
+//   P6 键盘（Esc · / · j/k · o/Enter · ?）
+//
+// 「本次查询命中 N 条」的 N 一律原样取自接口字段（列表取 rows.length，图表取 scalar.value），
+// 并在同一行标出取的是哪个字段，便于用 curl 手工核对。
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Badge } from '@obs/ui';
+import { useGlobalWin, useUrlState } from '../hooks';
+import { Kbd, absLabel, tsFull, winLabel, winToRange } from '../ui';
+import { QueryBar, type LogPanel } from '../components/logs/QueryBar';
+import { LogRowsView } from '../components/logs/LogList';
+import { SeverityChart } from '../components/logs/SeverityChart';
+import { LogDetailDrawer } from '../components/logs/LogDetailDrawer';
+import { EmptyBlock, ErrorBanner, ErrorBlock, HitCount, LOG_ROW_H, ResultSkeleton } from '../components/logs/ResultStates';
+import { useLiveTail, useLogFields, useLogQuery } from '../components/logs/useLogQuery';
+import {
+  chipsToDsl,
+  parseFilterDsl,
+  suggestValues,
+  type FilterChip,
+  type LogQueryParams,
+  type LogQueryResult,
+} from '../data/logs';
 
-const IDX: [string, string][] = [['all', '全部'], ['doris', 'Doris'], ['es', 'ES']];
+/** 单次 rows 查询上限（后端固定 limit；到顶时页面明确提示，不静默截断）。 */
+const ROW_LIMIT = 500;
 
-/** 日志行着色：数字/耗时、引号字符串、key=value 的 key、错误关键词。
- * 纯前端按 token 着色（Datadog Log Explorer 的等价值），不引第三方高亮库。 */
-function highlight(body: string) {
-  const parts: (string | { t: string; c: string })[] = [];
-  const re = /("[^"]*"|'[^']*'|\b\d+(?:\.\d+)?(?:ms|s|GB|MB|KB)?\b|\b[A-Za-z_][\w.]*=(?=[^\s])|\b(?:ERROR|WARN|FATAL|failed|timeout|refused|denied|exceeded)\b)/g;
-  let last = 0;
-  for (const m of body.matchAll(re)) {
-    const i = m.index ?? 0;
-    if (i > last) parts.push(body.slice(last, i));
-    const v = m[0];
-    const c = /^(ERROR|WARN|FATAL|failed|timeout|refused|denied|exceeded)$/.test(v) ? 'var(--bad)'
-      : /^["']/.test(v) ? 'var(--primary)'
-        : /=$/.test(v) ? 'var(--t2)'
-          : '#0e7490';
-    parts.push({ t: v, c });
-    last = i + v.length;
-  }
-  if (last < body.length) parts.push(body.slice(last));
-  return parts.map((x, k) => (typeof x === 'string' ? <span key={k}>{x}</span> : <span key={k} style={{ color: x.c }}>{x.t}</span>));
+function asPanel(v: string): LogPanel {
+  return v === 'table' || v === 'chart' || v === 'live' ? v : 'list';
+}
+
+function readPinned(from: string, to: string): { from: number; to: number } | null {
+  if (!from || !to) return null;
+  const f = Number(from);
+  const t = Number(to);
+  if (!Number.isFinite(f) || !Number.isFinite(t) || t <= f) return null;
+  return { from: f, to: t };
+}
+
+/** 桶宽按时长自适应：6h 用 5m、24h 用 15m，避免 7 天图变成几千根 1px 细线。 */
+function stepFor(spanMs: number): string {
+  if (spanMs <= 3600_000) return '1m';
+  if (spanMs <= 6 * 3600_000) return '5m';
+  if (spanMs <= 24 * 3600_000) return '15m';
+  if (spanMs <= 7 * 86400_000) return '1h';
+  return '6h';
+}
+
+/** 图表响应里所有桶的计数求和：用来和 scalar.value 对账（不一致就在页面上标出来）。 */
+function seriesTotal(data: LogQueryResult | null): number {
+  if (!data || data.type !== 'series') return 0;
+  let sum = 0;
+  for (const s of data.series) for (const [, v] of s.points) sum += v;
+  return sum;
 }
 
 export default function Logs() {
-  // 筛选全部进 URL：刷新不丢、可分享、可后退（之前只在 useState 里）
-  const [gwin] = useGlobalWin('6h');
-  const [u, setU] = useUrlState({ win: gwin, q: '', group: 'fields', idx: 'all', pattern: '', trace: '' });
-  const win = u.win;
-  const q = u.q;
-  const group = u.group;
-  const idx = (u.idx as 'all' | 'doris' | 'es') || 'all';
-  const pattern = u.pattern;
-  const trace = u.trace;
-  const setWin = (v: string) => setU({ win: v });
-  const setQ = (v: string) => setU({ q: v });
-  const setGroup = (v: string) => setU({ group: v });
-  const setIdx = (v: 'all' | 'doris' | 'es') => setU({ idx: v });
-  const setPattern = (v: string) => setU({ pattern: v });
-  const setTrace = (v: string) => setU({ trace: v });
-  const nav = useNavigate();
-  const [sel, setSel] = useState<LogRow | null>(null);
-  const [facet, setFacet] = useState<Record<string, string[]>>({});
-  // 保存视图（Datadog Saved Views 的等价）：查询+分面+分组+列一起存 localStorage，
-  // 点视图名一键恢复整组筛选；演示环境不落库，刷新不丢。
-  const [range, setRange] = useState<{ from: number; to: number } | null>(null);
-  const [cols, setCols] = useState<Record<string, boolean>>({ ts: true, level: true, service: true, body: true, source: true, pod: false, trace: false });
-  interface SavedView { name: string; state: Record<string, string>; facet: Record<string, string[]>; cols: Record<string, boolean> }
-  const [views, setViews] = useState<SavedView[]>(() => {
-    try { return JSON.parse(localStorage.getItem('obs:log-views') || '[]'); } catch { return []; }
+  const [gwin, setGwin] = useGlobalWin('6h');
+  const [u, setU] = useUrlState({
+    panel: 'list',
+    filter: '',
+    from: '',
+    to: '',
+    activeId: '',
+    // 兼容既有跨页深链：/logs?q=<文本>（服务页/容器页/模式页）与 /logs?pattern=…
+    q: '',
+    pattern: '',
   });
-  const saveView = () => {
-    const name = `视图 ${new Date().toLocaleTimeString('zh-CN', { hour12: false })}${q ? ' · ' + q.slice(0, 16) : ''}`;
-    const next = [...views.slice(-5), { name, state: { q, idx, group, pattern, trace }, facet, cols }];
-    setViews(next);
-    try { localStorage.setItem('obs:log-views', JSON.stringify(next)); } catch { /* ignore */ }
-    toast(`已保存视图：${name}`);
-  };
-  const applyView = (v: SavedView) => {
-    setU({ ...v.state, win });
-    setFacet(v.facet); setCols(v.cols);
-    toast(`已恢复视图：${v.name}`);
-  };
-  const [ctxOpen, setCtxOpen] = useState(false);
-  // M1 Live Tail（演示）：本地模拟流，不改后端。开启后每 2s 追加 3 条到列表顶部。
-  const [live, setLive] = useState(false);
-  const [liveRows, setLiveRows] = useState<LogRow[]>([]);
+  const panel = asPanel(u.panel);
+  const [runTick, setRunTick] = useState(0);
+  const [selectedIndex, setSelectedIndex] = useState(-1);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [commitError, setCommitError] = useState<string | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  // 时间范围：URL 的 from/to（图表下钻/深链）优先，否则跟随顶栏全局时间窗。
+  const pinned = useMemo(() => readPinned(u.from, u.to), [u.from, u.to]);
+  const range = useMemo(
+    () => pinned ?? winToRange(gwin),
+    // runTick 参与：点刷新时重新取「现在」，否则 6h 窗口会一直停在首次渲染的时刻。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [pinned?.from, pinned?.to, gwin, runTick],
+  );
+
+  // 顶栏改时间窗 = 用户要换范围：清掉页面里固定的 from/to，避免两套时间入口打架。
+  const lastWin = useRef(gwin);
   useEffect(() => {
-    if (!live) return;
-    const t = setInterval(() => {
-      const svc = ['cs-agent', 'dev-assistant', 'sales-copilot'][Math.floor(Math.random() * 3)];
-      const lv: LogRow['level'] = Math.random() > 0.85 ? 'ERROR' : Math.random() > 0.6 ? 'WARN' : 'INFO';
-      const body = lv === 'ERROR'
-        ? `upstream pay-gateway failed: deadline exceeded after ${80 + Math.floor(Math.random() * 900)}ms`
-        : lv === 'WARN'
-          ? `slow query SELECT orders WHERE user_id=? took ${120 + Math.floor(Math.random() * 500)}ms`
-          : `handled GET /api/v1/orders in ${10 + Math.floor(Math.random() * 90)}ms status=200`;
-      setLiveRows(prev => [{
-        id: 'live-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
-        ts: Date.now(), level: lv, service: svc, pod: 'pod-' + Math.floor(Math.random() * 12),
-        traceId: '', body, source: 'doris' as const,
-      }, ...prev].slice(0, 40));
-    }, 2000);
-    return () => clearInterval(t);
-  }, [live]);
-  useEffect(() => { if (!sel) setCtxOpen(false); }, [sel]);
+    if (lastWin.current === gwin) return;
+    lastWin.current = gwin;
+    if (u.from || u.to) setU({ from: '', to: '' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gwin]);
 
-  const rows = useMemo(() => {
-    const all = mockLogs(win)
-      .filter(r => !range || (r.ts >= range.from && r.ts <= range.to))
-      .filter(r => !q || (r.body + r.service + r.level).toLowerCase().includes(q.toLowerCase()))
-      // 模式过滤用与"模式"页同一个模板函数，保证点进来一定有结果
-      .filter(r => !pattern || templateOf(r.body) === pattern)
-      .filter(r => !trace || r.traceId === trace);
-    return all
-      .filter(r => idx === 'all' || r.source === idx)
-      .filter(r => Object.entries(facet).every(([g, vs]) => !vs.length || (g === '级别' ? vs.includes(r.level) : g === '服务' ? vs.includes(r.service) : g === '来源' ? vs.includes(r.source) : true)));
-  }, [win, q, idx, facet, range, pattern, trace]);
-  const hist = useMemo(() => logHistogram(rows), [rows]);
+  // filter 的唯一真源是 URL；q 是旧链接的兼容入口，统一折算成 body CONTAINS。
+  const committed = u.filter || (u.q ? chipsToDsl([{ field: 'body', op: 'CONTAINS', value: u.q }]) : '');
+  const parsed = useMemo(() => parseFilterDsl(committed), [committed]);
+  const [draft, setDraft] = useState(committed);
+  useEffect(() => {
+    setDraft(committed);
+  }, [committed]);
+  const parseError = commitError ?? (parsed.ok ? null : parsed.error);
 
-  const facets: FacetGroup[] = [
-    { title: '来源', items: (['doris', 'es'] as const).map(k => ({ label: k, count: rows.filter(r => r.source === k).length, on: (facet['来源'] ?? []).includes(k) })) },
-    { title: '级别', items: (['ERROR', 'WARN', 'INFO'] as const).map(l => ({ label: l, count: rows.filter(r => r.level === l).length, on: (facet['级别'] ?? []).includes(l) })) },
-    { title: '服务', items: [...new Set(rows.map(r => r.service))].map(s => ({ label: s, count: rows.filter(r => r.service === s).length, on: (facet['服务'] ?? []).includes(s) })) },
-  ];
+  const applyChips = (chips: FilterChip[]) => {
+    setCommitError(null);
+    setU({ filter: chipsToDsl(chips), q: '' });
+    setRunTick(t => t + 1);
+  };
+
+  const submit = () => {
+    const next = parseFilterDsl(draft);
+    if (!next.ok) {
+      // 非法表达式就地报错，不提交、不清空结果（P1）。
+      setCommitError(next.error);
+      return;
+    }
+    setCommitError(null);
+    setU({ filter: next.dsl, q: '' });
+    setRunTick(t => t + 1);
+  };
+
+  const filter = parsed.ok ? parsed.dsl : '';
+  const step = stepFor(range.to - range.from);
+
+  const rowsParams: LogQueryParams | null =
+    parsed.ok && panel !== 'chart'
+      ? { from: range.from, to: range.to, filter, groupBy: [], step: '', limit: ROW_LIMIT, requestType: 'rows' }
+      : null;
+  const seriesParams: LogQueryParams | null =
+    parsed.ok && panel === 'chart'
+      ? { from: range.from, to: range.to, filter, groupBy: ['severity'], step, requestType: 'series' }
+      : null;
+  const scalarParams: LogQueryParams | null =
+    parsed.ok && panel === 'chart'
+      ? { from: range.from, to: range.to, filter, groupBy: [], step: '', requestType: 'scalar' }
+      : null;
+
+  const rowsQ = useLogQuery(rowsParams, runTick);
+  const seriesQ = useLogQuery(seriesParams, runTick);
+  const scalarQ = useLogQuery(scalarParams, runTick);
+  const fieldsQ = useLogFields();
+
+  const rows = useMemo(() => (rowsQ.data?.type === 'rows' ? rowsQ.data.rows : []), [rowsQ.data]);
+  const series = useMemo(() => (seriesQ.data?.type === 'series' ? seriesQ.data.series : []), [seriesQ.data]);
+  const scalar = scalarQ.data?.type === 'scalar' ? scalarQ.data.value : null;
+
+  const live = useLiveTail({
+    filter,
+    enabled: panel === 'live' && parsed.ok,
+    seed: rows,
+    seedKey: `${range.from}|${range.to}|${filter}|${runTick}`,
+  });
+  const displayRows = panel === 'live' ? live.rows : rows;
+
+  const chartMode = panel === 'chart';
+  const dataReady = chartMode ? seriesQ.data !== null : rowsQ.data !== null;
+  const loading = chartMode ? seriesQ.loading || scalarQ.loading : rowsQ.loading;
+  const slow = chartMode ? seriesQ.slow || scalarQ.slow : rowsQ.slow;
+  const error = chartMode ? (seriesQ.error ?? scalarQ.error) : rowsQ.error;
+  const stats = chartMode ? seriesQ.data?.stats : rowsQ.data?.stats;
+
+  const suggestions = useMemo(
+    () => ({
+      severity: suggestValues('severity', rows),
+      service: suggestValues('service', rows),
+      body: [],
+    }),
+    [rows],
+  );
+
+  const clearEmpty = () => {
+    if (parsed.ok && parsed.chips.length) applyChips([]);
+    else if (pinned) setU({ from: '', to: '' });
+    else setGwin('24h');
+  };
+  const emptyLabel = parsed.ok && parsed.chips.length ? '清除筛选' : pinned ? '跟随顶栏时间窗' : '扩大到过去 24 小时';
+
+  // ---- 选择 / 抽屉 / 键盘 -------------------------------------------------
+  useEffect(() => {
+    setSelectedIndex(i => (i >= displayRows.length ? displayRows.length - 1 : i));
+  }, [displayRows.length]);
+
+  const scrollToIndex = (i: number) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const top = i * LOG_ROW_H;
+    if (top < el.scrollTop || top + LOG_ROW_H > el.scrollTop + el.clientHeight) {
+      el.scrollTo({ top: Math.max(0, top - el.clientHeight / 2) });
+    }
+  };
+
+  useEffect(() => {
+    if (!u.activeId) return;
+    const i = displayRows.findIndex(r => r.id === u.activeId);
+    if (i >= 0) {
+      setSelectedIndex(i);
+      scrollToIndex(i);
+    }
+  }, [u.activeId, displayRows]);
+
+  const openIndex = (i: number) => {
+    const row = displayRows[i];
+    if (!row) return;
+    setSelectedIndex(i);
+    setU({ activeId: row.id });
+  };
+
+  const moveSelection = (delta: 1 | -1) => {
+    if (!displayRows.length) return;
+    if (panel === 'chart' && !u.activeId) return;
+    const base = selectedIndex < 0 ? (delta > 0 ? -1 : displayRows.length) : selectedIndex;
+    const next = Math.max(0, Math.min(displayRows.length - 1, base + delta));
+    setSelectedIndex(next);
+    if (u.activeId) setU({ activeId: displayRows[next].id });
+    scrollToIndex(next);
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const typing =
+        !!target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable);
+
+      if (e.key === 'Escape') {
+        if (helpOpen) {
+          setHelpOpen(false);
+          return;
+        }
+        if (typing) {
+          target.blur();
+          return;
+        }
+        if (u.activeId) setU({ activeId: '' });
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      // 浮层（Select / Popover）开着时把按键留给它
+      if (document.querySelector('[data-radix-popper-content-wrapper]')) return;
+
+      if (e.key === '/' && !typing) {
+        e.preventDefault();
+        inputRef.current?.focus();
+        return;
+      }
+      if (e.key === '?' && !typing) {
+        e.preventDefault();
+        setHelpOpen(v => !v);
+        return;
+      }
+      if (typing) return;
+      if (e.key === 'j' || e.key === 'k') {
+        e.preventDefault();
+        moveSelection(e.key === 'j' ? 1 : -1);
+        return;
+      }
+      if (e.key === 'o' || e.key === 'Enter') {
+        if (selectedIndex >= 0 && selectedIndex < displayRows.length) {
+          e.preventDefault();
+          openIndex(selectedIndex);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [helpOpen, displayRows, selectedIndex, u.activeId, panel]);
+
+  const resetKey = `${range.from}|${range.to}|${filter}`;
+  const total = chartMode ? seriesTotal(seriesQ.data) : 0;
+  const totalMatches = scalar !== null && total === scalar;
+
+  let body: ReactNode;
+  if (!parsed.ok) {
+    // URL 里的表达式非法时不发查询（保留上一次结果）；结果区给出可执行动作，避免一片空白。
+    body = (
+      <EmptyBlock
+        title="过滤表达式无效，未执行查询"
+        desc={parsed.error}
+        actionLabel="清空筛选"
+        onAction={() => {
+          setCommitError(null);
+          setDraft('');
+          setU({ filter: '', q: '' });
+        }}
+        testId="logs-invalid-filter"
+      />
+    );
+  } else if (!dataReady) {
+    body = slow ? (
+      <ResultSkeleton rows={12} />
+    ) : error ? (
+      <ErrorBlock failure={error} onRetry={() => setRunTick(t => t + 1)} />
+    ) : (
+      <div className="flex-1" />
+    );
+  } else if (chartMode) {
+    body = series.length === 0 ? (
+      <EmptyBlock
+        title={parsed.ok && parsed.chips.length ? '没有匹配的日志' : '这个时间范围内没有日志'}
+        desc="图表按 severity 堆叠；当前条件下每个时间桶都是 0。可以清除筛选或放宽时间范围。"
+        actionLabel={emptyLabel}
+        onAction={clearEmpty}
+      />
+    ) : (
+      <div className="flex min-h-0 flex-1 flex-col gap-2 p-3">
+        <div className="flex items-center gap-3 text-note text-t3">
+          <span>按 severity 堆叠 · 步长 {step}</span>
+          <span>点任意柱子可把时间范围固定到该桶（可再点「跟随顶栏」恢复）</span>
+          <span className="ml-auto">
+            severity 序列求和 {total.toLocaleString('zh-CN')}
+            {scalar === null ? ' · scalar 计算中…' : totalMatches ? ' = scalar.value ✓' : ` ≠ scalar.value ${scalar}`}
+          </span>
+        </div>
+        <SeverityChart
+          series={series}
+          from={range.from}
+          to={range.to}
+          stepMs={seriesQ.data?.stats.stepMs ?? 0}
+          onDrill={(from, to) => setU({ from: String(from), to: String(to) })}
+        />
+      </div>
+    );
+  } else if (displayRows.length === 0) {
+    body = (
+      <EmptyBlock
+        title={parsed.ok && parsed.chips.length ? '没有匹配的日志' : '这个时间范围内没有日志'}
+        desc="后端返回 0 行。可以清除筛选、跟随顶栏时间窗，或直接扩大到过去 24 小时再看。"
+        actionLabel={emptyLabel}
+        onAction={clearEmpty}
+      />
+    );
+  } else {
+    body = (
+      <LogRowsView
+        mode={panel === 'table' ? 'table' : 'list'}
+        rows={displayRows}
+        selectedIndex={selectedIndex}
+        activeId={u.activeId}
+        onSelect={setSelectedIndex}
+        onOpen={openIndex}
+        scrollRef={scrollRef}
+        resetKey={resetKey + (panel === 'live' ? '|live' : '')}
+        onScrollTopChange={panel === 'live' ? live.handleScroll : undefined}
+      />
+    );
+  }
 
   return (
-    <PageWrap>
-      <TitleRow title={<span className="row" style={{ gap: 8 }}>日志<Pill state="plain">示例数据</Pill></span>} actions={<>
-        <button className="btn" onClick={saveView} title="保存当前查询+分面+列配置">保存视图</button>
-        <button className="btn" onClick={() => nav('/alerts?metric=log_error')} title="基于当前查询创建日志告警规则">新建告警</button>
-      </>} />
-      <div className="queryrow">
-        <div className="qbox">
-          <span className="dim">搜索</span>
-          <input value={q} onChange={e => setQ(e.target.value)} placeholder='搜索内容 / 服务 / 级别' />
+    <div className="flex h-full min-h-0 flex-col bg-page text-t1">
+      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-surface px-4">
+        <h1 className="m-0 font-sans text-[20px] font-semibold tracking-tight text-t1">日志</h1>
+        <Badge variant="muted">真实数据 · /api/v1/query</Badge>
+        <span className="ml-auto text-note text-t3">顶栏是时间窗默认值；页面固定区间会写进 URL（from/to）</span>
+      </header>
+
+      <QueryBar
+        draft={draft}
+        parseError={parseError}
+        onDraftChange={v => {
+          setDraft(v);
+          setCommitError(null);
+        }}
+        onCommit={submit}
+        chips={parsed.chips}
+        onChipsChange={applyChips}
+        fields={fieldsQ.fields}
+        fieldsError={fieldsQ.error}
+        onRetryFields={fieldsQ.retry}
+        valueSuggestions={suggestions}
+        panel={panel}
+        onPanelChange={next => setU({ panel: next })}
+        rangeLabel={pinned ? absLabel(`${pinned.from}~${pinned.to}`) : winLabel(gwin)}
+        rangeDetail={`${tsFull(range.from)} → ${tsFull(range.to)}（${pinned ? 'URL 固定的绝对区间' : '跟随顶栏 ' + gwin}）`}
+        pinned={!!pinned}
+        onClearPin={() => setU({ from: '', to: '' })}
+        loading={loading}
+        onRefresh={() => setRunTick(t => t + 1)}
+        onOpenHelp={() => setHelpOpen(true)}
+        inputRef={inputRef}
+      />
+
+      {u.pattern ? (
+        <div className="flex items-center gap-2 border-b border-warn/40 bg-warn/10 px-4 py-1.5 text-note text-warn">
+          <span>
+            链接里的 <span className="font-mono">pattern</span> 来自「模式」页，本期日志浏览器不按模板过滤；当前展示的是该时间窗内的全部日志。
+          </span>
+          <button type="button" className="ml-auto text-primary hover:underline" onClick={() => setU({ pattern: '' })}>
+            知道了
+          </button>
         </div>
-        <div className="seg">{IDX.map(([k, l]) => <button key={k} className={k === idx ? 'on' : ''} onClick={() => setIdx(k as 'all' | 'doris' | 'es')}>{l}</button>)}</div>
-        <button className={'btn' + (live ? ' btn-primary' : '')} onClick={() => setLive(v => !v)}
-          title="演示：每 2 秒追加模拟日志（不写后端）">{live ? '● LIVE' : '○ LIVE'}</button>
-        <TimeRange value={win} onChange={setWin} />
+      ) : null}
+
+      {dataReady && error ? <ErrorBanner failure={error} onRetry={() => setRunTick(t => t + 1)} /> : null}
+
+      <div className="flex h-9 shrink-0 items-center gap-3 border-b border-line bg-surface px-4">
+        {chartMode && scalar === null ? (
+          <span className="text-note text-t2">本次查询命中 计算中…</span>
+        ) : (
+          <HitCount
+            n={chartMode ? (scalar ?? 0) : rows.length}
+            source={
+              chartMode
+                ? '取自接口 scalar.value'
+                : `取自接口 rows.length · limit ${ROW_LIMIT}${panel === 'live' ? '（初始查询）' : ''}`
+            }
+          />
+        )}
+
+        {panel === 'live' ? (
+          <span className="text-note text-t3" data-testid="logs-live-count">
+            实时追加 {live.appended} 条 · 当前展示 {live.rows.length} 条（上限 1000）
+          </span>
+        ) : null}
+        {!chartMode && rows.length >= ROW_LIMIT ? (
+          <span className="text-note text-warn">已达 limit {ROW_LIMIT}，结果可能被截断（后端暂未提供游标）</span>
+        ) : null}
+
+        <span className="ml-auto flex items-center gap-2 text-note text-t3">
+          {panel === 'live' ? (
+            <LiveControl live={live} />
+          ) : null}
+          {loading ? <span>查询中…</span> : null}
+          {stats ? (
+            <span data-testid="logs-stats">
+              耗时 {stats.durationMs}ms · 扫描 {stats.rowsScanned.toLocaleString('zh-CN')} 行
+            </span>
+          ) : null}
+        </span>
       </div>
-      {views.length > 0 && (
-        <div className="viewsbar" style={{ padding: '4px 12px', gap: 6 }}>
-          <span className="dim" style={{ fontSize: 11.5 }}>已存视图</span>
-          {views.map(v => (
-            <button key={v.name} className="chip" onClick={() => applyView(v)} title="点击恢复该视图的全部筛选">
-              {v.name}
-            </button>
-          ))}
-          <button className="btn btn-ghost" style={{ height: 22 }} onClick={() => { setViews([]); localStorage.removeItem('obs:log-views'); }}>清空</button>
+
+      {body}
+
+      {u.activeId ? (
+        <LogDetailDrawer
+          activeId={u.activeId}
+          rows={displayRows}
+          onClose={() => setU({ activeId: '' })}
+          onMove={delta => moveSelection(delta)}
+          onFilterValue={chip => applyChips([...parsed.chips.filter(c => c.field !== chip.field), chip])}
+        />
+      ) : null}
+
+      {helpOpen ? <HelpOverlay onClose={() => setHelpOpen(false)} /> : null}
+    </div>
+  );
+}
+
+/** Live 暂停/恢复：暂停后不再轮询（不追加），滚回顶部自动恢复。 */
+function LiveControl({ live }: { live: ReturnType<typeof useLiveTail> }) {
+  const paused = live.paused || live.autoPaused;
+  return (
+    <>
+      {live.error ? (
+        <span className="text-bad" role="alert" title={live.error.message}>
+          实时轮询失败（{live.error.status || '网络'}）
+        </span>
+      ) : null}
+      {live.autoPaused && !live.paused ? <span>已滚离顶部，自动暂停</span> : null}
+      <button
+        type="button"
+        data-testid="logs-live-toggle"
+        className="rounded-ctl border border-line-2 px-2 py-[1px] text-note text-t1 hover:bg-surface-2"
+        onClick={() => (paused ? live.resume() : live.pause())}
+      >
+        {paused ? '继续' : '暂停'}
+      </button>
+    </>
+  );
+}
+
+/** P6 `?`：快捷键帮助浮层（只列本期真正实现的键，不做可自定义）。 */
+function HelpOverlay({ onClose }: { onClose: () => void }) {
+  const items: [string, string][] = [
+    ['Esc', '关闭详情抽屉 / 退出输入框'],
+    ['/', '聚焦查询条'],
+    ['j / k', '下一条 / 上一条（抽屉打开时同步切换）'],
+    ['o / Enter', '打开选中行的详情'],
+    ['?', '打开 / 关闭本浮层'],
+    ['Shift+Enter', '表达式内换行（回车才提交）'],
+    ['Enter', '在查询条里提交并运行'],
+  ];
+  return (
+    <div
+      className="fixed inset-0 z-[70] flex items-start justify-center bg-black/40 pt-28 dark:bg-black/60"
+      onClick={onClose}
+      role="presentation"
+    >
+      <div
+        className="w-[440px] max-w-[94vw] rounded-ctl border border-line bg-surface p-4 shadow-xl"
+        role="dialog"
+        aria-modal="true"
+        aria-label="快捷键"
+        onClick={e => e.stopPropagation()}
+      >
+        <div className="mb-2 flex items-center justify-between">
+          <span className="font-sans text-ctl font-semibold text-t1">快捷键</span>
+          <button type="button" className="text-note text-primary hover:underline" onClick={onClose}>
+            关闭
+          </button>
         </div>
-      )}
-      <div className="ctrlrows">
-        <div className="ctrlrow">
-          <span className="ctrl-label">分组</span>
-          <div className="seg" style={{ height: 28 }}>{[['fields', '字段'], ['patterns', '模式'], ['transactions', '事务']].map(([k, l]) => <button key={k} className={k === group ? 'on' : ''} onClick={() => setGroup(k)} style={{ padding: '0 10px' }}>{l}</button>)}</div>
-          <span className="ctrl-hint">{group === 'fields' ? '按字段分组' : group === 'patterns' ? '变量段替换为 <*>' : '按链路聚合'}</span>
-        </div>
-      </div>
-      {(pattern || trace) && (
-        <div className="viewsbar" style={{ padding: '4px 12px' }}>
-          <Pill state="plain">{pattern ? '模式' : '链路'}：{pattern || trace}</Pill>
-          <button className="btn btn-ghost" style={{ height: 22 }} onClick={() => { setPattern(''); setTrace(''); }}>清除分组过滤</button>
-          <span className="dim" style={{ fontSize: 11 }}>从分组表点一行会收窄到这里</span>
-        </div>
-      )}
-      {range && (
-        <div className="viewsbar" style={{ padding: '4px 12px' }}>
-          <Pill state="plain">已选时段 {new Date(range.from).toLocaleTimeString('zh-CN', { hour12: false })}–{new Date(range.to).toLocaleTimeString('zh-CN', { hour12: false })}</Pill>
-          <button className="btn btn-ghost" style={{ height: 22 }} onClick={() => setRange(null)}>清除时段</button>
-          <span className="dim" style={{ fontSize: 11 }}>拖动直方图可直接缩放到该区间</span>
-        </div>
-      )}
-      <Histogram range={range ?? winToRange(win)} points={hist.map(h => ({ ts: h.ts, value: h.value }))} errors={hist.map(h => ({ ts: h.ts, value: h.errors }))} height={104}
-        onSelect={(from, to) => setRange({ from, to })} />
-      <div className="split" style={{ flex: 1, minHeight: 0 }}>
-        <Facets groups={facets} total={rows.length} onToggle={(g, v) => setFacet(f => {
-          const cur = f[g] ?? [];
-          return { ...f, [g]: cur.includes(v) ? cur.filter(x => x !== v) : [...cur, v] };
-        })} />
-        <div className="maincol">
-          {group !== 'fields' && (
-            <Card title={group === 'patterns' ? '按模式分组' : '按事务（链路）分组'} sub="点一行收窄到该分组">
-              <Table<{ key: string; count: number; errors: number; sample: string }> dense
-                cols={[
-                  { key: 'key', label: group === 'patterns' ? '模式' : '链路', render: r => <span className="mono clamp1" style={{ maxWidth: 520 }}>{r.key}</span> },
-                  { key: 'count', label: '条数', right: true, sortable: true },
-                  { key: 'errors', label: '错误', right: true, render: r => (r.errors ? <span style={{ color: 'var(--bad)' }}>{r.errors}</span> : '0') },
-                  { key: 'sample', label: '示例', render: r => <span className="dim clamp1" style={{ maxWidth: 300 }}>{r.sample}</span> },
-                ]}
-                rows={(() => {
-                  const m = new Map<string, { count: number; errors: number; sample: string }>();
-                  for (const r of rows) {
-                    const k = group === 'patterns' ? templateOf(r.body) : (r.traceId || '(无链路)');
-                    const cur = m.get(k) ?? { count: 0, errors: 0, sample: r.body };
-                    cur.count++; if (r.level === 'ERROR') cur.errors++;
-                    m.set(k, cur);
-                  }
-                  return [...m.entries()].map(([key, v]) => ({ key, ...v })).sort((a, b) => b.count - a.count).slice(0, 30);
-                })()}
-                onRow={r => { if (group === 'patterns') setPattern(r.key); else setTrace(r.key); }} />
-            </Card>
-          )}
-          <ResultsHeader label={`${rows.length} 条`} right={<><button className="btn btn-ghost" onClick={() => {
-            const head = ['ts', 'level', 'service', 'pod', 'source', 'trace_id', 'body'];
-            const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
-            const csv = [head.join(','), ...rows.map(r => [tsFull(r.ts), r.level, r.service, r.pod, r.source, r.traceId, r.body].map(esc).join(','))].join('\n');
-            const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
-            const a = document.createElement('a'); a.href = url; a.download = `logs-${Date.now()}.csv`; a.click();
-            URL.revokeObjectURL(url);
-            toast(`已导出 ${rows.length} 条日志`);
-          }}>下载 CSV</button><div className="row" style={{ gap: 4 }}>
-              <span className="dim" style={{ fontSize: 11 }}>列</span>
-              {[['pod', 'Pod'], ['trace', '链路'], ['source', '来源'], ['body', '内容']].map(([k, l]) => (
-                <label key={k} className="chk" style={{ fontSize: 11 }}>
-                  <input type="checkbox" checked={!!cols[k]} onChange={e => setCols(c => ({ ...c, [k]: e.target.checked }))} />{l}
-                </label>
-              ))}
-            </div></>} />
-          {rows.length === 0 && (
-            <div className="pad">
-              <Empty main="没有匹配的日志" why="换个关键词，或清空筛选条件"
-                action={<button className="btn" onClick={() => { setU({ q: '', idx: 'all', pattern: '', trace: '' }); setFacet({}); }}>清空筛选</button>} />
+        <dl className="m-0 flex flex-col divide-y divide-line">
+          {items.map(([key, desc]) => (
+            <div key={key} className="flex items-center gap-3 py-1.5 text-note">
+              <dt className="w-24 shrink-0">
+                <Kbd>{key}</Kbd>
+              </dt>
+              <dd className="m-0 text-t2">{desc}</dd>
             </div>
-          )}
-          {rows.length > 0 && <Table<LogRow>
-            logs
-            rowTone={r => (r.level === 'ERROR' ? 'bad' : r.level === 'WARN' ? 'warn' : undefined)}
-            rowActions={r => (<>
-              <button onClick={() => setSel(r)}>详情</button>
-              {/* 示例日志的 trace_id 是随机生成的，跳过去必然 404：只提示，不做假跳转 */}
-              {r.traceId && <button disabled title="示例数据：trace_id 未关联真实链路">链路</button>}
-            </>)}
-            cols={[
-              { key: 'ts', label: '时间', sortable: true, render: r => <span className="tnum">{ts(r.ts)}</span> },
-              { key: 'level', label: '级别', render: r => <span style={{ color: r.level === 'ERROR' ? 'var(--bad)' : r.level === 'WARN' ? '#c47a00' : 'var(--t2)', fontWeight: 700, fontSize: 12 }}>{r.level}</span> },
-              { key: 'service', label: '服务' },
-              ...(cols.pod ? [{ key: 'pod', label: 'Pod', render: (r: LogRow) => <span className="mono dim">{r.pod}</span> }] : []),
-              ...(cols.body ? [{ key: 'body', label: '内容', render: (r: LogRow) => <span className="clamp1 mono" style={{ maxWidth: 620, fontSize: 12 }}>{highlight(r.body)}</span> }] : []),
-              ...(cols.trace ? [{ key: 'trace', label: '链路', render: (r: LogRow) => (r.traceId ? <span className="mono dim" title="示例数据：未关联真实链路">{r.traceId.slice(0, 12)}</span> : <span className="dim">—</span>) }] : []),
-              ...(cols.source ? [{ key: 'source', label: '来源', render: (r: LogRow) => <Pill state="plain">{r.source}</Pill> }] : []),
-            ]}
-            rows={live ? [...liveRows, ...rows] : rows}
-            onRow={setSel}
-          />}
-        </div>
+          ))}
+        </dl>
       </div>
-      {sel && (
-        <Drawer title={<span className="row" style={{ gap: 8 }}><Pill state={sel.level === 'ERROR' ? 'bad' : sel.level === 'WARN' ? 'warn' : 'ok'}>{sel.level}</Pill><span className="mono" style={{ fontSize: 12 }}>{tsFull(sel.ts)}</span></span>} onClose={() => setSel(null)}>
-          <div className="row" style={{ gap: 6, padding: '10px 16px', flexWrap: 'wrap', borderBottom: '1px solid var(--line)' }}>
-            <TagChip k="service" v={sel.service} /><TagChip k="pod" v={sel.pod} /><TagChip k="source" v={sel.source} />
-            {sel.traceId ? <TagChip k="trace_id" v={sel.traceId.slice(0, 18)} /> : <Pill state="warn">无链路关联</Pill>}
-            <Pill state="plain">示例数据：trace_id 未关联真实链路</Pill>
-            <span className="spacer" />
-            <AskAI label="问这条日志" entity={{ kind: '日志', label: `${sel.service} · ${sel.level}`, to: '/logs?q=' + encodeURIComponent(sel.service) }} prompt={`日志（${sel.level} · ${sel.service}）：${sel.body.slice(0, 160)}。这条日志说明什么问题？下一步怎么查？`}
-              facts={{ chips: [sel.level, sel.service] }} />
-          </div>
-          <div className="pad mono" style={{ fontSize: 12, whiteSpace: 'pre-wrap', borderBottom: '1px solid var(--line)' }}>{sel.body}</div>
-          <dl className="kv">
-            <dt>时间</dt><dd>{tsFull(sel.ts)}</dd>
-            <dt>服务</dt><dd>{sel.service}</dd>
-            <dt>Pod</dt><dd>{sel.pod}</dd>
-            <dt>来源</dt><dd>{sel.source === 'doris' ? 'Doris' : 'Elasticsearch'}</dd>
-          </dl>
-          {sel.traceId && <div className="pad"><Card title="关联链路"><div className="dim" style={{ fontSize: 12 }}>示例日志的 trace_id 未关联真实链路；接入 Doris/ES 后这里会显示对应的 OTel 链路。</div></Card></div>}
-          {/* 上下文（Grafana/Datadog 的 Context 视图）：同 Pod 前后各 10 行，便于看“出错前后发生了什么” */}
-          <div className="pad" style={{ paddingTop: 0 }}>
-            <Card title="上下文" sub={`${sel.pod} · 前后各 10 行`} right={<button className="btn" onClick={() => setCtxOpen(o => !o)}>{ctxOpen ? '收起' : '展开'}</button>}>
-              {ctxOpen && (() => {
-                const same = mockLogs(win).filter(r => r.pod === sel.pod).sort((a, b) => a.ts - b.ts);
-                const i = same.findIndex(r => r.id === sel.id);
-                const ctx = same.slice(Math.max(0, i - 10), i + 11);
-                return <div className="mono" style={{ fontSize: 11.5, lineHeight: '20px', maxHeight: 300, overflow: 'auto' }}>
-                  {ctx.map(r => <div key={r.id} style={{ background: r.id === sel.id ? 'var(--surface-3)' : undefined, color: r.level === 'ERROR' ? 'var(--bad)' : r.level === 'WARN' ? '#c47a00' : 'var(--t2)' }}>
-                    {ts(r.ts)} [{r.level}] {r.body}
-                  </div>)}
-                </div>;
-              })()}
-            </Card>
-          </div>
-        </Drawer>
-      )}
-    </PageWrap>
+    </div>
   );
 }

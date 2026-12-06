@@ -16,7 +16,7 @@ export const PopoverContent = forwardRef<
       align={align}
       sideOffset={sideOffset}
       className={cn(
-        'z-50 w-72 rounded-ctl border border-line bg-surface p-3 font-sans text-ctl text-t1 shadow-lg focus-visible:outline-none',
+        'z-50 max-h-[calc(var(--radix-popover-content-available-height)-1rem)] min-w-72 overflow-y-auto rounded-md border border-line bg-popover p-3 font-sans text-ctl text-popover-foreground shadow-md focus-visible:outline-none',
         className,
       )}
       {...props}

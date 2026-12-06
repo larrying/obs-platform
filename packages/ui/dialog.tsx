@@ -14,7 +14,7 @@ export const DialogOverlay = forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Overlay
     ref={ref}
-    className={cn('fixed inset-0 z-50 bg-black/40 dark:bg-black/60', className)}
+    className={cn('fixed inset-0 z-50 bg-black/25 dark:bg-black/45', className)}
     {...props}
   />
 ));
@@ -32,7 +32,7 @@ export const DialogContent = forwardRef<ComponentRef<typeof DialogPrimitive.Cont
       <DialogPrimitive.Content
         ref={ref}
         className={cn(
-          'fixed top-1/2 left-1/2 z-50 flex max-h-[85vh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col gap-3 overflow-y-auto rounded-ctl border border-line bg-surface p-4 text-t1 shadow-xl focus-visible:outline-none',
+          'fixed top-1/2 left-1/2 z-50 flex max-h-[85vh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto rounded-lg border border-line bg-modal p-4 font-sans text-t1 shadow-lg focus-visible:outline-none',
           className,
         )}
         {...props}
@@ -41,7 +41,7 @@ export const DialogContent = forwardRef<ComponentRef<typeof DialogPrimitive.Cont
         {hideClose ? null : (
           <DialogPrimitive.Close
             aria-label="关闭"
-            className="absolute top-2 right-2 flex h-6 w-6 items-center justify-center rounded-ctl text-t3 hover:bg-surface-2 hover:text-t1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+            className="absolute top-3 right-3 z-20 flex h-6 w-6 items-center justify-center rounded-sm text-t3 opacity-70 transition-opacity hover:bg-accent hover:opacity-100 focus-visible:ring-3 focus-visible:ring-primary/30 focus-visible:outline-none"
           >
             <X className="h-4 w-4" />
           </DialogPrimitive.Close>
@@ -68,7 +68,7 @@ export const DialogTitle = forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Title
     ref={ref}
-    className={cn('m-0 font-sans text-card-title font-semibold text-t1', className)}
+    className={cn('m-0 font-sans text-xl leading-none font-medium tracking-tight text-t1', className)}
     {...props}
   />
 ));
@@ -78,6 +78,6 @@ export const DialogDescription = forwardRef<
   ComponentRef<typeof DialogPrimitive.Description>,
   ComponentPropsWithoutRef<typeof DialogPrimitive.Description>
 >(({ className, ...props }, ref) => (
-  <DialogPrimitive.Description ref={ref} className={cn('m-0 font-sans text-note text-t2', className)} {...props} />
+  <DialogPrimitive.Description ref={ref} className={cn('m-0 font-sans text-ctl text-t2', className)} {...props} />
 ));
 DialogDescription.displayName = 'DialogDescription';

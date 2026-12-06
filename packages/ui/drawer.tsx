@@ -9,12 +9,12 @@ export const DrawerTrigger = DialogPrimitive.Trigger;
 export const DrawerClose = DialogPrimitive.Close;
 
 const drawerVariants = cva(
-  'fixed top-0 z-50 flex h-full w-full max-w-md flex-col border-line bg-surface text-t1 shadow-xl focus-visible:outline-none',
+  'fixed top-0 z-50 flex h-full w-full max-w-md flex-col border-line bg-modal font-sans text-t1 shadow-lg focus-visible:outline-none',
   {
     variants: {
       side: {
-        right: 'right-0 border-l',
-        left: 'left-0 border-r',
+        right: 'right-0 rounded-l-lg border-l',
+        left: 'left-0 rounded-r-lg border-r',
       },
     },
     defaultVariants: { side: 'right' },
@@ -28,12 +28,12 @@ export interface DrawerContentProps
 export const DrawerContent = forwardRef<ComponentRef<typeof DialogPrimitive.Content>, DrawerContentProps>(
   ({ className, children, side, ...props }, ref) => (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/40 dark:bg-black/60" />
+      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/25 dark:bg-black/45" />
       <DialogPrimitive.Content ref={ref} className={cn(drawerVariants({ side }), className)} {...props}>
         {children}
         <DialogPrimitive.Close
           aria-label="关闭"
-          className="absolute top-2.5 right-2.5 flex h-6 w-6 items-center justify-center rounded-ctl text-t3 hover:bg-surface-2 hover:text-t1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+          className="absolute top-3 right-3 flex h-6 w-6 items-center justify-center rounded-sm text-t3 opacity-70 transition-opacity hover:bg-accent hover:opacity-100 focus-visible:ring-3 focus-visible:ring-primary/30 focus-visible:outline-none"
         >
           <X className="h-4 w-4" />
         </DialogPrimitive.Close>
@@ -73,7 +73,7 @@ export const DrawerTitle = forwardRef<
 >(({ className, ...props }, ref) => (
   <DialogPrimitive.Title
     ref={ref}
-    className={cn('m-0 font-sans text-card-title font-semibold text-t1', className)}
+    className={cn('m-0 font-sans text-xl leading-none font-medium tracking-tight text-t1', className)}
     {...props}
   />
 ));
@@ -83,6 +83,6 @@ export const DrawerDescription = forwardRef<
   ComponentRef<typeof DialogPrimitive.Description>,
   ComponentPropsWithoutRef<typeof DialogPrimitive.Description>
 >(({ className, ...props }, ref) => (
-  <DialogPrimitive.Description ref={ref} className={cn('m-0 font-sans text-note text-t2', className)} {...props} />
+  <DialogPrimitive.Description ref={ref} className={cn('m-0 font-sans text-ctl text-t2', className)} {...props} />
 ));
 DrawerDescription.displayName = 'DrawerDescription';

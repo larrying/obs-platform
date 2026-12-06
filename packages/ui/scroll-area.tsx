@@ -10,13 +10,13 @@ export const ScrollArea = forwardRef<
     <ScrollAreaPrimitive.Viewport className="h-full w-full rounded-[inherit]">{children}</ScrollAreaPrimitive.Viewport>
     <ScrollAreaPrimitive.Scrollbar
       orientation="vertical"
-      className="flex w-2 touch-none select-none border-l border-l-transparent p-0.5 transition-colors"
+      className="flex w-2.5 touch-none select-none border-l border-l-transparent p-px transition-colors"
     >
       <ScrollAreaPrimitive.Thumb className="relative flex-1 rounded-full bg-line-2" />
     </ScrollAreaPrimitive.Scrollbar>
     <ScrollAreaPrimitive.Scrollbar
       orientation="horizontal"
-      className="flex h-2 touch-none flex-col select-none border-t border-t-transparent p-0.5 transition-colors"
+      className="flex h-2.5 touch-none flex-col select-none border-t border-t-transparent p-px transition-colors"
     >
       <ScrollAreaPrimitive.Thumb className="relative flex-1 rounded-full bg-line-2" />
     </ScrollAreaPrimitive.Scrollbar>
@@ -34,8 +34,8 @@ export const ScrollBar = forwardRef<
     ref={ref}
     orientation={orientation}
     className={cn(
-      'flex touch-none select-none p-0.5 transition-colors',
-      orientation === 'vertical' ? 'w-2' : 'h-2 flex-col',
+      'flex touch-none select-none p-px transition-colors',
+      orientation === 'vertical' ? 'w-2.5' : 'h-2.5 flex-col',
       className,
     )}
     {...props}

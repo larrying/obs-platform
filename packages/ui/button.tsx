@@ -8,20 +8,23 @@ import { cn } from './cn';
  * 背景/边框/字号/字体不会继承页面的样式，因此基线类里显式给全。
  */
 export const buttonVariants = cva(
-  'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-ctl border font-sans text-ctl font-medium transition-colors select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:pointer-events-none disabled:opacity-50',
+  'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border font-sans text-ctl font-medium transition-colors select-none focus-visible:ring-3 focus-visible:ring-primary/30 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50',
   {
     variants: {
       variant: {
-        default: 'border-transparent bg-primary text-white hover:bg-primary/90',
-        secondary: 'border-line-2 bg-surface-2 text-t1 hover:border-line-2 hover:bg-surface-2/70',
-        ghost: 'border-transparent bg-transparent text-t2 hover:bg-surface-2 hover:text-t1',
-        outline: 'border-line-2 bg-surface text-t1 hover:bg-surface-2',
-        destructive: 'border-transparent bg-bad text-white hover:bg-bad/90',
+        default: 'border-transparent bg-primary text-primary-foreground hover:bg-primary/90',
+        secondary: 'border-transparent bg-secondary text-secondary-foreground hover:bg-secondary/80',
+        ghost: 'border-transparent bg-transparent text-t2 hover:bg-accent hover:text-accent-foreground',
+        outline: 'border-border-contrast bg-background text-t1 hover:bg-accent hover:text-accent-foreground',
+        destructive: 'border-transparent bg-destructive text-destructive-foreground hover:bg-destructive/90',
+        link: 'border-transparent bg-transparent text-link underline-offset-4 hover:underline',
       },
       size: {
-        sm: 'h-7 px-2 text-note',
+        sm: 'h-6 px-2.5',
         md: 'h-ctl px-3',
+        lg: 'h-9 px-8',
         icon: 'h-ctl w-ctl p-0',
+        'icon-sm': 'h-6 w-6 p-0',
       },
     },
     defaultVariants: { variant: 'default', size: 'md' },

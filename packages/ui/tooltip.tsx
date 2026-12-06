@@ -16,7 +16,7 @@ export const TooltipContent = forwardRef<
       ref={ref}
       sideOffset={sideOffset}
       className={cn(
-        'z-50 max-w-xs rounded-ctl bg-t1 px-2 py-1 font-sans text-note text-surface shadow-md',
+        'z-50 max-w-xs rounded-md border border-line bg-popover px-3 py-1.5 font-sans text-ctl text-popover-foreground shadow-md',
         className,
       )}
       {...props}

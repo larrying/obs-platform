@@ -114,7 +114,7 @@ export function ToastProvider({ children, max = 4 }: { children: ReactNode; max?
           <div
             key={item.id}
             role="status"
-            className="pointer-events-auto flex items-start gap-2 rounded-ctl border border-line bg-surface p-2.5 font-sans text-ctl text-t1 shadow-lg"
+            className="pointer-events-auto flex items-start gap-2 rounded-md border border-line bg-surface p-2.5 font-sans text-ctl text-t1 shadow-lg"
           >
             <ToastIcon variant={item.variant} />
             <div className="min-w-0 flex-1">
@@ -127,7 +127,7 @@ export function ToastProvider({ children, max = 4 }: { children: ReactNode; max?
               type="button"
               aria-label="关闭提示"
               onClick={() => dismiss(item.id)}
-              className="flex h-5 w-5 shrink-0 items-center justify-center rounded-sm bg-transparent p-0 text-t3 hover:bg-surface-2 hover:text-t1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+              className="flex h-5 w-5 shrink-0 items-center justify-center rounded-sm bg-transparent p-0 text-t3 hover:bg-surface-2 hover:text-t1 focus-visible:ring-3 focus-visible:ring-primary/30 focus-visible:outline-none"
             >
               <X className="h-3.5 w-3.5" />
             </button>

@@ -19,7 +19,7 @@ export const DropdownMenuContent = forwardRef<
       ref={ref}
       sideOffset={sideOffset}
       className={cn(
-        'z-50 min-w-[10rem] overflow-hidden rounded-ctl border border-line bg-surface p-1 font-sans text-ctl text-t1 shadow-lg',
+        'z-50 min-w-32 overflow-hidden rounded-md border border-line bg-popover p-1 font-sans text-ctl text-popover-foreground shadow-md',
         className,
       )}
       {...props}
@@ -35,8 +35,8 @@ export const DropdownMenuItem = forwardRef<
   <DropdownMenuPrimitive.Item
     ref={ref}
     className={cn(
-      'relative flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-surface-2',
-      inset && 'pl-7',
+      'relative flex cursor-pointer select-none items-center gap-2 rounded-sm px-2 py-1.5 outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground',
+      inset && 'pl-8',
       className,
     )}
     {...props}
@@ -52,7 +52,7 @@ export const DropdownMenuCheckboxItem = forwardRef<
     ref={ref}
     checked={checked}
     className={cn(
-      'relative flex cursor-default select-none items-center gap-2 rounded-sm py-1.5 pr-2 pl-7 outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-surface-2',
+      'relative flex cursor-pointer select-none items-center gap-2 rounded-sm py-1.5 pr-2 pl-8 outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground',
       className,
     )}
     {...props}
@@ -74,7 +74,7 @@ export const DropdownMenuRadioItem = forwardRef<
   <DropdownMenuPrimitive.RadioItem
     ref={ref}
     className={cn(
-      'relative flex cursor-default select-none items-center gap-2 rounded-sm py-1.5 pr-2 pl-7 outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-surface-2',
+      'relative flex cursor-pointer select-none items-center gap-2 rounded-sm py-1.5 pr-2 pl-8 outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground',
       className,
     )}
     {...props}
@@ -95,7 +95,7 @@ export const DropdownMenuLabel = forwardRef<
 >(({ className, inset, ...props }, ref) => (
   <DropdownMenuPrimitive.Label
     ref={ref}
-    className={cn('px-2 py-1.5 text-note font-medium text-t3', inset && 'pl-7', className)}
+    className={cn('px-2 py-1.5 text-ctl font-medium text-t3', inset && 'pl-8', className)}
     {...props}
   />
 ));
@@ -123,8 +123,8 @@ export const DropdownMenuSubTrigger = forwardRef<
   <DropdownMenuPrimitive.SubTrigger
     ref={ref}
     className={cn(
-      'flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 outline-none data-[state=open]:bg-surface-2 data-[highlighted]:bg-surface-2',
-      inset && 'pl-7',
+      'flex cursor-pointer select-none items-center gap-2 rounded-sm px-2 py-1.5 outline-none data-[state=open]:bg-accent data-[highlighted]:bg-accent',
+      inset && 'pl-8',
       className,
     )}
     {...props}
@@ -142,7 +142,7 @@ export const DropdownMenuSubContent = forwardRef<
   <DropdownMenuPrimitive.SubContent
     ref={ref}
     className={cn(
-      'z-50 min-w-[8rem] overflow-hidden rounded-ctl border border-line bg-surface p-1 font-sans text-ctl text-t1 shadow-lg',
+      'z-50 min-w-32 overflow-hidden rounded-md border border-line bg-popover p-1 font-sans text-ctl text-popover-foreground shadow-lg',
       className,
     )}
     {...props}
