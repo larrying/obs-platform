@@ -188,3 +188,24 @@ ECharts（图表，保留我们现有封装）
 | S3+ 追加 Langfuse 复制 | 按 Langfuse 缺口 24 人日（赛道 A 剩余项） | **+24** |
 
 **一句话**：既然两边都要抄，就抄到**它们共同的现代底座**（Tailwind + Radix + TanStack）上；我们现有页面靠 `@layer` 零改动，SigNoz 与 Langfuse 的代码进来都只改 import。
+
+
+---
+
+## 7. 最终结论（2026-12-06 定稿）
+
+| 项 | 决定 |
+|---|---|
+| 应用形态 | **单 SPA、单 Vite 构建**；`/obs/` 双 SPA 与 `/api/v5/*` 兼容网关**取消** |
+| 运行时 | React 19（不降 18） |
+| 样式 | Tailwind 4（CSS-first、无 preflight）+ 我们的 token；**允许 SigNoz 的 SCSS Modules 原样保留**（Vite 原生支持） |
+| 组件 | `@obs/ui` = **搬 Langfuse 的 `components/ui/*`（Radix + cva + Tailwind）**，而不是自建 |
+| 数据 | TanStack Query v5 + `packages/data` + `POST /api/v1/query` |
+| 表格/表单 | TanStack Table 8 + Virtual / RHF 7 + zod 4 |
+| 图表 | ECharts 6（统一封装） |
+| 明确不要 | antd、@signozhq/ui、react-query v3、Next.js、tRPC、i18next、redux、orval、ANTLR |
+
+视觉一致靠 token 双向别名（Langfuse 的 shadcn 变量 + SigNoz 的 ink/slate 变量 → 我们的语义 token）；
+交互一致靠 `docs/interaction-design.md` 的 6 个模式 + 三档决策（照搬 / 改造 / 超越）。
+
+**接入不在本平台范围**：日志与指标由公司采集系统负责，本平台只查询。

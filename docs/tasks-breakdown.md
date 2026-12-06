@@ -1,5 +1,13 @@
 # 详细任务拆解：Langfuse 栈统一 + SigNoz 逻辑 1:1 实现
 
+> ⚠️ 需求变更（2026-12-06）：**本平台不负责日志/指标的接入与存储** —— 公司已有采集系统，
+> 我们只做"基于已有数据查询"。因此：
+> - 取消"日志落库/保留期/v1/logs 摄入"相关任务；
+> - 日志、指标统一走适配层（`OBS_LOGSTORE` / 指标数据源），fixture 只是开发期替身；
+> - `/api/v1/query` 的 signal=logs|metrics 都翻译成对既有系统的查询。
+>
+> 交互标准见 [`interaction-design.md`](interaction-design.md)（参考+提升，非复刻）。
+
 > 目标栈（定稿）：**React 19 · Vite · TS · Tailwind 4 · Radix UI + cva · TanStack Query v5 · TanStack Table 8 + Virtual · zod 4 · react-hook-form 7 · zustand 5 · ECharts**
 > 复制策略：SigNoz 待复制 1131 文件里 **805 个纯逻辑原样搬（71%）**、**326 个 UI 文件用目标栈 1:1 重写（29%）**；视觉全部换我们的 token。
 > 参考基线：SigNoz `main@7e9a1f4`；Langfuse `web@e812de0`（v4.94）。

@@ -1,4 +1,13 @@
-# 赛道 B（v4）：在自有仓库 1:1 复制 SigNoz 实现
+# 赛道 B（v5）：在自有仓库复制 SigNoz 实现（单 SPA，无兼容网关）
+
+> **最新决策（2026-12-06，覆盖本文下方 v4 细节）**
+> 1. **不做双 SPA**：统一到 React 19 + Tailwind + Radix 后，`/obs/*` 前缀与第二次构建全部取消，APM/日志/指标/基础设施就是同一 SPA 里的普通路由。
+> 2. **不做 SigNoz 兼容网关**：前端允许改，统一走 `POST /api/v1/query`（9 字段）+ 领域端点；抄来的页面改数据调用，不镜像 v5 CompositeQuery。
+> 3. **不做日志/指标接入**：公司已有采集系统，本平台只查询（`OBS_LOGSTORE` / 指标数据源适配）。
+> 4. **交互标准 = 参考 + 提升**，不是复刻：见 [`interaction-design.md`](interaction-design.md)。
+> 5. 下方"依赖 7 件套"中 antd / @signozhq/ui / react-query v3 / i18next 已全部否决；`@obs/ui` 改为搬 Langfuse 的 Radix+Tailwind 组件。
+
+
 
 > 用户澄清（2026-12-05）：**不是 fork 仓库**，而是**参考 SigNoz 源码，在我们的仓库里 1:1 复制实现**。
 > 参考基线：SigNoz `main@7e9a1f4`（2026-12-04），`frontend/src` 2636 tsx。
