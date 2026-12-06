@@ -17,10 +17,25 @@
     "allowImportingTsExtensions": false,
     "types": [
       "vite/client"
-    ]
+    ],
+    "paths": {
+      "@obs/ui": [
+        "./packages/ui/index.ts"
+      ],
+      "@obs/data": [
+        "./packages/data/index.ts"
+      ],
+      "@obs/charts": [
+        "./packages/charts/index.ts"
+      ],
+      "@obs/format": [
+        "./packages/format/index.ts"
+      ]
+    }
   },
   "include": [
     "src",
+    "packages",
     "vite.config.ts"
   ],
   "exclude": [

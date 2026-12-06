@@ -1,0 +1,65 @@
+/* ============================================================================
+   Tailwind 4 接入层（T-001）
+   目标：与既有 src/styles.css 共存，不改任何既有 JSX / 类名。
+   两个关键决定：
+   1) 不引入 preflight（reset），否则会改写既有页面的默认样式 → 21 套 UI 测试全红。
+      只取 theme + utilities 两层，base 层留空。
+   2) 把现有 CSS 变量映射成 Tailwind token（@theme），使新代码可写
+      bg-surface / text-t1 / border-line / text-bad 等，且深浅色自动跟随
+      [data-theme="dark"]（变量在 styles.css 里已被重定义）。
+   ========================================================================== */
+@layer theme, base, components, utilities;
+
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities);
+
+/* 只扫描 src 与 packages，避免扫 node_modules 造成构建变慢 */
+@source '../src/**/*.tsx';
+@source '../src/**/*.ts';
+@source '../packages/**/*.tsx';
+@source '../packages/**/*.ts';
+
+@theme {
+  /* 语义色：直接引用 styles.css 的变量，深色主题自动跟随 */
+  --color-page: var(--page);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--line);
+  --color-line-2: var(--line-2);
+  --color-t1: var(--t1);
+  --color-t2: var(--t2);
+  --color-t3: var(--t3);
+  --color-brand: var(--brand);
+  --color-primary: var(--primary);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --color-nodata: var(--nodata);
+
+  /* 尺寸 token（与 styles.css 保持一致，code 里可直接 h-ctl / text-tbl） */
+  --spacing-ctl: 32px;
+  --radius-ctl: var(--r);
+  --font-sans: ui-sans-serif, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  --text-body: 14.5px;
+  --text-tbl: 13px;
+  --text-ctl: 13px;
+  --text-card-title: 17px;
+  --text-kpi: 22px;
+  --text-note: 12px;
+}
+
+/* 深色主题下 Tailwind 的 dark: 前缀走 [data-theme="dark"]（与 styles.css 同源） */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+/* 既有类名的 Tailwind 版实现（渐进迁移用；未迁移的页面继续用 styles.css 的原始定义）。
+   注意：这里只做"新增别名"，不覆盖 styles.css 里已有的同名规则。 */
+@layer components {
+  .tw-card {
+    @apply rounded-ctl border border-line bg-surface;
+  }
+  .tw-panel-title {
+    @apply text-card-title font-semibold text-t1;
+  }
+}

@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createHashRouter, RouterProvider } from 'react-router-dom';
 import './styles.css';
+import './tw.css';
 import Shell from './shell';
 import Overview from './pages/overview';
 import Apps from './pages/apps';

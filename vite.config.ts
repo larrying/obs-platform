@@ -1,5 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
+import { fileURLToPath } from 'node:url';
 import { execSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 
@@ -20,7 +22,15 @@ function buildId() {
 
 // 前端只依赖 DataSource 接口；接真实后端时把 /api /prom /logs 代理过去即可。
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), tailwindcss()],
+  resolve: {
+    alias: {
+      '@obs/ui': fileURLToPath(new URL('./packages/ui/index.ts', import.meta.url)),
+      '@obs/data': fileURLToPath(new URL('./packages/data/index.ts', import.meta.url)),
+      '@obs/charts': fileURLToPath(new URL('./packages/charts/index.ts', import.meta.url)),
+      '@obs/format': fileURLToPath(new URL('./packages/format/index.ts', import.meta.url)),
+    },
+  },
   base: './',
   server: {
     port: 5273,
