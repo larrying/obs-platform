@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/http/pprof"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -57,7 +58,8 @@ type Server struct {
 	sysCache        systemCache  // service → system 映射（10s 缓存）
 	envState        envState     // 多环境门户：上游可达性缓存
 	respCache       sync.Map     // url -> cachedPayload (dashboard aggregates)
-	respCacheSize   atomic.Int64 // 近似条目数，用于给 respCache 封顶
+	respCacheSize   atomic.Int64 // 条目数（近似）
+	respCacheBytes  atomic.Int64 // 已缓存字节数（序列化后）
 	ai              *ai.Client
 	aiDeep          *ai.Client
 	ctl             *control.Store
@@ -68,14 +70,23 @@ type Server struct {
 type cachedPayload struct {
 	at   time.Time
 	body any
+	size int // 序列化后字节数，用于全局字节封顶
 }
 
 // cachedResponse serves a dashboard aggregate from memory for ttl. Dashboards
 // re-request the same aggregate on every navigation/tab switch; without this a
 // cold SQLite page cache makes the overview take tens of seconds.
-// respCacheMax 限制缓存条目数：URL 里带时间窗与筛选，键空间是无界的。
-// 3.5GB 机器上这块曾把 RSS 顶到 1.5GB 并被内核 OOM 杀掉，所以既要有 TTL 也要有上限。
-const respCacheMax = 512
+// respCache 是"按 URL 缓存聚合结果"的内存缓存。两个维度都必须封顶：
+//   - 条数：URL 带时间窗与筛选，键空间无界；
+//   - **字节数**：一条 overview/series 在大窗口下可能是几 MB，512 条就能顶到 GB 级。
+//
+// 实测 3.5GB 机器上 obs RSS 涨到 1.51GB 被内核 OOM 杀掉（go_heap 只有几 MB 时也一样），
+// 这是最可疑的一处，所以：单条 > 256KB 不缓存；总字节 > 48MB 时先清过期、再清最旧。
+const (
+	respCacheMax     = 64
+	respCacheMaxItem = 256 << 10 // 256 KiB
+	respCacheMaxSize = 48 << 20  // 48 MiB
+)
 
 func (s *Server) cachedResponse(key string, ttl time.Duration, build func() any) any {
 	now := time.Now()
@@ -85,16 +96,46 @@ func (s *Server) cachedResponse(key string, ttl time.Duration, build func() any)
 		}
 	}
 	body := build()
-	s.respCache.Store(key, cachedPayload{at: now, body: body})
-	// 超过上限就整体清理过期项；仍然超限则不再写入（宁可少缓存，也不无限涨）。
-	if n := s.respCacheSize.Add(1); n > respCacheMax {
+	// 先量体积再决定缓存不缓存：大对象缓存起来，只是把内存留给下一次 OOM。
+	size := 0
+	if raw, err := json.Marshal(body); err == nil {
+		size = len(raw)
+	}
+	if size > respCacheMaxItem {
+		return body
+	}
+	s.respCache.Store(key, cachedPayload{at: now, body: body, size: size})
+	total := s.respCacheBytes.Add(int64(size))
+	if n := s.respCacheSize.Add(1); n > respCacheMax || total > respCacheMaxSize {
+		type entry struct {
+			key string
+			at  time.Time
+			sz  int
+		}
+		live := make([]entry, 0, n)
 		s.respCache.Range(func(k, v any) bool {
-			if c, ok := v.(cachedPayload); ok && now.Sub(c.at) >= ttl {
-				s.respCache.Delete(k)
+			c, ok := v.(cachedPayload)
+			if !ok {
+				return true
 			}
+			if now.Sub(c.at) >= ttl {
+				s.respCache.Delete(k)
+				s.respCacheBytes.Add(-int64(c.size))
+				s.respCacheSize.Add(-1)
+				return true
+			}
+			live = append(live, entry{k.(string), c.at, c.size})
 			return true
 		})
-		s.respCacheSize.Store(int64(respCacheMax / 2))
+		sort.Slice(live, func(i, j int) bool { return live[i].at.Before(live[j].at) })
+		for _, it := range live {
+			if s.respCacheSize.Load() <= respCacheMax/2 && s.respCacheBytes.Load() <= respCacheMaxSize/2 {
+				break
+			}
+			s.respCache.Delete(it.key)
+			s.respCacheBytes.Add(-int64(it.sz))
+			s.respCacheSize.Add(-1)
+		}
 	}
 	return body
 }
