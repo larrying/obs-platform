@@ -1,4 +1,7 @@
-# 赛道 B（v3）：直接 fork SigNoz 前端（放弃自研重写）
+# 赛道 B（v3）：直接 fork SigNoz 前端（**已被 v4 取代**）
+
+> ⚠️ 用户澄清：不是 fork 仓库，而是**在自有仓库 1:1 复制实现** → 见 [`docs/track-b-copy-plan.md`](track-b-copy-plan.md)（v4，58.5 人日）。
+> 本文保留作为"若允许整包 fork"的对照（25 人日），两者可组合：先 fork 跑通，再逐模块内化。
 
 > 用户决策（2026-12-05）：APM / 日志 / 指标 / 基础设施的现有界面**可以全部删除**，**完全 copy SigNoz**，不怕工作量大。
 > 参考基线：SigNoz `main@7e9a1f4`（2026-12-04），`frontend/src` 2636 tsx / 95 components / 79 container。
