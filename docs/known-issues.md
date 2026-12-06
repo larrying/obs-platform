@@ -272,3 +272,19 @@ omitempty 字段）后，日志自然带上 trace 上下文，此时应把 ui-en
 
 **下一步**：下次出现时用 pprof 抓一次 `heap`/`goroutine`/`threadcreate`，若确认是 cgo SQLite 的
 statement/连接泄漏，就在 store 层补 `Close()` 审计。
+
+## spans 表没有 span_kind 列（影响 External Calls 判定）
+
+**现状**：`ingest/otlp.go` 的 `rawSpan.Kind`（OTel SpanKind）在 `buildSpan` 时被丢弃，spans 表
+没有 `span_kind` 列；`model.Span.Kind` 存的是 genai 语义（agent/llm/tool）。现网 63 条 span 里
+attrs 含 `span.kind` 的为 0 条。
+
+**影响**：`GET /api/v1/services/{name}/calls?kind=external` 只能靠"属性证据"判断客户端调用：
+1) attrs 里有 `span.kind`/`span_kind`/`otel.span_kind` 且值为 client → 算；
+2) 三个键都缺失时，带 `peer.service`/`rpc.service`/`net.peer.name` → 算（semconv 里这些只在出站侧出现）；
+3) 都不满足 → 不算。
+若某个 SDK 只发 `span.kind` 以外的信号、又不带这些属性，会漏统计。
+
+**修复**：ingest 增加 `span_kind` 列（SQLite `ALTER TABLE` + ClickHouse schema + `insertRows` 列清单同步
+——注意 CH 的 insert 列必须与 map 一致，历史上这里踩过一次），之后 external/db 判定改为读列，
+属性回退仅作兼容。代码里已留 `TODO(schema)`。
