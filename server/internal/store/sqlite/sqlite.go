@@ -145,7 +145,7 @@ func Open(path string, readConns, cacheKiB int, busy time.Duration) (*DB, error)
 	}
 	// Readers get a memory-mapped file and a larger page cache: with a 1.5GB
 	// database, cold dashboard queries otherwise spend seconds in page faults.
-	rdsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(%d)&_pragma=query_only(1)&_pragma=temp_store(MEMORY)&_pragma=cache_size(-%d)&_pragma=mmap_size(268435456)",
+	rdsn := fmt.Sprintf("file:%s?_pragma=busy_timeout(%d)&_pragma=query_only(1)&_pragma=temp_store(MEMORY)&_pragma=cache_size(-%d)&_pragma=mmap_size(67108864)",
 		path, busy.Milliseconds(), readCacheKiB)
 	r, err := sql.Open("sqlite", rdsn)
 	if err != nil {

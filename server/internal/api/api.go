@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	_ "time/tzdata"
 
@@ -50,11 +51,12 @@ type Server struct {
 	engine          *alert.Engine
 	notifier        *alert.Notifier
 	eval            *eval.Worker
-	rcCache         sync.Map    // key -> cachedRootCause
-	srcTests        sync.Map    // data source id -> last test result
-	sysCache        systemCache // service → system 映射（10s 缓存）
-	envState        envState    // 多环境门户：上游可达性缓存
-	respCache       sync.Map    // url -> cachedPayload (dashboard aggregates)
+	rcCache         sync.Map     // key -> cachedRootCause
+	srcTests        sync.Map     // data source id -> last test result
+	sysCache        systemCache  // service → system 映射（10s 缓存）
+	envState        envState     // 多环境门户：上游可达性缓存
+	respCache       sync.Map     // url -> cachedPayload (dashboard aggregates)
+	respCacheSize   atomic.Int64 // 近似条目数，用于给 respCache 封顶
 	ai              *ai.Client
 	aiDeep          *ai.Client
 	ctl             *control.Store
@@ -70,14 +72,29 @@ type cachedPayload struct {
 // cachedResponse serves a dashboard aggregate from memory for ttl. Dashboards
 // re-request the same aggregate on every navigation/tab switch; without this a
 // cold SQLite page cache makes the overview take tens of seconds.
+// respCacheMax 限制缓存条目数：URL 里带时间窗与筛选，键空间是无界的。
+// 3.5GB 机器上这块曾把 RSS 顶到 1.5GB 并被内核 OOM 杀掉，所以既要有 TTL 也要有上限。
+const respCacheMax = 512
+
 func (s *Server) cachedResponse(key string, ttl time.Duration, build func() any) any {
+	now := time.Now()
 	if v, ok := s.respCache.Load(key); ok {
-		if c := v.(cachedPayload); time.Since(c.at) < ttl {
+		if c := v.(cachedPayload); now.Sub(c.at) < ttl {
 			return c.body
 		}
 	}
 	body := build()
-	s.respCache.Store(key, cachedPayload{at: time.Now(), body: body})
+	s.respCache.Store(key, cachedPayload{at: now, body: body})
+	// 超过上限就整体清理过期项；仍然超限则不再写入（宁可少缓存，也不无限涨）。
+	if n := s.respCacheSize.Add(1); n > respCacheMax {
+		s.respCache.Range(func(k, v any) bool {
+			if c, ok := v.(cachedPayload); ok && now.Sub(c.at) >= ttl {
+				s.respCache.Delete(k)
+			}
+			return true
+		})
+		s.respCacheSize.Store(int64(respCacheMax / 2))
+	}
 	return body
 }
 
@@ -661,6 +678,9 @@ func (s *Server) routes() {
 	// 统一查询入口（融合体契约）：logs 与 metrics 已接入；traces 仍走各自分页接口，
 	// 明确返回 501，不给看起来成功的空结果。
 	s.mux.HandleFunc("POST /api/v1/query", s.handleQuery)
+	// 多字段分类统计（facets 侧栏）：一次请求拿全部字段的取值+条数，
+	// 否则 5 个字段就是 5 次往返。GET /api/v1/facets 是旧的单字段分面，两者不冲突。
+	s.mux.HandleFunc("POST /api/v1/facets", s.handleFacetsMulti)
 	// 指标目录：只读，数据来自公司已有采集系统（Prometheus 协议），本平台不接入不存储。
 	s.mux.HandleFunc("GET /api/v1/metrics/catalog", s.handleMetricsCatalog)
 	s.mux.HandleFunc("GET /api/v1/metrics/{name}/metadata", s.handleMetricMetadata)

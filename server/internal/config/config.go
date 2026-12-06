@@ -265,8 +265,11 @@ func Default() *Config {
 	c.Storage.Driver = "sqlite"
 	c.Storage.SQLite.Path = "./data/obs.db"
 	c.Storage.SQLite.BusyTimeout = 10 * time.Second
-	c.Storage.SQLite.ReadConns = 4
-	c.Storage.SQLite.CacheKiB = 32 * 1024
+	// 3.5GB 机器：4 个读连接 × 32MB 页缓存 + 256MB mmap 实测把 RSS 顶到 1.5GB，
+	// 叠加浏览器测试进程后内核会 OOM 杀 obs。默认降到 2 连接 × 16MB；
+	// 大机器用 OBS_SQLITE_READ_CONNS / OBS_SQLITE_CACHE_KIB 调回去。
+	c.Storage.SQLite.ReadConns = 2
+	c.Storage.SQLite.CacheKiB = 16 * 1024
 
 	c.Storage.ClickHouse.Database = "obs"
 	c.Storage.ClickHouse.AutoSchema = true
