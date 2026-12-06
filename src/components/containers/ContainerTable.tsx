@@ -48,7 +48,7 @@ export function ContainerTable({ rows, activeId, onOpen, onOpenHost }: Props) {
     const on = sort?.key === key;
     return (
       <th
-        className={(right ? 'num ' : '') + 'sortable'}
+        className={'sg-th' + (right ? ' num sg-num' : '') + ' sortable'}
         aria-sort={on ? (sort!.dir === 'asc' ? 'ascending' : 'descending') : undefined}
         onClick={() => setSort(s => (s && s.key === key ? { key, dir: s.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: 'desc' }))}
       >
@@ -60,18 +60,18 @@ export function ContainerTable({ rows, activeId, onOpen, onOpenHost }: Props) {
 
   return (
     <div className="tbl-wrap" data-testid="containers-table">
-      <table className="tbl dense">
+      <table className="tbl dense sg-table">
         <thead>
           <tr>
             {head('name', '容器')}
-            <th>namespace</th>
-            <th>workload</th>
-            <th>节点</th>
+            <th className="sg-th">namespace</th>
+            <th className="sg-th">workload</th>
+            <th className="sg-th">节点</th>
             {head('cpu_cores', 'CPU（核）', true)}
             {head('mem_bytes', '内存', true)}
             {head('restarts', '重启', true)}
             {head('uptime_s', '运行时长', true)}
-            <th>状态</th>
+            <th className="sg-th">状态</th>
           </tr>
         </thead>
         <tbody>
@@ -82,25 +82,25 @@ export function ContainerTable({ rows, activeId, onOpen, onOpenHost }: Props) {
                 key={rowKey(row, i)}
                 data-testid={`containers-row-${row.name}`}
                 className={
-                  'clickable'
+                  'clickable sg-row'
                   + (health === 'bad' ? ' t-bad' : health === 'warn' ? ' t-warn' : '')
-                  + (activeId === row.name ? ' active-row' : '')
+                  + (activeId === row.name ? ' active-row on' : '')
                 }
                 onClick={() => onOpen(row)}
               >
-                <td><span className="mono">{row.name}</span></td>
-                <td><span className="mono dim">{row.namespace || '—'}</span></td>
-                <td><span className="mono dim">{row.workload || '—'}</span></td>
-                <td>
+                <td className="sg-td"><span className="mono">{row.name}</span></td>
+                <td className="sg-td"><span className="mono dim">{row.namespace || '—'}</span></td>
+                <td className="sg-td"><span className="mono dim">{row.workload || '—'}</span></td>
+                <td className="sg-td">
                   {row.node
                     ? <a className="mono" onClick={e => { e.stopPropagation(); onOpenHost(row.node); }}>{row.node}</a>
                     : <span className="dim">—</span>}
                 </td>
-                <td className="num tnum">{fmtCores(row.cpu_cores)}</td>
-                <td className="num tnum">{fmtBytes(row.mem_bytes)}</td>
-                <td className="num tnum" style={row.restarts ? { color: 'var(--warn)' } : undefined}>{fmtCount(row.restarts)}</td>
-                <td className="num tnum dim">{fmtUptime(row.uptime_s)}</td>
-                <td><Pill state={PILL[health]}>{row.status || 'unknown'}</Pill></td>
+                <td className="sg-td num sg-num tnum">{fmtCores(row.cpu_cores)}</td>
+                <td className="sg-td num sg-num tnum">{fmtBytes(row.mem_bytes)}</td>
+                <td className="sg-td num sg-num tnum" style={row.restarts ? { color: 'var(--warn)' } : undefined}>{fmtCount(row.restarts)}</td>
+                <td className="sg-td num sg-num tnum dim">{fmtUptime(row.uptime_s)}</td>
+                <td className="sg-td"><Pill state={PILL[health]}>{row.status || 'unknown'}</Pill></td>
               </tr>
             );
           })}

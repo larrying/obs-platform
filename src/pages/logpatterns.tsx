@@ -49,7 +49,7 @@ export default function LogPatterns() {
           ]} />
         </Card>
         <div style={{ height: 10 }} />
-        <Card title="模式" sub="点一行可跳到日志探索并带上该模板">
+        <Card title="模式" sub="点一行可跳到日志并带上该模板">
           {rows.length === 0 ? <Empty main="没有模式" why="窗口内没有日志" /> : (
             <Table<Pattern> dense
               rowTone={r => (r.errors / Math.max(1, r.count) > 0.3 ? 'bad' : r.errors ? 'warn' : 'ok')}

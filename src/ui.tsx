@@ -565,7 +565,7 @@ export function TagChip({ k, v }: { k: string; v: string }) {
 }
 
 export interface Col<T> { key: string; label: string; right?: boolean; sortable?: boolean; cls?: string; render?: (r: T) => ReactNode }
-export function Table<T extends object>({ cols, rows, onRow, dense, logs, rowTone, rowActions, initialSort, sort: controlledSort, onSort, selectable, selected, onSelect, activeIndex }: {
+export function Table<T extends object>({ cols, rows, onRow, dense, logs, rowTone, rowActions, initialSort, sort: controlledSort, onSort, selectable, selected, onSelect, activeIndex, skin }: {
   cols: Col<T>[]; rows: T[]; onRow?: (r: T) => void; dense?: boolean; logs?: boolean;
   rowTone?: (r: T) => 'ok' | 'warn' | 'bad' | undefined;
   rowActions?: (r: T) => ReactNode;
@@ -576,7 +576,10 @@ export function Table<T extends object>({ cols, rows, onRow, dense, logs, rowTon
   selected?: Set<number>;
   onSelect?: (idx: number, on: boolean) => void;
   activeIndex?: number;
+  /** 'sg' = 挂 sig.css 的 SigNoz 皮肤类；不传时 DOM 与样式和以前完全一致 */
+  skin?: 'sg';
 }) {
+  const sg = (cls: string) => (skin === 'sg' ? ' ' + cls : '');
   const [innerSort, setInnerSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(initialSort ?? null);
   const sort = controlledSort !== undefined ? controlledSort : innerSort;
   const setSort = (fn: (s0: { key: string; dir: 'asc' | 'desc' } | null) => { key: string; dir: 'asc' | 'desc' }) => {
@@ -600,14 +603,14 @@ export function Table<T extends object>({ cols, rows, onRow, dense, logs, rowTon
 
   return (
     <div className="tbl-wrap">
-      <table className={'tbl' + (dense ? ' dense' : '') + (logs ? ' logs' : '')}>
+      <table className={'tbl' + (dense ? ' dense' : '') + (logs ? ' logs' : '') + sg('sg-table')}>
         <thead><tr>
           {selectable && <th style={{ width: 32 }}><input type="checkbox" readOnly checked={!!selected && selected.size === rows.length && rows.length > 0} onClick={() => rows.forEach((_, i) => onSelect?.(i, !(selected && selected.size === rows.length)))} /></th>}
           {cols.map(c => {
             const on = sort?.key === c.key;
             return (
               <th key={c.key}
-                className={(c.right ? 'num ' : '') + (c.sortable ? 'sortable' : '')}
+                className={(c.right ? 'num ' : '') + (c.sortable ? 'sortable' : '') + sg('sg-th' + (c.right ? ' sg-num' : ''))}
                 aria-sort={on ? (sort!.dir === 'asc' ? 'ascending' : 'descending') : undefined}
                 onClick={() => c.sortable && setSort(s0 => s0?.key === c.key ? { key: c.key, dir: s0.dir === 'asc' ? 'desc' : 'asc' } : { key: c.key, dir: 'desc' })}>
                 {c.label}
@@ -624,14 +627,14 @@ export function Table<T extends object>({ cols, rows, onRow, dense, logs, rowTon
           {sorted.map((r, i) => {
             const tone = rowTone?.(r);
             return (
-              <tr key={i} className={'clickable' + (tone ? ' t-' + tone : '') + (activeIndex === i ? ' active-row' : '')} onClick={() => onRow?.(r)}>
+              <tr key={i} className={'clickable' + (tone ? ' t-' + tone : '') + (activeIndex === i ? ' active-row' : '') + sg('sg-row' + (activeIndex === i ? ' on' : ''))} onClick={() => onRow?.(r)}>
                 {selectable && (
                   <td style={{ width: 32 }} onClick={e => e.stopPropagation()}>
                     <input type="checkbox" readOnly checked={!!selected?.has(i)} onClick={() => onSelect?.(i, !selected?.has(i))} />
                   </td>
                 )}
-                {cols.map(c => <td key={c.key} className={(c.right ? 'num ' : '') + (c.cls ?? '')}>{c.render ? c.render(r) : String((r as Record<string, unknown>)[c.key] ?? '—')}</td>)}
-                {rowActions && <td className="actions-col"><span className="row-actions" onClick={e => e.stopPropagation()}>{rowActions(r)}</span></td>}
+                {cols.map(c => <td key={c.key} className={(c.right ? 'num ' : '') + (c.cls ?? '') + sg('sg-td' + (c.right ? ' sg-num' : ''))}>{c.render ? c.render(r) : String((r as Record<string, unknown>)[c.key] ?? '—')}</td>)}
+                {rowActions && <td className={'actions-col' + sg('sg-td')}><span className="row-actions" onClick={e => e.stopPropagation()}>{rowActions(r)}</span></td>}
               </tr>
             );
           })}

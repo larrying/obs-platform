@@ -2,6 +2,7 @@ package logs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -85,16 +86,44 @@ func severityFor(h uint32) string {
 	}
 }
 
-// minuteRecords 是唯一的记录生成器：给定 (服务, pod, 分钟) 返回该分钟的严重度序列。
-// 条数与每条严重度都由哈希决定，因此 6h 窗口的总数是固定值，可用纸笔核算。
-func minuteRecords(service, pod string, minute int64) []string {
-	n := 3 + int(fnv1a32(fmt.Sprintf("%s|%s|%d", service, pod, minute))%10) // 3..12 条/分钟
-	out := make([]string, 0, n)
-	for k := 0; k < n; k++ {
-		h := fnv1a32(fmt.Sprintf("%s|%s|%d|%d", service, pod, minute, k))
-		out = append(out, severityFor(h))
-	}
-	return out
+// 分配热点的来源：原来每条记录都做一次 fmt.Sprintf 拼 key。facets 一次请求要走
+// 8 个字段 × 6h × 12 pod ≈ 34k 个 (service,pod,minute) 组合、每个再展开成 3~12 条，
+// 于是单个请求就能产生几十万次分配 —— pprof 里最热的就是这里（见 docs/known-issues.md）。
+// 改成整数混洗：同样的确定性、零分配。
+func pairHash(service, pod string) uint32 {
+	return fnv1a32(service)*16777619 ^ fnv1a32(pod)
+}
+
+// minuteCount 返回该 (service,pod,分钟) 的记录条数（3..12）。
+func minuteCount(base uint32, minute int64) int {
+	h := base ^ uint32(minute)*2654435761
+	h *= 16777619
+	return 3 + int(h%10)
+}
+
+// severityAt 返回该分钟第 k 条记录的严重度。
+func severityAt(base uint32, minute int64, k int) string {
+	h := base ^ uint32(minute)*2246822519 ^ uint32(k+1)*3266489917
+	h *= 16777619
+	h ^= h >> 13
+	h *= 2654435761
+	return severityFor(h)
+}
+
+// maxSpanMinutes 是单次查询允许的最大窗口（90 天）。
+// 没有这道护栏时，from=0（URL 里 from 为空/被解析成 0）会让生成器从 1970 年
+// 逐分钟跑一遍（2900 万分钟 × 12 pod），直接把进程撑爆 —— 这是实测过的 OOM 主因之一。
+const maxSpanMinutes = 90 * 24 * 60
+
+// QueryError 表示查询参数本身不可执行（窗口过大/为负）。
+type QueryError struct{ Msg string }
+
+func (e *QueryError) Error() string { return e.Msg }
+
+// IsQueryError 判断是否为查询参数错误（上层应回 400）。
+func IsQueryError(err error) bool {
+	var qe *QueryError
+	return errors.As(err, &qe)
 }
 
 func (f *Fixture) window(q Query) (fromMin, toMin int64) {
@@ -108,6 +137,20 @@ func (f *Fixture) window(q Query) (fromMin, toMin int64) {
 		toMin = fromMin - 1
 	}
 	return
+}
+
+// checkWindow 在任何扫描前先拒绝不可能执行的窗口，避免"跑一半才 OOM"。
+func checkWindow(q Query) error {
+	if q.FromMs <= 0 {
+		return &QueryError{Msg: "from 必须是毫秒时间戳（当前为空或 0）"}
+	}
+	if q.ToMs <= q.FromMs {
+		return &QueryError{Msg: "时间范围非法：to 必须大于 from"}
+	}
+	if span := (q.ToMs - q.FromMs) / 60000; span > maxSpanMinutes {
+		return &QueryError{Msg: fmt.Sprintf("时间范围过大：%.0f 天（上限 %d 天）", float64(span)/1440, maxSpanMinutes/1440)}
+	}
+	return nil
 }
 
 // filterSpec 是我们过滤 DSL 的极小子集：
@@ -296,6 +339,9 @@ func groupValue(field, service, region, pod, sev string) string {
 
 // Aggregate 返回聚合行：StepMs=0 且无 GroupBy 时只有一行（总数）。
 func (f *Fixture) Aggregate(_ context.Context, q Query) ([]Row, error) {
+	if err := checkWindow(q); err != nil {
+		return nil, err
+	}
 	spec, err := parseFilter(q.Filter)
 	if err != nil {
 		return nil, err
@@ -309,8 +355,11 @@ func (f *Fixture) Aggregate(_ context.Context, q Query) ([]Row, error) {
 				continue
 			}
 			for _, pod := range svc.Pods {
+				base := pairHash(svc.Service, pod)
 				for m := fromMin; m <= toMin; m++ {
-					for _, sev := range minuteRecords(svc.Service, pod, m) {
+					n := minuteCount(base, m)
+					for k := 0; k < n; k++ {
+						sev := severityAt(base, m, k)
 						if spec.allowSeverity(sev) && spec.allowRecord(svc.Region, pod, sev, statusOfSeverity(sev)) {
 							total++
 						}
@@ -331,14 +380,20 @@ func (f *Fixture) Aggregate(_ context.Context, q Query) ([]Row, error) {
 			continue
 		}
 		for _, pod := range svc.Pods {
+			base := pairHash(svc.Service, pod)
+			var buf []byte
 			for m := fromMin; m <= toMin; m++ {
-				for _, sev := range minuteRecords(svc.Service, pod, m) {
+				n := minuteCount(base, m)
+				for k := 0; k < n; k++ {
+					sev := severityAt(base, m, k)
 					if !spec.allowSeverity(sev) || !spec.allowRecord(svc.Region, pod, sev, statusOfSeverity(sev)) {
 						continue
 					}
-					vals := make([]string, len(q.GroupBy))
-					for i, g := range q.GroupBy {
-						vals[i] = groupValue(g, svc.Service, svc.Region, pod, sev)
+					// 复用同一个 buffer 拼分组键：字段值之间用 \x00 分隔，避免每次 make([]string)
+					buf = buf[:0]
+					for _, g := range q.GroupBy {
+						buf = append(buf, groupValue(g, svc.Service, svc.Region, pod, sev)...)
+						buf = append(buf, 0)
 					}
 					bucket := m
 					if q.StepMs > 0 {
@@ -348,7 +403,7 @@ func (f *Fixture) Aggregate(_ context.Context, q Query) ([]Row, error) {
 						}
 						bucket = m / stepMin * stepMin
 					}
-					agg[key{bucket, strings.Join(vals, "\x00")}]++
+					agg[key{bucket, string(buf)}]++
 				}
 			}
 		}
@@ -374,6 +429,9 @@ func (f *Fixture) Aggregate(_ context.Context, q Query) ([]Row, error) {
 
 // Rows 返回记录（新→旧），最多 q.Limit 条。
 func (f *Fixture) Rows(_ context.Context, q Query) ([]Record, error) {
+	if err := checkWindow(q); err != nil {
+		return nil, err
+	}
 	spec, err := parseFilter(q.Filter)
 	if err != nil {
 		return nil, err
@@ -383,7 +441,14 @@ func (f *Fixture) Rows(_ context.Context, q Query) ([]Record, error) {
 	if limit <= 0 {
 		limit = 100
 	}
-	out := make([]Record, 0, limit)
+	// 不要按 limit 预分配：调用方可能传 Limit=100000（上下文反查），
+	// 一条 Record 带 3 个 map，100k 容量一次性就是几十 MB 的空壳——
+	// 这是压垮 3.5GB 机器的主因之一。按上限 512 预分配，超出让 append 自己长。
+	capHint := limit
+	if capHint > 512 {
+		capHint = 512
+	}
+	out := make([]Record, 0, capHint)
 
 	for m := toMin; m >= fromMin && len(out) < limit; m-- {
 		for si := len(fixtureServices) - 1; si >= 0; si-- {
@@ -393,9 +458,10 @@ func (f *Fixture) Rows(_ context.Context, q Query) ([]Record, error) {
 			}
 			for pi := len(svc.Pods) - 1; pi >= 0; pi-- {
 				pod := svc.Pods[pi]
-				sevs := minuteRecords(svc.Service, pod, m)
-				for k := len(sevs) - 1; k >= 0 && len(out) < limit; k-- {
-					sev := sevs[k]
+				base := pairHash(svc.Service, pod)
+				n := minuteCount(base, m)
+				for k := n - 1; k >= 0 && len(out) < limit; k-- {
+					sev := severityAt(base, m, k)
 					if !spec.allowSeverity(sev) || !spec.allowRecord(svc.Region, pod, sev, statusOfSeverity(sev)) {
 						continue
 					}
@@ -544,7 +610,7 @@ func (f *Fixture) findById(ctx context.Context, id string) (Record, bool) {
 		}
 		minute = minute*16 + int64(d)
 	}
-	recs, _ := f.Rows(ctx, Query{FromMs: minute * 60000, ToMs: (minute + 1) * 60000, Limit: 100000})
+	recs, _ := f.Rows(ctx, Query{FromMs: minute * 60000, ToMs: (minute + 1) * 60000, Limit: 4096})
 	for _, r := range recs {
 		if r.ID == id {
 			return r, true
@@ -561,4 +627,77 @@ func hexVal(c byte) int {
 		return int(c-'a') + 10
 	}
 	return -1
+}
+
+// AggregateFields 一次扫描算多个字段的聚合（facets 侧栏专用）。
+// 与逐字段 Aggregate 的结果必须完全一致：同一个生成器、同一套 allow* 判定，
+// 只是把外层循环提到字段上面，少扫 N-1 遍。
+func (f *Fixture) AggregateFields(_ context.Context, q Query, fields []string) (map[string][]Row, error) {
+	if err := checkWindow(q); err != nil {
+		return nil, err
+	}
+	spec, err := parseFilter(q.Filter)
+	if err != nil {
+		return nil, err
+	}
+	fromMin, toMin := f.window(q)
+	stepMin := int64(0)
+	if q.StepMs > 0 {
+		stepMin = q.StepMs / 60000
+		if stepMin < 1 {
+			stepMin = 1
+		}
+	}
+
+	type key struct {
+		bucket int64
+		vals   string
+	}
+	aggs := make([]map[key]int64, len(fields))
+	for i := range aggs {
+		aggs[i] = map[key]int64{}
+	}
+	var buf []byte
+	for _, svc := range fixtureServices {
+		if !spec.allowService(svc.Service) {
+			continue
+		}
+		for _, pod := range svc.Pods {
+			base := pairHash(svc.Service, pod)
+			for m := fromMin; m <= toMin; m++ {
+				n := minuteCount(base, m)
+				for k := 0; k < n; k++ {
+					sev := severityAt(base, m, k)
+					if !spec.allowSeverity(sev) || !spec.allowRecord(svc.Region, pod, sev, statusOfSeverity(sev)) {
+						continue
+					}
+					bucket := m
+					if stepMin > 0 {
+						bucket = m / stepMin * stepMin
+					}
+					for fi, field := range fields {
+						buf = buf[:0]
+						buf = append(buf, groupValue(field, svc.Service, svc.Region, pod, sev)...)
+						aggs[fi][key{bucket, string(buf)}]++
+					}
+				}
+			}
+		}
+	}
+
+	out := make(map[string][]Row, len(fields))
+	for fi, field := range fields {
+		rows := make([]Row, 0, len(aggs[fi]))
+		for k, v := range aggs[fi] {
+			rows = append(rows, Row{BucketMs: k.bucket * 60000, Group: map[string]string{field: k.vals}, Count: v})
+		}
+		sort.Slice(rows, func(i, j int) bool {
+			if rows[i].BucketMs != rows[j].BucketMs {
+				return rows[i].BucketMs < rows[j].BucketMs
+			}
+			return rows[i].Group[field] < rows[j].Group[field]
+		})
+		out[field] = rows
+	}
+	return out, nil
 }

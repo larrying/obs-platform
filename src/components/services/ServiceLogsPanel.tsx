@@ -1,12 +1,12 @@
 // 服务详情 · 日志：真实日志（POST /api/v1/query signal=logs），按 service='<name>' 过滤。
 // 之前这里读的是 data/mock 的假日志，页面看起来有内容、数字却对不上任何接口；
-// 现在接口没数据就如实空着，并给一个可执行的出口（去日志探索翻这个服务）。
+// 现在接口没数据就如实空着，并给一个可执行的出口（去日志翻这个服务）。
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { queryLogs, type LogRecord } from '../../data/logs';
 import { Card, Empty, ErrorState, Pill, SkeletonRows, Table, ts, winToRange } from '../../ui';
 
-/** 行数上限：服务页只需要「最近 N 条」建立直觉，翻全量去日志探索。 */
+/** 行数上限：服务页只需要「最近 N 条」建立直觉，翻全量去日志。 */
 const ROW_LIMIT = 100;
 
 function stepFor(spanMs: number): string {
@@ -54,14 +54,14 @@ export function ServiceLogsPanel({ name, win, goTab }: { name: string; win: stri
     <Card
       title="该服务的日志"
       sub={`${name} · ${win} · 最多 ${ROW_LIMIT} 条（真实日志，按 timestamp 倒序）`}
-      right={<button className="lnk" onClick={() => nav('/logs?filter=' + encodeURIComponent(dsl))}>在日志探索里打开<span className="nx-ar">→</span></button>}
+      right={<button className="lnk" onClick={() => nav('/logs?filter=' + encodeURIComponent(dsl))}>在日志里打开<span className="nx-ar">→</span></button>}
     >
       {rows.length === 0 ? (
         <Empty
           main="这个服务在当前日志源里没有日志"
           why={`查询条件 ${dsl} 在 ${win} 内没有命中。日志源里可能还没有这个服务的日志（链路与日志是两条上报通道）。`}
           action={<div className="row" style={{ gap: 8 }}>
-            <button className="btn btn-primary" onClick={() => nav('/logs?filter=' + encodeURIComponent(dsl))}>去日志探索</button>
+            <button className="btn btn-primary" onClick={() => nav('/logs?filter=' + encodeURIComponent(dsl))}>去日志</button>
             <button className="btn" onClick={() => goTab('traces')}>改看链路</button>
           </div>}
         />

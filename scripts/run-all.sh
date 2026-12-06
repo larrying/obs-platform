@@ -49,7 +49,9 @@ i=0
 for f in ui-nav ui-nav-groups ui-llm ui-apm ui-apm-traces ui-apm-services ui-apm-errors ui-entity ui-infra ui-logs ui-facets ui-metrics ui-time ui-flows ui-flows2 ui-annotations ui-theme ui-ai-model ui-copilot ui-copilot-entry ui-copilot-pro ui-ux-audit ui-service-types ui-system; do
   i=$((i+1))
   # 每 6 套重启一次主实例，把 30 分钟的热身内存清掉（见上方 restart_main 注释）
-  if [ $((i % 6)) -eq 1 ] && [ "$i" -gt 1 ]; then reap; restart_main; fi
+  # 每套件前都重启：obs 长跑 RSS 会涨到 1.5GB 被内核杀（根因见 known-issues），
+  # 重启只花 ~1s（数据在 SQLite），比"跑到一半被 OOM 打断"便宜得多。
+  if [ "$i" -gt 1 ]; then reap; restart_main; fi
   run "$f"
 done
 # 系统维度专项：会额外灌 3 条链路，必须放在所有断言「20 条」的套件之后

@@ -1,4 +1,4 @@
-// 指标探索（真实数据）：GET /api/v1/metrics/catalog + GET /api/v1/metrics/{name}/metadata
+// 指标（真实数据）：GET /api/v1/metrics/catalog + GET /api/v1/metrics/{name}/metadata
 // + POST /api/v1/query(signal=metrics)。数据来自公司已有采集系统（Prometheus 协议），我们只查询。
 //
 // 交互对照 docs/interaction-design.md：
@@ -194,18 +194,20 @@ export default function Metrics() {
   const stats = q.data?.stats ?? null;
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-page text-t1" data-testid="metrics-page">
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-surface px-4">
-        <h1 className="m-0 font-sans text-[20px] font-semibold tracking-tight text-t1">指标探索</h1>
+    <div className="sg-page flex h-full min-h-0 flex-col bg-page text-t1" data-testid="metrics-page">
+      <header className="sg-toolbar flex h-12 shrink-0 items-center gap-2 border-b border-line bg-surface px-4">
+        <h1 className="sg-title m-0 font-sans text-[20px] font-semibold tracking-tight text-t1">指标</h1>
         <Badge variant="muted">真实数据 · /api/v1/query</Badge>
+        {/* .sg-badge 自带白色文字，只有配 .warn/.bad/.ok 的实心底色才可读，因此只在告警态加 */}
         <Badge
           variant={catalog.error && catalog.error.status === 503 ? 'warn' : 'muted'}
+          className={catalog.error && catalog.error.status === 503 ? 'sg-badge warn' : undefined}
           data-testid="metrics-source-badge"
           title="目录接口返回的数据源类型"
         >
           {catalog.error && catalog.error.status === 503 ? '未配置数据源' : (catalog.data?.source ?? 'prometheus')}
         </Badge>
-        <span className="ml-auto text-note text-t3">
+        <span className="sg-sub ml-auto text-note text-t3">
           时间窗跟随顶栏（{gwin}）；指标/表达式/聚合写进 URL，可复制分享
         </span>
       </header>
@@ -213,7 +215,7 @@ export default function Metrics() {
       {catalog.error && catalog.error.status === 503 ? (
         <div
           data-testid="metrics-error"
-          className="mx-4 mt-3 flex items-center gap-2 rounded-ctl border border-warn/40 bg-warn/10 px-3 py-2 text-note text-warn"
+          className="sg-panel mx-4 mt-3 flex items-center gap-2 rounded-ctl border border-warn/40 bg-warn/10 px-3 py-2 text-note text-warn"
           role="alert"
         >
           <CircleAlert className="h-3.5 w-3.5 shrink-0" />
@@ -227,7 +229,7 @@ export default function Metrics() {
         </div>
       ) : null}
 
-      <div className="flex min-h-0 flex-1">
+      <div className="sg-split flex min-h-0 flex-1">
         <MetricsCatalogPanel
           state={catalog}
           search={u.q ?? ''}
@@ -238,7 +240,7 @@ export default function Metrics() {
           onSelect={selectMetric}
         />
 
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="sg-panel flex min-h-0 min-w-0 flex-1 flex-col">
           <MetricsQueryBar
             metric={u.metric}
             metricType={selected?.type ?? ''}
@@ -260,12 +262,12 @@ export default function Metrics() {
             onOpenDetail={() => openDetail()}
           />
 
-          <div className="flex h-9 shrink-0 items-center gap-3 border-b border-line bg-surface px-3 text-note">
-            <span data-testid="metrics-series-count" className="font-medium text-t1">
+          <div className="sg-panel-h flex h-9 shrink-0 items-center gap-3 border-b border-line bg-surface px-3 text-note">
+            <span data-testid="metrics-series-count" className="sg-num font-medium text-t1">
               {series.length} 条序列
             </span>
             <span className="text-t3">取自接口 series.length</span>
-            <span data-testid="metrics-stats" className="text-t3">
+            <span data-testid="metrics-stats" className="sg-num text-t3">
               {stats
                 ? `耗时 ${stats.durationMs}ms · 点数 ${stats.rowsScanned.toLocaleString('zh-CN')} · 步长 ${stepLabel(step)}`
                 : '—'}
@@ -299,13 +301,14 @@ export default function Metrics() {
 
             {spikes.length > 0 ? <AnomalyBanner spikes={spikes} activeTs={zoom ? (zoom.from + zoom.to) / 2 : undefined} onPick={zoomTo} /> : null}
 
-            <section className="flex min-h-0 flex-1 flex-col rounded-lg border border-line bg-card">
-              <header className="flex h-8 shrink-0 items-center gap-2 border-b border-line px-3">
+            <section className="sg-panel flex min-h-0 flex-1 flex-col rounded-lg border border-line bg-card">
+              <header className="sg-panel-h flex h-8 shrink-0 items-center gap-2 border-b border-line px-3">
                 <span className="font-sans text-note font-semibold text-t1">图形</span>
                 <span className="text-[11px] text-t3">
                   {winLabel(gwin)} · 步长 {step} · {GRAPH_TYPES.find(g => g.value === graph)?.label}
                 </span>
-                <div className="ml-auto inline-flex items-center rounded-ctl border border-line-2 bg-surface p-0.5" role="group" aria-label="图形类型">
+                {/* 皮肤层的下划线 tab：选中项用 .sg-tab.on（2px ink bar），不再叠底色 */}
+                <div className="ml-auto inline-flex items-center gap-1" role="group" aria-label="图形类型">
                   {GRAPH_TYPES.map(g => (
                     <button
                       key={g.value}
@@ -313,10 +316,7 @@ export default function Metrics() {
                       data-testid={`metrics-graph-${g.value}`}
                       aria-pressed={graph === g.value}
                       onClick={() => setU({ graph: g.value })}
-                      className={
-                        'rounded-[3px] px-2 text-note transition-colors ' +
-                        (graph === g.value ? 'bg-surface-2 font-semibold text-t1' : 'text-t2 hover:bg-surface-2 hover:text-t1')
-                      }
+                      className={'sg-tab transition-colors ' + (graph === g.value ? 'on font-semibold' : '')}
                     >
                       {g.label}
                     </button>

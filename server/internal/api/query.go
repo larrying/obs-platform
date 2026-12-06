@@ -48,9 +48,10 @@ type queryRequest struct {
 	Limit        int                `json:"limit"`        // rows / 分组数上限
 	// Order 双语义：时间序（desc|asc）或列名（start_ms|duration_ms|cost_usd|span_count）。
 	// 列名排序目前只有 traces 支持；logs/metrics 传列名会 400。
-	Order       string `json:"order"`
-	Dir         string `json:"dir"`         // asc|desc，仅列名排序时使用
-	RequestType string `json:"requestType"` // scalar | series | rows（可省，按 step/limit 推断）
+	Order       string       `json:"order"`
+	Dir         string       `json:"dir"`         // asc|desc，仅列名排序时使用
+	RequestType string       `json:"requestType"` // scalar | series | rows（可省，按 step/limit 推断）
+	Having      *queryHaving `json:"having"`      // traces series：对每个分组的整窗汇总值过滤（类型在 query_traces.go）
 }
 
 type queryAggregation struct {
@@ -356,6 +357,10 @@ func writeMetricsErr(w http.ResponseWriter, err error) {
 // 过滤表达式写错（字段不支持/语法坏）→ 400，让页面就地报错；
 // 其余（源不可用等）→ 500。绝不能把 400 报成 500，否则用户会以为服务挂了。
 func writeLogErr(w http.ResponseWriter, prefix string, err error) {
+	if logs.IsQueryError(err) {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if logs.IsFilterError(err) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return

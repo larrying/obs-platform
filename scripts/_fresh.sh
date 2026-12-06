@@ -9,7 +9,7 @@ fresh_reset() {
   rm -f data/obs.db data/obs.db-shm data/obs.db-wal \
         data/obs.db.control data/obs.db.control-shm data/obs.db.control-wal
   set -a; [ -f scripts/dev-env.sh ] && . scripts/dev-env.sh; set +a
-  OBS_PPROF=1 GOMEMLIMIT=600MiB GOGC=70 setsid nohup ./bin/obs --addr=:18700 --otlp-addr=:14320 --grpc-addr=:14321 \
+  OBS_PPROF=1 GOMEMLIMIT=350MiB GOGC=40 setsid nohup ./bin/obs --addr=:18700 --otlp-addr=:14320 --grpc-addr=:14321 \
     >data/server.log 2>&1 < /dev/null &
   for _ in $(seq 1 40); do
     curl -sf -o /dev/null http://127.0.0.1:18700/healthz && break
@@ -28,7 +28,7 @@ fresh_test_env() {
   sleep 1
   rm -rf data/test; mkdir -p data/test
   OBS_ENV_NAME=test OBS_TOKEN=testtok OBS_SQLITE_PATH=./data/test/obs.db \
-    GOMEMLIMIT=600MiB GOGC=70 setsid nohup ./bin/obs --addr=:18792 --otlp-addr=:14350 --grpc-addr=:14351 \
+    GOMEMLIMIT=350MiB GOGC=40 setsid nohup ./bin/obs --addr=:18792 --otlp-addr=:14350 --grpc-addr=:14351 \
     >data/test.log 2>&1 < /dev/null &
   for _ in $(seq 1 40); do curl -sf --max-time 2 -o /dev/null http://127.0.0.1:18792/healthz && break; sleep 0.5; done
   # 5 条“只有 test 有”的数据（用于区分环境），再补多系统演示数据：

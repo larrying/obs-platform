@@ -23,6 +23,7 @@ export function ServiceTable({ rows, sort, onSort, onOpen, onOpenDetail, onOpenL
   return (
     <Table<ServiceRowView>
       dense
+      skin="sg"
       rowTone={r => serviceHealth(r.errRate)}
       sort={sort}
       onSort={onSort}
@@ -32,7 +33,7 @@ export function ServiceTable({ rows, sort, onSort, onOpen, onOpenDetail, onOpenL
         {
           key: 'name', label: '服务名', sortable: true, render: r => (
             <span className="row" style={{ gap: 6 }}>
-              <a onClick={e => { e.stopPropagation(); onOpenDetail(r); }} title="打开服务详情">{r.name}</a>
+              <a className="sg-link" onClick={e => { e.stopPropagation(); onOpenDetail(r); }} title="打开服务详情">{r.name}</a>
               {r.isLlm
                 ? <a className="badge-llm" title="看这个服务的 LLM 应用" onClick={e => { e.stopPropagation(); onOpenLlmApps(r); }}>LLM</a>
                 : <span className="pill plain">标准</span>}
@@ -52,7 +53,7 @@ export function ServiceTable({ rows, sort, onSort, onOpen, onOpenDetail, onOpenL
         },
         {
           key: 'deps', label: '依赖数', right: true, sortable: true,
-          render: r => <span className="mono" title={r.peers.length ? '依赖/被依赖：' + r.peers.join('、') : '服务地图里没有与该服务相连的边'}>{r.deps || '—'}</span>,
+          render: r => <span className="sg-mono" title={r.peers.length ? '依赖/被依赖：' + r.peers.join('、') : '服务地图里没有与该服务相连的边'}>{r.deps || '—'}</span>,
         },
         {
           key: 'lastSeen', label: '最后出现', sortable: true, render: r => (
@@ -62,7 +63,7 @@ export function ServiceTable({ rows, sort, onSort, onOpen, onOpenDetail, onOpenL
         {
           key: 'llmCalls', label: 'LLM 调用/成本', right: true, sortable: true, render: r => (
             r.llmCalls > 0
-              ? <span className="mono" title={`${nf(r.llmCalls)} 次模型调用 · ${nf(r.tokens)} Token（成本按模型价目表估算）`}>{nf(r.llmCalls)} · {usd(r.costUsd)}</span>
+              ? <span className="sg-mono" title={`${nf(r.llmCalls)} 次模型调用 · ${nf(r.tokens)} Token（成本按模型价目表估算）`}>{nf(r.llmCalls)} · {usd(r.costUsd)}</span>
               : <span className="dim" title="窗口内没有带 model 的 span">—</span>
           ),
         },

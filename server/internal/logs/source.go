@@ -69,6 +69,13 @@ func IsFilterError(err error) bool {
 	return errors.As(err, &fe)
 }
 
+// FieldAggregator 是可选能力：一次扫描把多个字段的聚合一起算出来。
+// facets 侧栏要 5~8 个字段，逐字段调 Aggregate 会把同一个时间窗重复扫 5~8 遍——
+// 在 3.5GB 机器上这是压垮 obs 的主因（一次性请求就能产生几十万次分配）。
+type FieldAggregator interface {
+	AggregateFields(ctx context.Context, q Query, fields []string) (map[string][]Row, error)
+}
+
 // Field 是字段字典的一项。
 type Field struct {
 	Name string `json:"name"`

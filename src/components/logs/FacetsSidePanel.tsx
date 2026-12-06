@@ -189,12 +189,21 @@ export function FacetsSidePanel<F extends string = FacetField>(p: FacetsSidePane
         aria-hidden={p.collapsed}
         inert={p.collapsed}
         className={
-          'flex min-h-0 shrink-0 flex-col overflow-hidden bg-surface ' +
+          'sg-left flex min-h-0 shrink-0 flex-col overflow-hidden bg-surface ' +
           (p.collapsed ? '' : 'border-r border-line')
         }
-        style={{ width: p.collapsed ? 0 : FACET_PANEL_WIDTH }}
+        style={{
+          // 宽度与 flex-basis 同时给：皮肤类 .sg-left 设了固定 flex 基准，
+          // 只改 width 的话收起（=0）会被 flex-basis 顶回 260px。
+          width: p.collapsed ? 0 : FACET_PANEL_WIDTH,
+          flexBasis: p.collapsed ? 0 : FACET_PANEL_WIDTH,
+          // 皮肤类 .sg-left 自带 border-right:1px，收起后会把"宽度 0"变成 1px，
+          // 同时 overflow-y:auto 还会留一条不可用的滚动条。收起时必须一起清掉。
+          borderRightWidth: p.collapsed ? 0 : undefined,
+          overflow: p.collapsed ? 'hidden' : undefined,
+        }}
       >
-        <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line px-3">
+        <div className="sg-panel-h flex h-9 shrink-0 items-center gap-2 border-b border-line px-3">
           <span className="font-sans text-note font-semibold text-t1">{p.title ?? '分类统计'}</span>
           {q.loading ? <span className="text-note text-t3">更新中…</span> : null}
           <span className="ml-auto truncate text-note text-t3" data-testid="facets-stats">

@@ -276,6 +276,50 @@ export function parseFilterDsl(expr: string): ParsedFilter {
   return { ok: true, chips, dsl: chipsToDsl(chips) };
 }
 
+// ---------------------------------------------------------------------------
+// 列选择：列表/表格的可见列与 CSV 导出共用这一份列定义
+// ---------------------------------------------------------------------------
+
+/** 可勾选的列，数组顺序即勾选弹层与表格的列顺序。 */
+export const LOG_COLUMNS = ['time', 'severity', 'service', 'host', 'pod', 'status_code', 'body'] as const;
+export type LogColumn = (typeof LOG_COLUMNS)[number];
+
+/** 列标题：表头、列选择弹层、CSV 表头三处只此一份。 */
+export const LOG_COLUMN_LABEL: Record<LogColumn, string> = {
+  time: '时间',
+  severity: '严重度',
+  service: '服务',
+  host: '主机',
+  pod: 'pod',
+  status_code: 'status_code',
+  body: '内容',
+};
+
+/**
+ * URL 没带 ?cols= 时的默认可见列，与引入列选择之前逐列一致：
+ * 列表视图是 时间/严重度/服务/内容，表格视图额外带 主机/pod。
+ */
+export const LOG_VIEW_DEFAULT_COLUMNS: Record<'list' | 'table', readonly LogColumn[]> = {
+  list: ['time', 'severity', 'service', 'body'],
+  table: ['time', 'severity', 'service', 'host', 'pod', 'body'],
+};
+
+/**
+ * ?cols=a,b,c → 列名数组（按 LOG_COLUMNS 的固定顺序去重，未知列名忽略）。
+ * 空串或全部是未知列名时返回 null = 「没指定」，由视图回落到默认列：
+ * 宁可回默认，也不渲染一张 0 列的空表。
+ */
+export function parseLogColumns(raw: string): LogColumn[] | null {
+  const picked = new Set(raw.split(',').map(s => s.trim()).filter(Boolean));
+  const cols = LOG_COLUMNS.filter(c => picked.has(c));
+  return cols.length ? cols : null;
+}
+
+/** 写回 URL 的形式：固定顺序、逗号分隔（与 parseLogColumns 互为逆运算）。 */
+export function serializeLogColumns(cols: readonly LogColumn[]): string {
+  return LOG_COLUMNS.filter(c => cols.includes(c)).join(',');
+}
+
 /** 从当前结果里取该字段出现过的值，用于 chips 的取值建议（不做额外接口）。 */
 export function suggestValues(field: ChipField, rows: LogRecord[]): string[] {
   const seen = new Set<string>();

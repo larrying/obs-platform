@@ -35,8 +35,8 @@ export function MetricsCatalogPanel(p: MetricsCatalogPanelProps) {
   const shown = filtered.slice(0, VISIBLE_LIMIT);
 
   return (
-    <aside className="flex w-[292px] shrink-0 flex-col border-r border-line bg-surface" aria-label="指标目录">
-      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line px-3">
+    <aside className="sg-left flex w-[292px] shrink-0 flex-col border-r border-line bg-surface" aria-label="指标目录">
+      <div className="sg-panel-h flex h-9 shrink-0 items-center gap-2 border-b border-line px-3">
         <span className="font-sans text-ctl font-semibold text-t1">指标目录</span>
         <span className="text-note text-t3">
           {p.state.data ? `${filtered.length}/${all.length}` : '—'}

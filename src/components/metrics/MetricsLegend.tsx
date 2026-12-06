@@ -22,11 +22,11 @@ const FIELDS = ['avg', 'min', 'max', 'last'] as const;
 
 export function MetricsLegend({ rows, onOpen }: { rows: LegendRow[]; onOpen: (row: LegendRow) => void }) {
   return (
-    <div className="flex min-h-0 flex-col rounded-lg border border-line bg-card" data-testid="metrics-legend">
-      <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_repeat(4,minmax(64px,auto))] items-center gap-2 border-b border-line px-3 py-1 text-note font-medium text-t3">
-        <span>序列（{rows.length}）</span>
+    <div className="sg-panel sg-table flex min-h-0 flex-col rounded-lg border border-line bg-card" data-testid="metrics-legend">
+      <div className="sg-panel-h grid shrink-0 grid-cols-[minmax(0,1fr)_repeat(4,minmax(64px,auto))] items-center gap-2 border-b border-line px-3 py-1 text-note font-medium text-t3">
+        <span className="sg-th">序列（{rows.length}）</span>
         {FIELDS.map(f => (
-          <span key={f} className="text-right">
+          <span key={f} className="sg-th text-right">
             {f}
           </span>
         ))}
@@ -45,11 +45,11 @@ export function MetricsLegend({ rows, onOpen }: { rows: LegendRow[]; onOpen: (ro
                 data-series={row.name}
                 onClick={() => onOpen(row)}
                 title={`${row.name} · 点击查看元数据`}
-                className="grid w-full grid-cols-[minmax(0,1fr)_repeat(4,minmax(64px,auto))] items-center gap-2 border-b border-line px-3 py-1 text-left text-note transition-colors last:border-0 hover:bg-surface-2"
+                className="sg-row grid w-full grid-cols-[minmax(0,1fr)_repeat(4,minmax(64px,auto))] items-center gap-2 border-b border-line px-3 py-1 text-left text-note transition-colors last:border-0 hover:bg-surface-2"
               >
                 <span className="flex min-w-0 items-center gap-1.5">
                   <i className="h-2 w-2 shrink-0 rounded-full" style={{ background: row.color }} />
-                  <span className="mono min-w-0 truncate text-t1">{row.name}</span>
+                  <span className="mono sg-mono min-w-0 truncate text-t1">{row.name}</span>
                   {row.formula ? (
                     <span className="shrink-0 rounded-ctl border border-line px-1 text-[10px] text-t3">公式</span>
                   ) : null}
@@ -59,7 +59,7 @@ export function MetricsLegend({ rows, onOpen }: { rows: LegendRow[]; onOpen: (ro
                     key={f}
                     data-field={f}
                     data-value={stats ? String(stats[f]) : ''}
-                    className="text-right tabular-nums text-t2"
+                    className="sg-td sg-num text-right tabular-nums text-t2"
                   >
                     {stats ? formatMetricValue(stats[f]) : '—'}
                   </span>

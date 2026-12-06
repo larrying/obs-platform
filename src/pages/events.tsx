@@ -146,7 +146,7 @@ export default function Events() {
                 <button className="chip" onClick={() => { nav('/apps/' + sel.service); setSel(null); }}>服务 {sel.service}</button>
                 {sel.kind === 'alert' && <button className="chip" onClick={() => { nav('/alerts'); setSel(null); }}>告警规则 {sel.source}</button>}
                 {sel.kind === 'issue' && <button className="chip" onClick={() => { nav('/problems'); setSel(null); }}>问题列表</button>}
-                <button className="chip" onClick={() => { nav('/metrics'); setSel(null); }}>指标探索（对比变更前后）</button>
+                <button className="chip" onClick={() => { nav('/metrics'); setSel(null); }}>指标（对比变更前后）</button>
               </div>
             </Card>
           </div>

@@ -109,19 +109,19 @@ export default function Apps() {
   const setSort = (s: ServiceSort) => setU({ sort: s.key, dir: s.dir });
 
   return (
-    <div className="page">
+    <div className="page sg-page">
       <TitleRow
-        title="服务"
-        actions={<span className="dim" style={{ fontSize: 12 }}>
+        title={<span className="sg-title">服务</span>}
+        actions={<span className="sg-sub">
           {views.length} / {allViews.length} 个服务{rows.length >= ROW_CAP ? `（已截断为前 ${ROW_CAP} 个）` : ''}
         </span>}
       />
-      <div className="queryrow">
+      <div className="queryrow sg-toolbar">
         <Input value={u.q} onChange={v => setU({ q: v })} placeholder="搜索服务名" />
         <span className="row" style={{ gap: 4 }}>
-          <span className="dim" style={{ fontSize: 11.5 }}>排序</span>
+          <span className="sg-sub">排序</span>
           <Select value={sort.key} onChange={v => setU({ sort: v })} options={SORT_OPTIONS} />
-          <button className="btn" onClick={() => setU({ dir: sort.dir === 'desc' ? 'asc' : 'desc' })}
+          <button className="sg-btn" onClick={() => setU({ dir: sort.dir === 'desc' ? 'asc' : 'desc' })}
             title={sort.dir === 'desc' ? '当前降序，点按改为升序' : '当前升序，点按改为降序'} data-testid="service-sort-dir">
             {sort.dir === 'desc' ? '降序 ↓' : '升序 ↑'}
           </button>
@@ -131,16 +131,16 @@ export default function Apps() {
           {TYPE_OPTIONS.map(([k, label]) => (
             <button
               key={k}
-              className={'btn' + (type === k ? ' btn-primary' : '')}
+              className={'sg-chip' + (type === k ? ' on' : '')}
               aria-pressed={type === k}
               data-testid={`service-type-${k}`}
               onClick={() => setU({ type: k })}
-            >{label}<span className="dim" style={{ marginLeft: 4, fontSize: 11 }}>{nf(countOf(allViews, k))}</span></button>
+            >{label}<span className="sg-sub" style={{ marginLeft: 2 }}>{nf(countOf(allViews, k))}</span></button>
           ))}
         </span>
       </div>
 
-      <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
+      <div className="pad fill" style={{ overflow: 'auto' }}>
         <Card
           title="服务"
           sub={`${win} · 按请求统计（trace 级，不被子 span 稀释）· 已隐藏自检流量（selftest-*）`}
@@ -182,7 +182,7 @@ export default function Apps() {
 
       <NextSteps items={[
         ['看服务地图', () => nav('/topology')],
-        ['看错误追踪', () => nav('/problems')],
+        ['看异常', () => nav('/problems')],
         ['看依赖（数据库/中间件）', () => nav('/databases')],
       ]} />
     </div>

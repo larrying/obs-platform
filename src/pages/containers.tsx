@@ -87,18 +87,18 @@ export default function Containers() {
   const initialLoading = !data && !error;
 
   return (
-    <div className="page" data-testid="containers-page">
+    <div className="page sg-page" data-testid="containers-page">
       <TitleRow
-        title={<span className="row" style={{ gap: 8 }}>容器{data ? <Pill state="plain">{source}</Pill> : null}</span>}
+        title={<span className="row sg-title" style={{ gap: 8 }}>容器{data ? <Pill state="plain">{source}</Pill> : null}</span>}
         actions={
-          <span className="dim" style={{ fontSize: 12 }}>
+          <span className="sg-sub">
             {data
               ? `${tableRows.length} / ${data.total} 个容器 · ${win}`
               : error ? '数据不可用（见下方原因）' : '加载中…'}
           </span>
         }
       />
-      <div className="queryrow">
+      <div className="queryrow sg-toolbar">
         <input
           className="input"
           data-testid="containers-search"
@@ -109,7 +109,7 @@ export default function Containers() {
           style={{ minWidth: 260 }}
         />
         <span className="row" style={{ gap: 4 }}>
-          <span className="dim" style={{ fontSize: 11.5 }}>namespace</span>
+          <span className="sg-sub">namespace</span>
           <select
             className="input"
             data-testid="containers-ns"
@@ -122,7 +122,7 @@ export default function Containers() {
           </select>
         </span>
         <span className="row" style={{ gap: 4 }} data-testid="containers-workload">
-          <span className="dim" style={{ fontSize: 11.5 }}>workload</span>
+          <span className="sg-sub">workload</span>
           <select
             className="input"
             data-testid="containers-workload-metadata"
@@ -134,12 +134,12 @@ export default function Containers() {
             {workloadOptions.map(v => <option key={v} value={v}>{v}</option>)}
           </select>
         </span>
-        {filteredByAnything && <button className="btn btn-ghost" onClick={clearAll}>清除筛选</button>}
+        {filteredByAnything && <button className="sg-btn" onClick={clearAll}>清除筛选</button>}
         <span className="spacer" />
         <TimeRange value={win} onChange={setWin} />
       </div>
 
-      <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
+      <div className="pad fill" style={{ overflow: 'auto' }}>
         {/* 失败时保留上一次成功结果：错误块就地插在上方，列表不被清空（§3.4） */}
         {error && <ContainersError failure={error} onRetry={retry} />}
         {initialLoading && slow && <ContainersSkeleton />}

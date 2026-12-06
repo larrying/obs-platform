@@ -1,0 +1,329 @@
+/* ============================================================================
+   SigNoz 皮肤层（sg-*，2026-12-07）
+   契约见 docs/design-system.md §6 —— 类名固定，新页面必须复用，不要另造。
+
+   只固化「几何与密度」，不换 token：所有颜色走既有变量
+   （--page/--surface/--surface-2/--surface-3/--line/--line-2/--t1/--t2/--t3
+   /--brand/--primary/--sel-bg/--ok/--warn/--bad），因此 [data-theme="dark"] 自动跟随；
+   全文件唯一的字面色值是按钮主色上的 #fff。不引 preflight，不做全局元素重置。
+
+   取值来源（上游源码，逐条标注）：
+   - components/TanStackTableView/TanStackTable.module.scss
+       .tanStackTable: width 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed;
+                       td/th: overflow hidden; min-width 0; box-sizing border-box; vertical-align middle
+       .tableCell:      --tanstack-cell-padding = 0.3rem（上下左右同值）、letter-spacing -0.07px
+       .tableCellText:  overflow hidden; text-overflow ellipsis; white-space 单行（line-clamp 1）
+       .tableHeaderCell: text-align left; border-bottom 1px solid <border>
+       .tableRow: cursor pointer; :hover / .tableRowActive 分别换 --row-hover-bg / --row-active-bg
+   - components/TanStackTableView/TanStackHeaderRow.module.scss
+       .tanstackHeaderCell: position sticky; top 0; z-index 2; 继承 cell padding 0.3rem
+   - container/ServiceApplication/ServiceApplication.styles.scss
+       .serviceName: color var(--bg-robin-500) → 我们的 --primary；font-weight 600; cursor pointer
+   - components/ListFilter/FilterZone + DashboardPage/.../SortableColumnChip.module.scss
+       chip: inline-flex; gap 6px; border 1px <line-2>; radius 4px→我们用 3px；文案 12px
+   - container/InfraMonitoringK8sV2/Base/K8sTableToolbar.module.scss
+       toolbar: display flex; align-items center; gap 12px(→8px); padding 0 16px 16px; border-bottom 1px
+   - container/Integrations/.../ServicesTabs.style.scss（.ant-tabs-tab）
+       tab: padding 16px 4px 14px（→我们 6px 10px，见 §2 的紧凑档）; 选中项文字用前景色 + 2px ink bar
+   - container/Integrations/.../ServicesTabs.style.scss（.services-section__sidebar）
+       左栏 240px; border-right 1px <line-2>（我们的 facet 规范是 260px，见 §3.2）
+   ========================================================================== */
+
+/* ---------- 页面骨架 ---------- */
+.sg-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* 顶部工具条：上游 K8sTableToolbar 是 flex + 8~12px gap + 底边线，高度由内容决定 */
+.sg-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  row-gap: 6px;
+  min-height: 36px;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 12px;
+}
+
+.sg-title {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--t1);
+}
+
+.sg-sub {
+  font-size: 12px;
+  color: var(--t3);
+}
+
+/* ---------- 表格 ---------- */
+/* 与上游 .tanStackTable 一致：separate + 0 spacing + 固定布局（列宽由表头决定）。 */
+.sg-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+}
+
+/* 上游单元格盒模型：min-width 0 才能让省略号生效（不可压缩的列会撑破 fixed 布局） */
+.sg-table th,
+.sg-table td {
+  overflow: hidden;
+  min-width: 0;
+  box-sizing: border-box;
+  vertical-align: middle;
+}
+
+/* fixed 布局下没给宽度的列会等宽；实体名列（第 1 列）需要更宽，与上游 name 列一致 */
+.sg-table > thead > tr > th:first-child {
+  width: 22%;
+}
+
+/* 表头：sticky（TanStackHeaderRow）+ 0.3rem 内边距 → 6px 8px；12px/500 保持中文可读 */
+.sg-th,
+.sg-table .sg-th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: auto;
+  padding: 6px 8px;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  letter-spacing: -0.07px;
+  color: var(--t3);
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+/* 单元格：0.3rem → 4px 8px（我们的正文 13px，比上游 14px 小半档），单行省略号 */
+.sg-td,
+.sg-table tbody td.sg-td {
+  padding: 4px 8px;
+  height: auto;
+  font-size: 13px;
+  line-height: 18px;
+  letter-spacing: -0.07px;
+  color: var(--t1);
+  background: transparent;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sg-row {
+  cursor: pointer;
+}
+
+.sg-row:hover,
+.sg-table .sg-row:hover > .sg-td {
+  background: var(--surface-3);
+}
+
+.sg-row.on,
+.sg-table .sg-row.on > .sg-td {
+  background: var(--sel-bg);
+}
+
+/* 数字列 / 等宽列：tabular-nums 让列的位数对齐（docs/design-system.md §2「数字」） */
+.sg-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.sg-table .sg-num,
+.sg-th.sg-num,
+.sg-td.sg-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.sg-mono {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+/* ---------- 芯片 / tab ---------- */
+.sg-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--t2);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sg-chip:hover {
+  background: var(--surface-2);
+  color: var(--t1);
+}
+
+.sg-chip.on {
+  background: var(--sel-bg);
+  border-color: var(--primary);
+  color: var(--t1);
+}
+
+.sg-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: auto;
+  padding: 6px 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--t2);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sg-tab:hover {
+  color: var(--t1);
+}
+
+.sg-tab.on {
+  border-bottom-color: var(--brand);
+  color: var(--t1);
+  font-weight: 600;
+}
+
+/* ---------- 三段式布局（日志/链路页用；本轮基础设施页不加左栏，仅定义契约） ---------- */
+.sg-split {
+  display: flex;
+  min-height: 0;
+}
+
+.sg-left {
+  width: var(--w-facet);
+  flex: 0 0 var(--w-facet);
+  border-right: 1px solid var(--line);
+  overflow-y: auto;
+}
+
+/* ---------- 面板 ---------- */
+.sg-panel {
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.sg-panel-h {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 10px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--t2);
+}
+
+/* ---------- 徽标 / 按钮 / 链接 ---------- */
+.sg-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  color: #fff;
+  white-space: nowrap;
+}
+
+.sg-badge.ok { background: var(--ok); }
+.sg-badge.warn { background: var(--warn); }
+.sg-badge.bad { background: var(--bad); }
+
+.sg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 3px;
+  background: var(--surface);
+  color: var(--t1);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 26px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sg-btn:hover {
+  background: var(--surface-2);
+}
+
+.sg-btn.primary {
+  background: var(--primary);
+  border-color: transparent;
+  color: #fff;
+}
+
+.sg-btn.primary:hover {
+  filter: brightness(1.06);
+  background: var(--primary);
+}
+
+.sg-link {
+  color: var(--primary);
+  cursor: pointer;
+}
+
+/* 服务名列：上游 .serviceName 是 600（ServiceApplication.styles.scss），只在本皮肤的表格里加粗 */
+.sg-table .sg-link {
+  font-weight: 600;
+}
+
+/* ============================================================================
+   页面级对齐（只在 .sg-page 作用域内，其它页面视觉不变）
+   服务列表 / 基础设施页的面板仍是 ui.tsx 的 <Card>（本轮只获准给 Table 加 skin），
+   因此在这里把 Card 头部与正文对齐到 sg 几何：头部 32px，正文在「正文就是表格」时贴边
+   （上游表格是通栏的；:has 不支持时退化为原内边距，不会坏版），
+   并收掉 .pad 的大块留白（原来是 12px 16px + 卡片自身圆角边框，显得空）。
+   ========================================================================== */
+.sg-page .card-head {
+  height: 32px;
+  padding: 0 10px;
+  gap: 8px;
+}
+
+.sg-page .card-title {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.sg-page .card-body:has(> .tbl-wrap) {
+  padding: 0;
+}
+
+.sg-page .pad.fill {
+  padding: 8px;
+}

@@ -1,7 +1,7 @@
 // 日志行的展示口径：时间精度、severity 语义色、resource/attributes 取值。
 // 同一个概念只在这一个文件里定义一次，列表 / 表格 / 图表 / 抽屉共用，
 // 避免「列表里 INFO 是灰的、抽屉里是蓝的」这种同物不同色的漂移。
-import type { LogRecord } from '../../data/logs';
+import type { LogColumn, LogRecord } from '../../data/logs';
 
 const p2 = (n: number) => String(n).padStart(2, '0');
 
@@ -51,6 +51,35 @@ export function hostOf(r: LogRecord): string {
 
 export function podOf(r: LogRecord): string {
   return r.resource?.pod ?? '';
+}
+
+/** status_code 列：后端把 HTTP 状态码放在属性里（http.status_code），没有就留空。 */
+export function statusCodeOf(r: LogRecord): string {
+  const v = r.attributes?.['http.status_code'] ?? r.attributes?.status_code;
+  return v === undefined || v === null ? '' : String(v);
+}
+
+/**
+ * 列的取值口径：表格单元格与 CSV 导出必须逐字一致，否则导出的文件和页面看到的两套数。
+ * 图片/可点击元素之外一律返回纯文本（CSV 只需要文本）。
+ */
+export function logColumnText(col: LogColumn, r: LogRecord): string {
+  switch (col) {
+    case 'time':
+      return logTime(r.timestamp_ms);
+    case 'severity':
+      return r.severity;
+    case 'service':
+      return serviceOf(r);
+    case 'host':
+      return hostOf(r);
+    case 'pod':
+      return podOf(r);
+    case 'status_code':
+      return statusCodeOf(r);
+    case 'body':
+      return r.body;
+  }
 }
 
 /** 属性值可能是 string / number / bool / 嵌套对象，统一成可读文本。 */

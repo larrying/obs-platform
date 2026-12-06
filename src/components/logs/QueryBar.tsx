@@ -91,7 +91,7 @@ export function QueryBar(p: QueryBarProps) {
   const unsupported = fieldList.filter(f => !isChipField(f.name));
 
   return (
-    <div className="flex shrink-0 flex-col gap-2 border-b border-line bg-surface px-4 py-2">
+    <div className="sg-toolbar flex shrink-0 flex-col gap-2 border-b border-line bg-surface px-4 py-2">
       <div className="flex flex-wrap items-center gap-2">
         <span
           className="inline-flex h-ctl items-center gap-1.5 rounded-ctl border border-line-2 bg-surface px-2.5 text-note text-t2"
@@ -103,7 +103,7 @@ export function QueryBar(p: QueryBarProps) {
             <button
               type="button"
               onClick={p.onClearPin}
-              className="rounded-ctl px-1 text-note text-primary hover:bg-surface-2"
+              className="sg-link rounded-ctl px-1 text-note text-primary hover:bg-surface-2"
               title="清除固定区间，改为跟随顶栏时间窗"
             >
               跟随顶栏
@@ -136,8 +136,8 @@ export function QueryBar(p: QueryBarProps) {
             <Button
               onClick={p.onCommit}
               data-testid="logs-run"
+              className="sg-btn h-ctl gap-1 px-3"
               title="运行查询（Enter）"
-              className="h-ctl gap-1 px-3"
             >
               <Play className="h-3.5 w-3.5" />
               运行
@@ -156,11 +156,8 @@ export function QueryBar(p: QueryBarProps) {
           )}
         </div>
 
-        <div
-          role="tablist"
-          aria-label="结果视图"
-          className="inline-flex h-ctl items-center rounded-ctl border border-line-2 bg-surface p-0.5"
-        >
+        {/* .sg-tab / .sg-tab.on 是皮肤层的下划线 tab（选中项 2px ink bar），因此不再叠底色/边框 */}
+        <div role="tablist" aria-label="结果视图" className="inline-flex items-center gap-1">
           {LOG_PANELS.map(item => (
             <button
               key={item.id}
@@ -170,10 +167,7 @@ export function QueryBar(p: QueryBarProps) {
               data-testid={`logs-panel-${item.id}`}
               title={item.hint}
               onClick={() => p.onPanelChange(item.id)}
-              className={
-                'h-full rounded-[3px] px-2.5 text-note transition-colors ' +
-                (p.panel === item.id ? 'bg-surface-2 font-semibold text-t1' : 'text-t2 hover:bg-surface-2 hover:text-t1')
-              }
+              className={'sg-tab transition-colors ' + (p.panel === item.id ? 'on font-semibold' : '')}
             >
               {item.label}
             </button>
@@ -183,6 +177,7 @@ export function QueryBar(p: QueryBarProps) {
         <Button
           variant="outline"
           size="icon"
+          className="sg-btn"
           onClick={p.onRefresh}
           title="重新查询（视图与时间范围不变）"
           aria-label="刷新"
@@ -190,7 +185,7 @@ export function QueryBar(p: QueryBarProps) {
         >
           <RefreshCw className={'h-4 w-4 ' + (p.loading ? 'animate-spin' : '')} />
         </Button>
-        <Button variant="ghost" size="icon" onClick={p.onOpenHelp} title="快捷键（?）" aria-label="快捷键">
+        <Button variant="ghost" size="icon" className="sg-btn" onClick={p.onOpenHelp} title="快捷键（?）" aria-label="快捷键">
           <span className="text-ctl font-semibold">?</span>
         </Button>
       </div>
@@ -199,7 +194,7 @@ export function QueryBar(p: QueryBarProps) {
         {p.chips.map(c => (
           <span
             key={c.field}
-            className="inline-flex h-6 items-center gap-1 rounded-full border border-line-2 bg-surface-2 pl-2 pr-1 text-note"
+            className="sg-chip inline-flex h-6 items-center gap-1 rounded-full border border-line-2 bg-surface-2 pl-2 pr-1 text-note"
             data-testid={`logs-chip-${c.field}`}
           >
             <span className="font-mono text-t2">{c.field}</span>
@@ -220,7 +215,7 @@ export function QueryBar(p: QueryBarProps) {
 
         <Popover open={adding} onOpenChange={setAdding}>
           <PopoverTrigger asChild>
-            <Button variant="ghost" size="sm" className="h-6 gap-1 px-2 text-note" data-testid="logs-add-filter">
+            <Button variant="ghost" size="sm" className="sg-btn h-6 gap-1 px-2 text-note" data-testid="logs-add-filter">
               <Plus className="h-3 w-3" />
               筛选
             </Button>
@@ -315,7 +310,7 @@ export function QueryBar(p: QueryBarProps) {
         {p.chips.length ? (
           <button
             type="button"
-            className="ml-1 text-note text-primary hover:underline"
+            className="sg-link ml-1 text-note text-primary hover:underline"
             onClick={() => p.onChipsChange([])}
           >
             清除全部筛选

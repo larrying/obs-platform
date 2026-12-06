@@ -29,7 +29,8 @@ import (
 //	rows   一条链路一行，字段与 GET /api/v1/traces 的 traces[] 完全一致（同一个
 //	       ListTraces），limit 上限 500，total 是窗口内的命中数（"共 N 条"）。
 //	series 按 groupBy（默认 service）分组、按 step 分桶，points=[[ts, v]]；
-//	       聚合支持 count / error_rate / p95。
+//	       聚合支持 count / error_rate / p95 / p99 / avg / max（field 只能是
+//	       duration_ms），可用 having 过滤分组汇总值（见 queryHaving）。
 //	scalar 整窗一个值（默认 count 命中数），用于 KPI 卡片。
 //
 // 数据只来自我们自己的 traces 表（store.ListTraces），不经过 Prometheus，也不经过
@@ -68,14 +69,29 @@ const (
 	traceNoGroupValue = "(unknown)"
 )
 
-// 聚合函数名。只有这三个：count 与 p95 对应列表/服务页已有的口径，error_rate 是
+// 聚合函数名。count 与分位数对应列表/服务页已有的口径，error_rate 是
 // "错误链路数 / 命中链路数"（百分数，与 Overview.ErrorRate、AppStat.ErrorRate 同一
-// 写法）。刻意不提供 avg/sum：链路耗时的平均值会被长尾拍平，本平台一律看 p95。
+// 写法）。分位数一律最近秩（traceNearestRank），不插值。
+//
+// avg 是给服务页/外部调用页的对照值（SigNoz 的 avg duration），但**排障仍看 p95/p99**：
+// 平均值会被长尾拍平，图上一条平坦的 avg 线掩盖不了 p99 已经翻了 3 倍。
 const (
 	traceAggCount     = "count"
 	traceAggErrorRate = "error_rate"
 	traceAggP95       = "p95"
+	traceAggP99       = "p99"
+	traceAggAvg       = "avg"
+	traceAggMax       = "max"
 )
+
+// traceAggNames 是支持的全部聚合，顺序即错误提示里的顺序。
+var traceAggNames = []string{traceAggCount, traceAggErrorRate, traceAggP95, traceAggP99, traceAggAvg, traceAggMax}
+
+const traceAggFieldDuration = "duration_ms"
+
+// traceAggFields 是聚合能作用在的字段：链路/调用只有耗时是数值，其它列
+// （tokens/cost）属于不同页面，硬塞进来会让 "avg:cost_usd" 静默算出耗时均值。
+var traceAggFields = []string{traceAggFieldDuration}
 
 // traceGroupNames 是 series 支持的分组维度，顺序即错误提示里的顺序。
 // 只取 TraceSummary 上真实存在的列：Rollup 里没有的维度硬查会静默变成 (unknown)。
@@ -152,6 +168,11 @@ func (s *Server) queryTraces(w http.ResponseWriter, r *http.Request, req queryRe
 				"requestType=rows 是链路明细行，不接受 aggregations；命中数见响应的 total，聚合曲线请用 requestType=series")
 			return
 		}
+		if req.Having != nil {
+			writeErr(w, http.StatusBadRequest,
+				"requestType=rows 是链路明细行，没有分组汇总值，不接受 having；过滤行请用 filter（例如 duration:>2000）")
+			return
+		}
 		s.queryTraceRows(w, r, req, began)
 
 	case "series":
@@ -165,17 +186,27 @@ func (s *Server) queryTraces(w http.ResponseWriter, r *http.Request, req queryRe
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		h, err := traceHaving(req.Having)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		if stepMs <= 0 {
 			writeErr(w, http.StatusBadRequest,
 				"链路时间序列需要 step（示例 60s / 5m）：没有 step 无法确定图表分辨率；单值请用 requestType=scalar")
 			return
 		}
-		s.queryTraceSeries(w, r, req, stepMs, group, agg, began)
+		s.queryTraceSeries(w, r, req, stepMs, group, agg, h, began)
 
 	case "scalar":
 		if len(req.GroupBy) > 0 {
 			writeErr(w, http.StatusBadRequest,
 				"requestType=scalar 是一个数，不接受 groupBy；按服务/系统的曲线请用 requestType=series")
+			return
+		}
+		if req.Having != nil {
+			writeErr(w, http.StatusBadRequest,
+				"having 过滤的是 series 的每个分组汇总值；scalar 本身就是一个值，请直接把阈值写在 filter 里（例如 duration:>2000）")
 			return
 		}
 		agg, err := traceAggregation(req.Aggregations)
@@ -228,13 +259,13 @@ func (s *Server) queryTraceRows(w http.ResponseWriter, r *http.Request, req quer
 	writeJSON(w, 200, resp)
 }
 
-func (s *Server) queryTraceSeries(w http.ResponseWriter, r *http.Request, req queryRequest, stepMs int64, group, agg string, began time.Time) {
+func (s *Server) queryTraceSeries(w http.ResponseWriter, r *http.Request, req queryRequest, stepMs int64, group, agg string, h *queryHaving, began time.Time) {
 	f, err := traceFilter(req, 0)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	series, total, err := s.collectTraceSeries(r.Context(), f, stepMs, group, agg)
+	series, total, err := s.collectTraceSeries(r.Context(), f, stepMs, group, agg, h)
 	if err != nil {
 		writeTracesErr(w, err)
 		return
@@ -255,7 +286,7 @@ func (s *Server) queryTraceScalar(w http.ResponseWriter, r *http.Request, req qu
 		return
 	}
 	// 单值就是"不分组、整窗一个桶"的同一个聚合：因此 scalar 与 series 各桶之和必然相等。
-	series, total, err := s.collectTraceSeries(r.Context(), f, 0, "", agg)
+	series, total, err := s.collectTraceSeries(r.Context(), f, 0, "", agg, nil)
 	if err != nil {
 		writeTracesErr(w, err)
 		return
@@ -418,8 +449,9 @@ func traceGroupField(groupBy []string) (string, error) {
 	return "", traceBadRequest("traces 不支持按 %q 分组；支持：%s", groupBy[0], strings.Join(traceGroupNames, " "))
 }
 
-// traceAggregation 校验聚合函数：只支持 count / error_rate / p95，一次一个
-// （响应里每个点是 [ts, v]，两元数组装不下第二个指标）。
+// traceAggregation 校验聚合函数与字段：fn ∈ count/error_rate/p95/p99/avg/max，field
+// 只能是 duration_ms（缺省即是），一次一个聚合（响应里每个点是 [ts, v]，二元数组装不下
+// 第二个指标）。
 func traceAggregation(aggs []queryAggregation) (string, error) {
 	if len(aggs) == 0 {
 		return traceAggCount, nil
@@ -429,13 +461,112 @@ func traceAggregation(aggs []queryAggregation) (string, error) {
 	}
 	fn := strings.ToLower(strings.TrimSpace(aggs[0].Fn))
 	if fn == "" {
-		return traceAggCount, nil
+		fn = traceAggCount
 	}
-	switch fn {
-	case traceAggCount, traceAggErrorRate, traceAggP95:
-		return fn, nil
+	supported := false
+	for _, name := range traceAggNames {
+		if fn == name {
+			supported = true
+			break
+		}
 	}
-	return "", traceBadRequest("traces 不支持聚合 %q；支持：count error_rate p95", aggs[0].Fn)
+	if !supported {
+		return "", traceBadRequest("traces 不支持聚合 %q；支持：%s（field 可选：%s）",
+			aggs[0].Fn, strings.Join(traceAggNames, " "), strings.Join(traceAggFields, " "))
+	}
+	// field 写错也必须拒绝：静默忽略会让 "avg:cost_usd" 算出耗时均值，
+	// 页面上的数字看起来完全正常。
+	if field := strings.ToLower(strings.TrimSpace(aggs[0].Field)); field != "" && field != traceAggFieldDuration {
+		return "", traceBadRequest("traces 不支持按字段 %q 聚合；可用字段：%s（缺省即 %s）",
+			aggs[0].Field, strings.Join(traceAggFields, " "), traceAggFieldDuration)
+	}
+	return fn, nil
+}
+
+// queryHaving 是 series 分组汇总值的过滤条件（对齐 SigNoz 的 having）。
+//
+// 口径：先把同一分组在**整窗**上的累加器合并成一个汇总值（用同一个 traceAggValue，
+// 因此 having 看到的数与图上的聚合口径完全一致），再比较；不满足的分组整条线拿掉，
+// 留下分组内的原始分桶点。因此过滤后的分组数一定 ≤ 未过滤的分组数。
+//
+// Value 用指针：{"op":">"} 这种缺 value 的写法必须报错，而不能当成阈值 0。
+type queryHaving struct {
+	Op    string   `json:"op"`    // > | >= | < | <=
+	Value *float64 `json:"value"` // 与分组汇总值比较的阈值
+}
+
+// traceHavingOps 是支持的比较运算符，顺序即错误提示里的顺序。
+var traceHavingOps = []string{">", ">=", "<", "<="}
+
+// traceHaving 校验 having 语法；nil 表示不过滤。
+func traceHaving(h *queryHaving) (*queryHaving, error) {
+	if h == nil {
+		return nil, nil
+	}
+	op := strings.TrimSpace(h.Op)
+	ok := false
+	for _, o := range traceHavingOps {
+		if op == o {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return nil, traceBadRequest("having.op 不支持 %q；支持：%s", h.Op, strings.Join(traceHavingOps, " "))
+	}
+	if h.Value == nil {
+		return nil, traceBadRequest("having.value 必须是数字，例如 {\"op\":\">\",\"value\":100}")
+	}
+	return &queryHaving{Op: op, Value: h.Value}, nil
+}
+
+// traceHavingPass 判断一个分组在整窗上的汇总值是否满足 having。
+func traceHavingPass(a *traceBucketAgg, agg string, h *queryHaving) bool {
+	v := traceAggValue(a, agg)
+	switch h.Op {
+	case ">":
+		return v > *h.Value
+	case ">=":
+		return v >= *h.Value
+	case "<":
+		return v < *h.Value
+	default: // <=
+		return v <= *h.Value
+	}
+}
+
+// traceGroupsPassingHaving 把同一分组所有桶的累加器合并成"整窗汇总"再比较，
+// 返回通过过滤的分组值集合。
+func traceGroupsPassingHaving(acc map[traceBucketKey]*traceBucketAgg, agg string, h *queryHaving) map[string]bool {
+	merged := map[string]*traceBucketAgg{}
+	for k, a := range acc {
+		m := merged[k.group]
+		if m == nil {
+			m = &traceBucketAgg{}
+			merged[k.group] = m
+		}
+		m.count += a.count
+		m.errors += a.errors
+		m.durs = append(m.durs, a.durs...)
+	}
+	pass := make(map[string]bool, len(merged))
+	for group, m := range merged {
+		if traceHavingPass(m, agg, h) {
+			pass[group] = true
+		}
+	}
+	return pass
+}
+
+// traceSeriesKeepGroups 只保留通过 having 的分组（series 的每条线都带分组标签）。
+func traceSeriesKeepGroups(series []querySeriesPoint, group string, keep map[string]bool) []querySeriesPoint {
+	out := make([]querySeriesPoint, 0, len(series))
+	for _, sp := range series {
+		if keep[sp.Labels[group]] {
+			out = append(out, sp)
+		}
+	}
+	return out
 }
 
 // traceGroupValue 取链路在一个分组维度上的取值；空值记成 (unknown)，与 store 分面/
@@ -471,15 +602,23 @@ func traceGroupValue(field string, t model.TraceSummary) string {
 type traceBucketAgg struct {
 	count  int64
 	errors int64
-	// durs 只在 agg=p95 时收集：最近秩 p95 需要桶内全部时长，count/error_rate 不需要。
+	// durs 只在需要耗时统计的聚合（p95/p99/avg/max）时收集：最近秩分位数需要桶内
+	// 全部时长，count/error_rate 不需要。
 	durs []int64
+}
+
+// traceAggNeedsDurations 表示该聚合需要桶内每条链路的耗时。
+func traceAggNeedsDurations(agg string) bool {
+	return agg != traceAggCount && agg != traceAggErrorRate
 }
 
 // collectTraceSeries 扫一次窗口内的链路明细，按 step 分桶、按 group 分组，返回
 // 每个分组一条时间序列和扫描到的链路总数（= 各桶计数之和 = scalar 的命中数）。
 //
 // group 为空表示不分组（scalar 用）；stepMs <= 0 表示整窗一个桶。
-func (s *Server) collectTraceSeries(ctx context.Context, f store.Filter, stepMs int64, group, agg string) ([]querySeriesPoint, int64, error) {
+// h 非 nil 时只保留整窗汇总值满足 having 的分组（scanned 仍是过滤前的扫描数：
+// stats 说的是“这次查询扫了多少行”，不是“留下了多少分组”）。
+func (s *Server) collectTraceSeries(ctx context.Context, f store.Filter, stepMs int64, group, agg string, h *queryHaving) ([]querySeriesPoint, int64, error) {
 	buckets, err := traceBucketCount(f.FromMs, f.ToMs, stepMs)
 	if err != nil {
 		return nil, 0, err
@@ -515,7 +654,7 @@ func (s *Server) collectTraceSeries(ctx context.Context, f store.Filter, stepMs 
 			if t.ErrorCount > 0 {
 				a.errors++
 			}
-			if agg == traceAggP95 {
+			if traceAggNeedsDurations(agg) {
 				a.durs = append(a.durs, t.DurationMs)
 			}
 			scanned++
@@ -525,7 +664,11 @@ func (s *Server) collectTraceSeries(ctx context.Context, f store.Filter, stepMs 
 		}
 	}
 
-	return traceSeriesFromBuckets(acc, group, agg, f.FromMs, stepMs), scanned, nil
+	series := traceSeriesFromBuckets(acc, group, agg, f.FromMs, stepMs)
+	if h != nil {
+		series = traceSeriesKeepGroups(series, group, traceGroupsPassingHaving(acc, agg, h))
+	}
+	return series, scanned, nil
 }
 
 // traceBucketKey 是 (桶下标, 分组值) 聚合键。
@@ -610,24 +753,30 @@ func traceAggValue(a *traceBucketAgg, agg string) float64 {
 		}
 		return float64(a.errors) / float64(a.count) * 100
 	case traceAggP95:
-		return traceP95(a.durs)
+		return traceNearestRank(a.durs, 95)
+	case traceAggP99:
+		return traceNearestRank(a.durs, 99)
+	case traceAggAvg:
+		return traceMean(a.durs)
+	case traceAggMax:
+		return traceMax(a.durs)
 	default:
 		return float64(a.count)
 	}
 }
 
-// traceP95 是**最近秩**（nearest rank）95 分位：rank = ceil(0.95*n)，取升序第 rank 个。
-//
-// 与 store 里 exactP95 / exactP95Traces / SeriesTraces 的窗口函数写法同一口径
-// （rn <= (n*95+99)/100），不做桶内插值：4 条链路里 p95 就是最大值，插值会算出一个
-// 数据里根本不存在的耗时（12 条链路曾插出 1.56s、真实值 2.1s）。
-func traceP95(durs []int64) float64 {
-	if len(durs) == 0 {
+// traceNearestRank 返回 pct 分位（pct=50/90/95/99）：rank = ceil(pct/100 * n)，
+// 取升序第 rank 个。与 store 里 exactP95 / exactP95Traces / SeriesTraces 的窗口函数
+// 写法同一口径（rn <= (n*pct+99)/100），**不做桶内插值**：4 条链路里 p95 就是最大值，
+// 插值会算出一个数据里根本不存在的耗时（12 条链路曾插出 1.56s、真实值 2.1s）。
+// 会就地排序 durs（调用方传的都是一次性拷贝，不会动到存储层的顺序）。
+func traceNearestRank(durs []int64, pct int) float64 {
+	if len(durs) == 0 || pct <= 0 {
 		return 0
 	}
 	sort.Slice(durs, func(i, j int) bool { return durs[i] < durs[j] })
 	n := len(durs)
-	rank := (n*95 + 99) / 100
+	rank := (n*pct + 99) / 100
 	if rank < 1 {
 		rank = 1
 	}
@@ -635,4 +784,27 @@ func traceP95(durs []int64) float64 {
 		rank = n
 	}
 	return float64(durs[rank-1])
+}
+
+// traceMean 是耗时均值；没有样本时返回 0（JSON 里不能是 NaN）。
+func traceMean(durs []int64) float64 {
+	if len(durs) == 0 {
+		return 0
+	}
+	var sum int64
+	for _, d := range durs {
+		sum += d
+	}
+	return float64(sum) / float64(len(durs))
+}
+
+// traceMax 是耗时最大值；没有样本时返回 0。
+func traceMax(durs []int64) float64 {
+	var max int64
+	for _, d := range durs {
+		if d > max {
+			max = d
+		}
+	}
+	return float64(max)
 }

@@ -111,7 +111,7 @@ export default function Alerts() {
 
   return (
     <div className="page" data-testid="alerts-page">
-      <TitleRow title="监控器" actions={<span className="dim" style={{ fontSize: 12 }}>{openCount} 个活跃 · 出口 = 内部告警平台</span>} />
+      <TitleRow title="告警规则" actions={<span className="dim" style={{ fontSize: 12 }}>{openCount} 个活跃 · 出口 = 内部告警平台</span>} />
 
       {/* ① 一句话说清出口：不是我们自建告警平台，只是一条 HMAC webhook */}
       <div className="viewsbar" style={{ height: 'auto', padding: '6px 12px', gap: 8, flexWrap: 'wrap', background: 'var(--bg2)' }}>

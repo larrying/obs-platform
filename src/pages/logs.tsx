@@ -21,14 +21,19 @@ import { LogRowsView } from '../components/logs/LogList';
 import { SeverityChart } from '../components/logs/SeverityChart';
 import { LogDetailDrawer } from '../components/logs/LogDetailDrawer';
 import { EmptyBlock, ErrorBanner, ErrorBlock, HitCount, LOG_ROW_H, ResultSkeleton } from '../components/logs/ResultStates';
+import { LogResultActions } from '../components/logs/LogResultActions';
 import { useLiveTail, useLogFields, useLogQuery } from '../components/logs/useLogQuery';
 import { persistFacetsCollapsed, readFacetsCollapsed, type FacetField } from '../data/facets';
 import {
   FIELD_OPS,
+  LOG_VIEW_DEFAULT_COLUMNS,
   chipsToDsl,
   parseFilterDsl,
+  parseLogColumns,
+  serializeLogColumns,
   suggestValues,
   type FilterChip,
+  type LogColumn,
   type LogQueryParams,
   type LogQueryResult,
 } from '../data/logs';
@@ -78,8 +83,16 @@ export default function Logs() {
     pattern: '',
     // facets 侧栏展开状态：'' = 没指定（用 localStorage），'0' 收起，'1' 展开
     facets: '',
+    // 可见列：逗号分隔的列名（空 = 用当前视图的默认列，见 LOG_VIEW_DEFAULT_COLUMNS）
+    cols: '',
   });
   const panel = asPanel(u.panel);
+  /** 列表与表格渲染同一组列；?cols= 缺省时按视图取默认列（与引入列选择之前一致）。 */
+  const rowsMode = panel === 'table' ? 'table' : 'list';
+  const columns = useMemo<LogColumn[]>(
+    () => parseLogColumns(u.cols) ?? [...LOG_VIEW_DEFAULT_COLUMNS[rowsMode]],
+    [u.cols, rowsMode],
+  );
   const [runTick, setRunTick] = useState(0);
   // facets 侧栏收起：URL ?facets=0|1 优先（深链、刷新、后退都一致），否则用上次的 localStorage 偏好。
   const [facetsPref, setFacetsPref] = useState(() => readFacetsCollapsed());
@@ -334,7 +347,7 @@ export default function Logs() {
         onAction={clearEmpty}
       />
     ) : (
-      <div className="flex min-h-0 flex-1 flex-col gap-2 p-3">
+      <div className="sg-panel flex min-h-0 flex-1 flex-col gap-2 p-3">
         <div className="flex items-center gap-3 text-note text-t3">
           <span>按 severity 堆叠 · 步长 {step}</span>
           <span>点任意柱子可把时间范围固定到该桶（可再点「跟随顶栏」恢复）</span>
@@ -364,8 +377,9 @@ export default function Logs() {
   } else {
     body = (
       <LogRowsView
-        mode={panel === 'table' ? 'table' : 'list'}
+        mode={rowsMode}
         rows={displayRows}
+        columns={columns}
         selectedIndex={selectedIndex}
         activeId={u.activeId}
         onSelect={setSelectedIndex}
@@ -378,11 +392,11 @@ export default function Logs() {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-page text-t1">
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-surface px-4">
-        <h1 className="m-0 font-sans text-[20px] font-semibold tracking-tight text-t1">日志</h1>
+    <div className="sg-page flex h-full min-h-0 flex-col bg-page text-t1">
+      <header className="sg-toolbar flex h-12 shrink-0 items-center gap-2 border-b border-line bg-surface px-4">
+        <h1 className="sg-title m-0 font-sans text-[20px] font-semibold tracking-tight text-t1">日志</h1>
         <Badge variant="muted">真实数据 · /api/v1/query</Badge>
-        <span className="ml-auto text-note text-t3">顶栏是时间窗默认值；页面固定区间会写进 URL（from/to）</span>
+        <span className="sg-sub ml-auto text-note text-t3">顶栏是时间窗默认值；页面固定区间会写进 URL（from/to）</span>
       </header>
 
       <QueryBar
@@ -416,7 +430,11 @@ export default function Logs() {
           <span>
             链接里的 <span className="font-mono">pattern</span> 来自「模式」页，本期日志浏览器不按模板过滤；当前展示的是该时间窗内的全部日志。
           </span>
-          <button type="button" className="ml-auto text-primary hover:underline" onClick={() => setU({ pattern: '' })}>
+          <button
+            type="button"
+            className="sg-link ml-auto text-primary hover:underline"
+            onClick={() => setU({ pattern: '' })}
+          >
             知道了
           </button>
         </div>
@@ -425,7 +443,7 @@ export default function Logs() {
       {dataReady && error ? <ErrorBanner failure={error} onRetry={() => setRunTick(t => t + 1)} /> : null}
 
       {/* §3.2 facets 侧栏 + 结果区：侧栏只占左侧一列，收起时宽度降到 0（结果区跟着变宽）。 */}
-      <div className="flex min-h-0 flex-1">
+      <div className="sg-split flex min-h-0 flex-1">
         <FacetsSidePanel
           from={range.from}
           to={range.to}
@@ -440,8 +458,9 @@ export default function Logs() {
           onToggleCollapsed={() => setFacetsCollapsed(!facetsCollapsed)}
         />
 
+        {/* 这里不套 .sg-panel：它是 overflow:hidden，会把「列」弹层裁掉（弹层是本列的绝对定位子元素）。 */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <div className="flex h-9 shrink-0 items-center gap-3 border-b border-line bg-surface px-4">
+          <div className="sg-panel-h flex h-9 shrink-0 items-center gap-3 border-b border-line bg-surface px-4">
             {chartMode && scalar === null ? (
               <span className="text-note text-t2">本次查询命中 计算中…</span>
             ) : (
@@ -468,11 +487,21 @@ export default function Logs() {
               {panel === 'live' ? <LiveControl live={live} /> : null}
               {loading ? <span>查询中…</span> : null}
               {stats ? (
-                <span data-testid="logs-stats">
+                <span data-testid="logs-stats" className="sg-num">
                   耗时 {stats.durationMs}ms · 扫描 {stats.rowsScanned.toLocaleString('zh-CN')} 行
                 </span>
               ) : null}
             </span>
+
+            {/* 列选择 + 导出：导出吃的就是当前结果（最多 ROW_LIMIT 行）和当前可见列。 */}
+            <LogResultActions
+              columns={columns}
+              onColumnsChange={next => setU({ cols: serializeLogColumns(next) })}
+              rows={displayRows}
+              from={range.from}
+              to={range.to}
+              limit={ROW_LIMIT}
+            />
           </div>
 
           {body}

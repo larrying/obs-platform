@@ -132,7 +132,7 @@ export function InfraTable({
   const sortHint = `前端排序：只对当前 ${rows.length} 行排序，不回源（服务端排序未做）；点一次降序，再点升序`;
   return (
     <div className="tbl-wrap" data-testid="infra-table">
-      <table className="tbl dense">
+      <table className="tbl dense sg-table">
         <thead>
           <tr>
             {cols.map(c => {
@@ -140,7 +140,7 @@ export function InfraTable({
               return (
                 <th
                   key={c.key}
-                  className={(c.right ? 'num ' : '') + 'sortable'}
+                  className={'sg-th' + (c.right ? ' num sg-num' : '') + ' sortable'}
                   title={`${c.note}｜${sortHint}`}
                   aria-sort={on ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}
                   onClick={() => onSort({ key: c.key, dir: on && sort.dir === 'desc' ? 'asc' : 'desc' })}
@@ -159,11 +159,11 @@ export function InfraTable({
               <tr
                 key={r.name}
                 data-testid={`infra-row-${r.name}`}
-                className={'clickable' + (health === 'nodata' ? '' : ' t-' + health) + (r.name === activeId ? ' active-row' : '')}
+                className={'clickable sg-row' + (health === 'nodata' ? '' : ' t-' + health) + (r.name === activeId ? ' active-row on' : '')}
                 onClick={() => onOpen(r.name)}
               >
                 {cols.map(c => (
-                  <td key={c.key} className={c.right ? 'num' : undefined}>
+                  <td key={c.key} className={'sg-td' + (c.right ? ' num sg-num' : '')}>
                     {c.render(r)}
                   </td>
                 ))}

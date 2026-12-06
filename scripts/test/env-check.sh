@@ -18,11 +18,11 @@ rm -rf data/dev data/portal; mkdir -p data/dev data/portal
 
 # dev：自己的库 + token 校验
 OBS_ENV_NAME=dev OBS_TOKEN=devtok OBS_SQLITE_PATH=./data/dev/obs.db \
-  GOMEMLIMIT=600MiB GOGC=70 setsid nohup ./bin/obs --addr=:18790 --otlp-addr=:14330 --grpc-addr=:14331 >data/dev.log 2>&1 &
+  GOMEMLIMIT=350MiB GOGC=40 setsid nohup ./bin/obs --addr=:18790 --otlp-addr=:14330 --grpc-addr=:14331 >data/dev.log 2>&1 &
 # portal：本机是 prod，上游多一个 dev（test 故意配成不可达）
 OBS_ENV_NAME=prod OBS_SQLITE_PATH=./data/portal/obs.db \
   OBS_ENVS="dev=http://127.0.0.1:18790#devtok,test=http://127.0.0.1:18799" \
-  GOMEMLIMIT=600MiB GOGC=70 setsid nohup ./bin/obs --addr=:18791 --otlp-addr=:14340 --grpc-addr=:14341 >data/portal.log 2>&1 &
+  GOMEMLIMIT=350MiB GOGC=40 setsid nohup ./bin/obs --addr=:18791 --otlp-addr=:14340 --grpc-addr=:14341 >data/portal.log 2>&1 &
 for _ in $(seq 1 40); do
   curl -sf --max-time 2 -o /dev/null http://127.0.0.1:18790/healthz && curl -sf --max-time 2 -o /dev/null http://127.0.0.1:18791/healthz && break
   sleep 0.5

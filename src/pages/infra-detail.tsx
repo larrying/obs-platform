@@ -77,10 +77,10 @@ export default function InfraPage({ kind }: { kind: InfraKind }) {
   const truncNote = list.data && total > rows.length ? ` · 接口共 ${total} 个，本次返回 ${rows.length} 个` : '';
 
   return (
-    <div className="page" data-testid="infra-page">
+    <div className="page sg-page" data-testid="infra-page">
       <TitleRow
         title={
-          <span className="row" style={{ gap: 8 }}>
+          <span className="row sg-title" style={{ gap: 8 }}>
             {label}
             <Badge variant={list.error?.status === 503 ? 'warn' : 'muted'} data-testid="infra-source-badge" title={sourceTitle}>
               {sourceText}
@@ -107,7 +107,7 @@ export default function InfraPage({ kind }: { kind: InfraKind }) {
         }
       />
 
-      <div className="queryrow">
+      <div className="queryrow sg-toolbar">
         <input
           className="input"
           data-testid="infra-search"
@@ -117,16 +117,16 @@ export default function InfraPage({ kind }: { kind: InfraKind }) {
           aria-label={`搜索${label}`}
           style={{ width: 280 }}
         />
-        <span className="dim" style={{ fontSize: 11.5 }}>列头可点：前端排序（不回源）</span>
+        <span className="sg-sub">列头可点：前端排序（不回源）</span>
         <span className="spacer" />
-        <span className="dim" style={{ fontSize: 11.5 }}>
+        <span className="sg-sub">
           Prometheus 协议 · 采集 {SCRAPE[kind]} · {visible.length}/{rows.length} 个{truncNote}
         </span>
       </div>
 
-      <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
-        <section className="card" data-testid={`infra-kind-${kind}`}>
-          <header className="card-head">
+      <div className="pad fill" style={{ overflow: 'auto' }}>
+        <section className="card sg-panel" data-testid={`infra-kind-${kind}`}>
+          <header className="card-head sg-panel-h">
             <div className="card-title">{label}</div>
             <div className="card-sub">
               {winLabel(win)} · 数据源 {source || '未知'} · 行内指标取自 /api/v1/infra/{INFRA_PATH[kind]}

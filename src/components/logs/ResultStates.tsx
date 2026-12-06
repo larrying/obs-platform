@@ -114,7 +114,7 @@ export function HitCount({ n, source, extra }: { n: number; source: string; extr
   return (
     <div className="flex items-center gap-2 text-note">
       <span data-testid="logs-hit-count" className="font-medium text-t1">
-        本次查询命中 <b className="font-semibold tabular-nums">{n.toLocaleString('zh-CN')}</b> 条
+        本次查询命中 <b className="sg-num font-semibold tabular-nums">{n.toLocaleString('zh-CN')}</b> 条
       </span>
       <span className="text-t3" data-testid="logs-hit-source">
         {source}

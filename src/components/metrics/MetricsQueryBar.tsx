@@ -37,17 +37,17 @@ const selectClass =
 export function MetricsQueryBar(p: MetricsQueryBarProps) {
   const stepValue = p.step === 'auto' ? `自动（${p.resolvedStep}）` : undefined;
   return (
-    <div className="flex shrink-0 flex-col gap-1.5 border-b border-line bg-surface px-3 py-2">
+    <div className="sg-toolbar flex shrink-0 flex-col gap-1.5 border-b border-line bg-surface px-3 py-2">
       <div className="flex items-center gap-2">
         <button
           type="button"
           data-testid="metrics-metric-name"
           onClick={p.onOpenDetail}
           title={p.metric ? `查看 ${p.metric} 的元数据` : '还没有选中指标（从左侧目录选一个）'}
-          className="inline-flex h-ctl max-w-[220px] shrink-0 items-center gap-1 rounded-ctl border border-line-2 bg-surface px-2 text-note text-t2 hover:bg-surface-2"
+          className="sg-btn inline-flex h-ctl max-w-[220px] shrink-0 items-center gap-1 rounded-ctl border border-line-2 bg-surface px-2 text-note text-t2 hover:bg-surface-2"
         >
           <span className="text-t3">指标</span>
-          <span className="mono truncate font-medium text-t1">{p.metric || '（手写 PromQL）'}</span>
+          <span className="mono sg-mono truncate font-medium text-t1">{p.metric || '（手写 PromQL）'}</span>
         </button>
 
         <Textarea
@@ -74,7 +74,7 @@ export function MetricsQueryBar(p: MetricsQueryBarProps) {
           data-testid="metrics-run"
           onClick={p.onRun}
           title="运行查询（Enter）"
-          className="inline-flex h-ctl shrink-0 items-center gap-1 rounded-ctl border border-transparent bg-primary px-3 text-note font-medium text-white hover:bg-primary/90"
+          className="sg-btn inline-flex h-ctl shrink-0 items-center gap-1 rounded-ctl border border-transparent bg-primary px-3 text-note font-medium text-white hover:bg-primary/90"
         >
           {p.loading ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
           运行
