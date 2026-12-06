@@ -1,4 +1,4 @@
-# 接下来开发计划（2026-12-06 起）
+# 接下来开发计划（2026-12-07 更新）
 
 > 状态：日志页、指标页、facets、traces 并入统一查询已落地；APM 四页与基础设施仍是自己的旧样式。
 > 原则不变：**交互参考+提升、数字取自接口可手算、每批独立可验收、全量回归 `--fresh` 必须 0 失败**。
@@ -131,3 +131,63 @@
 | 两条车道改同一个文件（已发生 2 次） | 每批文件所有权写死在任务里；同文件冲突时主会话串行接管 |
 | 演示数据滑出时间窗（隔夜空页） | 保持 `--fresh`；后续加 `OBS_DEMO_SEED_INTERVAL` |
 | 上游 SkyWalking 方言差异 | 已有三方言测试；新增功能先补等价性断言 |
+
+
+---
+
+## 进度更新（2026-12-07）
+
+### 已完成（29 套 UI 中的 26 套 + 数据类全绿）
+
+| 域 | 内容 | 套件 |
+|---|---|---|
+| 统一查询 | `POST /api/v1/query`（logs/metrics/traces；scalar/series/rows；`order=列名&dir=` 服务端排序） | gt 53/53 |
+| 日志 | 真实数据页 + facets 侧栏（参数化 signal）+ 实体芯片 | ui-logs 16/16、ui-facets 13/13 |
+| 指标 | 目录 + 真实数据页 + PromQL 透传 | ui-metrics 18/18 |
+| APM | 链路四视图、服务表+6 tab（含 LLM）、错误三层、服务地图 | ui-apm 10、ui-apm-traces 25、ui-apm-services 17、ui-apm-errors 28 |
+| 基础设施 | 主机/数据库/中间件/容器 四页 + 5 个只读端点（503 降级不画空图） | ui-infra 17/17 |
+| 告警 | 裁剪为「规则+通道+委派说明条」，静默/历史标注由内部平台管理 | ui-ux-audit 113/113 |
+| 跨信号 | EntityChip 六种 + 日志抽屉/链路/会话三处埋点 | ui-entity 10/10 |
+
+### 仍未收口
+
+1. **obs 长跑 RSS 涨到 1.2~1.5GB 被 OOM**：`respCache` 已改为按字节封顶（单条 >256KB 不缓存、总量 >48MB 清最旧），
+   RSS 仍到 1237MB → 增长点在别处。已在 `run-all` 加「RSS>700MB 时先抓 pprof(heap+goroutine+metrics) 再重启」，
+   下次复现即可定位（证据落 `/tmp/obs-mem/`）。
+2. 全量 `--fresh` 需在最新提交上跑一次确认 0 失败（上一轮因脚本被并发编辑中断）。
+3. `docs/testing.md` 需补：新套件职责、`ui-metrics`/`ui-infra` 的环境要求（mock Prometheus / 无 PROM_URL 的 503 形态）。
+
+---
+
+## 之后的开发顺序（按价值/成本排）
+
+### P1 · 收口与稳定（1 天，先做）
+- 跑一次完整 `--fresh`；若有红点按「代码/测试/数据」归类修；
+- 用 `/tmp/obs-mem` 的 pprof 定位内存增长，能修则修，不能修落 known-issues + 保留分批重启；
+- 更新 `docs/testing.md`。
+
+### P2 · 日志页补齐 SigNoz 能力（3 天，用户此前点名过）
+| 缺口 | 说明 |
+|---|---|
+| 查询区下拉补全 | 字段/取值建议（facets 已有字段字典） |
+| 列选择 / 列序 | 进 URL，与 APM Table 复用同一套 |
+| 导出 CSV | 当前页导出（`exportCsv` 已有实现，接到日志页） |
+| 排序切换 + 真游标分页 | 后端需给 `nextCursor`（现在单次 500 上限） |
+| 保存视图（服务端） | 现在仅 localStorage；服务端版与 AI 区共用 |
+
+### P3 · AI 可观测吸收 Langfuse（13 项，按需）
+Priority：Score Analytics（2d）→ 模型定义 pricingTiers（3.5d）→ Playground 多窗口（3d）→ Saved Views 服务端化（2d）→ Prompt 依赖/label（2d）→ 评论/标签/批量（2.5d）→ Dataset 版本化（2d）→ Automations（2.5d）→ API Key 页（1d）→ Trace Graph（3d，可选）。
+规则：**吸收 = 替换**，不新增第 40 个 AI 页。
+
+### P4 · 看板（可选，5 天）
+SigNoz 的 Dashboard 6 种 widget + 变量 + 布局。当前 `/dashboards` 是旧 mock 页，若要做需先定「面板数据用 `/api/v1/query` 的哪个聚合」。
+
+### P5 · 收尾（2 天）
+- 删残留 mock 与死代码（`src/data/mock.ts` 已基本无人引用，确认后删）；
+- IA 定稿 + `docs/` 收敛（feature-parity 标注「AI 100% 对齐 / APM 按 SigNoz 重建」）；
+- 发布说明。
+
+---
+
+## 每批 DoD（不变）
+`tsc` + `go build/test` 全绿 · 数字取自接口且可手算 · 新页面 ≥8 条 UI 断言 · 全量 `--fresh` 0 失败 · 深浅色截图 · 无新增 antd/signozhq/react-query v3。
