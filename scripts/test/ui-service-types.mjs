@@ -28,7 +28,9 @@ if (hasManual) await fetch(B+'/api/v1/service-types',{method:'POST',headers:{'Co
 // 详情页 tab 随 profile：同一个服务，用 ?type= 切换两种视角
 await b.nav(B+'/?'+Date.now()+'#/apps/llm-bot'); await sleep(2400);
 const svcTabs=await b.ev(`[...document.querySelectorAll('button.tab')].map(x=>x.textContent)`);
-chk('服务详情不含 LLM tab（LLM 归 AI 可观测）', !(svcTabs||[]).some(t=>String(t).startsWith('LLM')), JSON.stringify(svcTabs));
+// 产品决定（2026-12-06）：服务详情**保留** LLM tab —— 融合体的价值就是
+// "同一个服务的 APM 指标与 LLM 调用/成本放在一起看"。旧断言（不含 LLM tab）已作废。
+chk('服务详情含 LLM tab（融合体：APM 与 LLM 同页）', (svcTabs||[]).some(t=>String(t).startsWith('LLM')), JSON.stringify(svcTabs));
 const hasLink=await b.ev(`[...document.querySelectorAll('button')].some(x=>/LLM 应用/.test(x.textContent))`);
 chk('服务详情提供「LLM 应用 →」入口（Correlate with APM）', hasLink===true, '');
 if (hasLink) {

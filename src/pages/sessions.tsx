@@ -2,6 +2,7 @@ import { errText, useAutoRefresh, useUrlState } from '../hooks';
 import { useEffect, useState } from 'react';
 import { agentApi, type ASession } from '../data/agentApi';
 import { useNavigate } from 'react-router-dom';
+import { EntityChip } from '../components/EntityChip';
 import { Card, Empty, ErrorState, Kpi, NextSteps, PageWrap, SkeletonRows, Table, TimeRange, TitleRow, nf, pct, ts, usd } from '../ui';
 
 
@@ -74,7 +75,12 @@ export default function Sessions() {
               dense
               rowTone={r => (r.error_count ? 'warn' : 'ok')}
               cols={[
-                { key: 'session_id', label: '会话 ID', render: r => <span className="mono">{r.session_id.slice(0, 20)}</span> },
+                { key: 'session_id', label: '会话 ID', render: r => (
+                  // 整行仍可点进详情；芯片自己 stopPropagation，点芯片只走它自己的 href
+                  // （同一个 会话详情页，但会把 system/env/时间窗带到目标 URL，链接可分享）。
+                  // 会话聚合行里没有 app / system 字段（ASession 不返回），所以这里没有应用芯片。
+                  <span onClick={e => e.stopPropagation()}><EntityChip kind="session" id={r.session_id} /></span>
+                ) },
                 { key: 'user_id', label: '用户' },
                 { key: 'agent', label: 'Agent' },
                 { key: 'turns', label: '轮次', right: true, sortable: true },

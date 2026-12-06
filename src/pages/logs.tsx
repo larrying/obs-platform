@@ -7,6 +7,7 @@
 //   P4 实体芯片（详情里的 service chip 点开即按服务过滤）
 //   P5 空态 / 800ms 骨架屏 / 原地错误块
 //   P6 键盘（Esc · / · j/k · o/Enter · ?）
+//   §3.2 facets 侧栏（字段 Top5 + 其余 N；点值叠加/取消条件；可收起，?facets=0|1）
 //
 // 「本次查询命中 N 条」的 N 一律原样取自接口字段（列表取 rows.length，图表取 scalar.value），
 // 并在同一行标出取的是哪个字段，便于用 curl 手工核对。
@@ -15,12 +16,15 @@ import { Badge } from '@obs/ui';
 import { useGlobalWin, useUrlState } from '../hooks';
 import { Kbd, absLabel, tsFull, winLabel, winToRange } from '../ui';
 import { QueryBar, type LogPanel } from '../components/logs/QueryBar';
+import { FacetsSidePanel } from '../components/logs/FacetsSidePanel';
 import { LogRowsView } from '../components/logs/LogList';
 import { SeverityChart } from '../components/logs/SeverityChart';
 import { LogDetailDrawer } from '../components/logs/LogDetailDrawer';
 import { EmptyBlock, ErrorBanner, ErrorBlock, HitCount, LOG_ROW_H, ResultSkeleton } from '../components/logs/ResultStates';
 import { useLiveTail, useLogFields, useLogQuery } from '../components/logs/useLogQuery';
+import { persistFacetsCollapsed, readFacetsCollapsed, type FacetField } from '../data/facets';
 import {
+  FIELD_OPS,
   chipsToDsl,
   parseFilterDsl,
   suggestValues,
@@ -72,9 +76,19 @@ export default function Logs() {
     // 兼容既有跨页深链：/logs?q=<文本>（服务页/容器页/模式页）与 /logs?pattern=…
     q: '',
     pattern: '',
+    // facets 侧栏展开状态：'' = 没指定（用 localStorage），'0' 收起，'1' 展开
+    facets: '',
   });
   const panel = asPanel(u.panel);
   const [runTick, setRunTick] = useState(0);
+  // facets 侧栏收起：URL ?facets=0|1 优先（深链、刷新、后退都一致），否则用上次的 localStorage 偏好。
+  const [facetsPref, setFacetsPref] = useState(() => readFacetsCollapsed());
+  const facetsCollapsed = u.facets ? u.facets === '0' : facetsPref;
+  const setFacetsCollapsed = (next: boolean) => {
+    persistFacetsCollapsed(next);
+    setFacetsPref(next);
+    setU({ facets: next ? '0' : '1' });
+  };
   const [selectedIndex, setSelectedIndex] = useState(-1);
   const [helpOpen, setHelpOpen] = useState(false);
   const [commitError, setCommitError] = useState<string | null>(null);
@@ -127,6 +141,16 @@ export default function Logs() {
   };
 
   const filter = parsed.ok ? parsed.dsl : '';
+
+  /**
+   * 分面取值被点击：走与 chips 完全同一条路径（applyChips → chipsToDsl → URL → 查询）。
+   * 同一字段只能有一个条件（后端只解释单值 AND），所以「再点同一值」= 去掉该字段的全部条件。
+   */
+  const toggleFacetValue = (field: FacetField, value: string) => {
+    const applied = parsed.chips.some(c => c.field === field && c.value === value);
+    const rest = parsed.chips.filter(c => c.field !== field);
+    applyChips(applied ? rest : [...rest, { field, op: FIELD_OPS[field][0], value }]);
+  };
   const step = stepFor(range.to - range.from);
 
   const rowsParams: LogQueryParams | null =
@@ -400,43 +424,60 @@ export default function Logs() {
 
       {dataReady && error ? <ErrorBanner failure={error} onRetry={() => setRunTick(t => t + 1)} /> : null}
 
-      <div className="flex h-9 shrink-0 items-center gap-3 border-b border-line bg-surface px-4">
-        {chartMode && scalar === null ? (
-          <span className="text-note text-t2">本次查询命中 计算中…</span>
-        ) : (
-          <HitCount
-            n={chartMode ? (scalar ?? 0) : rows.length}
-            source={
-              chartMode
-                ? '取自接口 scalar.value'
-                : `取自接口 rows.length · limit ${ROW_LIMIT}${panel === 'live' ? '（初始查询）' : ''}`
-            }
-          />
-        )}
+      {/* §3.2 facets 侧栏 + 结果区：侧栏只占左侧一列，收起时宽度降到 0（结果区跟着变宽）。 */}
+      <div className="flex min-h-0 flex-1">
+        <FacetsSidePanel
+          from={range.from}
+          to={range.to}
+          filter={filter}
+          runTick={runTick}
+          interactive={parsed.ok}
+          chips={parsed.chips}
+          onToggleValue={toggleFacetValue}
+          emptyActionLabel={parsed.chips.length ? '清空筛选' : emptyLabel}
+          onEmptyAction={clearEmpty}
+          collapsed={facetsCollapsed}
+          onToggleCollapsed={() => setFacetsCollapsed(!facetsCollapsed)}
+        />
 
-        {panel === 'live' ? (
-          <span className="text-note text-t3" data-testid="logs-live-count">
-            实时追加 {live.appended} 条 · 当前展示 {live.rows.length} 条（上限 1000）
-          </span>
-        ) : null}
-        {!chartMode && rows.length >= ROW_LIMIT ? (
-          <span className="text-note text-warn">已达 limit {ROW_LIMIT}，结果可能被截断（后端暂未提供游标）</span>
-        ) : null}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div className="flex h-9 shrink-0 items-center gap-3 border-b border-line bg-surface px-4">
+            {chartMode && scalar === null ? (
+              <span className="text-note text-t2">本次查询命中 计算中…</span>
+            ) : (
+              <HitCount
+                n={chartMode ? (scalar ?? 0) : rows.length}
+                source={
+                  chartMode
+                    ? '取自接口 scalar.value'
+                    : `取自接口 rows.length · limit ${ROW_LIMIT}${panel === 'live' ? '（初始查询）' : ''}`
+                }
+              />
+            )}
 
-        <span className="ml-auto flex items-center gap-2 text-note text-t3">
-          {panel === 'live' ? (
-            <LiveControl live={live} />
-          ) : null}
-          {loading ? <span>查询中…</span> : null}
-          {stats ? (
-            <span data-testid="logs-stats">
-              耗时 {stats.durationMs}ms · 扫描 {stats.rowsScanned.toLocaleString('zh-CN')} 行
+            {panel === 'live' ? (
+              <span className="text-note text-t3" data-testid="logs-live-count">
+                实时追加 {live.appended} 条 · 当前展示 {live.rows.length} 条（上限 1000）
+              </span>
+            ) : null}
+            {!chartMode && rows.length >= ROW_LIMIT ? (
+              <span className="text-note text-warn">已达 limit {ROW_LIMIT}，结果可能被截断（后端暂未提供游标）</span>
+            ) : null}
+
+            <span className="ml-auto flex items-center gap-2 text-note text-t3">
+              {panel === 'live' ? <LiveControl live={live} /> : null}
+              {loading ? <span>查询中…</span> : null}
+              {stats ? (
+                <span data-testid="logs-stats">
+                  耗时 {stats.durationMs}ms · 扫描 {stats.rowsScanned.toLocaleString('zh-CN')} 行
+                </span>
+              ) : null}
             </span>
-          ) : null}
-        </span>
-      </div>
+          </div>
 
-      {body}
+          {body}
+        </div>
+      </div>
 
       {u.activeId ? (
         <LogDetailDrawer

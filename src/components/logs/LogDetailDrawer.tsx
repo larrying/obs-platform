@@ -19,6 +19,7 @@ import {
 import { ArrowDown, ArrowUp, ChevronDown, Link2 } from 'lucide-react';
 import { tsFull, toast } from '../../ui';
 import { AskAI } from '../AskAI';
+import { LogRelatedEntities } from '../EntityChip';
 import { chipToDsl, type FilterChip, type LogRecord } from '../../data/logs';
 import { attrEntries, formatAttr, hostOf, logTime, podOf, serviceOf, severityColor, severityTone } from './format';
 import { useLogContext, useLogRecord } from './useLogQuery';
@@ -125,6 +126,8 @@ export function LogDetailDrawer(p: LogDetailDrawerProps) {
             {index >= 0 ? `第 ${index + 1} / ${p.rows.length} 条 · ` : ''}
             {row ? `${service} · ${hostOf(row)} · ${podOf(row)}` : `id ${p.activeId}`}
           </DrawerDescription>
+          {/* P4 关联区：trace_id / span_id → 链路芯片（无则显示「—」并说明不是 trace 上下文写入的） */}
+          {row ? <LogRelatedEntities row={row} /> : null}
           {row ? (
             <div className="mt-1 flex flex-wrap items-center gap-1">
               <Button

@@ -21,6 +21,14 @@ restart_main(){
   pid=$(pgrep -f "bin/obs --addr=:18700" | head -1)
   [ -n "$pid" ] && rss=$(( $(awk '/VmRSS/{print $2}' /proc/$pid/status 2>/dev/null || echo 0) / 1024 ))
   printf '[mem] obs RSS=%sMB → 重启主实例\n' "$rss"
+  # RSS 异常时抓一份 profile 再重启：这是定位 off-heap/live-heap 增长的唯一证据。
+  if [ "${rss:-0}" -gt 700 ]; then
+    mkdir -p /tmp/obs-mem
+    curl -sf -o "/tmp/obs-mem/heap-$(date +%H%M%S).pprof" "http://127.0.0.1:18700/debug/pprof/heap?debug=1" || true
+    curl -sf -o "/tmp/obs-mem/goro-$(date +%H%M%S).txt" "http://127.0.0.1:18700/debug/pprof/goroutine?debug=2" || true
+    curl -s http://127.0.0.1:18700/metrics | grep -E "obs_(process_rss|go_heap|go_sys)" >> /tmp/obs-mem/metrics.log || true
+    echo "[mem] profile 已存 /tmp/obs-mem"
+  fi
   fuser -k 18700/tcp >/dev/null 2>&1 || true
   sleep 1
   GOMEMLIMIT=600MiB GOGC=70 setsid nohup ./bin/obs --addr=:18700 --otlp-addr=:14320 --grpc-addr=:14321 \

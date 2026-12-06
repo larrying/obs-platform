@@ -22,7 +22,7 @@ for (const [name, path] of PAGES) {
     return {
       title:(document.querySelector('.ph-title')?.innerText||'').split('\\n')[0].trim() || (document.querySelector('h1')?.innerText||'').trim(),
       hasNext: txt.includes('下一步'),
-      rows: document.querySelectorAll('.tbl tbody tr, .dash-w, .kpi, [data-testid^="logs-row-"], [data-testid="metrics-catalog-item"]').length,
+      rows: document.querySelectorAll('.tbl tbody tr, .dash-w, .kpi, [data-testid^="logs-row-"], [data-testid="metrics-catalog-item"], [data-testid="traces-card"], [data-testid^="infra-row-"], [data-testid^="containers-row-"], [data-testid^="alerts-rule-row-"]').length,
       // 未配置数据源时页面给出的是「原因 + 重试」的可操作错误块，这也算有内容
       errPanel: !!document.querySelector('[data-testid="metrics-error"]'),
       emptyBtn: [...document.querySelectorAll('.empty button')].length,

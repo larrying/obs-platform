@@ -3,6 +3,8 @@ import { start } from '../pwlib.mjs';
 const B=(process.argv[2]||'http://127.0.0.1:18700').replace(/\/$/,'');
 const b=await start(); const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const res=[]; const chk=(n,ok,d='')=>{res.push([n,ok]);console.log((ok?'PASS  ':'FAIL  ')+n+(ok?'':'  · '+d));};
+/** 轮询到 fn 返回真值为止（返回最后一次的值）：图是异步画出来的，固定 sleep 要么慢要么假绿。 */
+async function until(fn,ms=15000,gap=250){const end=Date.now()+ms;let last=null;while(Date.now()<end){last=await fn();if(last)return last;await sleep(gap);}return last;}
 
 await b.nav(B+'/?'+Date.now()+'#/'); await sleep(2400);
 const initial=await b.ev(`(()=>({theme:document.documentElement.getAttribute('data-theme')||'light', bg:getComputedStyle(document.body).backgroundColor}))()`);
@@ -39,15 +41,36 @@ await b.nav(B+'/?'+Date.now()+'#/traces'); await sleep(2300);
 chk('刷新后保持深色', (await b.ev(`document.documentElement.getAttribute('data-theme')`))==='dark', '');
 await b.shot('/tmp/pw/theme-dark-traces.png');
 
-// 图表在两种主题下都渲染
-const canvases=await b.ev(`document.querySelectorAll('canvas').length`);
-chk('深色下图表正常渲染', canvases>0, String(canvases));
+// 深色下图表正常渲染。
+// 链路页默认是「列表」视图（每条链路一张卡，页面里没有任何 chart）；出图的视图是「时序」
+// panel（p95 与条数两张 ECharts 图）。旧写法直接数 /traces 的 canvas，页面改成四视图后恒为 0
+// —— 不是时序竞争，也不是页面 bug，是断言打在了没有图的视图上。这里显式切到「时序」并轮询
+// 到图出现，再采样像素确认真的画了东西（排除「canvas 存在但一片空白」的假通过）。
+const panelClick=await b.ev(`(()=>{const e=document.querySelector('[data-testid="traces-panel-timeseries"]');if(!e)return 'missing';e.click();return 'ok'})()`);
+const chart=await until(async()=>{
+  const s=await b.ev(`(()=>{
+    const cs=[...document.querySelectorAll('canvas')]; const c=cs[0];
+    if(!c) return null;
+    const g=c.getContext('2d'); if(!g) return null;
+    const d=g.getImageData(0,0,c.width,c.height).data;
+    let ink=0; for(let i=3;i<d.length;i+=4) if(d[i]!==0) ink++;
+    return {n:cs.length,w:c.width,h:c.height,ink};
+  })()`);
+  return s && s.n>0 && s.ink>0 ? s : null;
+},15000);
+const chartDiag=chart ? JSON.stringify(chart)
+  : JSON.stringify(String(await b.ev(`(document.querySelector('.page')?.innerText||document.body.innerText||'').slice(0,200)`)).replace(/\n/g,' | '));
+chk('深色下图表正常渲染', panelClick==='ok' && !!chart, `「时序」panel=${panelClick} canvas=${chartDiag}`);
 
 // 切回浅色
 await b.ev(`(()=>{document.querySelector('.theme-toggle').click();return 1})()`);
 await sleep(500);
 const light=await b.ev(`(()=>({theme:document.documentElement.getAttribute('data-theme')||'light', stored:localStorage.getItem('obs:theme'), bg:getComputedStyle(document.body).backgroundColor}))()`);
 chk('切回浅色', light.theme==='light' && light.stored==='light' && light.bg==='rgb(255, 255, 255)', JSON.stringify(light));
+
+// 切主题后图要重绘（Chart 组件按 useTheme 重算颜色）：canvas 不能因为换主题消失。
+const redrawn=await until(async()=>{const n=await b.ev(`document.querySelectorAll('canvas').length`);return typeof n==='number'&&n>0?n:null;},10000);
+chk('切主题后图表重绘（canvas 仍在）', redrawn>0, String(redrawn));
 
 const bad=res.filter(([,ok])=>!ok);
 console.log(`\n${res.length-bad.length}/${res.length} passed`);

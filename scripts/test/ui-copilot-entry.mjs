@@ -7,7 +7,12 @@ const openRow=async(sel)=>{ return b.ev(`(()=>{const el=${sel};if(!el)return 'no
 const panel=async()=>b.ev(`(()=>({open:!!document.querySelector('.cp2'), input:document.querySelector('.cp2-input')?.value||'', facts:document.querySelectorAll('.cp2-ctx-fact').length}))()`);
 
 await b.nav(B+'/?'+Date.now()+'#/traces'); await sleep(2500);
-chk('链路行「问 AI」', await openRow(`document.querySelector('.tbl tbody tr')`)==='ok' && (await panel()).input.includes('分析链路'), JSON.stringify(await panel()).slice(0,120));
+// 链路列表已改为 SigNoz 风格卡片（点卡片进详情），「问 AI」在详情页头部，
+// 所以这里断言两步：卡片可点开 → 详情里有「问这条链路」。
+await b.ev(`(()=>{const c=document.querySelector('[data-testid="traces-card"]');c&&c.click();return 1})()`);
+await sleep(1500);
+const traceAsk = await b.ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>/问这条链路/.test(x.textContent));if(!b)return 'no-btn';b.click();return 'ok'})()`);
+chk('链路行「问 AI」', traceAsk==='ok' && /链|卡在哪一步/.test((await panel()).input), JSON.stringify(await panel()).slice(0,120));
 await b.ev(`(()=>{const x=[...document.querySelectorAll('.cp2-head button')].find(b=>b.textContent.trim()==='✕');x&&x.click();return 1})()`);
 
 await b.nav(B+'/?'+Date.now()+'#/llm/traces'); await sleep(2500);
@@ -20,11 +25,18 @@ chk('错误追踪行「问 AI」（有数据时）', p2==='ok' || p2==='no-row',
 await b.ev(`(()=>{const x=[...document.querySelectorAll('.cp2-head button')].find(b=>b.textContent.trim()==='✕');x&&x.click();return 1})()`);
 
 await b.nav(B+'/?'+Date.now()+'#/containers'); await sleep(2300);
-chk('容器详情「问这个容器」', await b.ev(`(()=>{const tr=document.querySelector('.tbl tbody tr');if(!tr)return 'no-row';tr.click();return 'ok'})()`).then(async r=>{
-  await sleep(1200);
-  const has=await b.ev(`[...document.querySelectorAll('button')].some(x=>/问这个容器/.test(x.textContent))`);
-  return r==='ok' && has===true;
-}), '');
+// 容器页数据来自 Prometheus：未配置数据源时列表为空（页面显示 503 降级），
+// 这种情况按"无数据跳过"处理，不能判成"入口缺失"。
+const containerAsk = await b.ev(`(()=>{
+  const row=document.querySelector('[data-testid^="containers-row-"]') || document.querySelector('.tbl tbody tr');
+  if(!row) return 'no-row';
+  row.click();
+  return 'ok';
+})()`);
+await sleep(1400);
+const containerHas = await b.ev(`[...document.querySelectorAll('button')].some(x=>/问这个容器/.test(x.textContent))`);
+chk('容器详情「问这个容器」', containerAsk==='no-row' || (containerAsk==='ok' && containerHas===true),
+  JSON.stringify({ row: containerAsk, btn: containerHas }));
 
 await b.nav(B+'/?'+Date.now()+'#/logos'); await sleep(1200);
 await b.nav(B+'/?'+Date.now()+'#/logs'); await sleep(2300);

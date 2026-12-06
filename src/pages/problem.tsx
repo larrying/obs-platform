@@ -1,8 +1,14 @@
-// 问题详情：症状 → 根因链 → 影响面 → 证据 → 动作（对齐 Datadog Issue 页）
+// 问题详情：概览（趋势小图 + 受影响服务/操作）→ 堆栈 → 关联链路 → 自动诊断 → 处理记录。
+// 三层结构对齐 SigNoz Errors：列表做分组，详情先给「出错的那一段栈」和「出事的那条链路」。
+// 数据全部来自 /problems/{id}（server/internal/api/problem_detail.go），没有的字段就明说没有。
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { agentApi, type AProblemContext, type ATrace, type ARootCause } from '../data/agentApi';
-import { Card, Chart, Empty, Field, Input, Kpi, Modal, ms, nf, PageWrap, Pill, Select, SEVERITY_TEXT, SkeletonRows, StatusPill, Table, TabRow, TitleRow, toast, ts, usd } from '../ui';
+import { agentApi, type AProblemContext, type ARootCause } from '../data/agentApi';
+import { AskAI } from '../components/AskAI';
+import { DiagnosisPanel } from '../components/errors/DiagnosisPanel';
+import { ErrorStack } from '../components/errors/ErrorStack';
+import { RelatedTraces } from '../components/errors/RelatedTraces';
+import { Card, Chart, Empty, ErrorState, Field, Input, Kpi, Modal, nf, ms, PageWrap, Pill, Select, SEVERITY_TEXT, SkeletonRows, StatusPill, Table, TabRow, TitleRow, toast, ts } from '../ui';
 
 function fmtHM(ms?: number) { if (!ms) return '—'; const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; }
 
@@ -20,6 +26,7 @@ export default function ProblemPage() {
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [tick, setTick] = useState(0);
   const [ignore, setIgnore] = useState({ open: false, minutes: 60, reason: '' });
   const [openErr, setOpenErr] = useState<string | null>(null);
 
@@ -31,7 +38,7 @@ export default function ProblemPage() {
       .catch(e => { if (alive) setErr(String((e as Error).message ?? e)); })
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
-  }, [id]);
+  }, [id, tick]);
 
   // 影响面切换维度：沿用问题自己的窗口，不要把用户带回“全局 6h”。
   useEffect(() => {
@@ -66,16 +73,35 @@ export default function ProblemPage() {
     return out.filter(x => x.points.length > 0);
   }, [ctx, rc.baseline]);
 
-  const chain = (rc.path ?? []).filter(n => n && n.name);
+  // 堆栈块只展示真的上报了栈的聚类（按次数排序取前 3），没有栈就由 ErrorStack 明说没有。
+  const stacks = useMemo(() => (ctx?.exceptions ?? []).filter(e => (e.stack_trace ?? '').trim()).slice(0, 3), [ctx?.exceptions]);
+  // 失败操作：来自上报样本的 span name（后端异常聚类带的 span_name），没有就不编。
+  const ops = useMemo(() => {
+    const m = new Map<string, { name: string; count: number; trace_id?: string; span_id?: string }>();
+    for (const e of ctx?.exceptions ?? []) {
+      const name = (e.span_name ?? '').trim();
+      if (!name) continue;
+      const cur = m.get(name) ?? { name, count: 0 };
+      cur.count += Number(e.count ?? 0);
+      if (!cur.trace_id && e.trace_id) { cur.trace_id = e.trace_id; cur.span_id = e.span_id; }
+      m.set(name, cur);
+    }
+    return Array.from(m.values()).sort((a, b) => b.count - a.count).slice(0, 6);
+  }, [ctx?.exceptions]);
+  const errTotal = (ctx?.errors ?? []).reduce((a, e) => a + e.count, 0);
+  // 后端对不存在的 ID 返回 404（problem_detail.go:handleProblemDetail），这是「链接失效」而不是接口故障。
+  const notFound = /^404\b/.test(err);
 
   return (
     <PageWrap>
       <TitleRow
-        crumb={<button className="btn btn-ghost" onClick={() => nav('/problems')}>问题 ›</button>}
-        title={<span className="row" style={{ gap: 8 }}>{p ? p.title : '问题详情'}{p && <StatusPill status={p.status} />}
+        crumb={<button className="btn btn-ghost" onClick={() => nav('/problems')}>错误追踪 ›</button>}
+        title={<span className="row" style={{ gap: 8 }}>{p ? p.title : '错误详情'}{p && <StatusPill status={p.status} />}
           {p && rc.summary && <span className="dim" style={{ fontSize: 12, fontWeight: 400, marginLeft: 4 }}>{CAT[rc.category ?? ''] ?? rc.category} · {rc.summary}</span>}
         </span>}
           actions={p && <>
+          <button className="btn btn-ghost" title="复制这个错误的深链（含问题 ID，可直接贴给别人）"
+            onClick={() => { navigator.clipboard?.writeText(location.href); toast('已复制链接'); }}>复制链接</button>
           <button className="btn" disabled={busy} onClick={async () => {
             const who = window.prompt('指派给（用户名）', p.assignee || '');
             if (!who) return;
@@ -101,17 +127,29 @@ export default function ProblemPage() {
         </>}
       />
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
-        {loading && <Card title="问题"><SkeletonRows n={5} /></Card>}
-        {!loading && err && <Card title="加载失败"><Empty main={err} why="接口可能超时，可重试" action={<button className="btn" onClick={() => location.reload()}>重试</button>} /></Card>}
-        {!loading && !err && !p && <Card title="问题"><Empty main="找不到这个问题" why="它可能已被关闭并清理" action={<button className="btn" onClick={() => nav('/problems')}>返回列表</button>} /></Card>}
+        {loading && <Card title="错误详情"><SkeletonRows n={6} /></Card>}
+        {!loading && notFound && (
+          <Card title="找不到这个错误">
+            <Empty main="找不到这个错误"
+              why={`当前问题列表里没有 ID 为「${id}」的错误：它可能已被清理，或这条链接来自别的环境`}
+              action={<div className="row" style={{ gap: 8 }}>
+                <button className="btn" onClick={() => nav('/problems')}>返回错误追踪</button>
+                <button className="btn btn-ghost" onClick={() => setTick(t => t + 1)}>重新加载</button>
+              </div>} />
+          </Card>
+        )}
+        {!loading && !notFound && err && <Card title="加载失败"><ErrorState msg={err} onRetry={() => setTick(t => t + 1)} hint="问题详情接口超时或不可用" /></Card>}
+        {!loading && !err && !p && <Card title="错误详情"><Empty main="找不到这个错误" why="它可能已被关闭并清理，或链接里的 ID 不对" action={<button className="btn" onClick={() => nav('/problems')}>返回错误追踪</button>} /></Card>}
         {!loading && p && ctx && (
           <>
             {p.status === 'ignored' && (
               <div className="banner-warn" style={{ marginBottom: 10 }}>
                 已忽略{p.ignore_until_ms ? `到 ${new Date(p.ignore_until_ms).toLocaleString('zh-CN', { hour12: false })}` : '（永久）'}
-                {p.ignore_reason ? ` · 原因：${p.ignore_reason}` : ''} · 到点后自动回到问题列表
+                {p.ignore_reason ? ` · 原因：${p.ignore_reason}` : ''} · 到点后自动回到错误列表
               </div>
             )}
+
+            {/* ① 概览：级别 / 症状 / 影响面 / 窗口 + 次数趋势小图 */}
             <div className="kpis" style={{ marginBottom: 10 }}>
               <Kpi label="级别" value={SEVERITY_TEXT[p.severity]?.label ?? p.severity} tone={p.severity === 'critical' ? 'bad' : p.severity === 'warning' ? 'warn' : 'neutral'} />
               <Kpi label="症状" value={CAT[rc.category ?? ''] ?? rc.category ?? '—'} foot={rc.symptom ?? ''} />
@@ -119,81 +157,17 @@ export default function ProblemPage() {
               <Kpi label="窗口" value={fmtHM(ctx.window?.from_ms)} foot={`至 ${fmtHM(ctx.window?.to_ms)} · ${nf(rc.requests ?? 0)} 请求 / ${nf(rc.errors ?? 0)} 失败`} />
             </div>
 
-            {series.length > 1 && (
-              <div style={{ marginBottom: 10 }}>
-                <Card title="症状曲线" sub={(rc.symptom ?? '') + ' · 本期 vs 上期基线'}>
-                  <Chart height={160} series={series} />
-                </Card>
-              </div>
-            )}
-
-            <div className="grid2" style={{ marginBottom: 10 }}>
-              <Card title="根因判断" sub={rc.confidence != null ? `置信度 ${(rc.confidence * 100).toFixed(0)}%` : ''}>
-                <div style={{ fontSize: 13, lineHeight: 1.65, marginBottom: 10 }}>{rc.summary ?? p.root_cause ?? '暂无根因分析'}</div>
-                {chain.length > 0 && (
-                  <div className="rc-chain">
-                    {chain.map((n, i) => (
-                      <div key={i} className={'rc-node' + (n.state === 'root' ? ' root' : n.state === 'impacted' ? ' bad' : '')}>
-                        <span className="rc-type">{n.type}</span>
-                        <span className="rc-name mono">{n.name}</span>
-                        {n.errors ? <span className="rc-meta">{n.errors} 错误</span> : null}
-                        {n.ms ? <span className="rc-meta">{ms(n.ms)}</span> : null}
-                        {n.state === 'root' && <Pill state="bad">根因</Pill>}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </Card>
-              <Card title="证据" sub="问题窗口内的异常观测">
-                {Array.isArray(rc.evidence) && rc.evidence.length > 0 ? (
-                  <ul className="rc-evidence">
-                    {(rc.evidence as string[]).map((e, i) => <li key={i}>{e}</li>)}
-                  </ul>
-                ) : (
-                  <dl className="kv" style={{ padding: 0 }}>
-                    <div style={{ display: 'contents' }}><dt>窗口错误数</dt><dd className="mono">{nf((ctx.errors ?? []).reduce((a, e) => a + e.count, 0))}</dd></div>
-                    <div style={{ display: 'contents' }}><dt>异常类型</dt><dd className="mono">{(ctx.exceptions ?? []).length}</dd></div>
-                    <div style={{ display: 'contents' }}><dt>采样链路</dt><dd className="mono">{(ctx.traces ?? []).length}</dd></div>
-                    <div style={{ display: 'contents' }}><dt>P95</dt><dd className="mono">{ms((ctx.impact ?? [])[0]?.p95 ?? 0)}</dd></div>
-                  </dl>
-                )}
-                <div className="row" style={{ gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
-                  {(rc.drills ?? Object.entries(ctx.queries ?? {}).map(([k, q]) => ({ label: k, query: q }))).map(d => (
-                    <button key={d.label} className="linkbtn" style={{ height: 24, fontSize: 11.5 }}
-                      onClick={() => nav(`/traces?query=${encodeURIComponent(d.query)}`)}>
-                      {d.label} · <span className="mono">{d.query}</span>
-                    </button>
-                  ))}
-                </div>
+            <div style={{ marginBottom: 10 }}>
+              <Card title="错误趋势" sub="窗口内错误数与请求数（虚线/叠加为上期基线，如后端给出）">
+                {series.length > 0
+                  ? <Chart height={140} series={series} range={ctx.window ? { from: ctx.window.from_ms, to: ctx.window.to_ms } : undefined} />
+                  : <Empty main="窗口内没有采样点" why="问题窗口内没有 1 分钟粒度的汇总数据，趋势不可用；下面的链路与堆栈仍然有效。" />}
               </Card>
             </div>
 
-            {(rc.hypotheses ?? []).length > 0 && (
-              <div style={{ marginBottom: 10 }}>
-                <Card title="根因候选" sub="按置信度排序，每项可下钻验证">
-                  {rc.hypotheses!.map(h => (
-                    <div key={h.rank} className="hyp">
-                      <div className="hyp-head">
-                        <span className="hyp-rank">{h.rank}</span>
-                        <span className="hyp-title">{h.title}</span>
-                        <span className="hyp-conf" title="置信度">
-                          <i style={{ width: `${Math.round((h.confidence ?? 0) * 100)}%` }} />
-                          <b>{((h.confidence ?? 0) * 100).toFixed(0)}%</b>
-                        </span>
-                      </div>
-                      <div className="hyp-detail">{h.detail}</div>
-                      <div className="row" style={{ gap: 6, marginTop: 6 }}>
-                        {h.trace_id && <button className="linkbtn" style={{ height: 24, fontSize: 11.5 }} onClick={() => nav('/trace/' + h.trace_id + (h.span_id ? '?span=' + h.span_id : ''))}>看样例链路</button>}
-                        {h.query && <button className="linkbtn" style={{ height: 24, fontSize: 11.5 }} onClick={() => nav('/traces?query=' + encodeURIComponent(h.query!))}>下钻 <span className="mono">{h.query}</span></button>}
-                      </div>
-                    </div>
-                  ))}
-                </Card>
-              </div>
-            )}
-
+            {/* ② 受影响服务 / 操作 */}
             <div style={{ marginBottom: 10 }}>
-              <Card title="影响面" sub="按维度拆分，点行可下钻" right={
+              <Card title="受影响服务 / 操作" sub="点行按该维度下钻链路；操作取自失败样本的 span" right={
                 <TabRow tabs={[['服务', '服务'], ['模型', '模型'], ['工具', '工具']]} value={tab} onChange={v => setTab(v as '服务' | '模型' | '工具')} />
               }>
                 <Table<AProblemContext['impact'][number]> dense
@@ -210,6 +184,83 @@ export default function ProblemPage() {
                       .map(r => ({ key: r.name, count: r.requests, errors: r.errors, p95: r.p95_ms, is_root: r.is_root, issue: r.issue }))
                     : impact) as never)}
                   onRow={r => nav(`/traces?query=${encodeURIComponent(`${tab === '服务' ? 'service' : tab === '模型' ? 'model' : 'tool'}:${r.key}`)}`)} />
+                <div className="row" style={{ gap: 6, marginTop: 10, flexWrap: 'wrap' }} data-testid="problem-ops">
+                  <span className="dim" style={{ fontSize: 11.5 }}>失败操作</span>
+                  {ops.length > 0
+                    ? ops.map(o => (
+                      <button key={o.name} className="linkbtn" style={{ height: 22, fontSize: 11.5 }}
+                        title={o.trace_id ? '打开这条操作失败时的样例链路' : '样本链路未上报'}
+                        disabled={!o.trace_id}
+                        onClick={() => o.trace_id && nav('/trace/' + o.trace_id + (o.span_id ? '?span=' + o.span_id : ''))}>
+                        <span className="mono">{o.name}</span> · {nf(o.count)} 次
+                      </button>
+                    ))
+                    : <span className="dim" style={{ fontSize: 11.5 }}>窗口内没有采到带操作名（span name）的失败样本</span>}
+                </div>
+              </Card>
+            </div>
+
+            {/* ③ 堆栈：有栈折叠展示，没上报就直说 */}
+            <div style={{ marginBottom: 10 }}>
+              <Card title="堆栈" sub={stacks.length > 0
+                ? `${stacks.length} 类异常上报了栈 · 折叠展示，可展开全部`
+                : '窗口内的异常没有上报 stacktrace'}>
+                {stacks.length > 0 ? stacks.map(e => (
+                  <div key={`${e.type}|${e.message}`} className="err-item" data-testid="problem-stack-row">
+                    <div className="err-head" style={{ cursor: 'default' }}>
+                      <span className="mono err-type" title={e.type}>{e.type}</span>
+                      <span className="err-msg" title={e.message}>{e.message}</span>
+                      {e.service && <span className="dim">{e.service}</span>}
+                      {e.span_name && <span className="dim mono" title="失败操作（span name）">{e.span_name}</span>}
+                      <span className="err-count">{nf(e.count)} 次</span>
+                      {e.trace_id && (
+                        <button className="linkbtn" style={{ height: 22, fontSize: 11.5 }}
+                          onClick={() => nav('/trace/' + e.trace_id + (e.span_id ? '?span=' + e.span_id : ''))}>打开链路</button>
+                      )}
+                    </div>
+                    <div className="err-body" style={{ paddingLeft: 12 }}>
+                      <ErrorStack stack={e.stack_trace} />
+                      {e.attributes && Object.keys(e.attributes).length > 0 && (
+                        <div className="err-attrs">
+                          {Object.entries(e.attributes).slice(0, 6).map(([k, v]) => (
+                            <div key={k} className="err-attr">
+                              <span className="mono dim">{k}</span>
+                              <span className="mono">{String(v).slice(0, 120)}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )) : (
+                  <ErrorStack emptyHint={(ctx.exceptions ?? []).length > 0
+                    ? `窗口内 ${ctx.exceptions.length} 类异常都没有 exception.stacktrace / error.stack 属性；展开下方「异常聚类」可看失败属性，或点关联链路看失败的那一步`
+                    : '问题窗口内没有采到异常聚类；可点关联链路定位失败的那一步'} />
+                )}
+              </Card>
+            </div>
+
+            {/* ④ 关联链路：点行深链到 #/trace/<id> */}
+            <div style={{ marginBottom: 10 }}>
+              <Card title="关联链路" sub={`窗口内 ${(ctx.traces ?? []).length} 条采样（错误链路优先，其次最慢），点行打开链路瀑布`} right={
+                <button className="btn btn-ghost" onClick={() => nav('/problems/compare?ids=' + p.id)}>对比其它问题</button>
+              }>
+                <div data-testid="problem-traces">
+                  <RelatedTraces traces={ctx.traces ?? []} query={ctx.queries?.errors} />
+                </div>
+              </Card>
+            </div>
+
+            {/* ⑤ 自动诊断（原本挂在错误列表页标题上的那块，移到详情） */}
+            <div style={{ marginBottom: 10 }}>
+              <Card title="自动诊断" sub="规则引擎 + 根因分析" right={
+                <AskAI compact label="让 AI 诊断"
+                  entity={{ kind: '问题', label: p.title.slice(0, 18), to: '/problems/' + p.id }}
+                  prompt={`问题「${p.title}」（${p.service}，${p.severity}）的根因是什么？先做什么能止血？`}
+                  facts={{ chips: [`${nf(errTotal)} 次失败`, `${(ctx.exceptions ?? []).length} 类异常`, `${(ctx.traces ?? []).length} 条采样链路`] }} />
+              }>
+                <DiagnosisPanel problem={p} rc={rc} queries={ctx.queries ?? {}}
+                  stats={{ errors: errTotal, clusters: (ctx.exceptions ?? []).length, traces: (ctx.traces ?? []).length, p95: (ctx.impact ?? [])[0]?.p95 ?? 0 }} />
               </Card>
             </div>
 
@@ -239,18 +290,8 @@ export default function ProblemPage() {
                                   onClick={() => nav('/trace/' + e.trace_id + (e.span_id ? '?span=' + e.span_id : ''))}>打开链路</button>
                               )}
                               <span className="spacer" />
-                              {e.stack_trace && (
-                                <button className="linkbtn" style={{ height: 22, fontSize: 11.5 }}
-                                  onClick={() => { navigator.clipboard?.writeText(e.stack_trace!); toast('已复制栈'); }}>复制栈</button>
-                              )}
                             </div>
-                            {e.stack_trace ? (
-                              <pre className="err-stack mono">{e.stack_trace.split('\n').slice(0, 8).join('\n')}</pre>
-                            ) : (
-                              <div className="dim" style={{ fontSize: 11.5, margin: '4px 0' }}>
-                                这条错误没有上报栈（OTLP exception.stacktrace 为空），下面是这次失败的属性
-                              </div>
-                            )}
+                            <ErrorStack stack={e.stack_trace} />
                             {e.attributes && Object.keys(e.attributes).length > 0 && (
                               <div className="err-attrs">
                                 {Object.entries(e.attributes).slice(0, 10).map(([k, v]) => (
@@ -281,24 +322,7 @@ export default function ProblemPage() {
                 </div>
               </div>
             )}
-            <Card title="关联链路" sub={`窗口内 ${(ctx.traces ?? []).length} 条采样，可下钻验证`} right={
-              <button className="btn btn-ghost" onClick={() => nav('/problems/compare?ids=' + p.id)}>对比其它问题</button>
-            }>
-              <Table<ATrace> dense
-                rowTone={r => (r.error_count ? 'bad' : 'ok') as 'bad' | 'ok'}
-                cols={[
-                  { key: 'trace_id', label: '链路 ID', render: r => <span className="mono" title={r.trace_id}>…{r.trace_id.slice(-12)}</span> },
-                  { key: 'service', label: '服务' },
-                  { key: 'agent', label: 'Agent' },
-                  { key: 'duration_ms', label: '耗时', right: true, sortable: true, render: r => ms(r.duration_ms) },
-                  { key: 'error_count', label: '错误', right: true, render: r => (r.error_count ? <span style={{ color: 'var(--bad)' }}>{r.error_count}</span> : '0') },
-                  { key: 'cost_usd', label: '成本', right: true, render: r => (r.cost_usd ? `${usd(r.cost_usd)}` : '—') },
-                ]}
-                rows={(ctx.traces ?? []).slice(0, 10)}
-                onRow={r => nav('/trace/' + r.trace_id)} />
-            </Card>
 
-            <div style={{ height: 10 }} />
             <Card title="处理时间线" sub="打开、确认、指派、忽略、备注都会记在这里">
               {(() => {
                 let evs: { ts_ms: number; kind: string; actor?: string; message: string }[] = [];

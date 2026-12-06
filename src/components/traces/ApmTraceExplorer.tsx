@@ -1,0 +1,422 @@
+// APM 链路页（profile='apm'）：对齐 SigNoz Traces Explorer 的四个视图。
+//
+// 四个视图共用一条查询条与同一个时间窗，切换视图只换结果区的画法，不动 filter/from/to
+// （状态全在 URL 上：?panel= &filter= &from/to= &cols= &sort/dir= &group= &step= &trace= &facets=）。
+//
+// 取数只有一条路：POST /api/v1/query {signal:'traces'}，三种形状
+//   rows   → List / Table / Flame 的链路（total 就是命中数）
+//   series → Timeseries 的曲线（各桶之和就是命中数）
+//   scalar → Timeseries 的对账单值（与分桶之和必须相等）
+// 页面里任何一处「命中 N 条」都直接来自这三个字段，前端不做求和之外的计算。
+//
+// AI 区（profile='llm'）不走这里：TraceExplorer.tsx 按 profile 分流，LLM 链路页保持原样。
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Badge } from '@obs/ui';
+import { useGlobalWin, useUrlState } from '../../hooks';
+import { absLabel, winLabel, winToRange } from '../../ui';
+import { currentSystem } from '../../data/agentApi';
+import { FacetsSidePanel } from '../logs/FacetsSidePanel';
+import { persistFacetsCollapsed, readFacetsCollapsed } from '../../data/facets';
+import { TraceQueryBar, type TracePanel } from './TraceQueryBar';
+import { TraceListView } from './TraceListView';
+import { TraceTableView, DEFAULT_TRACE_COLS, TRACE_COL_KEYS } from './TraceTableView';
+import { TraceTimeseriesView, type TraceGroup, TRACE_GROUPS } from './TraceTimeseriesView';
+import { TraceFlameView } from './TraceFlameView';
+import { TraceEmpty, TraceErrorBanner, TraceErrorBlock, TraceHitCount, TraceSkeleton } from './TraceStates';
+import { chipsToTraceDsl, isTraceChipField, parseTraceDsl, type TraceChip, type TraceChipField } from './traceFilter';
+import {
+  TRACE_ROWS_MAX,
+  stepFor,
+  traceSeriesSum,
+  useTraceQuery,
+  withSystemScope,
+  type TraceQueryParams,
+  type TraceRow,
+  type TraceSortKey,
+} from './traceQuery';
+
+/** 链路页的 facets 字段：只放后端 traces filter 真支持的（operation/peer.service 会 400）。 */
+const TRACE_FACET_FIELDS = ['service', 'status', 'system', 'agent', 'app'] as const;
+const TRACE_FACET_LABEL: Record<(typeof TRACE_FACET_FIELDS)[number], string> = {
+  service: '服务',
+  status: '状态',
+  system: '业务系统',
+  agent: 'Agent',
+  app: '应用',
+};
+
+function asPanel(v: string): TracePanel {
+  return v === 'table' || v === 'timeseries' || v === 'flame' ? v : 'list';
+}
+
+function asGroup(v: string): TraceGroup {
+  return (TRACE_GROUPS as readonly string[]).includes(v) ? (v as TraceGroup) : 'service';
+}
+
+function asSort(v: string): TraceSortKey {
+  return v === 'duration_ms' || v === 'cost_usd' || v === 'span_count' ? v : 'start_ms';
+}
+
+function asDir(v: string): 'asc' | 'desc' {
+  return v === 'asc' ? 'asc' : 'desc';
+}
+
+function readPinned(from: string, to: string): { from: number; to: number } | null {
+  if (!from || !to) return null;
+  const f = Number(from);
+  const t = Number(to);
+  if (!Number.isFinite(f) || !Number.isFinite(t) || t <= f) return null;
+  return { from: f, to: t };
+}
+
+export default function ApmTraceExplorer() {
+  const nav = useNavigate();
+  const [sp] = useSearchParams();
+  const [gwin, setGwin] = useGlobalWin('6h');
+  const [u, setU] = useUrlState({
+    panel: 'list',
+    filter: '',
+    from: '',
+    to: '',
+    cols: '',
+    sort: 'start_ms',
+    dir: 'desc',
+    group: 'service',
+    step: '',
+    trace: '',
+    facets: '',
+  });
+
+  const panel = asPanel(u.panel);
+  const sortKey = asSort(u.sort);
+  const dir = asDir(u.dir);
+  const group = asGroup(u.group);
+  const [runTick, setRunTick] = useState(0);
+  const [draft, setDraft] = useState(u.filter);
+  const [commitError, setCommitError] = useState<string | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+
+  // facets 侧栏收起：URL ?facets=0|1 优先，其次上次的 localStorage 偏好（与日志页同一条路径）。
+  const [facetsPref, setFacetsPref] = useState(() => readFacetsCollapsed());
+  const facetsCollapsed = u.facets ? u.facets === '0' : facetsPref;
+
+  // 时间范围：URL 的 from/to（图表下钻、深链）优先，否则跟随顶栏全局时间窗。
+  const pinned = useMemo(() => readPinned(u.from, u.to), [u.from, u.to]);
+  const range = useMemo(
+    () => pinned ?? winToRange(gwin),
+    // runTick 参与：点刷新时重新取「现在」，否则 6h 窗口会一直停在首次渲染的时刻。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [pinned?.from, pinned?.to, gwin, runTick],
+  );
+
+  // 顶栏换时间窗 = 用户要换范围：清掉页面里固定的 from/to，避免两套时间入口打架。
+  const lastWin = useRef(gwin);
+  useEffect(() => {
+    if (lastWin.current === gwin) return;
+    lastWin.current = gwin;
+    if (u.from || u.to) setU({ from: '', to: '' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gwin]);
+
+  // URL 是过滤条件的唯一真源：draft 只是输入框里的草稿（回车才提交）。
+  useEffect(() => {
+    setDraft(u.filter);
+  }, [u.filter]);
+
+  const parsed = useMemo(() => parseTraceDsl(u.filter), [u.filter]);
+  const chips: TraceChip[] = parsed.ok ? parsed.chips : [];
+  const chipsEditable = parsed.ok && parsed.represented;
+  const systemScope = sp.get('system') ?? currentSystem();
+  const effectiveFilter = parsed.ok ? withSystemScope(parsed.dsl, systemScope) : '';
+
+  const rowsLimit = panel === 'table' ? TRACE_ROWS_MAX : 200;
+  const rowsParams: TraceQueryParams | null =
+    parsed.ok && panel !== 'timeseries'
+      ? { from: range.from, to: range.to, filter: effectiveFilter, requestType: 'rows', limit: rowsLimit, sort: sortKey, dir }
+      : null;
+  const step = u.step || stepFor(range.to - range.from);
+  const seriesCommon = { from: range.from, to: range.to, filter: effectiveFilter, step, groupBy: [group] as string[] };
+  const countParams: TraceQueryParams | null =
+    parsed.ok && panel === 'timeseries' ? { ...seriesCommon, requestType: 'series', agg: 'count' } : null;
+  const p95Params: TraceQueryParams | null =
+    parsed.ok && panel === 'timeseries' ? { ...seriesCommon, requestType: 'series', agg: 'p95' } : null;
+  const scalarParams: TraceQueryParams | null =
+    parsed.ok && panel === 'timeseries' ? { from: range.from, to: range.to, filter: effectiveFilter, requestType: 'scalar', agg: 'count' } : null;
+
+  const rowsQ = useTraceQuery(rowsParams, runTick);
+  const countQ = useTraceQuery(countParams, runTick);
+  const p95Q = useTraceQuery(p95Params, runTick);
+  const scalarQ = useTraceQuery(scalarParams, runTick);
+
+  const rows = useMemo<TraceRow[]>(() => (rowsQ.data?.type === 'rows' ? rowsQ.data.rows : []), [rowsQ.data]);
+  const rowsTotal = rowsQ.data?.type === 'rows' ? rowsQ.data.total : 0;
+  // chips 的取值建议只来自当前结果（不额外发接口）：同屏里能看到的值才是真能选的值。
+  const suggestions = useMemo<Partial<Record<TraceChipField, string[]>>>(() => {
+    const pick = (f: (r: TraceRow) => string) => [...new Set(rows.map(f).filter(Boolean))].slice(0, 20);
+    return {
+      service: pick(r => r.service),
+      system: pick(r => r.system),
+      agent: pick(r => r.agent),
+      app: pick(r => r.app),
+      status: pick(r => r.status),
+    };
+  }, [rows]);
+  const countSeries = useMemo(() => (countQ.data?.type === 'series' ? countQ.data.series : []), [countQ.data]);
+  const p95Series = useMemo(() => (p95Q.data?.type === 'series' ? p95Q.data.series : []), [p95Q.data]);
+  const countSum = traceSeriesSum(countSeries);
+  const scalar = scalarQ.data?.type === 'scalar' ? scalarQ.data.value : null;
+
+  const chartMode = panel === 'timeseries';
+  const activeQ = chartMode ? countQ : rowsQ;
+  const dataReady = activeQ.data !== null;
+  const loading = chartMode ? countQ.loading || p95Q.loading || scalarQ.loading : rowsQ.loading;
+  const slow = chartMode ? countQ.slow || p95Q.slow || scalarQ.slow : rowsQ.slow;
+  // 表达式非法（后端 400）时错误要就地贴在输入框下方；其它错误进结果区。
+  const badRequest = activeQ.error?.status === 400 ? activeQ.error.message : null;
+  const resultError = activeQ.error && activeQ.error.status !== 400 ? activeQ.error : null;
+  const parseError = commitError ?? (parsed.ok ? null : parsed.error);
+
+  const visibleCols = useMemo<Set<string>>(() => {
+    if (!u.cols) return new Set(DEFAULT_TRACE_COLS);
+    const known = new Set(TRACE_COL_KEYS);
+    const asked = u.cols.split(',').map(x => x.trim()).filter(x => known.has(x));
+    return new Set(asked.length ? asked : DEFAULT_TRACE_COLS);
+  }, [u.cols]);
+
+  const toggleColumn = (key: string) => {
+    const next = new Set(visibleCols);
+    if (next.has(key)) {
+      // 至少留一列：全关掉的表既没有信息也没有 UI 能点回来
+      if (next.size === 1) return;
+      next.delete(key);
+    } else {
+      next.add(key);
+    }
+    setU({ cols: TRACE_COL_KEYS.filter(k => next.has(k)).join(',') });
+  };
+
+  const applyChips = (chips: TraceChip[]) => {
+    setCommitError(null);
+    setU({ filter: chipsToTraceDsl(chips) });
+    setRunTick(t => t + 1);
+  };
+
+  const submit = () => {
+    const next = parseTraceDsl(draft);
+    if (!next.ok) {
+      // 非法表达式就地报错，不提交、不清空结果（P1）。
+      setCommitError(next.error);
+      return;
+    }
+    setCommitError(null);
+    setU({ filter: next.dsl });
+    setRunTick(t => t + 1);
+  };
+
+  /** 分面取值被点击：走与 chips 完全同一条路径（同一字段单值 AND，再点=取消该字段）。 */
+  const toggleFacetValue = (field: string, value: string) => {
+    if (!isTraceChipField(field)) return;
+    const applied = chips.some(c => c.field === field && c.value === value);
+    const rest = chips.filter(c => c.field !== field);
+    applyChips(applied ? rest : [...rest, { field, value }]);
+  };
+
+  const openTrace = (r: TraceRow) => nav('/trace/' + r.trace_id);
+
+  const clearAll = () => {
+    setCommitError(null);
+    setDraft('');
+    setU({ filter: '', trace: '' });
+  };
+  const emptyAction = chips.length ? '清除筛选' : pinned ? '跟随顶栏时间窗' : '扩大到过去 24 小时';
+  const onEmptyAction = () => {
+    if (chips.length) clearAll();
+    else if (pinned) setU({ from: '', to: '' });
+    else setGwin('24h');
+  };
+
+  // `/` 聚焦查询条（与日志页同一个键）；输入框里不抢键。
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      const typing = !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
+      if (e.key === '/' && !typing) {
+        e.preventDefault();
+        inputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const hitCount = chartMode ? countSum : rowsTotal;
+  const hitSource = chartMode ? '取自接口 series 各桶之和' : '取自接口 rows 的 total 字段';
+
+  let body: ReactNode;
+  if (!parsed.ok) {
+    body = (
+      <TraceEmpty
+        title="过滤表达式无效，未执行查询"
+        desc={parsed.error}
+        actionLabel="清空筛选"
+        onAction={clearAll}
+        testId="traces-invalid-filter"
+      />
+    );
+  } else if (!dataReady) {
+    body = slow ? <TraceSkeleton rows={8} /> : resultError ? <TraceErrorBlock failure={resultError} onRetry={() => setRunTick(t => t + 1)} /> : <div className="flex-1" />;
+  } else if (chartMode) {
+    body =
+      countSeries.length === 0 ? (
+        <TraceEmpty
+          title="这个时间范围内没有链路"
+          desc="分组时间序列每个桶都是 0。可以清除筛选或放宽时间范围。"
+          actionLabel={emptyAction}
+          onAction={onEmptyAction}
+        />
+      ) : (
+        <TraceTimeseriesView
+          group={group}
+          onGroupChange={g => setU({ group: g })}
+          step={step}
+          onStepChange={s => {
+            // 选回自适应步长时清掉 URL 参数（默认值不进 URL，链接保持短）
+            setU({ step: s === stepFor(range.to - range.from) ? '' : s });
+          }}
+          p95={p95Series}
+          count={countSeries}
+          countSum={countSum}
+          scalar={scalar}
+          from={range.from}
+          to={range.to}
+          stepMs={countQ.data?.type === 'series' ? countQ.data.stats.stepMs ?? 0 : 0}
+          onDrill={(from, to) => setU({ from: String(from), to: String(to) })}
+        />
+      );
+  } else if (rows.length === 0) {
+    body = (
+      <TraceEmpty
+        title={chips.length ? '没有匹配的链路' : '这个时间范围内没有链路'}
+        desc="后端在这个窗口返回 0 条链路。可以清除筛选、跟随顶栏时间窗，或直接扩大到过去 24 小时再看。"
+        actionLabel={emptyAction}
+        onAction={onEmptyAction}
+      />
+    );
+  } else if (panel === 'table') {
+    body = (
+      <TraceTableView
+        rows={rows}
+        visible={visibleCols}
+        onToggleColumn={toggleColumn}
+        sort={sortKey}
+        dir={dir}
+        onSortChange={key => setU({ sort: key, dir: key === sortKey && dir === 'desc' ? 'asc' : 'desc' })}
+        onOpen={openTrace}
+      />
+    );
+  } else if (panel === 'flame') {
+    body = <TraceFlameView rows={rows} traceId={u.trace} onSelect={id => setU({ trace: id })} />;
+  } else {
+    body = <TraceListView rows={rows} onOpen={openTrace} />;
+  }
+
+  return (
+    <div className="flex h-full min-h-0 flex-col bg-page text-t1">
+      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-surface px-4">
+        <h1 className="m-0 font-sans text-[20px] font-semibold tracking-tight text-t1">链路</h1>
+        <Badge variant="muted">真实数据 · POST /api/v1/query</Badge>
+        {systemScope ? <Badge variant="muted">系统 {systemScope}</Badge> : null}
+        <span className="ml-auto text-note text-t3">顶栏是时间窗默认值；下钻/固定区间会写进 URL（from/to）</span>
+      </header>
+
+      <TraceQueryBar
+        draft={draft}
+        parseError={parseError}
+        serverError={badRequest}
+        onDraftChange={v => {
+          setDraft(v);
+          setCommitError(null);
+        }}
+        onCommit={submit}
+        chips={chips}
+        chipsEditable={chipsEditable}
+        onChipsChange={applyChips}
+        valueSuggestions={suggestions}
+        panel={panel}
+        onPanelChange={next => setU({ panel: next })}
+        rangeLabel={pinned ? absLabel(`${pinned.from}~${pinned.to}`) : winLabel(gwin)}
+        rangeDetail={`${range.from} → ${range.to}（${pinned ? 'URL 固定的绝对区间' : '跟随顶栏 ' + gwin}）`}
+        pinned={!!pinned}
+        onClearPin={() => setU({ from: '', to: '' })}
+        loading={loading}
+        onRefresh={() => setRunTick(t => t + 1)}
+        inputRef={inputRef}
+      />
+
+      {parsed.ok && !parsed.represented && u.filter ? (
+        <div className="flex items-center gap-2 border-b border-line bg-surface-2 px-4 py-1 text-note text-t3">
+          <span>
+            这个表达式含 chips 表示不了的部分（否定 / OR / 比较符 / 全文词），chips 只展示不接管编辑；改成
+            <span className="font-mono"> field:value </span>
+            后即可点 chip 增删。
+          </span>
+        </div>
+      ) : null}
+
+      {dataReady && resultError ? <TraceErrorBanner failure={resultError} onRetry={() => setRunTick(t => t + 1)} /> : null}
+
+      <div className="flex min-h-0 flex-1">
+        <FacetsSidePanel
+          from={range.from}
+          to={range.to}
+          filter={effectiveFilter}
+          runTick={runTick}
+          interactive={chipsEditable}
+          chips={chips}
+          onToggleValue={toggleFacetValue}
+          emptyActionLabel={emptyAction}
+          onEmptyAction={onEmptyAction}
+          collapsed={facetsCollapsed}
+          onToggleCollapsed={() => {
+            const next = !facetsCollapsed;
+            persistFacetsCollapsed(next);
+            setFacetsPref(next);
+            setU({ facets: next ? '0' : '1' });
+          }}
+          signal="traces"
+          fields={TRACE_FACET_FIELDS}
+          fieldLabel={name => (TRACE_FACET_LABEL as Record<string, string>)[name] ?? name}
+          title="分类统计"
+        />
+
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div className="flex h-9 shrink-0 items-center gap-3 border-b border-line bg-surface px-4">
+            {!dataReady && loading ? (
+              <span className="text-note text-t2">本次查询命中 计算中…</span>
+            ) : (
+              <TraceHitCount n={hitCount} source={hitSource} />
+            )}
+
+            {!chartMode && rowsTotal > rows.length ? (
+              <span className="text-note text-warn" data-testid="traces-limit-note">
+                统一查询没有 offset：这里展示前 {rows.length} 条（上限 {rowsLimit}），共 {rowsTotal.toLocaleString('zh-CN')} 条命中；缩小时间窗或加条件看其余部分
+              </span>
+            ) : null}
+
+            <span className="ml-auto flex items-center gap-2 text-note text-t3">
+              {loading ? <span>查询中…</span> : null}
+              {activeQ.data ? (
+                <span data-testid="traces-stats">
+                  耗时 {activeQ.data.stats.durationMs}ms · 扫描 {activeQ.data.stats.rowsScanned.toLocaleString('zh-CN')} 行
+                </span>
+              ) : null}
+            </span>
+          </div>
+
+          {body}
+        </div>
+      </div>
+    </div>
+  );
+}

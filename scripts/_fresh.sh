@@ -9,7 +9,7 @@ fresh_reset() {
   rm -f data/obs.db data/obs.db-shm data/obs.db-wal \
         data/obs.db.control data/obs.db.control-shm data/obs.db.control-wal
   set -a; [ -f scripts/dev-env.sh ] && . scripts/dev-env.sh; set +a
-  GOMEMLIMIT=600MiB GOGC=70 setsid nohup ./bin/obs --addr=:18700 --otlp-addr=:14320 --grpc-addr=:14321 \
+  OBS_PPROF=1 GOMEMLIMIT=600MiB GOGC=70 setsid nohup ./bin/obs --addr=:18700 --otlp-addr=:14320 --grpc-addr=:14321 \
     >data/server.log 2>&1 < /dev/null &
   for _ in $(seq 1 40); do
     curl -sf -o /dev/null http://127.0.0.1:18700/healthz && break

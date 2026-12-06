@@ -1,196 +1,196 @@
-import { errText, useAutoRefresh, useUrlState } from '../hooks';
-import { useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { agentApi, type Row } from '../data/agentApi';
-import { sysName, useSystems } from '../data/systems';
-import { Card, ErrorState, Kpi, NextSteps, Pill, SkeletonRows, Table, TimeRange, TitleRow, nf, pct, usd, p95Text, p95Approx, winMs } from '../ui';
+// 服务列表（/apps）：对齐 SigNoz 的 Services 列表，末尾保留融合体独有的 LLM 调用/成本列。
+//
+// 版式取舍（docs/design-system.md §4）：本页**不放 KPI 卡**——行内已经有请求数/错误率/P95，
+// 大卡只会把「一屏 30 行」压到 20 行。顶部只留三件事：搜索、排序、类型切换。
+// 时间范围与 system/env 由顶栏负责，页内不再给第二个入口。
+//
+// 数字口径：请求数/错误率/P95/成本来自 /breakdown?scope=trace（请求级，不被子 span 稀释），
+// LLM 调用来自 /analytics?group_by=service,model，依赖数来自 /servicemap，最后出现来自
+// /traces?service=<name>&limit=1。没有任何一处是本地编造的数。
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { errText, useAutoRefresh, useGlobalWin, useUrlState } from '../hooks';
+import { agentApi, type AMap, type Row } from '../data/agentApi';
+import { Card, Empty, ErrorState, Input, NextSteps, Select, SkeletonRows, TitleRow, nf } from '../ui';
+import { ServiceTable, type ServiceSort } from '../components/services/ServiceTable';
+import { ServiceDrawer, type ServiceQuickTarget } from '../components/services/ServiceDrawer';
+import { buildServiceRows, collectLlmCalls, type ServiceRowView } from '../components/services/serviceRows';
+import { useServiceLastSeen } from '../components/services/useServiceLastSeen';
 
+/** 后端与页面共同的列表上限：超过就不显示，并在卡片副标题里说清楚「已截断」。 */
+const ROW_CAP = 200;
 
-const winMinutes = (w: string) => Math.max(1, winMs(w) / 60_000);
+const TYPE_OPTIONS: [string, string][] = [['all', '全部'], ['llm', 'LLM 应用'], ['standard', '标准服务']];
+const SORT_OPTIONS: [string, string][] = [
+  ['count', '请求数'],
+  ['errRate', '错误率'],
+  ['p95', 'P95'],
+  ['deps', '依赖数'],
+  ['lastSeen', '最后出现'],
+  ['llmCalls', 'LLM 调用'],
+  ['name', '服务名'],
+];
 
 export default function Apps() {
-  useSystems(); // 订阅系统注册表：加载完成后把 id 渲染成中文名
   const nav = useNavigate();
-  const [winObj, setWinObj] = useUrlState({ win: '6h' });
-  const win = winObj.win;
-  const setWin = (v: string) => setWinObj({ win: v });
+  const [win] = useGlobalWin('6h');
+  const [u, setU] = useUrlState({ type: 'all', q: '', sort: 'count', dir: 'desc', activeId: '' });
+  const type = u.type === 'llm' || u.type === 'standard' ? u.type : 'all';
+  const sort: ServiceSort = { key: u.sort || 'count', dir: u.dir === 'asc' ? 'asc' : 'desc' };
+
   const [rows, setRows] = useState<Row[]>([]);
+  const [map, setMap] = useState<AMap | null>(null);
+  const [llmServices, setLlmServices] = useState<Set<string>>(new Set());
+  const [llmAgg, setLlmAgg] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
-  // 应用分两类：LLM 应用（有模型调用）与普通应用（传统服务）。
-  // 分类先按“窗口内是否存在 LLM span”判定：/facets?query=kind:llm 会返回带 LLM span 的服务。
-  const [sp] = useSearchParams();
-  const type = (sp.get('type') as 'llm' | 'standard' | 'all') || (sp.get('type') === null ? 'all' : 'all');
-  const [llmSvcs, setLlmSvcs] = useState<Set<string>>(new Set());
-  const [modelCount, setModelCount] = useState<Record<string, number>>({});
-  // 自检/压测产生的一次性服务会把列表冲垮：默认隐藏，可手动打开
-  const [showTest, setShowTest] = useState(false);
-  const [errorsOnly, setErrorsOnly] = useState(false);
-  // 上下游数来自服务地图（一次请求，按节点汇总）
-  const [edges, setEdges] = useState<Record<string, string>>({});
-  const [svcSys, setSvcSys] = useState<Record<string, string>>({});
-  // 旧的 /apps?type=llm 入口已迁到 /llm/apps（应用清单），这里只做重定向
-  useEffect(() => {
-    if (type === 'llm') nav('/llm/apps', { replace: true });
-  }, [type, nav]);
+  const tick = useAutoRefresh(15_000);
+  // 错误块里的「重试」必须真的重发请求：只清 err 的话 effect 依赖没变，按钮点了没反应
+  const [retry, setRetry] = useState(0);
 
-
-  const tick = useAutoRefresh(10_000);
   useEffect(() => {
     let alive = true;
     setLoading(true);
     agentApi.breakdown(win, 'service', { scope: 'trace' })
-      .then(r => { if (alive) { setRows(r.rows ?? []); setErr(''); } })
+      .then(r => { if (alive) { setRows((r.rows ?? []).slice(0, ROW_CAP)); setErr(''); } })
       .catch(e => { if (alive) setErr(errText(e)); })
-      .finally(() => alive && setLoading(false));
-    // 服务 → 系统归属（链路口径的实际观测值）
-    agentApi.observedServiceSystems(win).then(r => {
+      .finally(() => { if (alive) setLoading(false); });
+    agentApi.serviceMap(win).then(m => { if (alive) setMap(m); }).catch(() => {});
+    // 分类以落库的 service.type 为准（与时间窗无关），缺失时用「本窗口是否调过模型」兜底
+    Promise.all([
+      agentApi.serviceTypes().catch(() => ({ services: [] as { name: string; type: string }[] })),
+      agentApi.analytics(win, 'service,model').catch(() => ({ rows: [] as Row[] })),
+    ]).then(([types, an]) => {
       if (!alive) return;
-      const m: Record<string, string> = {};
-      for (const x of r.observed ?? []) if (x.service && x.system) m[x.service] = m[x.service] || x.system;
-      setSvcSys(m);
-    }).catch(() => {});
-    // 上下游数：服务地图按节点汇总（一次请求）
-    agentApi.serviceMap(win)
-      .then(m => {
-        if (!alive) return;
-        const mm: Record<string, string> = {};
-        for (const n of m.nodes ?? []) mm[n.name] = `${n.upstream ?? 0}/${n.downstream ?? 0}`;
-        setEdges(mm);
-      })
-      .catch(() => {});
-    // 分类优先用落库的 service.type（与窗口无关，切窗口不再跳）；
-    // 落库缺失时用"本窗口是否调用过模型"兜底（不能只看 kind:llm：自检流量也有）。
-    Promise.all([agentApi.serviceTypes().catch(() => ({ services: [] as { name: string; type: string }[] })), agentApi.analytics(win, 'service,model').catch(() => ({ rows: [] as Row[] }))])
-      .then(([types, an]) => {
-        if (!alive) return;
-        const set = new Set<string>();
-        for (const t of types.services ?? []) if (t.type === 'llm') set.add(t.name);
-        const mc: Record<string, number> = {};
-        for (const row of an.rows ?? []) {
-          const [svc, model] = String(row.key).split(' · ');
-          if (!svc || !model) continue;
-          if (model === '(unknown)' || model === '(none)' || model === '') continue;
-          set.add(svc);            // 兜底：观测到的也算（会由后端回填落库）
-          mc[svc] = (mc[svc] ?? 0) + 1;
-        }
-        setLlmSvcs(set);
-        setModelCount(mc);
-      });
+      const set = new Set<string>();
+      for (const t of types.services ?? []) if (t.type === 'llm') set.add(t.name);
+      const agg = an.rows ?? [];
+      for (const row of agg) {
+        const [svc, model] = String(row.key).split(' · ');
+        if (!svc || !model || model === '(unknown)' || model === '(none)') continue;
+        set.add(svc);
+      }
+      setLlmServices(set);
+      setLlmAgg(agg);
+    });
     return () => { alive = false; };
-  }, [win, tick]);
+  }, [win, tick, retry]);
 
-  const base = showTest ? rows : rows.filter(r => !/^selftest-/.test(r.key));
-  const llmRows = base.filter(r => llmSvcs.has(r.key));
-  const stdRows = base.filter(r => !llmSvcs.has(r.key));
-  const shownAll = type === 'llm' ? llmRows : type === 'standard' ? stdRows : base;
-  const shown = errorsOnly ? shownAll.filter(r => r.errors > 0) : shownAll;
-  // 视图 profile：LLM 视角看质量/成本，APM 视角看 RED
-  const profile = type === 'llm' ? 'llm' : 'apm';
-  const tokens = shown.reduce((a, r) => a + Number(r.tokens ?? 0), 0);
+  // 自检/压测的一次性服务会把列表冲垮：按既有口径直接排除，并在卡片副标题里说明
+  const baseRows = useMemo(() => rows.filter(r => !/^selftest-/.test(r.key)), [rows]);
+  const llm = useMemo(() => collectLlmCalls(llmAgg), [llmAgg]);
+  // 最后出现按「全部服务」取一次：切类型/搜索不该把这一列重新查一遍
+  const lastSeen = useServiceLastSeen(win, useMemo(() => baseRows.map(r => r.key), [baseRows]));
+
+  const allViews = useMemo(() => buildServiceRows({
+    rows: baseRows,
+    llmServices,
+    llmCalls: llm.calls,
+    llmModels: llm.models,
+    map,
+    lastSeen,
+  }), [baseRows, llmServices, llm, map, lastSeen]);
+
+  const q = u.q.trim().toLowerCase();
+  const views = allViews.filter(v => (type === 'all' || (type === 'llm' ? v.isLlm : !v.isLlm)) && (!q || v.name.toLowerCase().includes(q)));
+
+  const open = (v: ServiceRowView) => setU({ activeId: v.name });
+  const openDetail = (v: ServiceRowView) => nav('/apps/' + encodeURIComponent(v.name) + (v.isLlm ? '?type=llm' : '?type=standard'));
+  const openLlmApps = (v: ServiceRowView) => nav('/llm/apps?service=' + encodeURIComponent(v.name));
+  const quick = (target: ServiceQuickTarget) => {
+    const name = u.activeId;
+    setU({ activeId: '' });
+    if (target === 'deps') nav('/topology');
+    else nav('/apps/' + encodeURIComponent(name) + '?tab=' + target);
+  };
+  // 深链 ?activeId= 直接开抽屉：抽屉里的行取自全部服务，不受当前搜索/类型过滤影响
+  const active = u.activeId ? allViews.find(v => v.name === u.activeId) ?? null : null;
+
+  const setSort = (s: ServiceSort) => setU({ sort: s.key, dir: s.dir });
 
   return (
     <div className="page">
       <TitleRow
-        title={type === 'llm' ? 'LLM 应用' : type === 'standard' ? '普通应用' : '服务'}
+        title="服务"
         actions={<span className="dim" style={{ fontSize: 12 }}>
-          {type === 'llm' ? `${llmRows.length} 个 LLM 应用` : type === 'standard' ? `${stdRows.length} 个普通应用` : `${rows.length} 个服务`}
-          {rows.length >= 200 ? '（已截断）' : ''}
-        </span>} />
+          {views.length} / {allViews.length} 个服务{rows.length >= ROW_CAP ? `（已截断为前 ${ROW_CAP} 个）` : ''}
+        </span>}
+      />
       <div className="queryrow">
-        <TimeRange value={win} onChange={setWin} />
-        <label className="chk" style={{ fontSize: 11.5 }}>
-          <input type="checkbox" checked={errorsOnly} onChange={e => setErrorsOnly(e.target.checked)} />仅看有错误
-        </label>
+        <Input value={u.q} onChange={v => setU({ q: v })} placeholder="搜索服务名" />
+        <span className="row" style={{ gap: 4 }}>
+          <span className="dim" style={{ fontSize: 11.5 }}>排序</span>
+          <Select value={sort.key} onChange={v => setU({ sort: v })} options={SORT_OPTIONS} />
+          <button className="btn" onClick={() => setU({ dir: sort.dir === 'desc' ? 'asc' : 'desc' })}
+            title={sort.dir === 'desc' ? '当前降序，点按改为升序' : '当前升序，点按改为降序'} data-testid="service-sort-dir">
+            {sort.dir === 'desc' ? '降序 ↓' : '升序 ↑'}
+          </button>
+        </span>
         <span className="spacer" />
-        <label className="chk" style={{ fontSize: 11.5 }}>
-          <input type="checkbox" checked={showTest} onChange={e => setShowTest(e.target.checked)} />含自检流量
-        </label>
-        <span className="dim" style={{ fontSize: 11.5 }}>按窗口内是否有模型调用区分</span>
+        <span className="row" style={{ gap: 4 }} role="group" aria-label="服务类型">
+          {TYPE_OPTIONS.map(([k, label]) => (
+            <button
+              key={k}
+              className={'btn' + (type === k ? ' btn-primary' : '')}
+              aria-pressed={type === k}
+              data-testid={`service-type-${k}`}
+              onClick={() => setU({ type: k })}
+            >{label}<span className="dim" style={{ marginLeft: 4, fontSize: 11 }}>{nf(countOf(allViews, k))}</span></button>
+          ))}
+        </span>
       </div>
+
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
-        {/* 应用页也要有 KPI：和链路/会话页一致，一眼看到规模与健康度 */}
-        {!loading && shown.length > 0 && (() => {
-          const reqs = shown.reduce((a, r) => a + r.count, 0);
-          const errs = shown.reduce((a, r) => a + r.errors, 0);
-          const cost = shown.reduce((a, r) => a + r.cost_usd, 0);
-          const worst = shown.slice().sort((a, b) => (b.errors / Math.max(1, b.count)) - (a.errors / Math.max(1, a.count)))[0];
-          return (
-            <div className="kpis" style={{ marginBottom: 10 }}>
-              <Kpi label={type === 'llm' ? 'LLM 应用' : '服务'} value={String(shown.length)} foot={`${win} 窗口`} />
-              {profile === 'llm'
-                ? <Kpi label="调用" value={nf(reqs)} foot="trace 口径" />
-                : <Kpi label="请求" value={nf(reqs)} foot="trace 口径" />}
-              <Kpi label="错误率" value={pct((errs / Math.max(1, reqs)) * 100)} foot={`${nf(errs)} 条失败`}
-                tone={errs / Math.max(1, reqs) > 0.1 ? 'bad' : 'neutral'} />
-              {profile === 'llm' && <Kpi label="Token" value={nf(tokens)} foot="输入 + 输出" />}
-              <Kpi label="成本" value={usd(cost)} foot="按模型价目估算" />
-              <Kpi label="最差应用" value={worst?.key ?? '—'} foot={worst ? pct((worst.errors / Math.max(1, worst.count)) * 100) + ' 错误率' : ''} />
-            </div>
-          );
-        })()}
-        <Card title={type === 'llm' ? 'LLM 应用' : type === 'standard' ? '普通应用' : '服务'}
-          sub={`${win} · 按请求统计（trace 级，不被子 span 稀释）· 最多显示前 200 个`}>
-          {err ? <ErrorState msg={err} onRetry={() => { setErr(''); setWin(win); }} /> : loading ? <SkeletonRows n={6} /> : shown.length === 0 ? (
-            <div className="empty">
-              <div className="e-main">{type === 'standard' ? '当前窗口没有普通应用' : '没有匹配的服务'}</div>
-              <div className="e-why">
-                {type === 'standard'
-                  ? '本环境目前只接入了 LLM 应用（OTel gen_ai）。传统服务接入 SkyWalking 或普通 OTel 后会自动出现在这里。'
-                  : '换个时间窗，或勾选「含自检流量」看看测试服务。'}
-              </div>
-            </div>
-          ) : (
-            <Table<Row>
-              rowTone={r => (r.errors / Math.max(1, r.count) > 0.12 ? 'bad' : r.errors > 0 ? 'warn' : 'ok')}
-              cols={[
-                { key: 'key', label: type === 'llm' ? 'LLM 应用' : '服务', render: r => (
-                  <span className="row" style={{ gap: 6 }}>
-                    {/* 带上 ?type=，详情页才知道自己属于 LLM 应用还是普通应用 */}
-                    <a onClick={e => { e.stopPropagation(); nav('/apps/' + r.key + (llmSvcs.has(r.key) ? '?type=llm' : '?type=standard')); }}>{r.key}</a>
-                    {llmSvcs.has(r.key)
-                      ? <a className="badge-llm" title="看这个服务的 LLM 应用" onClick={e => { e.stopPropagation(); nav('/llm/apps?service=' + encodeURIComponent(r.key)); }}>LLM</a>
-                      : <Pill state="nodata">标准</Pill>}
+        <Card
+          title="服务"
+          sub={`${win} · 按请求统计（trace 级，不被子 span 稀释）· 已隐藏自检流量（selftest-*）`}
+        >
+          {/* 失败时保留上一次成功的结果：错误块就地插在表格上方，而不是把列表一起清空 */}
+          {err && <ErrorState msg={err} onRetry={() => setRetry(r => r + 1)} />}
+          {loading && views.length === 0 ? <SkeletonRows n={6} />
+            : views.length === 0 ? (err ? null : (
+              <Empty
+                main={q ? `没有匹配「${u.q.trim()}」的服务` : type === 'standard' ? '当前窗口没有标准服务' : type === 'llm' ? '当前窗口没有 LLM 应用' : '没有服务'}
+                why={q
+                  ? '清空搜索条件，或换个时间范围再看。'
+                  : type === 'standard'
+                    ? '本环境目前接入的都是 LLM 应用（OTel gen_ai）。标准服务接入 SkyWalking 或普通 OTel 后会自动出现在这里。'
+                    : '自检流量（selftest-*）不计入服务列表；换一个时间范围，或先确认服务是否在上报。'}
+                action={
+                  <span className="row" style={{ gap: 8 }}>
+                    {q && <button className="btn btn-primary" onClick={() => setU({ q: '' })}>清空搜索</button>}
+                    {type !== 'all' && <button className="btn" onClick={() => setU({ type: 'all' })}>看全部服务</button>}
+                    <button className="btn" onClick={() => nav('/datasources')}>看接入与数据源</button>
                   </span>
-                ) },
-                { key: 'count', label: profile === 'llm' ? '调用' : '请求', right: true, sortable: true, render: r => nf(r.count) },
-                { key: 'errors', label: '错误率', right: true, sortable: true, render: r => pct((r.errors / Math.max(1, r.count)) * 100, 2) },
-                { key: 'edges', label: '上下游', right: true, render: r => <span className="dim mono">{edges[r.key] ?? '—'}</span> },
-                { key: 'rps', label: '吞吐/分', right: true, render: r => {
-                  const v = r.count / Math.max(1, winMinutes(win));
-                  return v >= 10 ? nf(v) : v.toFixed(2);
-                } },
-                { key: 'system', label: '系统', render: r => <span className="dim">{sysName(svcSys[r.key])}</span> },
-                { key: 'p95', label: 'p95', right: true, sortable: true, render: r => (
-                  <span title={p95Approx(win) ? '>24h 窗口用 1 分钟直方图估算，非精确分位' : '按明细精确计算'}>{p95Text(r.p95, win)}</span>
-                ) },
-                ...(profile === 'llm' ? [
-                  { key: 'tokens', label: 'Token', right: true, sortable: true, render: (r: Row) => nf(r.tokens ?? 0) },
-                  { key: 'models', label: '模型数', right: true, render: (r: Row) => String(modelCount[r.key] ?? 0) },
-                ] : []),
-                { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => `${usd(r.cost_usd)}` },
-                { key: 'share', label: '占比', right: true, render: r => (
-                  <span className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
-                    <span style={{ width: 60, height: 4, background: 'var(--surface-2)', borderRadius: 2 }}><i style={{ display: 'block', height: 4, width: `${Math.min(100, r.share)}%`, background: 'var(--brand)', borderRadius: 2 }} /></span>
-                    {pct(r.share)}
-                  </span>
-                ) },
-              ]}
-              rows={shown}
-              onRow={r => nav('/apps/' + r.key + (llmSvcs.has(r.key) ? '?type=llm' : '?type=standard'))}
-            />
-          )}
+                }
+              />
+            )) : (
+              <ServiceTable
+                rows={views}
+                sort={sort}
+                onSort={setSort}
+                onOpen={open}
+                onOpenDetail={openDetail}
+                onOpenLlmApps={openLlmApps}
+                win={win}
+              />
+            )}
         </Card>
       </div>
-        {/* 下一步必须跟当前视角一致：普通/全部服务不该被引到 LLM 链路 */}
-        <NextSteps items={type === 'llm' ? [
-          ['打开 LLM 链路', () => nav('/llm/traces')],
-          ['看低分评估', () => nav('/quality?tab=scores')],
-        ] : [
-          ['看服务地图', () => nav('/topology')],
-          ['看依赖（数据库/中间件）', () => nav('/apps/' + (shown[0]?.key ?? '') + '?type=standard')],
-          ['看错误追踪', () => nav('/problems')],
-        ]} />
+
+      {active && <ServiceDrawer view={active} win={win} onClose={() => setU({ activeId: '' })} onQuick={quick} />}
+
+      <NextSteps items={[
+        ['看服务地图', () => nav('/topology')],
+        ['看错误追踪', () => nav('/problems')],
+        ['看依赖（数据库/中间件）', () => nav('/databases')],
+      ]} />
     </div>
   );
+}
+
+function countOf(views: ServiceRowView[], type: string): number {
+  if (type === 'llm') return views.filter(v => v.isLlm).length;
+  if (type === 'standard') return views.filter(v => !v.isLlm).length;
+  return views.length;
 }

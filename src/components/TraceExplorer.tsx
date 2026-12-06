@@ -1,4 +1,8 @@
 // 链路浏览：查询语言 + facet 面板 + 直方图 + 可展开表格 + 保存视图（对标 Datadog Trace Explorer）
+//
+// 这里是 **profile='llm'（AI 可观测 → LLM 链路）** 的实现，保持原样。
+// profile='apm' 走 src/components/traces/ApmTraceExplorer（对齐 SigNoz 的四视图 + 统一查询
+// POST /api/v1/query {signal:'traces'}）；两边只共用路由入口，不共用渲染代码。
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AskAI } from './AskAI';
@@ -10,6 +14,7 @@ import { Card, Chart, ColumnChooser, Empty, exportCsv, Facets, Field, Modal, ms,
 import type { FacetGroup } from '../ui';
 import { useAutoRefresh, useGlobalWin, useUrlState } from '../hooks';
 import { sysName } from '../data/systems';
+import ApmTraceExplorer from './traces/ApmTraceExplorer';
 
 // system 由顶栏全局作用域控制，不再作为分面（避免“点了另一个系统却是空列表”）
 const FACET_FIELDS = new Set(['service', 'kind', 'model', 'agent', 'status', 'tool', 'prompt', 'provider', 'env', 'tenant']);
@@ -41,6 +46,11 @@ function parseSort(raw: string): { key: string; dir: 'asc' | 'desc' } {
 
 
 export default function TraceExplorer({ profile = 'apm' }: { profile?: 'apm' | 'llm' }) {
+  // profile 分流：两个视图的渲染代码完全分开，LLM 链路页的行为/样式/快捷键保持原样。
+  return profile === 'llm' ? <LlmTraceExplorer profile="llm" /> : <ApmTraceExplorer />;
+}
+
+function LlmTraceExplorer({ profile = 'llm' }: { profile?: 'apm' | 'llm' }) {
   const isLlm = profile === 'llm';
   const nav = useNavigate();
   const [sp, setSp] = useSearchParams();

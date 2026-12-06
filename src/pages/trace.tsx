@@ -7,6 +7,7 @@ import { errText } from '../hooks';
 import { Card, Empty, exportCsv, JsonTree, KIND_COLOR, ms, nf, PageWrap, Pill, serviceColor, SkeletonRows, Table, TabRow, TagChip, TitleRow, toast, ts, tsFull, usd, Waterfall } from '../ui';
 import type { Span } from '../types';
 import { FlameView, TraceStatsView } from '../components/TraceStats';
+import { EntityChip } from '../components/EntityChip';
 
 const KIND_OK = ['llm', 'tool', 'agent', 'chain', 'db', 'cache', 'mq', 'rpc', 'entry'];
 
@@ -401,19 +402,24 @@ export default function TracePage() {
             <button className="btn" disabled={!sm.service} onClick={() => nav('/apps/' + sm.service)}>服务页</button>
           </span><button className="btn btn-primary" onClick={() => navigator.clipboard?.writeText(location.href)}>复制链接</button></>}
       />}
-      {sm?.session_id && <div className="pad" style={{ padding: '2px 16px 6px' }}>
-        <div className="row" style={{ gap: 8, fontSize: 12 }}>
-          <span className="dim">同会话</span>
-          <a className="mono" href={'#/sessions/' + encodeURIComponent(sm.session_id)}>{sm.session_id}</a>
-          <button className="linkbtn" onClick={() => nav('/sessions/' + encodeURIComponent(sm.session_id))}>会话详情 →</button>
-        </div>
-      </div>}
       {sm && <div className="pad" style={{ padding: '6px 16px', borderBottom: '1px solid var(--line)' }}>
+        {/* P4 实体芯片：一条链路本来就要穿过「服务 → LLM 应用 → 会话」，这三个标识做成芯片后
+            点哪一处都保留 URL 上的 system/env/时间窗（芯片自己带过去），也取代了原来那行
+            「同会话 + 会话详情 →」的裸链接。
+            service 恒显示（链路没报服务名时就是灰色「—」）；app / session 只在链路确实带这两个
+            字段时出现 —— 普通链路本来就没有应用与会话归属，常驻两个「—」只是噪音。
+            app 芯片的 id 只放应用名，所属 system 由 URL 参数带过去（P4 深链是 `<system>:<app>`
+            两段信息，system 那段已经在 URL 里了）。 */}
+        <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 6 }} data-testid="trace-entities">
+          <EntityChip kind="service" id={sm.service} />
+          {sm.app ? <EntityChip kind="app" id={sm.app} /> : null}
+          {sm.session_id ? <EntityChip kind="session" id={sm.session_id} /> : null}
+        </div>
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
           {rootCause.size > 0 && <Pill state="bad">根因 span 已高亮</Pill>}
           {sm && <>
             <TagChip k="agent" v={sm.agent || '—'} />
-            <TagChip k="service" v={sm.service} />
+            {/* service 已由上方芯片接管（同一信息 + 点击跳服务页），这里不再重复一个静态标签 */}
             <TagChip k="span" v={String(sm.span_count)} />
             {/* LLM 链路最关心的三个数：模型、Token、成本，直接放头部，不用先点 span */}
             {(sm.models ?? []).length > 0 && <TagChip k="model" v={(sm.models ?? []).join(', ')} />}
@@ -505,7 +511,13 @@ export default function TracePage() {
                         <dl className="kv">
                           <dt>span_id</dt><dd className="mono">{sel.spanId}</dd>
                           <dt>父 span</dt><dd className="mono">{sel.parentSpanId || '—'}</dd>
-                          <dt>service / kind</dt><dd className="mono">{sel.service} · {sel.kind}</dd>
+                          <dt>服务 / kind</dt>
+                          <dd className="row" style={{ gap: 6 }}>
+                            {/* span 的 service 就是处理这段调用的后端服务：跨服务链路里它与父 span 的
+                                service 不同（瀑布里也据此标了跨服务），点芯片直接跳到那个服务页。 */}
+                            <EntityChip kind="service" id={sel.service} />
+                            <span className="mono">{sel.kind}</span>
+                          </dd>
                           <dt>开始</dt><dd className="mono">{ts(sel.start)}</dd>
                           <dt>耗时</dt><dd className="mono">{ms(sel.duration)}（自身 {ms(sel.self_ms ?? sel.duration)}，{((sel.self_ms ?? sel.duration) / Math.max(1, sel.duration) * 100).toFixed(0)}%）</dd>
                           <dt>状态</dt><dd>{sel.status === 'error' ? <Pill state="bad">error</Pill> : <Pill state="ok">{sel.status || 'ok'}</Pill>}</dd>

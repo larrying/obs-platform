@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { agentApi, type ATrace, type ASession } from '../data/agentApi';
+import { EntityChip } from '../components/EntityChip';
 import { Card, Empty, Kpi, ms, nf, PageWrap, Pill, SkeletonRows, Table, TagChip, TitleRow, ts, tsFull, usd } from '../ui';
 
 export default function SessionPage() {
@@ -54,7 +55,7 @@ export default function SessionPage() {
   return (
     <PageWrap>
       <TitleRow
-        crumb={<span className="mono" style={{ fontSize: 12 }}>{id.slice(0, 24)}</span>}
+        crumb={<EntityChip kind="session" id={s?.session_id ?? id} />}
         title={<span className="row" style={{ gap: 8 }}>
           会话
           {s ? <Pill state={s.error_count ? 'warn' : 'ok'}>{s.error_count ? s.error_count + ' 错误' : '正常'}</Pill> : null}
@@ -95,7 +96,8 @@ export default function SessionPage() {
                     <div key={t.trace_id} className="row" style={{ gap: 10, padding: '6px 0', borderBottom: '1px solid var(--line)', cursor: 'pointer' }}
                       onClick={() => nav('/trace/' + t.trace_id + '?type=llm')}>
                       <Pill state="bad">{t.error_count} 错</Pill>
-                      <span className="mono" style={{ fontSize: 11 }}>{t.trace_id.slice(-16)}</span>
+                      {/* 芯片 stopPropagation：点芯片走芯片自己的 href（带作用域/时间窗），点行其余位置仍是原来的跳转 */}
+                      <span onClick={e => e.stopPropagation()}><EntityChip kind="trace" id={t.trace_id} /></span>
                       <span className="spacer" />
                       <span className="dim" style={{ fontSize: 12 }}>{ms(t.duration_ms)}</span>
                     </div>
@@ -138,7 +140,9 @@ export default function SessionPage() {
             <div style={{ height: 10 }} />
             <Card title="链路明细" sub={`${turns.length} 条`}>
               <Table<ATrace> dense cols={[
-                { key: 'trace_id', label: '链路 ID', render: r => <span className="mono">{r.trace_id.slice(-16)}</span> },
+                { key: 'trace_id', label: '链路 ID', render: r => (
+                  <span onClick={e => e.stopPropagation()}><EntityChip kind="trace" id={r.trace_id} /></span>
+                ) },
                 { key: 'duration_ms', label: '耗时', right: true, sortable: true, render: r => ms(r.duration_ms) },
                 { key: 'span_count', label: 'Span', right: true },
                 { key: 'error_count', label: '错误', right: true },
