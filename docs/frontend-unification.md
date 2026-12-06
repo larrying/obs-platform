@@ -1,0 +1,108 @@
+# 前端技术框架统一方案（AI 可观测 + APM/日志/指标/基础设施）
+
+> 现状：两套栈 —— 我们的 SPA（**React 19 + 自绘 CSS + ECharts + 自写 ui.tsx 1238 行**）与 SigNoz 复制代码（**React 18 + antd 5 + @signozhq/ui + SCSS Modules + react-query v3**）。
+> 用户要求：统一为一套框架。
+
+---
+
+## 0. 先认清三个"不统一"的层
+
+| 层 | 我们的 | SigNoz 的 | 统一难度 |
+|---|---|---|---|
+| **运行时** | React 19 | React 18 | 中（不能同包；必须选一个） |
+| **设计系统/组件** | 自绘 `ui.tsx` + CSS 变量 | `antd` 5（449 文件）+ `@signozhq/ui` rc（845 文件）+ SCSS Modules（490 个） | **最大**（这是 754 个待复制文件的直接依赖） |
+| **数据层** | 自写 `fetch` 封装 + `hooks.ts` | react-query v3 + axios + orval 生成 | 中（API 契约已由网关收口） |
+
+**关键判断**：`@signozhq/ui` 是**预发布版（0.4.1-rc.2）**，把它当长期底座风险比 antd 更大；antd 反而成熟但会死锁 5.11。
+
+---
+
+## 1. 三条统一路线
+
+| 路线 | 做法 | SigNoz 复制改造 | 我们 AI 页改造 | 终态依赖 | 总工期（含复制 27 + 网关 14.5 + 回归 6） |
+|---|---|---|---|---|---|
+| **S1 统一到 SigNoz 栈** | React 18 + antd 5 + @signozhq/ui + react-query v3，把我们的 39 个 AI 功能迁到这套 | **0**（原样） | **15–20 人日**（重写页面 + 21 套 UI 断言按新 DOM 改） | 含 **EOL 的 react-query v3** + **rc 设计系统** | 62–67 |
+| **S2 统一到我们栈** | React 19 + 自绘 CSS + ECharts，把 SigNoz 754 文件里的 antd/signozhq 组件全部换成我们的 | **+25 人日**（不只 antd，还有 signozhq 845 文件里的 271 个） | 0 | 无 EOL/rc，但组件能力要追平 | 72–78 |
+| **S3 统一到"中间栈"**（推荐） | React 19 + **我们自建 `packages/ui`（12 个基础件，token 化）** + TanStack Table + TanStack Query v5 + ECharts + zod/RHF | 机械替换 import（codemod，**+6 人日**） | **+6 人日**（换组件库，视觉不变） | 无 EOL、无 rc、一套 token | **59–62** |
+
+---
+
+## 2. 为什么推荐 S3：把"统一"落在 **workspace 包** 上
+
+```
+packages/
+├── ui/          ← 我们自己的设计系统（唯一真源）
+│   ├── tokens.css        （--t1/--t2/--surface/--line/--primary + 字号/间距/radii）
+│   ├── button.tsx  input.tsx  select.tsx  table.tsx  form.tsx
+│   ├── modal.tsx  drawer.tsx  tooltip.tsx  tabs.tsx  badge.tsx  toast.tsx  skeleton.tsx  empty.tsx
+│   └── index.ts
+├── charts/      ← ECharts 封装（TimeSeries/Histogram/Heatmap/Treemap），全站统一
+├── data/        ← TanStack Query v5 client + api client（统一信封/错误/重试）+ zod schemas
+└── format/      ← 时间/数字/百分比/持续时长（全站唯一）
+```
+
+两个"区"（我们的 SPA 与 `/obs/*` SPA）都只依赖 `packages/*`，**不再各自引 antd / @signozhq/ui / 自写 ui.tsx**。
+
+### 复制代码时的替换映射（机械、可 codemod）
+
+| SigNoz 里 | 替换为 |
+|---|---|
+| `import { Button } from '@signozhq/ui/button'` | `import { Button } from '@obs/ui'` |
+| `import { Table } from 'antd'` | `import { Table } from '@obs/ui'`（内部就是 TanStack Table） |
+| `import { Form, Input, Select, Modal, Drawer, Tooltip, Tabs } from 'antd'` | `from '@obs/ui'` |
+| `useQuery(...)`（react-query v3 签名） | TanStack Query v5（几乎同签名，`keepPreviousData` → `placeholderData`） |
+| `@signozhq/design-tokens` 的 CSS 变量 | `@obs/ui/tokens.css`（同名变量做别名，SCSS 不用改） |
+| SCSS Modules（490 个） | **保留**（Vite 原生支持），只是把变量指向我们的 token |
+
+**为什么可行**：SigNoz 的 12 个基础件 API 都很薄（Button/Input/Select/Table/Modal/Drawer/Tooltip/Tabs/Badge/Toast/Skeleton/Empty），我们已有 8 个（`ui.tsx` 里 Button/Table/Modal/Drawer/Tooltip/Tabs/Badge/Empty/Skeleton），补齐 4 个（Select 虚拟化、Form、Toast 增强、DatePicker）即可。
+
+### 工期拆解（S3）
+
+| 阶段 | 内容 | 人日 |
+|---|---|---|
+| U0 | `packages/ui` 骨架 + tokens 提取（把现有 `styles.css` 的变量抽出来）+ 8 个已有件迁移 | 2 |
+| U1 | 补 4 个缺件：Select（虚拟化/搜索/多选）、Form（RHF + 校验）、DatePicker（复用现有 TimeRange）、Toast | 4 |
+| U2 | `packages/data`（TanStack Query v5 + 统一信封 + zod）+ `packages/charts`（ECharts 封装）+ `format` | 3 |
+| U3 | codemod：把复制过来的 754 文件里的 antd/@signozhq/ui import 改成 `@obs/ui`（脚本 + 手工兜底 40 处） | 4 |
+| U4 | 我们 39 个 AI 页从 `ui.tsx` 迁到 `@obs/ui`（同 API，主要是改 import + 删旧文件） | 3 |
+| U5 | 断依赖：`package.json` 移除 antd / @signozhq/ui / react-query v3；ESLint 禁入 | 1 |
+| **小计** | | **17** |
+
+> 注：这 17 人日里，U0–U2（9 天）是**任何路线都躲不掉**的（要做 Table/Form/Select 就一定要有底座），U3–U5（8 天）是"统一"的净成本。
+
+---
+
+## 3. S3 的取舍（诚实版）
+
+| 收益 | 代价 |
+|---|---|
+| 一套 React 19、一套 token、一套数据层；两个区视觉天然一致 | 自建 12 个基础件，长期要自己修 bug（尤其 Select/Table 的边界） |
+| 无 EOL（react-query v3）、无 rc（@signozhq/ui）依赖 | 复制 SigNoz 页面时**不能零改造**，要跑 codemod，个别复杂页面（Dashboard 的 Panel 编辑器）可能要手工适配 |
+| 包体：无 antd（-400KB） | 前期多 8 天（U3–U5） |
+| 未来抄 SigNoz 新组件（它已转向 TanStack + signozhq 原子件）时，映射简单 | 上游若继续用 antd 老页面，每次复制要多一步替换 |
+
+---
+
+## 4. 如果选 S1（统一到 SigNoz 栈），要接受的硬约束
+
+1. **React 降到 18**（我们 39 个 AI 页 + 21 套 UI 测试都要回归）；
+2. **永久依赖 `react-query v3`（已停止维护）** 与 **`@signozhq/ui` 0.4.1-rc**；
+3. 我们的 `ui.tsx`（1238 行）与 `styles.css` 全部作废，视觉要重新对齐（约 15–20 人日）；
+4. 好处只有一个：**复制代码零改造**。
+
+---
+
+## 5. 结论与建议
+
+**推荐 S3（统一到我们自建的 `packages/ui` + TanStack + ECharts，React 19 单一运行时）**，分期：
+
+```
+第 1 步（9 天）  U0–U2 建 packages/{ui,data,charts,format}     ← 任何路线都要做
+第 2 步（27 天） 复制 SigNoz 六模块 + 同时跑 codemod 替换 import
+第 3 步（14.5 天）SigNoz 兼容网关 15 端点
+第 4 步（8 天）  U3–U5 去 antd/signozhq、我们 AI 页改 import、断依赖 + ESLint
+第 5 步（6 天）  联调 + 回归 + 删旧 mock + 文档
+合计 ≈ 64.5 人日（比 S1 的 62–67 相近，但终态干净得多）
+```
+
+**一句话**：S1 省的是"复制时的改造"，付的是"永久的技术债 + 我们的页面重写"；S3 多花 8 天，换来**一套 React 19 + 一套 token + 无 EOL/rc 依赖**，长期维护成本最低。
