@@ -250,3 +250,25 @@ omitempty 字段）后，日志自然带上 trace 上下文，此时应把 ui-en
 2. `scripts/demo/send-span.py --loop` + 运维定时任务（不改服务端）。
 
 注意：不要把"巡检脚本"当成解药——巡检只能发现问题，产品侧仍需要一个续灌机制。
+
+## obs 长跑 RSS 涨到 ~1.5GB 被内核 OOM（未定位）
+
+**现象**：全量 UI 回归跑到第 10~12 套时，内核日志出现
+`Out of memory: Killed process (obs) ... anon-rss:1544884kB`（共发生 4 次）。
+
+**已排除**：重压以下端点各 60~120 次，RSS 稳定在 22–33MB，无增长：
+`/api/v1/query`（logs rows 500、traces series 1m/6h）、`/api/v1/facets`（4 字段）、
+`/api/v1/traces?limit=200`、`/api/v1/traces/{id}`、`/api/v1/problems`、`/api/v1/breakdown`。
+
+**判断**：Go heap 只有 2–28MB（`obs_go_heap_bytes`），而 RSS 能到 1.5GB → 增长在 **off-heap**
+（cgo SQLite / 线程栈 / 其它）。`GOMEMLIMIT` 只约束 Go heap，因此治不住。
+
+**当前缓解**（已生效）：
+1. `scripts/run-all.sh` 每 6 套 `reap()` 回收浏览器 + `restart_main()` 重启 obs（数据在 SQLite，不掉数据），
+   重启前打印 RSS；
+2. 所有起 obs 的脚本带 `GOMEMLIMIT=600MiB GOGC=70~80`；
+3. `/metrics` 新增 `obs_process_rss_bytes`（Go heap 之外的占用只有这里能看见）；
+4. `OBS_PPROF=1` 可挂 `/debug/pprof/`。
+
+**下一步**：下次出现时用 pprof 抓一次 `heap`/`goroutine`/`threadcreate`，若确认是 cgo SQLite 的
+statement/连接泄漏，就在 store 层补 `Close()` 审计。

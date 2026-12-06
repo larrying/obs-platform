@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"os"
 	"runtime"
 	"sort"
 	"strconv"
@@ -48,6 +49,12 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, "# TYPE obs_go_heap_bytes gauge\nobs_go_heap_bytes %d\n", ms.HeapAlloc)
 	fmt.Fprintf(w, "# TYPE obs_go_sys_bytes gauge\nobs_go_sys_bytes %d\n", ms.Sys)
 	fmt.Fprintf(w, "# TYPE obs_go_gc_total counter\nobs_go_gc_total %d\n", ms.NumGC)
+	// 进程 RSS：Go heap 之外的占用（cgo/SQLite/线程栈）只能从这里看出来。
+	// 3.5GB 机器上 obs 曾 growth 到 1.5GB 被内核杀，而 go_heap 只有几十 MB，
+	// 说明问题在 off-heap —— 这个指标是下次排查的唯一证据。
+	if rss, err := processRSSBytes(); err == nil {
+		fmt.Fprintf(w, "# TYPE obs_process_rss_bytes gauge\nobs_process_rss_bytes %d\n", rss)
+	}
 }
 
 func (s *Server) handleNativeIngest(w http.ResponseWriter, r *http.Request) {
@@ -825,4 +832,22 @@ func (s *Server) handleCloseProblem(w http.ResponseWriter, r *http.Request) {
 	_ = s.st.AppendProblemEvent(r.Context(), id, store.ProblemEvent{
 		TsMs: now, Kind: "recovery", Actor: userOf(r).User, Message: msg})
 	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+// processRSSBytes 读 /proc/self/statm 的第二个字段（resident pages）换算成字节。
+// Linux-only；读不到时返回错误，调用方跳过该指标（不影响 /metrics 的其余内容）。
+func processRSSBytes() (uint64, error) {
+	data, err := os.ReadFile("/proc/self/statm")
+	if err != nil {
+		return 0, err
+	}
+	fields := strings.Fields(string(data))
+	if len(fields) < 2 {
+		return 0, fmt.Errorf("statm 字段不足：%q", data)
+	}
+	pages, err := strconv.ParseUint(fields[1], 10, 64)
+	if err != nil {
+		return 0, err
+	}
+	return pages * uint64(os.Getpagesize()), nil
 }
