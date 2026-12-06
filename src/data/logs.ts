@@ -17,6 +17,10 @@ export interface LogRecord {
   severity: string;
   severity_number: number;
   body: string;
+  /** 与链路关联的 ID（服务端 omitempty：日志不是从 trace 上下文写入时为空）。
+   *  实体芯片靠它把日志跳到对应链路/Span；为空时芯片显示「—」。 */
+  trace_id?: string;
+  span_id?: string;
   attributes?: Record<string, unknown>;
   resource?: Record<string, string>;
 }
