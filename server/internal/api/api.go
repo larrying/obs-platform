@@ -14,6 +14,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/http/pprof"
 	"os"
 	"strconv"
 	"strings"
@@ -506,6 +507,15 @@ func (s *Server) routes() {
 	})
 	s.mux.HandleFunc("GET /readyz", s.handleReady)
 	s.mux.HandleFunc("GET /metrics", s.handleMetrics)
+	// OBS_PPROF=1 才挂 pprof：排查内存/CPU 时用，默认不暴露（生产环境不应有调试端口）。
+	if os.Getenv("OBS_PPROF") == "1" {
+		s.mux.HandleFunc("GET /debug/pprof/", pprof.Index)
+		s.mux.HandleFunc("GET /debug/pprof/cmdline", pprof.Cmdline)
+		s.mux.HandleFunc("GET /debug/pprof/profile", pprof.Profile)
+		s.mux.HandleFunc("GET /debug/pprof/symbol", pprof.Symbol)
+		s.mux.HandleFunc("GET /debug/pprof/trace", pprof.Trace)
+		log.Printf("pprof 已开启：/debug/pprof/（仅建议在本机排查时使用）")
+	}
 
 	// ingest: OTLP/HTTP (protobuf or JSON, gzip), OTLP/gRPC and the native format
 	s.mux.HandleFunc("POST /v1/traces", s.handleOTLPHTTP)

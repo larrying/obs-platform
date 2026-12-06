@@ -13,8 +13,30 @@ run(){ printf '%-22s ' "$1"; out=$(timeout 900 node "scripts/test/$1.mjs" "$B" 2
   bad=$(echo "$out" | grep -E '^FAIL|失败: \[' | head -2)
   if [ -n "$bad" ]; then echo "  ↳ $bad"; fail=$((fail+1)); fi
 }
+# 3.5GB 机器实测：obs 长跑后 RSS 会涨到 ~1.5GB 被内核 OOM 杀（GOMEMLIMIT 只约束 Go heap，
+# 说明有 off-heap 增长，见 docs/known-issues.md）。这里分批重启主实例：数据在 SQLite 里，
+# 重启只损失内存状态，不会掉数据。
+restart_main(){
+  local rss=0 pid
+  pid=$(pgrep -f "bin/obs --addr=:18700" | head -1)
+  [ -n "$pid" ] && rss=$(( $(awk '/VmRSS/{print $2}' /proc/$pid/status 2>/dev/null || echo 0) / 1024 ))
+  printf '[mem] obs RSS=%sMB → 重启主实例\n' "$rss"
+  fuser -k 18700/tcp >/dev/null 2>&1 || true
+  sleep 1
+  GOMEMLIMIT=600MiB GOGC=70 setsid nohup ./bin/obs --addr=:18700 --otlp-addr=:14320 --grpc-addr=:14321 \
+    >data/server.log 2>&1 < /dev/null &
+  for _ in $(seq 1 40); do curl -sf -o /dev/null http://127.0.0.1:18700/healthz && return 0; sleep 0.5; done
+  echo '[mem] 重启后健康检查失败'; return 1
+}
+
 python3 scripts/test/gt-check.py "$B" >/tmp/gt.log 2>&1 && echo "gt-check               $(tail -1 /tmp/gt.log)" || { echo "gt-check               FAIL"; fail=$((fail+1)); }
-for f in ui-nav ui-nav-groups ui-llm ui-apm ui-apm-traces ui-apm-services ui-apm-errors ui-entity ui-infra ui-logs ui-facets ui-metrics ui-time ui-flows ui-flows2 ui-annotations ui-theme ui-ai-model ui-copilot ui-copilot-entry ui-copilot-pro ui-ux-audit ui-service-types ui-system; do run "$f"; done
+i=0
+for f in ui-nav ui-nav-groups ui-llm ui-apm ui-apm-traces ui-apm-services ui-apm-errors ui-entity ui-infra ui-logs ui-facets ui-metrics ui-time ui-flows ui-flows2 ui-annotations ui-theme ui-ai-model ui-copilot ui-copilot-entry ui-copilot-pro ui-ux-audit ui-service-types ui-system; do
+  i=$((i+1))
+  # 每 6 套重启一次主实例，把 30 分钟的热身内存清掉（见上方 restart_main 注释）
+  if [ $((i % 6)) -eq 1 ] && [ "$i" -gt 1 ]; then reap; restart_main; fi
+  run "$f"
+done
 # 系统维度专项：会额外灌 3 条链路，必须放在所有断言「20 条」的套件之后
 printf '%-22s ' "system-check"
 if out=$(python3 scripts/test/system-check.py "$B" http://127.0.0.1:14320 2>&1); then
