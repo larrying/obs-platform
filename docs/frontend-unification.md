@@ -106,3 +106,85 @@ packages/
 ```
 
 **一句话**：S1 省的是"复制时的改造"，付的是"永久的技术债 + 我们的页面重写"；S3 多花 8 天，换来**一套 React 19 + 一套 token + 无 EOL/rc 依赖**，长期维护成本最低。
+
+---
+
+## 6. 追加约束（用户 2026-12-05）：AI 可观测后续也要复制 Langfuse
+
+### 6.1 三方技术栈对照（源码实证）
+
+| 层 | 我们（现状） | SigNoz `main` | Langfuse `web` v4.94 | 交集 |
+|---|---|---|---|---|
+| React | **19.3** | 18.2 | **19.3** | 19（SigNoz 代码可跑在 19，antd 需 patch——S3 里已不引 antd） |
+| 样式 | 自绘 CSS 1300 行 | SCSS Modules 490 + Tailwind（signozhq/ui 内） | **Tailwind 4**（`globals.css` 的 `@import "tailwindcss"`，无 config 文件） | **Tailwind** |
+| 原子组件 | 自绘 `ui.tsx` | antd 5（449）+ `@signozhq/ui` rc（845） | **20 个 `@radix-ui/*`** + `clsx` + `tailwind-merge` + `cva` | **Radix + cva（shadcn 模式）** |
+| 服务端状态 | 自写 fetch | react-query **v3**（EOL） | **TanStack Query v5** | TanStack Query v5 |
+| 表格 | 自绘 Table | TanStack Table 8.21 + virtuoso | **TanStack Table 8.20 + TanStack Virtual 3.13** | **TanStack Table** |
+| 校验/表单 | 手写 | antd Form | **zod 4 + react-hook-form 7.72** | **zod + RHF** |
+| 客户端状态 | hooks | zustand + redux | **zustand 5** | zustand（可选） |
+| 图表 | ECharts | uPlot + chart.js + visx | recharts（仅少量） | **保留 ECharts**（两侧都可替换） |
+| 路由 | hash router | react-router 7 | **Next.js App Router** | react-router（Langfuse 需换） |
+| API | REST `/api/v1` | REST `/api/v5` | **tRPC 11** | REST + 我们自己的契约层 |
+
+**结论**：目标栈取 **Langfuse 那一套**（Tailwind 4 + Radix + cva + TanStack Query v5 + TanStack Table + zod + RHF + zustand），因为：
+- 它是 2026 年的现代主流（shadcn 生态），也是 Langfuse（v4.94，最新）的原生栈；
+- SigNoz 的**新代码**（`TanStackTableView`、`@signozhq/ui` 原子件）同样基于 Tailwind + Radix，迁移只需替换 import；
+- 我们现有页面**不必重写**：把 `styles.css` 转成 Tailwind `@layer components`（保留 `.btn/.card/.tbl` 等类名），现有 JSX 一行不改。
+
+### 6.2 目标栈（最终定稿建议）
+
+```
+React 19 · Vite · TypeScript
+Tailwind 4（CSS-first，无 config 文件）+ 我们的 token 变量
+Radix UI（20 个 primitives）+ cva + clsx + tailwind-merge   ← shadcn 模式的原子件
+TanStack Query v5（数据层）· TanStack Table 8 + TanStack Virtual（表格/列表）
+zod 4（契约校验）· react-hook-form 7 + zod resolver（表单）
+zustand 5（少量跨页状态：时间窗/视图偏好已由 URL 承担）
+ECharts（图表，保留我们现有封装）
+```
+
+### 6.3 复制三方的适配映射（全部机械可替换）
+
+| 来源 | 原写法 | 替换为 | 难度 |
+|---|---|---|---|
+| SigNoz | `import { Button } from '@signozhq/ui/button'` | `@obs/ui`（Radix + Tailwind 同构） | 机械 |
+| SigNoz | `import { Table, Form, Select, Modal } from 'antd'` | `@obs/ui`（TanStack Table + RHF） | 机械（Form 49 处需注意 name 路径） |
+| SigNoz | `useQuery`（react-query v3） | TanStack Query v5（`keepPreviousData`→`placeholderData`） | 机械 |
+| SigNoz | `@signozhq/design-tokens` CSS 变量 | `@obs/ui/tokens.css`（同名别名） | 配置 |
+| SigNoz | SCSS Modules | 保留（Vite 支持），变量指向我们的 token | 0 |
+| Langfuse | `@radix-ui/react-*` + Tailwind 类 | **直接用**（同一套 Radix + Tailwind） | **0（最大收益）** |
+| Langfuse | `@langfuse/ui` / `@langfuse/icons` | `@obs/ui` / `lucide-react` | 机械 |
+| Langfuse | `@trpc/react-query` 的 `api.x.useQuery()` | `@obs/data` 的 `useQuery({queryKey, queryFn})` | 每页 ~3 处 |
+| Langfuse | `next/navigation`（`useRouter/useSearchParams`） | `react-router` 等价 API | 机械 |
+| Langfuse | `'use client'` 指令 / RSC | 删除指令（纯 SPA） | 机械 |
+| Langfuse | `next-themes` | `@obs/theme`（我们已有 `obs:theme`） | 配置 |
+| Langfuse | `recharts` | 我们 ECharts 封装 | 少量 |
+
+### 6.4 工期修正（S3 → S3+，目标栈含 Langfuse 兼容）
+
+| 阶段 | 内容 | 人日 |
+|---|---|---|
+| U0 | `packages/ui` 骨架 + tokens + **Tailwind 4 接入** + 把现有 `styles.css` 转成 `@layer components`（类名不变） | 3 |
+| U1 | Radix 原子件 20 个（shadcn 风格）+ 4 个复合件（虚拟 Select / Form+RHF / DatePicker / Toast） | 5 |
+| U2 | `packages/{data,charts,format}`（TanStack Query v5 + ECharts 封装 + 格式化） | 3 |
+| U3 | codemod：SigNoz 754 文件 import 替换（antd/signozhq → @obs/ui；rq v3 → v5） | 4 |
+| U4 | Langfuse 页面的四类替换（tRPC→data、next router→react-router、去 'use client'、@langfuse/ui→@obs/ui） | 每模块 1–2 天（按复制范围另计） |
+| U5 | 我们 39 个 AI 页**零改动**（靠 @layer 保留类名）+ 断依赖 + ESLint 禁入 | 2 |
+| **小计** | | **17（不含后续 Langfuse 复制）** |
+
+**关键收益**：
+- 我们现有页面视觉与实现**不动**（`@layer` 保留 `.btn/.card/.tbl` 类名）；
+- SigNoz 复制：antd/signozhq → `@obs/ui`，机械替换；
+- Langfuse 复制：**Radix + Tailwind 直接可用**，只换 UI 品牌件、tRPC、路由三处；
+- 终态：**一套 React 19、一套 Tailwind token、一套 Radix 原子件、一套 TanStack 数据层**，三方代码进来都只需改 import。
+
+### 6.5 修订后的总账
+
+| 路线 | 说明 | 人日 |
+|---|---|---|
+| S1 统一到 SigNoz 栈 | 复制零改造，但我们 AI 页重写 + 永久 EOL/rc | 62–67 |
+| S2 统一到我们现有栈 | 我们不动，SigNoz/Langfuse 都要大改 | 78–85 |
+| **S3+ 统一到 Tailwind+Radix 目标栈** | U0–U5（17）+ SigNoz 复制（27）+ 网关（14.5）+ 回归（6） | **64.5** |
+| S3+ 追加 Langfuse 复制 | 按 Langfuse 缺口 24 人日（赛道 A 剩余项） | **+24** |
+
+**一句话**：既然两边都要抄，就抄到**它们共同的现代底座**（Tailwind + Radix + TanStack）上；我们现有页面靠 `@layer` 零改动，SigNoz 与 Langfuse 的代码进来都只改 import。
