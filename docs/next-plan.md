@@ -191,3 +191,32 @@ SigNoz 的 Dashboard 6 种 widget + 变量 + 布局。当前 `/dashboards` 是�
 
 ## 每批 DoD（不变）
 `tsc` + `go build/test` 全绿 · 数字取自接口且可手算 · 新页面 ≥8 条 UI 断言 · 全量 `--fresh` 0 失败 · 深浅色截图 · 无新增 antd/signozhq/react-query v3。
+
+
+---
+
+## 新增：日志/指标改为「外部 HTTP 源」（2026-12-07 决策）
+
+**目标**：开发期用两个本地 mock 服务；上线时**只改地址**（`OBS_PROM_URL` / `OBS_LOG_API`）即可查真实数据，代码零改动。
+
+**日志方言选择**：只做**自研内部接口 obs-v1**（不做 Loki/ES/ClickHouse）。代价是内部日志服务需按契约实现；
+为此我们交付可执行契约（OpenAPI + 一致性测试），对方跑绿即接入成功。
+
+| 交付物 | 说明 |
+|---|---|
+| `api/logstore.openapi.yaml` | 给实现方的契约（5 端点 + DSL 字段白名单 + 错误码） |
+| `scripts/mock/logs.py` | 参考实现（确定性数据、`?dataset=A|B`、`?delay`、`?fail`、`?cursor_bug`） |
+| `scripts/test/logstore-contract.py` | 一致性测试（~15 条，对方跑绿才算接入） |
+| `server/internal/logstore/*` | Go 适配器（实现 `logs.Source/CursorSource/FieldAggregator`，页面零改动） |
+| `docs/logstore-contract.md` | 接入说明 + 错误映射（我方页面会显示什么） |
+
+契约不变量（必须成立，也是断言）：
+1. 同一 filter：`aggregate` 分组之和 = `rows.total`；
+2. 逐页 `next_cursor` 拉完 = 一次大 limit，顺序一致、零重复；
+3. `context` 必含锚点；`from_ms>0` 且窗口 ≤ 90 天否则 400；
+4. 未知过滤字段 → 400（不允许静默忽略）。
+
+环境变量：`OBS_LOGSTORE=internal`、`OBS_LOG_API`、`OBS_LOG_TOKEN`、`OBS_LOG_TIMEOUT`、`OBS_LOG_PAGE_MAX`；
+指标侧继续用 `OBS_PROM_URL` + `OBS_PROM_TOKEN/USER/PASS`。
+
+验收：`ui-sources-swap.mjs` —— 同一二进制，只改环境变量指向另一个 mock（数据集 B），页面数字随之变化且无 console 错误。
