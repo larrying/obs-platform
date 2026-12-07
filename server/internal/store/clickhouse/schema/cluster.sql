@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS obs.spans ON CLUSTER {cluster}
     agent           LowCardinality(String) DEFAULT '',
     name            LowCardinality(String) DEFAULT '',
     kind            LowCardinality(String) DEFAULT 'other',
+    span_kind       LowCardinality(String) DEFAULT '',
     start_ms        Int64,
     end_ms          Int64,
     duration_ms     Int64,
@@ -213,6 +214,8 @@ ALTER TABLE obs.problems ADD COLUMN IF NOT EXISTS closed_ms Int64 DEFAULT 0;
 ALTER TABLE obs.problems ADD COLUMN IF NOT EXISTS frequent Int64 DEFAULT 1;
 ALTER TABLE obs.spans ADD COLUMN IF NOT EXISTS prompt_name LowCardinality(String) DEFAULT '';
 ALTER TABLE obs.spans ADD COLUMN IF NOT EXISTS prompt_version LowCardinality(String) DEFAULT '';
+-- OTel 的 span kind（internal/server/client/producer/consumer）；空 = 采集端没给。
+ALTER TABLE obs.spans ADD COLUMN IF NOT EXISTS span_kind LowCardinality(String) DEFAULT '';
 -- 原先这里对 obs.traces 做 ALTER，但 traces 表从未 CREATE，
 -- 导致 auto_schema 在 26.x 上直接报 UNKNOWN_TABLE、容器起不来（已实测）。
 -- 链路级表在「大规模 schema」里新增（traces + MV），届时再补这里的 ALTER。

@@ -80,9 +80,9 @@ export function TraceFlameView({
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3" data-testid="traces-flame">
-      <div className="flex flex-wrap items-center gap-2 text-note">
-        <span className="text-t3">链路</span>
+    <div className="flex min-h-0 flex-1 flex-col" data-testid="traces-flame">
+      <div className="sg-toolbar shrink-0 text-note">
+        <span className="sg-sub">链路</span>
         <select
           className="h-7 max-w-[520px] rounded-ctl border border-line-2 bg-surface px-1.5 text-note text-t1"
           value={traceId}
@@ -97,40 +97,42 @@ export function TraceFlameView({
           ))}
         </select>
         {traceId ? (
-          <button type="button" className="text-primary hover:underline" onClick={() => nav('/trace/' + traceId)}>
+          <button type="button" className="sg-link text-primary hover:underline" onClick={() => nav('/trace/' + traceId)}>
             打开完整链路详情
           </button>
         ) : null}
-        <span className="ml-auto text-t3">火焰图与链路详情页同一个组件（按自身耗时）</span>
+        <span className="sg-sub ml-auto">火焰图与链路详情页同一个组件（按自身耗时）</span>
       </div>
 
-      {!traceId ? (
-        <Empty main="先选一条链路" why="上方下拉里是当前查询命中的链路（最多 500 条）" />
-      ) : loading ? (
-        <SkeletonRows n={5} />
-      ) : err ? (
-        <div className="rounded-ctl border border-bad/40 bg-bad/5 p-3 text-note text-bad" role="alert">
-          链路 {shortTraceId(traceId)} 读取失败：{err}
-        </div>
-      ) : detail ? (
-        <>
-          <div className="flex flex-wrap items-center gap-3 text-note text-t2">
-            <span className="font-mono" title={traceId}>
-              …{shortTraceId(traceId)}
-            </span>
-            <span>{detail.summary.service}</span>
-            <span>{detail.summary.name}</span>
-            <span className="tabular-nums">{ms(detail.summary.duration_ms)}</span>
-            <span className="tabular-nums">{nf(detail.summary.span_count)} span</span>
-            {detail.summary.error_count ? <span className="text-bad">{detail.summary.error_count} 个错误</span> : null}
-            <span className="text-t3">{tsFull(detail.summary.start_ms)}</span>
-            {detail.spans?.length < detail.summary.span_count ? (
-              <span className="text-warn">接口只回了 {detail.spans?.length ?? 0} / {detail.summary.span_count} 个 span，图不完整</span>
-            ) : null}
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
+        {!traceId ? (
+          <Empty main="先选一条链路" why="上方下拉里是当前查询命中的链路（最多 500 条）" />
+        ) : loading ? (
+          <SkeletonRows n={5} />
+        ) : err ? (
+          <div className="rounded-ctl border border-bad/40 bg-bad/5 p-3 text-note text-bad" role="alert">
+            链路 {shortTraceId(traceId)} 读取失败：{err}
           </div>
-          <FlameView spans={spans} />
-        </>
-      ) : null}
+        ) : detail ? (
+          <>
+            <div className="flex flex-wrap items-center gap-2 text-note text-t2">
+              <span className="sg-mono" title={traceId}>
+                …{shortTraceId(traceId)}
+              </span>
+              <span>{detail.summary.service}</span>
+              <span>{detail.summary.name}</span>
+              <span className="sg-num">{ms(detail.summary.duration_ms)}</span>
+              <span className="sg-num">{nf(detail.summary.span_count)} span</span>
+              {detail.summary.error_count ? <span className="sg-badge bad">{detail.summary.error_count} 个错误</span> : null}
+              <span className="sg-sub">{tsFull(detail.summary.start_ms)}</span>
+              {detail.spans?.length < detail.summary.span_count ? (
+                <span className="text-warn">接口只回了 {detail.spans?.length ?? 0} / {detail.summary.span_count} 个 span，图不完整</span>
+              ) : null}
+            </div>
+            <FlameView spans={spans} />
+          </>
+        ) : null}
+      </div>
     </div>
   );
 }

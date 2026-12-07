@@ -1,14 +1,18 @@
-// 服务详情 · 概览：RED 指标 + 流量曲线 + 依赖（上下游）。
-// 数字全部来自 /breakdown(scope=trace) 与 /series(scope=trace)，依赖来自 /servicemap。
-import { useEffect, useState } from 'react';
+// 服务详情 · 概览：顶部是指标条（RPS / 错误率 / P50 / P90 / P99 / Apdex，来自
+// /services/{name}/metrics），下面仍是 RED 卡片 + 流量曲线 + 依赖（上下游）。
+// RED 卡片与依赖取自 /breakdown(scope=trace)、/series(scope=trace)、/servicemap。
+//
+// 指标条自己取数、自己给四态：它挂在最上面，不能因为 /breakdown 挂了就整块消失，
+// 否则「概览页打不开」会连「这个服务 RPS 多少」一起吞掉。
+import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agentApi, type AMap } from '../../data/agentApi';
 import { Card, Chart, Empty, ErrorState, Kpi, ms, nf, pct, Pill, SkeletonRows, Table, usd, winToRange } from '../../ui';
 import { serviceErrorRate, serviceHealth } from './health';
-import { throughputPerSec, useServiceRed, weightedPercentile } from './useServiceRed';
+import { ServiceKpiStrip } from './ServiceKpiStrip';
+import { throughputPerSec, useServiceRed, weightedPercentile, type ServiceRed } from './useServiceRed';
 
 export function ServiceOverviewPanel({ name, win, goTab }: { name: string; win: string; goTab: (t: string) => void }) {
-  const nav = useNavigate();
   const [red, retry] = useServiceRed(win, name);
   const [map, setMap] = useState<AMap | null>(null);
   const [llmCalls, setLlmCalls] = useState<number | null>(null);
@@ -23,23 +27,45 @@ export function ServiceOverviewPanel({ name, win, goTab }: { name: string; win: 
     return () => { alive = false; };
   }, [win, name]);
 
-  if (red.error) return <ErrorState msg={red.error} onRetry={retry} hint="服务概览取自 /breakdown 与 /series" />;
-  if (red.loading && !red.row) return <SkeletonRows n={6} />;
-
-  const row = red.row;
-  if (!row) {
-    return (
-      <Empty
-        main="当前窗口没有这个服务的链路"
-        why={`${name} 在 ${win} 内没有任何 trace。换一个时间范围，或去链路探索按服务过滤。`}
-        action={<div className="row" style={{ gap: 8 }}>
-          <button className="btn btn-primary" onClick={() => nav('/traces?query=' + encodeURIComponent(`service:${name}`))}>去链路探索</button>
-          <button className="btn" onClick={() => nav('/topology')}>看服务地图</button>
-        </div>}
-      />
-    );
+  let body: ReactNode;
+  if (red.error) {
+    body = <ErrorState msg={red.error} onRetry={retry} hint="服务概览取自 /breakdown 与 /series" />;
+  } else if (red.loading && !red.row) {
+    body = <SkeletonRows n={6} />;
+  } else if (!red.row) {
+    body = <NoTraces name={name} win={win} />;
+  } else {
+    body = <RedBody name={name} win={win} goTab={goTab} red={red} row={red.row} map={map} llmCalls={llmCalls} />;
   }
 
+  return (
+    <>
+      <ServiceKpiStrip name={name} win={win} />
+      {body}
+    </>
+  );
+}
+
+function NoTraces({ name, win }: { name: string; win: string }) {
+  const nav = useNavigate();
+  return (
+    <Empty
+      main="当前窗口没有这个服务的链路"
+      why={`${name} 在 ${win} 内没有任何 trace。换一个时间范围，或去链路探索按服务过滤。`}
+      action={<div className="row" style={{ gap: 8 }}>
+        <button className="btn btn-primary" onClick={() => nav('/traces?query=' + encodeURIComponent(`service:${name}`))}>去链路探索</button>
+        <button className="btn" onClick={() => nav('/topology')}>看服务地图</button>
+      </div>}
+    />
+  );
+}
+
+/** RED 卡片 + 曲线 + 依赖：只有拿到 red.row 才渲染（窗口内没流量时不画假 0 曲线）。 */
+function RedBody({ name, win, goTab, red, row, map, llmCalls }: {
+  name: string; win: string; goTab: (t: string) => void; red: ServiceRed;
+  row: NonNullable<ServiceRed['row']>; map: AMap | null; llmCalls: number | null;
+}) {
+  const nav = useNavigate();
   const errRate = serviceErrorRate(row.errors, row.count);
   const health = serviceHealth(errRate);
   const p50 = weightedPercentile(red.series, 'p50');
@@ -111,6 +137,8 @@ export function ServiceOverviewPanel({ name, win, goTab }: { name: string; win: 
       <div className="row" style={{ gap: 8, marginTop: 10 }}>
         <button className="btn" onClick={() => goTab('traces')}>看最近链路<span className="nx-ar">→</span></button>
         <button className="btn" onClick={() => goTab('operations')}>看端点级 RED<span className="nx-ar">→</span></button>
+        <button className="btn" onClick={() => goTab('external')}>看外部调用<span className="nx-ar">→</span></button>
+        <button className="btn" onClick={() => goTab('db')}>看数据库调用<span className="nx-ar">→</span></button>
         <span className="dim" style={{ fontSize: 11.5 }}>最近失败：{nf(row.errors)} 条 · {failedHint(map, self)}</span>
       </div>
     </>

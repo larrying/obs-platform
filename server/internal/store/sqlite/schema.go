@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS spans (
   app           TEXT    NOT NULL DEFAULT '',
   name          TEXT    NOT NULL DEFAULT '',
   kind          TEXT    NOT NULL DEFAULT 'other',
+  span_kind     TEXT    NOT NULL DEFAULT '',
   start_ms      INTEGER NOT NULL,
   end_ms        INTEGER NOT NULL,
   duration_ms   INTEGER NOT NULL DEFAULT 0,

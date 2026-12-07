@@ -198,7 +198,7 @@ chk('空态的「清空搜索」真的把列表恢复回来',
 
 // 用一个必然没有数据的服务名逐 tab 验证空态：每个 tab 都要给「一个可执行动作」，不能只有一句「没有数据」
 const emptyTabs = [];
-for (const tab of ['overview', 'metrics', 'operations', 'logs', 'traces', 'llm']) {
+for (const tab of ['overview', 'metrics', 'external', 'db', 'operations', 'logs', 'traces', 'llm']) {
   await open('/apps/__no-such-service__?tab=' + tab);
   await ready();
   await poll(async () => (await b.ev(`!!document.querySelector('.empty') || document.querySelectorAll('.tbl tbody tr').length > 0`)) === true);
@@ -231,7 +231,7 @@ for (const [tab, svc, probe] of [
 }
 chk('?tab= 深链直达五个数据 tab（概览/指标/操作/链路/LLM）', deep.every(x => x.ok), JSON.stringify(deep).slice(0, 500));
 const tabLabels = await b.ev(`[...document.querySelectorAll('.tab')].map(t=>t.innerText.replace(/\\d+$/,'').trim())`);
-chk('详情页 tab = 概览/指标/操作/日志/链路/LLM', ['概览', '指标', '操作', '日志', '链路', 'LLM'].every(x => tabLabels.includes(x)), JSON.stringify(tabLabels));
+chk('详情页 tab = 概览/指标/外部调用/数据库调用/操作/日志/链路/LLM', ['概览', '指标', '操作', '日志', '链路', 'LLM'].every(x => tabLabels.includes(x)), JSON.stringify(tabLabels));
 
 // ---------------------------------------------------------------------------
 // 11 · 无 console error（favicon 除外）

@@ -25,6 +25,19 @@ const (
 	KindOther     SpanKind = "other"
 )
 
+// OTel span kind 的枚举名（小写）。它描述的是 span 在调用链里的**角色**
+// （谁发起、谁被调），与上面的 SpanKind 是两件事：后者是 genai 语义
+// （agent/llm/tool），由属性推断；前者是采集端直接给的，判定客户端出站调用时
+// 以它为准。空串表示采集端没给（OTLP unspecified 也归空），不要写占位值：
+// 占位值会让"非空即权威"的判定把没给值当成给了值。
+const (
+	SpanKindInternal = "internal"
+	SpanKindServer   = "server"
+	SpanKindClient   = "client"
+	SpanKindProducer = "producer"
+	SpanKindConsumer = "consumer"
+)
+
 // Status mirrors OTLP status codes.
 type Status string
 
@@ -63,6 +76,9 @@ type Span struct {
 	App  string   `json:"app"`
 	Name string   `json:"name"`
 	Kind SpanKind `json:"kind"`
+	// SpanKind 是 OTel 的 span kind（internal/server/client/producer/consumer），
+	// 来自 OTLP 的 SpanKind 字段，采集端没给时为空串。
+	SpanKind string `json:"span_kind"`
 
 	StartMs    int64 `json:"start_ms"`
 	EndMs      int64 `json:"end_ms"`

@@ -79,6 +79,8 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
     setAddError(null);
   };
 
+  // 根容器不挂 .sg-toolbar：它是横向 display:flex + align-items:center，会把下面两行变成
+  // 「按内容宽度居中」；查询条是纵向两行，行宽必须撑满。皮肤只挂在按钮/tab/chip/链接上。
   return (
     <div className="flex shrink-0 flex-col gap-2 border-b border-line bg-surface px-4 py-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -92,7 +94,7 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
             <button
               type="button"
               onClick={p.onClearPin}
-              className="rounded-ctl px-1 text-note text-primary hover:bg-surface-2"
+              className="sg-link rounded-ctl px-1 text-note text-primary hover:bg-surface-2"
               title="清除固定区间，改为跟随顶栏时间窗"
             >
               跟随顶栏
@@ -122,7 +124,7 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
               placeholder="service:api-gateway status:error duration:>2000（回车运行，Shift+回车换行）"
               className="h-ctl min-h-0 resize-none py-1.5 font-mono text-note"
             />
-            <Button onClick={p.onCommit} data-testid="traces-run" title="运行查询（Enter）" className="h-ctl gap-1 px-3">
+            <Button onClick={p.onCommit} data-testid="traces-run" title="运行查询（Enter）" className="sg-btn h-ctl gap-1 px-3">
               <Play className="h-3.5 w-3.5" />
               运行
             </Button>
@@ -143,7 +145,7 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
         <div
           role="tablist"
           aria-label="链路视图"
-          className="inline-flex h-ctl items-center rounded-ctl border border-line-2 bg-surface p-0.5"
+          className="inline-flex items-center gap-1"
         >
           {TRACE_PANELS.map(item => (
             <button
@@ -154,10 +156,7 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
               data-testid={`traces-panel-${item.id}`}
               title={item.hint}
               onClick={() => p.onPanelChange(item.id)}
-              className={
-                'h-full rounded-[3px] px-2.5 text-note transition-colors ' +
-                (p.panel === item.id ? 'bg-surface-2 font-semibold text-t1' : 'text-t2 hover:bg-surface-2 hover:text-t1')
-              }
+              className={'sg-tab transition-colors ' + (p.panel === item.id ? 'on font-semibold' : '')}
             >
               {item.label}
             </button>
@@ -167,6 +166,7 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
         <Button
           variant="outline"
           size="icon"
+          className="sg-btn"
           onClick={p.onRefresh}
           title="重新查询（视图与时间范围不变）"
           aria-label="刷新"
@@ -180,10 +180,10 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
         {p.chips.map(c => (
           <span
             key={c.field}
-            className="inline-flex h-6 items-center gap-1 rounded-full border border-line-2 bg-surface-2 pl-2 pr-1 text-note"
+            className="sg-chip inline-flex h-6 items-center gap-1 rounded-full border border-line-2 bg-surface-2 pl-2 pr-1 text-note"
             data-testid={`traces-chip-${c.field}`}
           >
-            <span className="font-mono text-t2">{c.field}</span>
+            <span className="sg-mono text-t2">{c.field}</span>
             <span className="text-t3">:</span>
             <span className="max-w-[240px] truncate text-t1" title={c.value}>
               {c.value}
@@ -206,7 +206,7 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
             <Button
               variant="ghost"
               size="sm"
-              className="h-6 gap-1 px-2 text-note"
+              className="sg-btn h-6 gap-1 px-2 text-note"
               data-testid="traces-add-filter"
               disabled={!p.chipsEditable}
               title={p.chipsEditable ? '添加筛选条件' : '表达式含 chips 表示不了的部分（否定/OR/比较符），请先把它改成 field:value'}
@@ -274,7 +274,7 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
         {p.chips.length ? (
           <button
             type="button"
-            className="ml-1 text-note text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-40"
+            className="sg-link ml-1 text-note text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-40"
             disabled={!p.chipsEditable}
             onClick={() => p.onChipsChange([])}
           >

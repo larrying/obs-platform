@@ -78,6 +78,8 @@ func Open(path string, readConns, cacheKiB int, busy time.Duration) (*DB, error)
 		"ALTER TABLE spans ADD COLUMN system TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE traces ADD COLUMN system TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE eval_scores ADD COLUMN system TEXT NOT NULL DEFAULT ''",
+		// span_kind 是后加的列（OTel 的 span kind，老数据为空 = 采集端当时没落库）。
+		"ALTER TABLE spans ADD COLUMN span_kind TEXT NOT NULL DEFAULT ''",
 	} {
 		_, _ = w.Exec(m) // 列已存在时报错，忽略
 	}
@@ -216,11 +218,11 @@ func (d *DB) Close() error {
 
 const insertSpanSQL = `INSERT OR IGNORE INTO spans (
  tenant, env, system, team, trace_id, span_id, parent_id, session_id, user_id,
- service, agent, app, name, kind, start_ms, end_ms, duration_ms, status,
+ service, agent, app, name, kind, span_kind, start_ms, end_ms, duration_ms, status,
  error_type, error_msg, gen_ai_system, model, input_tokens, output_tokens,
  cost_usd, finish_reason, tool_name, prompt_name, prompt_version,
  retry_count, cache_hit, attrs, input_preview, output_preview, events, ingested_ms
-) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
 
 const upsertTraceSQL = `INSERT INTO traces (
  trace_id, tenant, env, system, team, service, agent, app, name, session_id, user_id,
@@ -320,7 +322,7 @@ func (d *DB) InsertSpans(ctx context.Context, spans []*model.Span) error {
 		}
 		res, err := ins.ExecContext(ctx,
 			s.Tenant, s.Env, s.System, attrString(s.Attrs, "team"), s.TraceID, s.SpanID, s.ParentID,
-			s.SessionID, s.UserID, s.Service, s.Agent, s.App, s.Name, string(s.Kind),
+			s.SessionID, s.UserID, s.Service, s.Agent, s.App, s.Name, string(s.Kind), s.SpanKind,
 			s.StartMs, s.EndMs, s.DurationMs, string(s.Status),
 			s.ErrorType, s.ErrorMsg, s.GenAISystem, s.Model, s.InputTokens, s.OutputTokens,
 			s.CostUSD, s.FinishReason, s.ToolName, s.PromptName, s.PromptVersion,
@@ -951,7 +953,7 @@ func (d *DB) ListSpans(ctx context.Context, f store.Filter) ([]*model.Span, int6
 		dir = "DESC"
 	}
 	q := `SELECT tenant, env, system, trace_id, span_id, parent_id, session_id, user_id, service, agent,
-		name, kind, start_ms, end_ms, duration_ms, status, error_type, error_msg, gen_ai_system,
+		name, kind, span_kind, start_ms, end_ms, duration_ms, status, error_type, error_msg, gen_ai_system,
 		model, input_tokens, output_tokens, cost_usd, finish_reason, tool_name, prompt_name,
 		prompt_version, retry_count, cache_hit, attrs, input_preview, output_preview, events
 		FROM spans WHERE ` + w + ` ORDER BY start_ms ` + dir + ` LIMIT ? OFFSET ?`
@@ -966,7 +968,7 @@ func (d *DB) ListSpans(ctx context.Context, f store.Filter) ([]*model.Span, int6
 		var attrs, events string
 		var cacheHit int
 		if err := rows.Scan(&s.Tenant, &s.Env, &s.System, &s.TraceID, &s.SpanID, &s.ParentID, &s.SessionID,
-			&s.UserID, &s.Service, &s.Agent, &s.Name, &s.Kind, &s.StartMs, &s.EndMs,
+			&s.UserID, &s.Service, &s.Agent, &s.Name, &s.Kind, &s.SpanKind, &s.StartMs, &s.EndMs,
 			&s.DurationMs, &s.Status, &s.ErrorType, &s.ErrorMsg, &s.GenAISystem, &s.Model,
 			&s.InputTokens, &s.OutputTokens, &s.CostUSD, &s.FinishReason, &s.ToolName,
 			&s.PromptName, &s.PromptVersion, &s.RetryCount, &cacheHit, &attrs,

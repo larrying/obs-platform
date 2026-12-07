@@ -21,14 +21,14 @@ interface TraceColumn {
   render: (r: TraceRow) => ReactNode;
 }
 
-const mono = (v: ReactNode) => <span className="font-mono">{v}</span>;
+const mono = (v: ReactNode) => <span className="sg-mono">{v}</span>;
 
 export const TRACE_COLUMNS: TraceColumn[] = [
   {
     key: 'trace_id',
     label: '链路 ID',
     render: r => (
-      <span className="font-mono" title={r.trace_id}>
+      <span className="sg-mono" title={r.trace_id}>
         …{shortTraceId(r.trace_id)}
       </span>
     ),
@@ -41,17 +41,17 @@ export const TRACE_COLUMNS: TraceColumn[] = [
   { key: 'env', label: '环境', render: r => mono(r.env || '—') },
   { key: 'session_id', label: '会话', render: r => mono(r.session_id ? `…${r.session_id.slice(-8)}` : '—') },
   { key: 'status', label: '状态', render: r => (r.status === 'ok' || !r.status ? <Badge variant="muted">ok</Badge> : <Badge variant="bad">{r.status}</Badge>) },
-  { key: 'duration_ms', label: '耗时', right: true, sort: 'duration_ms', render: r => <span className="tabular-nums">{ms(r.duration_ms)}</span> },
-  { key: 'span_count', label: 'Span', right: true, sort: 'span_count', render: r => <span className="tabular-nums">{nf(r.span_count)}</span> },
+  { key: 'duration_ms', label: '耗时', right: true, sort: 'duration_ms', render: r => <span className="sg-num">{ms(r.duration_ms)}</span> },
+  { key: 'span_count', label: 'Span', right: true, sort: 'span_count', render: r => <span className="sg-num">{nf(r.span_count)}</span> },
   {
     key: 'error_count',
     label: '错误',
     right: true,
-    render: r => (r.error_count ? <span className="font-semibold text-bad tabular-nums">{r.error_count}</span> : <span className="text-t3 tabular-nums">0</span>),
+    render: r => (r.error_count ? <span className="sg-num font-semibold text-bad">{r.error_count}</span> : <span className="sg-num text-t3">0</span>),
   },
-  { key: 'cost_usd', label: '成本', right: true, sort: 'cost_usd', render: r => <span className="tabular-nums">{r.cost_usd ? usd(r.cost_usd) : '—'}</span> },
-  { key: 'tokens', label: 'Token', right: true, render: r => <span className="tabular-nums">{r.input_tokens || r.output_tokens ? `${nf(r.input_tokens)} / ${nf(r.output_tokens)}` : '—'}</span> },
-  { key: 'start_ms', label: '开始', sort: 'start_ms', render: r => <span className="font-mono tabular-nums">{ts(r.start_ms)}</span> },
+  { key: 'cost_usd', label: '成本', right: true, sort: 'cost_usd', render: r => <span className="sg-num">{r.cost_usd ? usd(r.cost_usd) : '—'}</span> },
+  { key: 'tokens', label: 'Token', right: true, render: r => <span className="sg-num">{r.input_tokens || r.output_tokens ? `${nf(r.input_tokens)} / ${nf(r.output_tokens)}` : '—'}</span> },
+  { key: 'start_ms', label: '开始', sort: 'start_ms', render: r => <span className="sg-mono sg-num">{ts(r.start_ms)}</span> },
 ];
 
 export const TRACE_COL_KEYS = TRACE_COLUMNS.map(c => c.key);
@@ -80,9 +80,9 @@ export function TraceTableView({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="traces-table">
-      <div className="flex shrink-0 items-center gap-2 border-b border-line px-3 py-1.5 text-note text-t3">
+      <div className="sg-toolbar shrink-0 text-note text-t3">
         <span>
-          服务端排序：点「耗时 / Span / 成本 / 开始」列头切换升降序（写进 URL <span className="font-mono">?sort=&amp;dir=</span>）
+          服务端排序：点「耗时 / Span / 成本 / 开始」列头切换升降序（写进 URL <span className="sg-mono">?sort=&amp;dir=</span>）
         </span>
         <span className="ml-auto" />
         <ColumnChooser
@@ -93,7 +93,7 @@ export function TraceTableView({
         />
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
-        <table className="tbl dense" data-testid="traces-table-grid">
+        <table className="tbl dense sg-table" data-testid="traces-table-grid">
           <thead>
             <tr>
               {cols.map(c => {
@@ -101,7 +101,7 @@ export function TraceTableView({
                 return (
                   <th
                     key={c.key}
-                    className={(c.right ? 'num ' : '') + (c.sort ? 'sortable' : '')}
+                    className={'sg-th' + (c.right ? ' sg-num' : '') + (c.sort ? ' sortable' : '')}
                     aria-sort={on && c.sort ? (dir === 'asc' ? 'ascending' : 'descending') : undefined}
                     data-testid={c.sort ? `traces-sort-${c.key}` : undefined}
                     title={c.sort ? `按${c.label}排序（服务端）` : undefined}
@@ -118,7 +118,7 @@ export function TraceTableView({
             {rows.map(r => (
               <tr
                 key={r.trace_id}
-                className={'clickable' + (r.error_count ? ' t-bad' : '')}
+                className={'sg-row clickable' + (r.error_count ? ' t-bad' : '')}
                 data-testid="traces-table-row"
                 data-trace-id={r.trace_id}
                 data-duration-ms={r.duration_ms}
@@ -126,7 +126,7 @@ export function TraceTableView({
                 title={`${r.trace_id} · 点击打开链路详情`}
               >
                 {cols.map(c => (
-                  <td key={c.key} className={c.right ? 'num' : undefined}>
+                  <td key={c.key} className={'sg-td' + (c.right ? ' sg-num' : '')}>
                     {c.render(r)}
                   </td>
                 ))}

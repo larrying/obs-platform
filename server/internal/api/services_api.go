@@ -342,9 +342,9 @@ func (s *Server) collectServiceCalls(ctx context.Context, service string, fromMs
 func serviceCallTarget(kind string, sp *model.Span) (string, bool) {
 	switch kind {
 	case serviceCallKindExternal:
-		return serviceExternalTarget(sp.Attrs)
+		return serviceExternalTarget(sp)
 	case serviceCallKindDB:
-		return serviceDBTarget(sp.Attrs)
+		return serviceDBTarget(sp)
 	}
 	return "", false
 }
@@ -353,26 +353,27 @@ func serviceCallTarget(kind string, sp *model.Span) (string, bool) {
 // net.peer.name 的第一个非空值，且要求这是**客户端侧**的 span。
 //
 // 客户端判定（按约定的顺序写死，避免"看起来像 external 就算"）：
-//  1. 权威：属性里写了 span.kind / span_kind / otel.span_kind 任一个 → 必须等于
-//     client（大小写不敏感），否则不算外部调用；
-//  2. 回退（上面三个键全部缺失）：带 peer.service/rpc.service/net.peer.name 的 span
-//     视为客户端调用 —— semconv 里这些属性只出现在出站侧
-//     （服务端的入站 span 用的是 net.host.name / server.address）。
-//
-// 为什么会有回退：spans 表当前没有 span_kind 列，ingest 丢弃了 OTel 的 SpanKind
-// （ingest/otlp.go buildSpan 只写 genai 语义的 kind），所以判定只能靠属性证据。
-// TODO(schema): 落库 span_kind 后改为权威判定（见本车道的技术债说明）。
-func serviceExternalTarget(attrs map[string]any) (string, bool) {
+//  1. 权威：spans.span_kind（ingest 从 OTLP 的 SpanKind 落库）非空时以它为准，
+//     必须等于 client（大小写不敏感），否则不算外部调用；
+//  2. 回退：span_kind 为空（列上线前采集的老数据，或 SDK 没给）时按属性证据判定 ——
+//     属性里显式写了 span.kind / span_kind / otel.span_kind 的话同样以它为准，
+//     三个键都缺失时带 peer.service/rpc.service/net.peer.name 的 span 视为客户端调用
+//     （semconv 里这些属性只出现在出站侧，服务端的入站 span 用的是 net.host.name /
+//     server.address）。
+func serviceExternalTarget(sp *model.Span) (string, bool) {
 	target := firstNonEmpty(
-		attrString(attrs["peer.service"]),
-		attrString(attrs["rpc.service"]),
-		attrString(attrs["net.peer.name"]),
+		attrString(sp.Attrs["peer.service"]),
+		attrString(sp.Attrs["rpc.service"]),
+		attrString(sp.Attrs["net.peer.name"]),
 	)
 	if target == "" {
 		return "", false
 	}
-	if v, ok := explicitSpanKind(attrs); ok {
-		return target, strings.EqualFold(v, "client")
+	if sp.SpanKind != "" {
+		return target, strings.EqualFold(sp.SpanKind, model.SpanKindClient)
+	}
+	if v, ok := explicitSpanKind(sp.Attrs); ok {
+		return target, strings.EqualFold(v, model.SpanKindClient)
 	}
 	return target, true
 }
@@ -397,10 +398,14 @@ var serviceDBKeys = []string{
 
 // serviceDBTarget 取 db 调用的目标：有 db.system 就用它（postgresql/mysql/redis…），
 // db.system 缺失时归到 "unknown"（不丢、也不假装成某个具体数据库）。
-func serviceDBTarget(attrs map[string]any) (string, bool) {
+//
+// db.* 属性是**必要条件**（没有这些属性的 span 不是 DB 调用）；span_kind 只用来
+// 确认这是客户端出站调用：采集端给了 span kind 且不是 client（例如 SQL 层的
+// server span）→ 不算。span_kind 为空时与 external 一样不作否定证据。
+func serviceDBTarget(sp *model.Span) (string, bool) {
 	isDB := false
 	for _, k := range serviceDBKeys {
-		if strings.TrimSpace(attrString(attrs[k])) != "" {
+		if strings.TrimSpace(attrString(sp.Attrs[k])) != "" {
 			isDB = true
 			break
 		}
@@ -408,7 +413,10 @@ func serviceDBTarget(attrs map[string]any) (string, bool) {
 	if !isDB {
 		return "", false
 	}
-	if sys := strings.TrimSpace(attrString(attrs["db.system"])); sys != "" {
+	if sp.SpanKind != "" && !strings.EqualFold(sp.SpanKind, model.SpanKindClient) {
+		return "", false
+	}
+	if sys := strings.TrimSpace(attrString(sp.Attrs["db.system"])); sys != "" {
 		return sys, true
 	}
 	return serviceCallUnknownTarget, true

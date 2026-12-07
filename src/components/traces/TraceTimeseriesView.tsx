@@ -67,10 +67,10 @@ export function TraceTimeseriesView({
   const matches = scalar !== null && countSum === scalar;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3" data-testid="traces-timeseries">
-      <div className="flex flex-wrap items-center gap-2 text-note">
-        <span className="text-t3">分组</span>
-        <div className="inline-flex h-7 items-center rounded-ctl border border-line-2 bg-surface p-0.5" role="tablist" aria-label="分组维度">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto" data-testid="traces-timeseries">
+      <div className="sg-toolbar shrink-0 text-note">
+        <span className="sg-sub">分组</span>
+        <div className="inline-flex items-center gap-1" role="tablist" aria-label="分组维度">
           {TRACE_GROUPS.map(g => (
             <button
               key={g}
@@ -79,17 +79,14 @@ export function TraceTimeseriesView({
               aria-selected={group === g}
               data-testid={`traces-group-${g}`}
               onClick={() => onGroupChange(g)}
-              className={
-                'h-full rounded-[3px] px-2 text-note ' +
-                (group === g ? 'bg-surface-2 font-semibold text-t1' : 'text-t2 hover:bg-surface-2 hover:text-t1')
-              }
+              className={'sg-tab ' + (group === g ? 'on font-semibold' : '')}
             >
               {g}
             </button>
           ))}
         </div>
 
-        <span className="ml-2 text-t3">步长</span>
+        <span className="ml-2 sg-sub">步长</span>
         <select
           className="h-7 rounded-ctl border border-line-2 bg-surface px-1.5 text-note text-t1"
           value={step}
@@ -103,45 +100,49 @@ export function TraceTimeseriesView({
           ))}
         </select>
 
-        <span className="text-t3">点曲线上任意桶，时间范围固定到该桶（{step}）</span>
+        <span className="sg-sub">点曲线上任意桶，时间范围固定到该桶（{step}）</span>
 
         <span className="ml-auto flex items-center gap-2" data-testid="traces-series-check">
-          <span className="text-t3">条数分桶之和</span>
-          <b className="tabular-nums text-t1">{nf(countSum)}</b>
-          <span className="text-t3">scalar.value</span>
-          <b className={'tabular-nums ' + (matches ? 'text-ok' : 'text-bad')}>{scalar === null ? '计算中…' : nf(scalar)}</b>
-          <span className={matches ? 'text-ok' : 'text-bad'}>{scalar === null ? '' : matches ? '✓ 相等' : '≠ 不相等'}</span>
+          <span className="sg-sub">条数分桶之和</span>
+          <b className="sg-num text-t1">{nf(countSum)}</b>
+          <span className="sg-sub">scalar.value</span>
+          <b className={'sg-num ' + (matches ? 'text-ok' : 'text-bad')}>{scalar === null ? '计算中…' : nf(scalar)}</b>
+          <span className={'sg-badge ' + (scalar === null ? 'warn' : matches ? 'ok' : 'bad')}>
+            {scalar === null ? '计算中' : matches ? '✓ 相等' : '≠ 不相等'}
+          </span>
         </span>
       </div>
 
-      <section className="flex flex-col gap-1">
-        <div className="flex items-baseline gap-2 text-note">
-          <span className="font-medium text-t1">耗时 p95（按 {group}）</span>
-          <span className="text-t3">聚合函数 p95 · nearest-rank，与列表/服务页同一口径</span>
-          {p95Chart.hidden ? <span className="text-t3">· 仅画最活跃的 {MAX_LINES} 组，另有 {p95Chart.hidden} 组未画</span> : null}
-        </div>
-        {p95Chart.lines.length === 0 ? (
-          <div className="rounded-ctl border border-line bg-surface px-3 py-6 text-center text-note text-t3">这个窗口没有链路</div>
-        ) : (
-          <Chart height={190} range={{ from, to }} series={p95Chart.lines} onPick={ts => onDrill(ts, ts + stepMs)} />
-        )}
-      </section>
+      <div className="flex flex-col gap-2 p-3">
+        <section className="flex flex-col gap-1">
+          <div className="sg-panel-h">
+            <span className="font-medium text-t1">耗时 p95（按 {group}）</span>
+            <span className="sg-sub">聚合函数 p95 · nearest-rank，与列表/服务页同一口径</span>
+            {p95Chart.hidden ? <span className="sg-sub">· 仅画最活跃的 {MAX_LINES} 组，另有 {p95Chart.hidden} 组未画</span> : null}
+          </div>
+          {p95Chart.lines.length === 0 ? (
+            <div className="rounded-ctl border border-line bg-surface px-3 py-6 text-center text-note text-t3">这个窗口没有链路</div>
+          ) : (
+            <Chart height={190} range={{ from, to }} series={p95Chart.lines} onPick={ts => onDrill(ts, ts + stepMs)} />
+          )}
+        </section>
 
-      <section className="flex flex-col gap-1">
-        <div className="flex items-baseline gap-2 text-note">
-          <span className="font-medium text-t1">链路条数（按 {group}）</span>
-          <span className="text-t3">各桶相加 = 上面的分桶之和 = scalar.value</span>
-          {countChart.hidden ? <span className="text-t3">· 仅画最活跃的 {MAX_LINES} 组，另有 {countChart.hidden} 组未画</span> : null}
-        </div>
-        {countChart.lines.length === 0 ? (
-          <div className="rounded-ctl border border-line bg-surface px-3 py-6 text-center text-note text-t3">这个窗口没有链路</div>
-        ) : (
-          <Chart height={170} range={{ from, to }} series={countChart.lines} onPick={ts => onDrill(ts, ts + stepMs)} />
-        )}
-      </section>
+        <section className="flex flex-col gap-1">
+          <div className="sg-panel-h">
+            <span className="font-medium text-t1">链路条数（按 {group}）</span>
+            <span className="sg-sub">各桶相加 = 上面的分桶之和 = scalar.value</span>
+            {countChart.hidden ? <span className="sg-sub">· 仅画最活跃的 {MAX_LINES} 组，另有 {countChart.hidden} 组未画</span> : null}
+          </div>
+          {countChart.lines.length === 0 ? (
+            <div className="rounded-ctl border border-line bg-surface px-3 py-6 text-center text-note text-t3">这个窗口没有链路</div>
+          ) : (
+            <Chart height={170} range={{ from, to }} series={countChart.lines} onPick={ts => onDrill(ts, ts + stepMs)} />
+          )}
+        </section>
 
-      <div className="text-note text-t3">
-        p95 图例里最慢的一组：{slowestLabel(p95, group)}；窗口 {ms(to - from)}，步长 {step}
+        <div className="sg-sub">
+          p95 图例里最慢的一组：{slowestLabel(p95, group)}；窗口 {ms(to - from)}，步长 {step}
+        </div>
       </div>
     </div>
   );

@@ -44,7 +44,7 @@ export function TraceErrorBlock({ failure, onRetry }: { failure: ApiFailure; onR
           ? '无法连接后端：确认服务已在 127.0.0.1:18700 运行。'
           : '可以重试；若持续失败请检查过滤表达式与时间范围。'}
       </div>
-      <Button onClick={onRetry} className="mt-1 gap-1.5">
+      <Button onClick={onRetry} className="sg-btn mt-1 gap-1.5">
         <RefreshCw className="h-3.5 w-3.5" />
         重试
       </Button>
@@ -64,7 +64,7 @@ export function TraceErrorBanner({ failure, onRetry }: { failure: ApiFailure; on
       <span className="min-w-0 truncate">
         刷新失败{failure.status ? `（HTTP ${failure.status}）` : ''}：{failure.message}；下方仍是上一次成功的结果
       </span>
-      <button type="button" className="ml-auto shrink-0 text-primary hover:underline" onClick={onRetry}>
+      <button type="button" className="sg-link ml-auto shrink-0 text-primary hover:underline" onClick={onRetry}>
         重试
       </button>
     </div>
@@ -91,7 +91,7 @@ export function TraceEmpty({
         icon={<Search className="h-6 w-6" />}
         title={title}
         desc={desc}
-        action={<Button onClick={onAction}>{actionLabel}</Button>}
+        action={<Button className="sg-btn" onClick={onAction}>{actionLabel}</Button>}
       />
     </div>
   );
@@ -105,9 +105,9 @@ export function TraceHitCount({ n, source, extra }: { n: number; source: string;
   return (
     <div className="flex items-center gap-2 text-note">
       <span data-testid="traces-hit-count" className="font-medium text-t1">
-        本次查询命中 <b className="font-semibold tabular-nums">{n.toLocaleString('zh-CN')}</b> 条
+        本次查询命中 <b className="sg-num font-semibold">{n.toLocaleString('zh-CN')}</b> 条
       </span>
-      <span className="text-t3" data-testid="traces-hit-source">
+      <span className="sg-sub" data-testid="traces-hit-source">
         {source}
       </span>
       {extra}

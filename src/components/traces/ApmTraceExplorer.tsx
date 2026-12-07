@@ -19,6 +19,7 @@ import { currentSystem } from '../../data/agentApi';
 import { FacetsSidePanel } from '../logs/FacetsSidePanel';
 import { persistFacetsCollapsed, readFacetsCollapsed } from '../../data/facets';
 import { TraceQueryBar, type TracePanel } from './TraceQueryBar';
+import { TraceAggPanel, TRACE_AGG_GROUP } from './TraceAggregate';
 import { TraceListView } from './TraceListView';
 import { TraceTableView, DEFAULT_TRACE_COLS, TRACE_COL_KEYS } from './TraceTableView';
 import { TraceTimeseriesView, type TraceGroup, TRACE_GROUPS } from './TraceTimeseriesView';
@@ -27,12 +28,15 @@ import { TraceEmpty, TraceErrorBanner, TraceErrorBlock, TraceHitCount, TraceSkel
 import { chipsToTraceDsl, isTraceChipField, parseTraceDsl, type TraceChip, type TraceChipField } from './traceFilter';
 import {
   TRACE_ROWS_MAX,
+  parseTraceHaving,
+  singleBucketStep,
   stepFor,
   traceSeriesSum,
   useTraceQuery,
   withSystemScope,
   type TraceQueryParams,
   type TraceRow,
+  type TraceSeries,
   type TraceSortKey,
 } from './traceQuery';
 
@@ -86,6 +90,9 @@ export default function ApmTraceExplorer() {
     step: '',
     trace: '',
     facets: '',
+    // 聚合栏（Table 视图）：聚合函数与 having 都在 URL 上，可分享「按 p99 看、只留 >3 的组」。
+    agg: '',
+    having: '',
   });
 
   const panel = asPanel(u.panel);
@@ -96,6 +103,15 @@ export default function ApmTraceExplorer() {
   const [draft, setDraft] = useState(u.filter);
   const [commitError, setCommitError] = useState<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+
+  // 聚合栏的 having：URL ?having= 是已应用值，输入框里是草稿（回车才生效，同筛选表达式的规矩）。
+  // 草稿非法 → 就地报错、不发请求；URL 里的值非法（手改链接）时同样不发请求。
+  const [havingDraft, setHavingDraft] = useState(u.having);
+  useEffect(() => {
+    setHavingDraft(u.having);
+  }, [u.having]);
+  const havingDraftParsed = useMemo(() => parseTraceHaving(havingDraft), [havingDraft]);
+  const havingAppliedParsed = useMemo(() => parseTraceHaving(u.having), [u.having]);
 
   // facets 侧栏收起：URL ?facets=0|1 优先，其次上次的 localStorage 偏好（与日志页同一条路径）。
   const [facetsPref, setFacetsPref] = useState(() => readFacetsCollapsed());
@@ -144,10 +160,32 @@ export default function ApmTraceExplorer() {
   const scalarParams: TraceQueryParams | null =
     parsed.ok && panel === 'timeseries' ? { from: range.from, to: range.to, filter: effectiveFilter, requestType: 'scalar', agg: 'count' } : null;
 
+  // 聚合栏：Table 视图下按 service 分组、整窗一个桶（singleBucketStep）出汇总表。
+  // u.agg 是原值直发：不支持的 fn 由后端 400 并把可用项贴回页面（traceQuery.ts 里有说明）。
+  const aggStep = singleBucketStep(range.to - range.from);
+  // having 只在 count 下可编辑（输入框只在 count 下显示），但已生效的 having 在任何聚合下都
+  // 照旧发给后端：后端支持，?agg=p99&having=%3E3 这种链接才是可分享的。
+  const havingApplied = havingAppliedParsed.ok ? havingAppliedParsed.having : null;
+  const aggReady = parsed.ok && panel === 'table' && u.agg !== '' && havingAppliedParsed.ok;
+  const aggCommon: TraceQueryParams = {
+    from: range.from,
+    to: range.to,
+    filter: effectiveFilter,
+    requestType: 'series',
+    groupBy: [TRACE_AGG_GROUP],
+    agg: u.agg,
+    step: aggStep,
+  };
+  const aggParams: TraceQueryParams | null = aggReady ? { ...aggCommon, having: havingApplied } : null;
+  // 没有任何 having 时这条查询是多余的（聚合后就是同一份结果）。
+  const aggAllParams: TraceQueryParams | null = aggReady && havingApplied ? aggCommon : null;
+
   const rowsQ = useTraceQuery(rowsParams, runTick);
   const countQ = useTraceQuery(countParams, runTick);
   const p95Q = useTraceQuery(p95Params, runTick);
   const scalarQ = useTraceQuery(scalarParams, runTick);
+  const aggQ = useTraceQuery(aggParams, runTick);
+  const aggAllQ = useTraceQuery(aggAllParams, runTick);
 
   const rows = useMemo<TraceRow[]>(() => (rowsQ.data?.type === 'rows' ? rowsQ.data.rows : []), [rowsQ.data]);
   const rowsTotal = rowsQ.data?.type === 'rows' ? rowsQ.data.total : 0;
@@ -166,6 +204,18 @@ export default function ApmTraceExplorer() {
   const p95Series = useMemo(() => (p95Q.data?.type === 'series' ? p95Q.data.series : []), [p95Q.data]);
   const countSum = traceSeriesSum(countSeries);
   const scalar = scalarQ.data?.type === 'scalar' ? scalarQ.data.value : null;
+  // 重算期间不展示上一轮的数：聚合表的值与函数名是一体的（换了 fn 还挂着上一轮的值就是错的）。
+  const aggSeries = useMemo<TraceSeries[]>(
+    () => (aggQ.data?.type === 'series' && !aggQ.loading ? aggQ.data.series : []),
+    [aggQ.data, aggQ.loading],
+  );
+  /** 未加 having 的分组数：只在有 having 时才另发一条查询，用来算「过滤掉几组」。 */
+  const aggAllGroups =
+    aggAllQ.data?.type === 'series' && !aggAllQ.loading
+      ? aggAllQ.data.series.length
+      : havingApplied
+        ? null
+        : aggSeries.length;
 
   const chartMode = panel === 'timeseries';
   const activeQ = chartMode ? countQ : rowsQ;
@@ -229,6 +279,21 @@ export default function ApmTraceExplorer() {
     setDraft('');
     setU({ filter: '', trace: '' });
   };
+
+  /** 换聚合函数：离开 count 时把 having 一起清掉（界面上看不见的值不许继续生效）。 */
+  const changeAgg = (next: string) => {
+    setU(next === 'count' ? { agg: next } : { agg: next, having: '' });
+    setRunTick(t => t + 1);
+  };
+
+  /** having 回车生效：非法写法就地报错、不写 URL、不发请求。 */
+  const commitHaving = () => {
+    const next = parseTraceHaving(havingDraft);
+    if (!next.ok) return; // 错误已由 havingDraftParsed 渲染在聚合栏里
+    setU({ having: next.text });
+    setRunTick(t => t + 1);
+  };
+
   const emptyAction = chips.length ? '清除筛选' : pinned ? '跟随顶栏时间窗' : '扩大到过去 24 小时';
   const onEmptyAction = () => {
     if (chips.length) clearAll();
@@ -304,16 +369,35 @@ export default function ApmTraceExplorer() {
       />
     );
   } else if (panel === 'table') {
+    // 聚合栏挂在明细表容器之外：TraceTableView 的容器（traces-table）里第一个 button 是
+    // 列选择器，界面与既有检查都按这个位置点它，不让新控件插到它前面。
     body = (
-      <TraceTableView
-        rows={rows}
-        visible={visibleCols}
-        onToggleColumn={toggleColumn}
-        sort={sortKey}
-        dir={dir}
-        onSortChange={key => setU({ sort: key, dir: key === sortKey && dir === 'desc' ? 'asc' : 'desc' })}
-        onOpen={openTrace}
-      />
+      <div className="flex min-h-0 flex-1 flex-col">
+        <TraceAggPanel
+          agg={u.agg}
+          onAggChange={changeAgg}
+          havingDraft={havingDraft}
+          onHavingDraftChange={setHavingDraft}
+          onHavingCommit={commitHaving}
+          havingError={havingDraftParsed.ok ? null : havingDraftParsed.error}
+          havingApplied={!!havingApplied}
+          havingText={u.having}
+          series={aggSeries}
+          unfilteredGroups={aggAllGroups}
+          dataReady={aggQ.data !== null}
+          loading={aggQ.loading}
+          error={aggReady ? aggQ.error : null}
+        />
+        <TraceTableView
+          rows={rows}
+          visible={visibleCols}
+          onToggleColumn={toggleColumn}
+          sort={sortKey}
+          dir={dir}
+          onSortChange={key => setU({ sort: key, dir: key === sortKey && dir === 'desc' ? 'asc' : 'desc' })}
+          onOpen={openTrace}
+        />
+      </div>
     );
   } else if (panel === 'flame') {
     body = <TraceFlameView rows={rows} traceId={u.trace} onSelect={id => setU({ trace: id })} />;
@@ -322,12 +406,12 @@ export default function ApmTraceExplorer() {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-page text-t1">
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-surface px-4">
-        <h1 className="m-0 font-sans text-[20px] font-semibold tracking-tight text-t1">链路</h1>
+    <div className="sg-page flex h-full min-h-0 flex-col bg-page text-t1">
+      <header className="sg-toolbar flex h-12 shrink-0 items-center gap-2 border-b border-line bg-surface px-4">
+        <h1 className="sg-title m-0 font-sans text-[20px] font-semibold tracking-tight text-t1">链路</h1>
         <Badge variant="muted">真实数据 · POST /api/v1/query</Badge>
         {systemScope ? <Badge variant="muted">系统 {systemScope}</Badge> : null}
-        <span className="ml-auto text-note text-t3">顶栏是时间窗默认值；下钻/固定区间会写进 URL（from/to）</span>
+        <span className="sg-sub ml-auto text-note text-t3">顶栏是时间窗默认值；下钻/固定区间会写进 URL（from/to）</span>
       </header>
 
       <TraceQueryBar
@@ -366,7 +450,7 @@ export default function ApmTraceExplorer() {
 
       {dataReady && resultError ? <TraceErrorBanner failure={resultError} onRetry={() => setRunTick(t => t + 1)} /> : null}
 
-      <div className="flex min-h-0 flex-1">
+      <div className="sg-split flex min-h-0 flex-1">
         <FacetsSidePanel
           from={range.from}
           to={range.to}
@@ -391,7 +475,7 @@ export default function ApmTraceExplorer() {
         />
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <div className="flex h-9 shrink-0 items-center gap-3 border-b border-line bg-surface px-4">
+          <div className="sg-panel-h flex h-9 shrink-0 items-center gap-3 border-b border-line bg-surface px-4">
             {!dataReady && loading ? (
               <span className="text-note text-t2">本次查询命中 计算中…</span>
             ) : (

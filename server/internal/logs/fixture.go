@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -427,30 +428,63 @@ func (f *Fixture) Aggregate(_ context.Context, q Query) ([]Row, error) {
 	return out, nil
 }
 
-// Rows 返回记录（新→旧），最多 q.Limit 条。
-func (f *Fixture) Rows(_ context.Context, q Query) ([]Record, error) {
+// Rows 返回记录（新→旧），最多 q.Limit 条；带 q.Cursor 时从游标之后继续。
+// 需要"还有没有下一页"时用 RowsPage（游标分页的完整形态）。
+func (f *Fixture) Rows(ctx context.Context, q Query) ([]Record, error) {
+	page, err := f.RowsPage(ctx, q)
+	return page.Records, err
+}
+
+// RowsPage 返回一页记录（新→旧）与下一页游标。
+//
+// 分页是 keyset 而不是 offset：游标 = 上一页最后一条的 (timestamp_ms, id)，
+// 下一页只取"严格晚于它"的记录。offset 在这里是错的 —— 同一窗口里往前翻时，
+// 新写入的记录会把窗口整体往后顶一位，offset 就会重复/漏行。
+//
+// 顺序约定（整窗全局成立）：先按 timestamp_ms 降序，同毫秒再按 id 降序。
+// 同一个 (timestamp_ms, id) 是记录的唯一标识，所以边界上的两条不会互相跳过。
+func (f *Fixture) RowsPage(_ context.Context, q Query) (Page, error) {
 	if err := checkWindow(q); err != nil {
-		return nil, err
+		return Page{}, err
 	}
 	spec, err := parseFilter(q.Filter)
 	if err != nil {
-		return nil, err
+		return Page{}, err
+	}
+	cur, err := parseCursor(q.Cursor)
+	if err != nil {
+		return Page{}, err
 	}
 	fromMin, toMin := f.window(q)
 	limit := q.Limit
 	if limit <= 0 {
 		limit = 100
 	}
+	// 比一页多取一条：只有这样才能区分"刚好最后一页"和"后面还有"，
+	// 从而给前端一个准确的 nextCursor（空串 = 没有下一页）。
+	want := limit + 1
 	// 不要按 limit 预分配：调用方可能传 Limit=100000（上下文反查），
 	// 一条 Record 带 3 个 map，100k 容量一次性就是几十 MB 的空壳——
 	// 这是压垮 3.5GB 机器的主因之一。按上限 512 预分配，超出让 append 自己长。
-	capHint := limit
+	capHint := want
 	if capHint > 512 {
 		capHint = 512
 	}
 	out := make([]Record, 0, capHint)
 
-	for m := toMin; m >= fromMin && len(out) < limit; m-- {
+	// 游标之前的分钟整段跳过：那些记录的时间戳全都不小于游标时间戳，
+	// 按 keyset 语义一条都不该返回（越过的分钟连生成都不用生成）。
+	startMin := toMin
+	if cur.set {
+		if cm := cur.ts / 60000; cm < startMin {
+			startMin = cm
+		}
+	}
+
+	for m := startMin; m >= fromMin && len(out) < want; m-- {
+		// 分钟内的顺序不由生成顺序决定（毫秒偏移是哈希出来的），
+		// 所以先把该分钟命中的记录排好，再按 keyset 逐条放行。
+		var minute []Record
 		for si := len(fixtureServices) - 1; si >= 0; si-- {
 			svc := fixtureServices[si]
 			if !spec.allowService(svc.Service) {
@@ -460,7 +494,7 @@ func (f *Fixture) Rows(_ context.Context, q Query) ([]Record, error) {
 				pod := svc.Pods[pi]
 				base := pairHash(svc.Service, pod)
 				n := minuteCount(base, m)
-				for k := n - 1; k >= 0 && len(out) < limit; k-- {
+				for k := 0; k < n; k++ {
 					sev := severityAt(base, m, k)
 					if !spec.allowSeverity(sev) || !spec.allowRecord(svc.Region, pod, sev, statusOfSeverity(sev)) {
 						continue
@@ -469,12 +503,74 @@ func (f *Fixture) Rows(_ context.Context, q Query) ([]Record, error) {
 					if !spec.allowBody(msg) {
 						continue
 					}
-					out = append(out, f.record(svc.Service, svc.Region, pod, m, sev, k, msg))
+					minute = append(minute, f.record(svc.Service, svc.Region, pod, m, sev, k, msg))
 				}
 			}
 		}
+		sort.Slice(minute, func(i, j int) bool {
+			if minute[i].TimestampMs != minute[j].TimestampMs {
+				return minute[i].TimestampMs > minute[j].TimestampMs
+			}
+			return minute[i].ID > minute[j].ID
+		})
+		for _, r := range minute {
+			if !cur.before(r) {
+				continue
+			}
+			out = append(out, r)
+			if len(out) == want {
+				break
+			}
+		}
 	}
-	return out, nil
+
+	next := ""
+	if len(out) > limit {
+		out = out[:limit]
+		next = encodeCursor(out[len(out)-1])
+	}
+	return Page{Records: out, NextCursor: next}, nil
+}
+
+// logCursor 是 (timestamp_ms, id) 的 keyset 位置：下一页从它之后开始。
+type logCursor struct {
+	ts  int64
+	id  string
+	set bool // 空游标（第一页）时为 false
+}
+
+// encodeCursor 生成游标。对前端是不透明字符串，格式（毫秒:记录 ID）只在
+// 本包内有意义；用明文而不是 base64 是为了排障时能直接看出翻到哪一条。
+func encodeCursor(r Record) string {
+	return fmt.Sprintf("%d:%s", r.TimestampMs, r.ID)
+}
+
+// parseCursor 解析游标。空串 = 第一页；非空但格式坏掉是**用户输入问题**（400），
+// 不能静默当成第一页 —— 那样前端翻页会从头发一遍，看起来"翻了但没动"。
+func parseCursor(raw string) (logCursor, error) {
+	if raw == "" {
+		return logCursor{}, nil
+	}
+	tsPart, id, ok := strings.Cut(raw, ":")
+	if !ok || id == "" {
+		return logCursor{}, &QueryError{Msg: fmt.Sprintf("游标格式非法：%q（应原样回传上一页的 nextCursor）", raw)}
+	}
+	ts, err := strconv.ParseInt(tsPart, 10, 64)
+	if err != nil || ts <= 0 {
+		return logCursor{}, &QueryError{Msg: fmt.Sprintf("游标格式非法：%q（时间戳部分不是毫秒整数）", raw)}
+	}
+	return logCursor{ts: ts, id: id, set: true}, nil
+}
+
+// before 报告 r 是否严格排在游标之后（即下一页该返回它）。
+func (c logCursor) before(r Record) bool {
+	if !c.set {
+		return true
+	}
+	if r.TimestampMs != c.ts {
+		return r.TimestampMs < c.ts
+	}
+	return r.ID < c.id
 }
 
 func renderMessage(service, pod string, minute int64, sev string, k int) string {

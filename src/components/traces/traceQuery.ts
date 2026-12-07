@@ -54,8 +54,47 @@ export type TraceQueryResult =
 
 export type TraceRequestType = 'rows' | 'series' | 'scalar';
 
-/** 聚合函数：后端 traces 只支持这三个（traceAggCount / traceAggP95 / traceAggErrorRate）。 */
-export type TraceAgg = 'count' | 'p95' | 'error_rate';
+/**
+ * 聚合函数：与后端 traceAggNames 一致（query_traces.go）。顺序即聚合栏里的顺序。
+ * 后端还支持 max，但页面没有「看一眼最大值」的场景，先不放进来。
+ */
+export const TRACE_AGG_FNS = ['count', 'p95', 'p99', 'avg', 'error_rate'] as const;
+export type TraceAgg = (typeof TRACE_AGG_FNS)[number];
+
+/** having 的比较运算符：后端 traceHavingOps 只认这四个。 */
+export type TraceHavingOp = '>' | '>=' | '<' | '<=';
+
+/** series 分组汇总值的过滤条件（series + groupBy 才有意义）。 */
+export interface TraceHaving {
+  op: TraceHavingOp;
+  value: number;
+}
+
+export type TraceHavingParse =
+  | { ok: true; having: TraceHaving | null; text: string }
+  | { ok: false; error: string };
+
+export const TRACE_HAVING_OPS: readonly TraceHavingOp[] = ['>', '>=', '<', '<='];
+
+/** `> 3` / `>=10` / `<2.5`（空串 = 不过滤）。 */
+const TRACE_HAVING_RE = /^(>=|<=|>|<)\s*(-?\d+(?:\.\d+)?)$/;
+
+/**
+ * 解析聚合栏的 having 输入。
+ *
+ * 前端先挡一道：后端只认 {op, value:number}，`> abc` 这种写法发过去要么 400、
+ * 要么（更糟）被当成别的意思。所以非法写法就地报错、不发请求（与筛选表达式同一条规矩）。
+ * 成功时 text 是写给 URL 的规范串（去掉空格，例如 `>3`）。
+ */
+export function parseTraceHaving(raw: string): TraceHavingParse {
+  const text = raw.trim();
+  if (!text) return { ok: true, having: null, text: '' };
+  const m = TRACE_HAVING_RE.exec(text);
+  if (!m) {
+    return { ok: false, error: `having 要写成「比较符 + 数字」，例如 > 3 或 <=10（可用比较符：${TRACE_HAVING_OPS.join(' ')}）；收到「${raw.trim()}」` };
+  }
+  return { ok: true, having: { op: m[1] as TraceHavingOp, value: Number(m[2]) }, text: `${m[1]}${m[2]}` };
+}
 
 /** 服务端排序支持按列（query_traces.go:traceFilter 的白名单：超出会 400）。 */
 export const TRACE_SORT_KEYS = ['start_ms', 'duration_ms', 'cost_usd', 'span_count'] as const;
@@ -70,7 +109,14 @@ export interface TraceQueryParams {
   filter: string;
   requestType: TraceRequestType;
   groupBy?: string[];
-  agg?: TraceAgg;
+  /**
+   * 聚合函数名。页面只给 TRACE_AGG_FNS 里这几项，但 URL（?agg=）是用户可改的，
+   * 所以这里不收窄类型：不认识的 fn 原样发出去，由后端 400 并把可用项列出来
+   * （traceAggregation），页面就地显示 —— 前端静默替换成 count 才是最坏的做法。
+   */
+  agg?: string;
+  /** 只对 series 生效：按分组整窗汇总值过滤（见 query_traces.go:traceHaving）。 */
+  having?: TraceHaving | null;
   /** "60s" / "5m"；series 必填。 */
   step?: string;
   limit?: number;
@@ -120,6 +166,8 @@ export async function queryTraces(p: TraceQueryParams, signal?: AbortSignal): Pr
     body.groupBy = p.groupBy ?? [];
     if (p.agg) body.aggregations = [{ fn: p.agg }];
     if (p.requestType === 'series') body.step = p.step ?? '';
+    // having 只有 series 接受；rows/scalar 上带 having 后端会 400（不是静默忽略）。
+    if (p.requestType === 'series' && p.having) body.having = p.having;
   }
 
   const raw = await apiFetch<RawTracesResponse>('/api/v1/query', {
@@ -167,6 +215,7 @@ export function useTraceQuery(params: TraceQueryParams | null, runTick: number):
         params.limit ?? 0,
         (params.groupBy ?? []).join(','),
         params.agg ?? '',
+        params.having ? `${params.having.op}${params.having.value}` : '',
         params.sort ?? '',
         params.dir ?? '',
       ].join('|')
@@ -206,6 +255,18 @@ export function traceSeriesSum(series: TraceSeries[]): number {
   let sum = 0;
   for (const s of series) for (const [, v] of s.points) sum += v;
   return sum;
+}
+
+/**
+ * 整窗一个桶的步长（聚合栏用）。
+ *
+ * 后端按 ceil((to-from)/step) 分桶（traceBucketCount），所以 step ≥ 窗口宽度时每个分组
+ * 只有一个桶：桶里的值就是整窗聚合值。这样聚合表的「聚合值」与后端 having 比较的
+ * 那个整窗汇总值（traceGroupsPassingHaving 合并的累加器）是同一个数——如果按 5m 分桶，
+ * p99 的多个桶在页面上没办法合成一个数，表格里的值就会和 having 用的值对不上。
+ */
+export function singleBucketStep(spanMs: number): string {
+  return `${Math.max(1, Math.ceil(spanMs / 3_600_000))}h`;
 }
 
 /** 桶宽按时长自适应：1h 用 1m、6h 用 5m……7 天以上 6h（避免几千根 1px 细线）。 */

@@ -6214,6 +6214,405 @@ paths:
                       type: string
         '503':
           description: 未配置模型（含可操作提示）
+  /api/v1/query:
+    post:
+      tags:
+      - 查询
+      summary: 统一查询入口（logs / metrics / traces）
+      description: |
+        融合体的唯一查询契约：9 个字段覆盖列表、表格、时间序列三类视图。
+
+        - `signal=logs`：`filter` 是过滤 DSL（`severity='ERROR' AND service='api-gateway' AND body CONTAINS 'timeout'`），
+          支持字段 severity/service/host/pod/region/http.status_code/http.method/http.route；未知字段返回 400。
+        - `signal=metrics`：`filter` **是 PromQL 表达式**；`groupBy` 无意义（维度由 `by()` 决定，传了返回 400）；
+          `requestType=rows` 不可用。
+        - `signal=traces`：`filter` 是查询 DSL；`order` 支持列名（start_ms/duration_ms/cost_usd/span_count）配合 `dir`。
+          支持 `aggregations`（count/error_rate/p95/p99/avg/max，field 仅 duration_ms）与 `having`。
+
+        响应按 `type` 三选一：`scalar`（value）/ `series`（series[].points）/ `rows`（rows[]）。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [signal, from, to]
+              properties:
+                signal: { type: string, enum: [logs, metrics, traces] }
+                from: { type: integer, description: '起始毫秒时间戳（必须 > 0，窗口上限 90 天）' }
+                to: { type: integer, description: '结束毫秒时间戳（开区间）' }
+                filter: { type: string, description: 'logs=DSL；metrics=PromQL；traces=DSL' }
+                groupBy: { type: array, items: { type: string } }
+                aggregations:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      fn: { type: string, enum: [count, error_rate, p95, p99, avg, max] }
+                      field: { type: string, enum: [duration_ms] }
+                having:
+                  type: object
+                  properties:
+                    op: { type: string, enum: ['>', '>=', '<', '<='] }
+                    value: { type: number }
+                step: { type: string, description: '如 60s / 5m；traces/metrics 的 series 必填' }
+                limit: { type: integer, description: 'rows 行数上限；logs 最大 5000，traces 最大 500' }
+                order: { type: string, description: 'asc/desc（时间序）或列名' }
+                dir: { type: string, enum: [asc, desc] }
+                requestType: { type: string, enum: [scalar, series, rows] }
+      responses:
+        '200':
+          description: 查询结果
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [type, stats]
+                properties:
+                  type: { type: string, enum: [scalar, series, rows] }
+                  value: { type: number, description: 'type=scalar 时的值；0 是合法结果' }
+                  series:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        labels: { type: object, additionalProperties: { type: string } }
+                        points:
+                          type: array
+                          items:
+                            type: array
+                            items: { type: number }
+                            minItems: 2
+                            maxItems: 2
+                  rows: { type: array, items: { type: object } }
+                  total: { type: integer, description: 'traces rows 的命中总数' }
+                  nextCursor: { type: string, description: 'logs rows 的游标（无更多时为空串）' }
+                  stats:
+                    type: object
+                    properties:
+                      rowsScanned: { type: integer }
+                      durationMs: { type: integer }
+                      stepMs: { type: integer }
+        '400': { description: '参数/表达式错误（中文原因，页面就地展示并保留上次结果）' }
+        '501': { description: '该 signal 尚未接入' }
+      x-obs-accuracy: 数字取自接口，页面不自行计算；同一 filter 下 series 分桶之和 = scalar 总数
+  /api/v1/facets:
+    post:
+      tags:
+      - 日志
+      summary: 多字段分类统计（facets 侧栏）
+      description: 一次请求返回多个字段的取值与条数，避免 5~8 次往返。空值不进入 values，只计入 otherCount。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [signal, from, to]
+              properties:
+                signal: { type: string, enum: [logs, traces] }
+                from: { type: integer }
+                to: { type: integer }
+                filter: { type: string }
+                fields:
+                  type: array
+                  items: { type: string }
+                  description: 'logs: severity/service/host/pod/region/http.status_code/http.method/http.route/body'
+                limit: { type: integer, description: '每个字段 TopN，默认 5' }
+      responses:
+        '200':
+          description: 分类统计
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  fields:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: { type: string }
+                        values:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              value: { type: string }
+                              count: { type: integer }
+                        otherCount: { type: integer, description: '未展示取值的合计（含空值）' }
+                        truncated: { type: boolean }
+                  stats:
+                    type: object
+                    properties:
+                      rowsScanned: { type: integer }
+                      durationMs: { type: integer }
+        '400': { description: '字段不在白名单 / 过滤表达式非法' }
+  /api/v1/logs/fields:
+    get:
+      tags:
+      - 日志
+      summary: 日志字段字典
+      responses:
+        '200':
+          description: 字段列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  fields:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: { type: string }
+                        type: { type: string, enum: [string, number, bool] }
+  /api/v1/logs/{id}/context:
+    get:
+      tags:
+      - 日志
+      summary: 日志上下文（同服务前后 N 条）
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+      - name: before
+        in: query
+        schema: { type: integer, minimum: 0, maximum: 100, default: 10 }
+      - name: after
+        in: query
+        schema: { type: integer, minimum: 0, maximum: 100, default: 10 }
+      responses:
+        '200':
+          description: 上下文行（锚点必含在内，按时间升序）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string }
+                  before: { type: integer }
+                  after: { type: integer }
+                  rows: { type: array, items: { type: object } }
+        '400': { description: 'id 缺失 / before|after 越界' }
+  /api/v1/services/{name}/metrics:
+    get:
+      tags:
+      - 服务
+      summary: 服务概览指标（Apdex / 分位数 / RPS / 错误率）
+      description: |
+        Apdex 口径：(satisfied + tolerating/2) / total，其中 satisfied = duration ≤ T，
+        tolerating = T < duration ≤ 4T。分位数用最近秩（nearest-rank），不插值。
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema: { type: string }
+      - name: from
+        in: query
+        schema: { type: string, description: '相对窗口（如 6h）或毫秒时间戳' }
+      - name: to
+        in: query
+        schema: { type: string }
+      - name: apdex_t_ms
+        in: query
+        schema: { type: integer, default: 500 }
+      responses:
+        '200':
+          description: 指标
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  name: { type: string }
+                  window:
+                    type: object
+                    properties:
+                      from: { type: integer }
+                      to: { type: integer }
+                  rps: { type: number }
+                  error_rate_pct: { type: number }
+                  p50_ms: { type: number }
+                  p90_ms: { type: number }
+                  p99_ms: { type: number }
+                  apdex: { type: number }
+                  apdex_t_ms: { type: integer }
+                  total: { type: integer }
+        '404': { description: '服务不存在' }
+        '503': { description: '指标数据源未配置' }
+  /api/v1/services/{name}/calls:
+    get:
+      tags:
+      - 服务
+      summary: 外部调用 / 数据库调用聚合
+      description: |
+        external：target 取 peer.service / rpc.service / net.peer.name 中第一个非空值；
+        是否为客户端调用以 span_kind=client 为权威，span_kind 为空时按出站属性回退。
+        db：target 取 db.system（缺失归 unknown），只统计带 db.* 属性的 span。
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema: { type: string }
+      - name: from
+        in: query
+        schema: { type: string }
+      - name: to
+        in: query
+        schema: { type: string }
+      - name: kind
+        in: query
+        required: true
+        schema: { type: string, enum: [external, db] }
+      responses:
+        '200':
+          description: 调用聚合（无匹配时 rows 为空数组）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  kind: { type: string }
+                  total: { type: integer }
+                  rows:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        target: { type: string }
+                        count: { type: integer }
+                        error_rate_pct: { type: number }
+                        p50_ms: { type: number }
+                        p99_ms: { type: number }
+        '400': { description: 'kind 非法 / 时间窗非法' }
+  /api/v1/infra/hosts:
+    get:
+      tags:
+      - 基础设施
+      summary: 主机清单（Prometheus 只读聚合）
+      parameters:
+      - name: from
+        in: query
+        schema: { type: string }
+      - name: to
+        in: query
+        schema: { type: string }
+      responses:
+        '200':
+          description: 主机行
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  source: { type: string }
+                  total: { type: integer }
+                  rows:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: { type: string }
+                        status: { type: string }
+                        cpu_pct: { type: number, nullable: true }
+                        mem_pct: { type: number, nullable: true }
+                        disk_pct: { type: number, nullable: true }
+                        net_in_bps: { type: number, nullable: true }
+                        net_out_bps: { type: number, nullable: true }
+                        region: { type: string }
+                        labels: { type: object, additionalProperties: { type: string } }
+        '503': { description: '指标数据源未配置（页面必须明说，不能画空图）' }
+  /api/v1/infra/hosts/{name}:
+    get:
+      tags:
+      - 基础设施
+      summary: 主机详情（时序 + labels）
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema: { type: string }
+      responses:
+        '200':
+          description: 详情
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  name: { type: string }
+                  labels: { type: object, additionalProperties: { type: string } }
+                  last_seen_ms: { type: integer }
+                  series: { type: object, additionalProperties: { type: array } }
+  /api/v1/infra/containers:
+    get:
+      tags:
+      - 基础设施
+      summary: 容器清单
+      parameters:
+      - { name: from, in: query, schema: { type: string } }
+      - { name: to, in: query, schema: { type: string } }
+      - { name: namespace, in: query, schema: { type: string } }
+      - { name: workload, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: 容器行
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  source: { type: string }
+                  total: { type: integer }
+                  rows:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: { type: string }
+                        namespace: { type: string }
+                        workload: { type: string }
+                        node: { type: string }
+                        status: { type: string }
+                        cpu_cores: { type: number }
+                        mem_bytes: { type: number }
+                        restarts: { type: integer }
+                        uptime_s: { type: integer }
+  /api/v1/infra/db:
+    get:
+      tags:
+      - 基础设施
+      summary: 数据库实例清单
+      responses:
+        '200':
+          description: 实例行（缺失指标为 null，不是 0）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  source: { type: string }
+                  total: { type: integer }
+                  rows: { type: array, items: { type: object } }
+  /api/v1/infra/middleware:
+    get:
+      tags:
+      - 基础设施
+      summary: 中间件实例清单
+      responses:
+        '200':
+          description: 实例行
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  source: { type: string }
+                  total: { type: integer }
+                  rows: { type: array, items: { type: object } }
 components:
   responses:
     NotFound:

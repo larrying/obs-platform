@@ -323,7 +323,7 @@ func (d *DB) SpansByTraceIDs(ctx context.Context, ids []string) ([]*model.Span, 
 		args[i] = id
 	}
 	q := `SELECT tenant, env, system, trace_id, span_id, parent_id, session_id, user_id, service, agent,
-		name, kind, start_ms, end_ms, duration_ms, status, error_type, error_msg, gen_ai_system,
+		name, kind, span_kind, start_ms, end_ms, duration_ms, status, error_type, error_msg, gen_ai_system,
 		model, input_tokens, output_tokens, cost_usd, finish_reason, tool_name, prompt_name,
 		prompt_version, retry_count, cache_hit, attrs, input_preview, output_preview, events
 		FROM spans WHERE trace_id IN (` + strings.Join(ph, ",") + `) ORDER BY trace_id, start_ms`
@@ -338,7 +338,7 @@ func (d *DB) SpansByTraceIDs(ctx context.Context, ids []string) ([]*model.Span, 
 		var attrs, events string
 		var cacheHit int
 		if err := rows.Scan(&s.Tenant, &s.Env, &s.System, &s.TraceID, &s.SpanID, &s.ParentID, &s.SessionID,
-			&s.UserID, &s.Service, &s.Agent, &s.Name, &s.Kind, &s.StartMs, &s.EndMs,
+			&s.UserID, &s.Service, &s.Agent, &s.Name, &s.Kind, &s.SpanKind, &s.StartMs, &s.EndMs,
 			&s.DurationMs, &s.Status, &s.ErrorType, &s.ErrorMsg, &s.GenAISystem, &s.Model,
 			&s.InputTokens, &s.OutputTokens, &s.CostUSD, &s.FinishReason, &s.ToolName,
 			&s.PromptName, &s.PromptVersion, &s.RetryCount, &cacheHit, &attrs,

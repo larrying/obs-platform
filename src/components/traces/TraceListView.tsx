@@ -26,36 +26,31 @@ export function TraceListView({ rows, onOpen }: { rows: TraceRow[]; onOpen: (row
             data-duration-ms={r.duration_ms}
             title={`${r.trace_id}\n${r.service} · ${r.name} · ${ms(r.duration_ms)} · ${r.span_count} span${bad ? ` · ${r.error_count} 个错误` : ''}\n点击打开链路详情`}
             className={
-              'flex w-full shrink-0 items-center gap-3 rounded-ctl border px-3 text-left transition-colors ' +
-              (bad
-                ? 'border-bad/40 bg-bad/5 hover:border-bad/70 hover:bg-bad/10'
-                : 'border-line bg-surface hover:border-line-2 hover:bg-surface-2')
+              'sg-row flex w-full shrink-0 items-center gap-3 rounded-ctl border px-3 text-left transition-colors ' +
+              (bad ? 'border-bad/40 bg-bad/5' : 'border-line bg-surface')
             }
             style={{ height: TRACE_CARD_H }}
           >
             <span className="flex min-w-0 flex-col gap-1" style={{ flex: '1 1 40%' }}>
               <span className="flex min-w-0 items-center gap-1.5 text-note">
-                <span className="shrink-0 rounded-[3px] bg-surface-2 px-1.5 py-[1px] font-mono text-note text-t1">{r.service}</span>
-                <span className="text-t3">·</span>
-                <span className="truncate font-mono text-t1">{r.name || '(未命名入口)'}</span>
+                <span className="sg-chip sg-mono shrink-0 border-0 bg-surface-2 px-1.5 py-[1px] text-t1">{r.service}</span>
+                <span className="sg-sub">·</span>
+                <span className="sg-mono truncate text-t1">{r.name || '(未命名入口)'}</span>
                 {bad ? (
-                  <span
-                    className="shrink-0 rounded-full border border-bad/50 px-1.5 text-note font-medium text-bad"
-                    data-testid="traces-card-error"
-                  >
+                  <span className="sg-badge bad shrink-0" data-testid="traces-card-error">
                     错误 {r.error_count}
                   </span>
                 ) : null}
               </span>
               <span className="flex min-w-0 items-center gap-1.5 text-note text-t3">
-                <span className="font-mono" title={r.trace_id}>
+                <span className="sg-mono" title={r.trace_id}>
                   …{shortTraceId(r.trace_id)}
                 </span>
-                <span>·</span>
-                <span className="tabular-nums">{r.span_count} span</span>
+                <span className="sg-sub">·</span>
+                <span className="sg-num">{r.span_count} span</span>
                 {r.status && r.status !== 'ok' ? (
                   <>
-                    <span>·</span>
+                    <span className="sg-sub">·</span>
                     <span className="text-bad">{r.status}</span>
                   </>
                 ) : null}
@@ -72,10 +67,10 @@ export function TraceListView({ rows, onOpen }: { rows: TraceRow[]; onOpen: (row
                   }}
                 />
               </span>
-              <span className="w-[70px] shrink-0 text-right font-mono text-note tabular-nums text-t1">{ms(r.duration_ms)}</span>
+              <span className="sg-num w-[70px] shrink-0 font-mono text-note text-t1">{ms(r.duration_ms)}</span>
             </span>
 
-            <span className="w-[86px] shrink-0 text-right font-mono text-note tabular-nums text-t2">{ts(r.start_ms)}</span>
+            <span className="sg-num w-[86px] shrink-0 font-mono text-note text-t2">{ts(r.start_ms)}</span>
           </button>
         );
       })}

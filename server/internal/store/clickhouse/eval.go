@@ -113,7 +113,7 @@ func (d *DB) scanScores(ctx context.Context, b *q) ([]store.EvalScore, error) {
 			SpanID: rawString(row, "span_id"), Evaluator: rawString(row, "evaluator"),
 			Score: rawFloat(row, "score"), Label: rawString(row, "label"),
 			Reasoning: rawString(row, "reasoning"), Source: rawString(row, "source"),
-			TsMs: rawInt(row, "ts_ms"),
+			TsMs:      rawInt(row, "ts_ms"),
 			Threshold: rawFloat(row, "threshold"), Service: rawString(row, "service"),
 			Agent: rawString(row, "agent"), Model: rawString(row, "model"),
 			PromptVersion: rawString(row, "prompt_version"), App: rawString(row, "app"),
@@ -235,7 +235,7 @@ func (d *DB) SpansByTraceIDs(ctx context.Context, ids []string) ([]*model.Span, 
 	}
 	b := &q{}
 	b.write("SELECT tenant, env, trace_id, span_id, parent_id, session_id, user_id, service, agent," +
-		" name, kind, start_ms, end_ms, duration_ms, status, error_type, error_msg, gen_ai_system," +
+		" name, kind, span_kind, start_ms, end_ms, duration_ms, status, error_type, error_msg, gen_ai_system," +
 		" model, input_tokens, output_tokens, cost_usd, finish_reason, tool_name, prompt_name," +
 		" prompt_version, retry_count, cache_hit, attrs, input_preview, output_preview, events" +
 		" FROM spans FINAL WHERE trace_id IN (")
@@ -253,8 +253,9 @@ func (d *DB) SpansByTraceIDs(ctx context.Context, ids []string) ([]*model.Span, 
 			ParentID: rawString(row, "parent_id"), SessionID: rawString(row, "session_id"),
 			UserID: rawString(row, "user_id"), Service: rawString(row, "service"),
 			Agent: rawString(row, "agent"), Name: rawString(row, "name"),
-			Kind:    model.SpanKind(rawString(row, "kind")),
-			StartMs: rawInt(row, "start_ms"), EndMs: rawInt(row, "end_ms"),
+			Kind:     model.SpanKind(rawString(row, "kind")),
+			SpanKind: rawString(row, "span_kind"),
+			StartMs:  rawInt(row, "start_ms"), EndMs: rawInt(row, "end_ms"),
 			DurationMs: rawInt(row, "duration_ms"), Status: model.Status(rawString(row, "status")),
 			GenAISystem: rawString(row, "gen_ai_system"), Model: rawString(row, "model"),
 			InputTokens: rawInt(row, "input_tokens"), OutputTokens: rawInt(row, "output_tokens"),

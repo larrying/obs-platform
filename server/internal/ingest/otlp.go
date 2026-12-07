@@ -33,6 +33,24 @@ type rawSpan struct {
 	StatusMsg                 string
 }
 
+// otelSpanKind 把 OTLP 的 SpanKind 枚举值换成 OTel 的枚举名（小写），
+// unspecified(0) 以及越界值都归空串（见 model.SpanKind* 的注释）。
+func otelSpanKind(k int) string {
+	switch k {
+	case 1:
+		return model.SpanKindInternal
+	case 2:
+		return model.SpanKindServer
+	case 3:
+		return model.SpanKindClient
+	case 4:
+		return model.SpanKindProducer
+	case 5:
+		return model.SpanKindConsumer
+	}
+	return ""
+}
+
 // buildSpan turns the neutral representation into the stored model.
 // agentName 从 span 属性取 agent（真实 SDK 通常放 span 上），再退回 resource。
 func agentName(spanAttrs, res map[string]any) string {
@@ -90,6 +108,7 @@ func buildSpan(sp rawSpan, res map[string]any, tenant, env string, now time.Time
 		System:     systemName(res),
 		Agent:      agentName(sp.Attrs, res),
 		Name:       sp.Name,
+		SpanKind:   otelSpanKind(sp.Kind),
 		StartMs:    int64(sp.StartNs / 1_000_000),
 		EndMs:      int64(sp.EndNs / 1_000_000),
 		Attrs:      map[string]any{},

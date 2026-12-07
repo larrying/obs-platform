@@ -319,6 +319,7 @@ type spanRow struct {
 	Agent         string  `json:"agent"`
 	Name          string  `json:"name"`
 	Kind          string  `json:"kind"`
+	SpanKind      string  `json:"span_kind"`
 	StartMs       int64   `json:"start_ms"`
 	EndMs         int64   `json:"end_ms"`
 	DurationMs    int64   `json:"duration_ms"`
@@ -343,7 +344,10 @@ type spanRow struct {
 	IngestedMs    int64   `json:"ingested_ms"`
 }
 
-const spanColumns = "tenant, env, system, app, team, trace_id, span_id, parent_id, session_id, user_id, service, agent, name, kind, start_ms, end_ms, duration_ms, status, error_type, error_msg, gen_ai_system, model, input_tokens, output_tokens, cost_usd, finish_reason, tool_name, prompt_name, prompt_version, retry_count, cache_hit, attrs, input_preview, output_preview, events, ingested_ms"
+const spanColumns = "tenant, env, system, app, team, trace_id, span_id, parent_id, session_id, user_id, service, agent, name, kind, span_kind, start_ms, end_ms, duration_ms, status, error_type, error_msg, gen_ai_system, model, input_tokens, output_tokens, cost_usd, finish_reason, tool_name, prompt_name, prompt_version, retry_count, cache_hit, attrs, input_preview, output_preview, events, ingested_ms"
+
+// spanRow 的 json tag 必须与 spanColumns 一一对应：FORMAT JSONEachRow 按列名取
+// JSON 字段，哪边少一个都会丢列（历史上丢的就是后加的列）。
 
 // InsertSpans appends a batch. async_insert keeps the writer responsive while
 // ClickHouse batches parts server-side.
@@ -364,7 +368,7 @@ func (d *DB) InsertSpans(ctx context.Context, spans []*model.Span) error {
 			Tenant: s.Tenant, Env: s.Env, System: s.System, App: s.App, Team: attrStr(s.Attrs, "team"),
 			TraceID: s.TraceID, SpanID: s.SpanID, ParentID: s.ParentID,
 			SessionID: s.SessionID, UserID: s.UserID, Service: s.Service, Agent: s.Agent,
-			Name: s.Name, Kind: string(s.Kind), StartMs: s.StartMs, EndMs: s.EndMs,
+			Name: s.Name, Kind: string(s.Kind), SpanKind: s.SpanKind, StartMs: s.StartMs, EndMs: s.EndMs,
 			DurationMs: s.DurationMs, Status: string(s.Status), ErrorType: s.ErrorType,
 			ErrorMsg: s.ErrorMsg, GenAISystem: s.GenAISystem, Model: s.Model,
 			InputTokens: s.InputTokens, OutputTokens: s.OutputTokens, CostUSD: s.CostUSD,

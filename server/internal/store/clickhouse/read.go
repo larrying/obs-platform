@@ -343,7 +343,7 @@ func (d *DB) ListSpans(ctx context.Context, f store.Filter) ([]*model.Span, int6
 	}
 	b := &q{}
 	b.write("SELECT tenant, env, system, app, trace_id, span_id, parent_id, session_id, user_id, service, agent," +
-		" name, kind, start_ms, end_ms, duration_ms, status, error_type, error_msg, gen_ai_system," +
+		" name, kind, span_kind, start_ms, end_ms, duration_ms, status, error_type, error_msg, gen_ai_system," +
 		" model, input_tokens, output_tokens, cost_usd, finish_reason, tool_name, prompt_name," +
 		" prompt_version, retry_count, cache_hit, attrs, input_preview, output_preview, events" +
 		" FROM spans FINAL WHERE 1=1")
@@ -362,8 +362,9 @@ func (d *DB) ListSpans(ctx context.Context, f store.Filter) ([]*model.Span, int6
 			ParentID: rawString(row, "parent_id"), SessionID: rawString(row, "session_id"),
 			UserID: rawString(row, "user_id"), Service: rawString(row, "service"),
 			Agent: rawString(row, "agent"), Name: rawString(row, "name"),
-			Kind:    model.SpanKind(rawString(row, "kind")),
-			StartMs: rawInt(row, "start_ms"), EndMs: rawInt(row, "end_ms"),
+			Kind:     model.SpanKind(rawString(row, "kind")),
+			SpanKind: rawString(row, "span_kind"),
+			StartMs:  rawInt(row, "start_ms"), EndMs: rawInt(row, "end_ms"),
 			DurationMs: rawInt(row, "duration_ms"), Status: model.Status(rawString(row, "status")),
 			ErrorType: rawString(row, "error_type"), ErrorMsg: rawString(row, "error_msg"),
 			GenAISystem: rawString(row, "gen_ai_system"), Model: rawString(row, "model"),

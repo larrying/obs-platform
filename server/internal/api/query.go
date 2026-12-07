@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"os"
@@ -48,7 +49,10 @@ type queryRequest struct {
 	Limit        int                `json:"limit"`        // rows / 分组数上限
 	// Order 双语义：时间序（desc|asc）或列名（start_ms|duration_ms|cost_usd|span_count）。
 	// 列名排序目前只有 traces 支持；logs/metrics 传列名会 400。
-	Order       string       `json:"order"`
+	Order string `json:"order"`
+	// Cursor 是上一页 rows 响应里的 nextCursor（logs 专用，空串 = 第一页）。
+	// 它是 keyset 游标而不是 offset：日志边写边读，offset 翻页会重复或漏行。
+	Cursor      string       `json:"cursor"`
 	Dir         string       `json:"dir"`         // asc|desc，仅列名排序时使用
 	RequestType string       `json:"requestType"` // scalar | series | rows（可省，按 step/limit 推断）
 	Having      *queryHaving `json:"having"`      // traces series：对每个分组的整窗汇总值过滤（类型在 query_traces.go）
@@ -80,7 +84,7 @@ type queryResponse struct {
 	Value  float64            `json:"value"`
 	Series []querySeriesPoint `json:"series"`
 	Rows   []logs.Record      `json:"rows"`
-	Next   string             `json:"nextCursor,omitempty"`
+	Next   string             `json:"nextCursor"`
 	Stats  queryStats         `json:"stats"`
 }
 
@@ -121,6 +125,7 @@ func (s *Server) queryLogs(w http.ResponseWriter, r *http.Request, req queryRequ
 		GroupBy: req.GroupBy,
 		StepMs:  stepMs,
 		Limit:   req.Limit,
+		Cursor:  req.Cursor,
 	}
 	src := s.logSource()
 	kind := req.RequestType
@@ -137,7 +142,7 @@ func (s *Server) queryLogs(w http.ResponseWriter, r *http.Request, req queryRequ
 
 	switch kind {
 	case "rows":
-		rows, err := src.Rows(r.Context(), q)
+		rows, next, err := logRows(r.Context(), src, q)
 		if err != nil {
 			writeLogErr(w, "日志查询失败", err)
 			return
@@ -145,9 +150,11 @@ func (s *Server) queryLogs(w http.ResponseWriter, r *http.Request, req queryRequ
 		if rows == nil {
 			rows = []logs.Record{}
 		}
+		// nextCursor 为空串 = 没有下一页。前端据此停止翻页，而不是"取回空页再停"。
 		writeJSON(w, 200, queryResponse{
 			Type:  "rows",
 			Rows:  rows,
+			Next:  next,
 			Stats: queryStats{RowsScanned: int64(len(rows)), DurationMs: time.Since(began).Milliseconds()},
 		})
 
@@ -199,6 +206,18 @@ func (s *Server) queryLogs(w http.ResponseWriter, r *http.Request, req queryRequ
 			Stats: queryStats{RowsScanned: total, DurationMs: time.Since(began).Milliseconds()},
 		})
 	}
+}
+
+// logRows 取一页日志。支持游标的源（fixture）直接给出 nextCursor；
+// 只实现 logs.Source 的源退化为"一页 + 无游标"，但绝不会返回半个游标 ——
+// 没有游标能力的源给不出 keyset 位置，编一个假游标会让前端重复拉同一页。
+func logRows(ctx context.Context, src logs.Source, q logs.Query) ([]logs.Record, string, error) {
+	if cs, ok := src.(logs.CursorSource); ok {
+		page, err := cs.RowsPage(ctx, q)
+		return page.Records, page.NextCursor, err
+	}
+	rows, err := src.Rows(ctx, q)
+	return rows, "", err
 }
 
 // queryMetrics 处理 signal=metrics：把请求翻译成对既有指标数据源（Prometheus 协议）的查询。

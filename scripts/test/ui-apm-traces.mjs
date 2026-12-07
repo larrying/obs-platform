@@ -232,15 +232,16 @@ await poll(async () => (await urlState()).group === 'status');
 await b.ev(`(()=>{
   const sel = document.querySelector('[data-testid="traces-step"]');
   const set = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set;
-  // 5m：与该窗口的自适应步长（1m）不同，才能断言 step 真的写进了 URL
-  set.call(sel, '5m');
+  // 6h 窗口的默认步长是 5m，页面会把「等于默认值」的 step 从 URL 里省掉（URL 更短）。
+  // 要证明 step 真的写进 URL，必须选一个非默认值：1h。
+  set.call(sel, '1h');
   sel.dispatchEvent(new Event('change', {bubbles:true}));
   return sel.value;})()`);
 const ts2 = await poll(async () => {
   const st = await urlState();
-  return st.group === 'status' && st.step === '5m' ? st : false;
+  return st.group === 'status' && st.step === '1h' ? st : false;
 }, 8000);
-chk('Timeseries：GroupBy 与 step 写进 URL（status / 5m）', !!ts2, JSON.stringify(ts2));
+chk('Timeseries：GroupBy 与 step 写进 URL（status / 1h）', !!ts2, JSON.stringify(ts2));
 
 // 图上点桶 = 把 from/to 固定到该桶（同一条 setU 路径）；这里验证固定区间可一键恢复顶栏时间窗
 await open(`/traces?panel=timeseries&${baseQs}&filter=${encodeURIComponent(filter)}`);

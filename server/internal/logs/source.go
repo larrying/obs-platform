@@ -24,6 +24,10 @@ type Query struct {
 	StepMs int64
 	// Limit 限制返回行数（Rows）或分组数（Aggregate）。
 	Limit int
+	// Cursor 是上一页返回的 Page.NextCursor（空串 = 第一页）。
+	// 分页用 (timestamp_ms, id) 做 keyset，不用 offset：日志是边写边读的，
+	// offset 会随着新行插入而重复或漏行。游标只在**同一窗口 + 同一 filter**下有意义。
+	Cursor string
 }
 
 // Record 是一条日志，字段名沿用 OTel 日志数据模型，方便和 trace 关联。
@@ -44,6 +48,24 @@ type Row struct {
 	BucketMs int64             `json:"bucket_ms"`
 	Group    map[string]string `json:"group"`
 	Count    int64             `json:"count"`
+}
+
+// Page 是一页记录（新→旧）加上下一页游标。
+// NextCursor 为空串表示没有下一页（不能因为“这页刚好取满”就认为还有：
+// 那样前端会多拉一次空页，而“翻到最后一页”和“后端没实现游标”就分不清了）。
+type Page struct {
+	Records    []Record
+	NextCursor string
+}
+
+// CursorSource 是可选能力：支持游标分页的源一次返回一页**并且**告诉调用方
+// 还有没有下一页（Query.Cursor 进来，Page.NextCursor 出去）。
+//
+// 为什么不是改 Source.Rows 的签名：Rows 只返回记录，调用方无法区分
+// “刚好取满最后一页”和“后面还有”，只能返回一个永远非空的游标，前端就得多拉
+// 一次空页才知道到底了。游标是这个源的能力，不是所有源都实现得了。
+type CursorSource interface {
+	RowsPage(ctx context.Context, q Query) (Page, error)
 }
 
 // Source 是日志后端。Aggregate 与 Rows 接收同一个 Query，
