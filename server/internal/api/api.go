@@ -32,6 +32,7 @@ import (
 	"github.com/obsplatform/obs/server/internal/eval"
 	"github.com/obsplatform/obs/server/internal/ingest"
 	"github.com/obsplatform/obs/server/internal/logs"
+	"github.com/obsplatform/obs/server/internal/logstore"
 	"github.com/obsplatform/obs/server/internal/query"
 	"github.com/obsplatform/obs/server/internal/store"
 	webassets "github.com/obsplatform/obs/server/web"
@@ -201,7 +202,14 @@ func New(cfg *config.Config, st store.Store, pipe *ingest.Pipeline, costs *cost.
 	// 统一查询入口 /api/v1/query 与日志页都读这里，换实现不改调用方。
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("OBS_LOGSTORE"))) {
 	case "internal":
-		log.Printf("logs: OBS_LOGSTORE=internal，内部日志 API 尚未接入 → 日志查询返回空")
+		// 真日志源（obs-v1 方言）。未配 API 就如实回退到“没有日志”，并说明原因。
+		st, err := logstore.New(logstore.Config{API: cfg.LogStore.API, Token: cfg.LogStore.Token, Timeout: cfg.LogStore.Timeout, PageMax: cfg.LogStore.PageMax})
+		if err == nil {
+			s.logs = st
+			log.Printf("logs: %s", st.Describe())
+			break
+		}
+		log.Printf("logs: OBS_LOGSTORE=internal 但日志源不可用（%v）→ 日志查询返回空", err)
 		s.logs = logs.EmptySource{}
 	default:
 		s.logs = logs.NewFixture()

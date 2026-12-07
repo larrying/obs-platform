@@ -33,6 +33,7 @@ type Config struct {
 	Eval      EvalConfig      `yaml:"eval"`
 	AI        AIConfig        `yaml:"ai"`
 	Sources   SourcesConfig   `yaml:"sources"`
+	LogStore  LogStoreConfig  `yaml:"logstore"`
 	// Envs 是多环境门户的静态清单（dev/test/prod 各自独立部署、网络隔离）。
 	// 门户按 ?env= 把读/写请求转发到对应实例；本实例自己的名字见 EnvName。
 	Envs    []EnvConfig `yaml:"envs"`
@@ -53,6 +54,20 @@ type EnvConfig struct {
 	TokenEnv  string `yaml:"token_env" json:"-"`
 	TimeoutMs int    `yaml:"timeout_ms" json:"-"`
 	Readonly  bool   `yaml:"readonly" json:"readonly"`
+}
+
+// LogStoreConfig 是外部日志源（obs-v1 方言）的连接参数，OBS_LOGSTORE=internal 时生效。
+// 只做能连上真实日志系统所必需的四项：地址、凭据、超时、单页上限。
+type LogStoreConfig struct {
+	// API 是 obs-v1 基地址，例：http://logs.internal:8080。为空即“未配置”，
+	// 调用方必须退回“没有日志源”（EmptySource），不能假装接上了。
+	API string `yaml:"api"`
+	// Token 走 Authorization: Bearer。只从配置文件/环境变量读，不进数据库、不进日志。
+	Token string `yaml:"token"`
+	// Timeout 是单次请求超时（默认 6s）；上游慢不能拖垮页面。
+	Timeout time.Duration `yaml:"timeout"`
+	// PageMax 是单页条数上限（默认 1000），超过的 limit 会被夹到它。
+	PageMax int `yaml:"page_max"`
 }
 
 // SourcesConfig lists the external systems the platform reads from. Empty
@@ -302,6 +317,11 @@ func Default() *Config {
 	c.Sampling.HeadPercent = 100
 	c.Sampling.AlwaysKeepErrors = true
 	c.Sampling.SlowThresholdMs = 0
+
+	// 日志源默认值：6s 足够一次正常查询，太短会让慢窗口假超时；
+	// 单页 1000 条是列表页一次能画完的量级，更多靠游标翻页。
+	c.LogStore.Timeout = 6 * time.Second
+	c.LogStore.PageMax = 1000
 	return c
 }
 
@@ -443,6 +463,22 @@ func (c *Config) applyEnv() {
 	}
 	if v := os.Getenv("OBS_ES_URL"); v != "" {
 		c.Sources.ElasticsearchURL = v
+	}
+	if v := os.Getenv("OBS_LOG_API"); v != "" {
+		c.LogStore.API = v
+	}
+	if v := os.Getenv("OBS_LOG_TOKEN"); v != "" {
+		c.LogStore.Token = v
+	}
+	if v := os.Getenv("OBS_LOG_TIMEOUT"); v != "" {
+		if d, err := time.ParseDuration(v); err == nil && d > 0 {
+			c.LogStore.Timeout = d
+		}
+	}
+	if v := os.Getenv("OBS_LOG_PAGE_MAX"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			c.LogStore.PageMax = n
+		}
 	}
 	if v := os.Getenv("OBS_AI_ENABLED"); v != "" {
 		c.AI.Enabled = v == "1" || v == "true"

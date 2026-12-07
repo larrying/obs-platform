@@ -1,0 +1,662 @@
+# 本契约由 obs-platform 消费，实现方需保证以下不变量：
+#   1. rows 按 ts_ms DESC、id DESC 排序（id 是字符串，按字典序比较，等价 SQL
+#      ORDER BY ts_ms DESC, id DESC）；limit 默认 100、最大 1000。
+#   2. 分页：同一 from_ms/to_ms/filter 下逐页 next_cursor 拉完，与一次大 limit 的结果
+#      顺序一致、零重复；最后一页 next_cursor 必须是空串 ""（不是 null、不是缺省）。
+#   3. 聚合：同一 from_ms/to_ms/filter 下，未被 limit 截断时 aggregate 所有分组 count
+#      之和 == rows.total（`limit=0` 表示不截断；一致性测试用 limit=0 保证完整）。
+#   4. step_ms=0 时整窗一个桶（bucket_ms 取 0 或窗口起点），整个响应只有一个 bucket_ms 取值。
+#   5. context 必须包含锚点日志本身，且 rows 按 ts_ms ASC 排列。
+#   6. from_ms > 0 且 to_ms - from_ms <= 90 天，否则 400；过滤 DSL 中未知字段必须 400，
+#      禁止静默忽略（静默忽略会让页面「看起来过滤成功、数字却不对」）。
+#   7. 所有非 2xx 响应使用统一 Error 对象；429 额外带 retry_after_ms（毫秒）。
+#   8. /health 无需鉴权，固定返回 {ok:true, version:"1"}。
+#
+# 可执行验收：python3 scripts/test/logstore-contract.py <base_url> [--token X]
+openapi: 3.1.0
+info:
+  title: obs-v1 日志存储契约（LogStore API）
+  version: "1"
+  description: |
+    obs-platform 日志页消费的只读日志接口。实现方在自己的日志存储上提供下面 5 个 GET
+    端点，并通过 `scripts/test/logstore-contract.py` 的一致性测试，即视为接入成功。
+
+    **时间口径**
+    - `from_ms` / `to_ms` 是毫秒 epoch（UTC），窗口是左闭右开 `[from_ms, to_ms)`。
+    - `from_ms` 必须 > 0；`to_ms` 必须 > `from_ms`；跨度不得超过 90 天
+      （7,776,000,000 ms），否则返回 400。
+    - `bucket_ms` / `ts_ms` 都是毫秒 epoch。
+
+    **分页**
+    - `next_cursor` 是不透明字符串；空串表示最后一页。游标只在同一
+      `from_ms` + `to_ms` + `filter` 下有意义，换窗口或换 filter 必须从第一页重新开始。
+    - `total` 是窗口 + filter 命中的总条数，与 `limit` / `cursor` 无关。
+
+    **过滤 DSL**
+    ```
+    field='value'
+    field="value"
+    body CONTAINS 'x'
+    子句 AND 子句 AND ...
+    ```
+    - `AND` 大小写不敏感；不支持括号、OR、NOT、转义。
+    - 取值统一用单引号或双引号包起来；`number` 字段按数值比较
+      （例如 `http.status_code='504'`）。
+    - 字段白名单：`severity`、`service`、`host`、`pod`、`region`、
+      `http.status_code`、`http.method`、`http.route`。
+    - 未知字段、未知操作符、引号不闭合等语法错误一律返回 400。
+      **禁止忽略无法解析的子句**——那会让页面以为过滤生效、结果却没变。
+
+    **鉴权**
+    - `Authorization: Bearer <token>` 可选。服务端启用鉴权时，`/v1/logs*` 缺少或
+      错 token 返回 401；`/health` 始终不需要鉴权。
+
+    **错误**
+    - 所有错误使用统一 `Error` 对象：`{"error":{"code":"...","message":"..."}}`。
+    - 429 额外带 `retry_after_ms`（毫秒），供调用方退避重试。
+servers:
+  - url: http://127.0.0.1:19080
+    description: 参考实现（本机 mock）；接入时替换为公司内部日志服务地址
+tags:
+  - name: 健康检查
+  - name: 日志查询
+security:
+  - bearerAuth: []
+  - {}
+paths:
+  /health:
+    get:
+      tags:
+        - 健康检查
+      operationId: getHealth
+      summary: 健康检查（免鉴权）
+      security: []
+      responses:
+        '200':
+          description: 服务可用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              example:
+                ok: true
+                version: "1"
+  /v1/logs:
+    get:
+      tags:
+        - 日志查询
+      operationId: listLogs
+      summary: 查询日志（ts 新→旧，keyset 游标分页）
+      description: |
+        - 排序固定为 `ts_ms DESC, id DESC`（`id` 是字符串，按字典序比较，等价 SQL
+          `ORDER BY ts_ms DESC, id DESC`）；`limit` 默认 100、最大 1000（超出可 400，
+          也可按 1000 截断；rows 绝不超过 1000）。
+        - 同一窗口 + filter 下逐页拉完，必须与一次大 limit 的结果顺序一致、零重复，
+          最后一页 `next_cursor` 为空串。
+        - `total` 是窗口 + filter 命中的总条数，不随分页变化。
+      parameters:
+        - $ref: '#/components/parameters/FromMs'
+        - $ref: '#/components/parameters/ToMs'
+        - $ref: '#/components/parameters/Filter'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/PageLimit'
+      responses:
+        '200':
+          description: 一页日志
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LogQueryResponse'
+              example:
+                rows:
+                  - id: "01JQ8Z3K6M2YV0R7T4W9X1B5C8"
+                    ts_ms: 1765108800123
+                    severity: ERROR
+                    severity_number: 17
+                    body: "upstream timeout after 3000ms"
+                    trace_id: "4bf92f3577b34da6a3ce929d0e0e4736"
+                    span_id: "00f067aa0ba902b7"
+                    attributes:
+                      http.status_code: 504
+                      http.method: GET
+                      http.route: /api/v1/orders
+                    resource:
+                      service: checkout-api
+                      host: node-17
+                      pod: checkout-api-7d9c8f6b5-4kx2p
+                      region: cn-shanghai
+                  - id: "01JQ8Z3K6M2YV0R7T4W9X1B5C7"
+                    ts_ms: 1765108799456
+                    severity: WARN
+                    severity_number: 13
+                    body: "retry 2/3 for downstream inventory"
+                    trace_id: "a3ce929d0e0e47364bf92f3577b34da6"
+                    span_id: "0ba902b700f067aa"
+                    attributes:
+                      http.status_code: 200
+                      http.method: POST
+                      http.route: /api/v1/cart
+                    resource:
+                      service: cart-api
+                      host: node-03
+                      pod: cart-api-6b7d9c8f5-9m4qz
+                      region: cn-shanghai
+                next_cursor: "eyJ0cyI6MTc2NTEwODc5OTQ1NiwiaWQiOiIwMUpROFozSzZNMllWMFI3VDRXOVgxQjVDNyJ9"
+                total: 248
+                stats:
+                  duration_ms: 12
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /v1/logs/aggregate:
+    get:
+      tags:
+        - 日志查询
+      operationId: aggregateLogs
+      summary: 日志聚合（时间分桶 + 维度分组）
+      description: |
+        - 与 `/v1/logs` 使用**同一**窗口与 filter：limit 足够大（未截断）时，所有 `count`
+          之和必须等于同一条件下 `/v1/logs` 返回的 `total`。一致性测试固定传 `limit=1000`。
+        - `limit` 是**每个时间桶**保留的聚合行上限（按 `count` 降序）；默认 5、最大 1000。
+          **`limit=0` 表示不截断（返回该桶全部聚合行）** —— obs-platform 的 facets 侧栏
+          需要完整分组来自己算 TopN 与「其余 N」，因此它固定传 `limit=0`；
+          实现方必须区分「未传 limit（用默认值）」与「limit=0（不截断）」。
+          被截断时 `count` 之和会小于 `total`；需要精确求和口径时传 `limit=0`（或 1000）。
+        - `step_ms=0` 表示整窗一个桶（`bucket_ms` 取 0 或窗口起点，且整个响应只有一个值）。
+        - `step_ms>0` 时 `bucket_ms = floor(ts_ms / step_ms) * step_ms`。
+        - `group_by` 可重复；未指定时返回一行、`group` 为 `{}`。
+      parameters:
+        - $ref: '#/components/parameters/FromMs'
+        - $ref: '#/components/parameters/ToMs'
+        - $ref: '#/components/parameters/Filter'
+        - $ref: '#/components/parameters/GroupBy'
+        - $ref: '#/components/parameters/StepMs'
+        - $ref: '#/components/parameters/AggregateLimit'
+      responses:
+        '200':
+          description: 聚合行（bucket_ms 升序）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AggregateResponse'
+              example:
+                rows:
+                  - bucket_ms: 0
+                    group:
+                      severity: ERROR
+                    count: 42
+                  - bucket_ms: 0
+                    group:
+                      severity: INFO
+                    count: 206
+                stats:
+                  duration_ms: 9
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /v1/logs/fields:
+    get:
+      tags:
+        - 日志查询
+      operationId: listLogFields
+      summary: 字段字典（筛选/分组/补全的数据源）
+      description: |
+        至少返回白名单字段。`type` 只能是 `string` / `number` / `bool`；
+        未知类型会让前端无法渲染对应的筛选控件。
+      responses:
+        '200':
+          description: 字段字典（非空）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FieldsResponse'
+              example:
+                fields:
+                  - name: severity
+                    type: string
+                  - name: service
+                    type: string
+                  - name: http.status_code
+                    type: number
+                  - name: http.method
+                    type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /v1/logs/{id}/context:
+    get:
+      tags:
+        - 日志查询
+      operationId: getLogContext
+      summary: 某条日志的前后 N 条上下文
+      description: |
+        - 返回同一来源、围绕锚点 `id` 的前 `before` 条与后 `after` 条。
+        - **锚点必须在返回的 rows 里**（否则详情页看不到当前这条日志）。
+        - rows 按 `ts_ms ASC` 排列。
+        - `id` 不存在时返回 `{"rows":[]}`（不返回 404）。
+      parameters:
+        - $ref: '#/components/parameters/LogId'
+        - $ref: '#/components/parameters/Before'
+        - $ref: '#/components/parameters/After'
+      responses:
+        '200':
+          description: 上下文（ts_ms 升序，含锚点）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContextResponse'
+              example:
+                rows:
+                  - id: "01JQ8Z3K6M2YV0R7T4W9X1B5C7"
+                    ts_ms: 1765108799456
+                    severity: WARN
+                    severity_number: 13
+                    body: "retry 2/3 for downstream inventory"
+                    attributes:
+                      http.status_code: 200
+                      http.method: POST
+                      http.route: /api/v1/cart
+                    resource:
+                      service: cart-api
+                      host: node-03
+                      pod: cart-api-6b7d9c8f5-9m4qz
+                      region: cn-shanghai
+                  - id: "01JQ8Z3K6M2YV0R7T4W9X1B5C8"
+                    ts_ms: 1765108800123
+                    severity: ERROR
+                    severity_number: 17
+                    body: "upstream timeout after 3000ms"
+                    trace_id: "4bf92f3577b34da6a3ce929d0e0e4736"
+                    span_id: "00f067aa0ba902b7"
+                    attributes:
+                      http.status_code: 504
+                      http.method: GET
+                      http.route: /api/v1/orders
+                    resource:
+                      service: checkout-api
+                      host: node-17
+                      pod: checkout-api-7d9c8f6b5-4kx2p
+                      region: cn-shanghai
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: "可选。服务启用鉴权时，`/v1/logs*` 需 `Authorization: Bearer <token>`；`/health` 不需要。"
+  parameters:
+    FromMs:
+      name: from_ms
+      in: query
+      required: true
+      description: 窗口起点（含），毫秒 epoch。必须 > 0。
+      example: 1765022400000
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    ToMs:
+      name: to_ms
+      in: query
+      required: true
+      description: 窗口终点（不含），毫秒 epoch。必须 > from_ms，且 to_ms - from_ms ≤ 90 天（7,776,000,000 ms）。
+      example: 1765108800000
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    Filter:
+      name: filter
+      in: query
+      required: false
+      description: |
+        过滤 DSL，缺省为空串（不过滤）。语法：
+        `field='value'` / `field="value"` / `body CONTAINS 'x'`，子句用 AND 连接。
+        字段白名单：severity、service、host、pod、region、http.status_code、http.method、http.route。
+        未知字段或语法错误一律 400，禁止静默忽略该子句。
+      example: "severity='ERROR' AND service='checkout-api'"
+      schema:
+        type: string
+        default: ""
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: 上一页的 next_cursor；空串/缺省 = 第一页。不透明，只在同一 from_ms + to_ms + filter 下有效；非法游标 400。
+      schema:
+        type: string
+        default: ""
+    PageLimit:
+      name: limit
+      in: query
+      required: false
+      description: 本页最多返回多少行。默认 100、最大 1000；超过 1000 可 400，也可按 1000 截断。rows 长度绝不超过 1000。
+      schema:
+        type: integer
+        minimum: 1
+        default: 100
+    AggregateLimit:
+      name: limit
+      in: query
+      required: false
+      description: 每个时间桶最多保留多少个聚合行（按 count 降序）。默认 5、最大 1000；超过 1000 可 400，也可按 1000 截断。截断时 count 之和会小于 total。
+      schema:
+        type: integer
+        minimum: 1
+        default: 5
+    GroupBy:
+      name: group_by
+      in: query
+      required: false
+      description: 分组字段名，可重复（`group_by=service&group_by=severity`）。必须在白名单内，未知字段 400；缺省 = 不分组（单行，group={}）。
+      style: form
+      explode: true
+      schema:
+        type: array
+        items:
+          type: string
+        example: [severity]
+    StepMs:
+      name: step_ms
+      in: query
+      required: false
+      description: 分桶步长（毫秒）。0 = 整窗一个桶（bucket_ms 可为 0）；>0 时 bucket_ms = floor(ts_ms / step_ms) * step_ms。
+      example: 0
+      schema:
+        type: integer
+        format: int64
+        minimum: 0
+        default: 0
+    Before:
+      name: before
+      in: query
+      required: false
+      description: 锚点之前取多少条（同一来源）。0..100，默认 10。
+      schema:
+        type: integer
+        minimum: 0
+        maximum: 100
+        default: 10
+    After:
+      name: after
+      in: query
+      required: false
+      description: 锚点之后取多少条（同一来源）。0..100，默认 10。
+      schema:
+        type: integer
+        minimum: 0
+        maximum: 100
+        default: 10
+    LogId:
+      name: id
+      in: path
+      required: true
+      description: 日志 id（必须等于 rows[].id）。
+      schema:
+        type: string
+        minLength: 1
+  responses:
+    BadRequest:
+      description: 参数或过滤 DSL 非法（窗口越界、limit 越界、未知字段、语法错误）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: unknown_field
+              message: "过滤字段 nosuchfield 不在白名单内：severity / service / host / pod / region / http.status_code / http.method / http.route"
+    Unauthorized:
+      description: token 缺失或错误
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: unauthorized
+              message: "Authorization: Bearer <token> 缺失或无效"
+    TooManyRequests:
+      description: 限流；调用方按 retry_after_ms 退避
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: rate_limited
+              message: "查询过频，请稍后重试"
+            retry_after_ms: 500
+    InternalError:
+      description: 服务内部错误
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: internal
+              message: "查询执行失败"
+    ServiceUnavailable:
+      description: 服务不可用（维护、降级、依赖未就绪）
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: unavailable
+              message: "日志服务暂不可用"
+  schemas:
+    QueryStats:
+      type: object
+      required: [duration_ms]
+      description: 本次查询的服务端耗时；允许实现方追加诊断字段。
+      properties:
+        duration_ms:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 服务端处理该请求的耗时（毫秒）。
+          example: 12
+      additionalProperties: true
+    LogRow:
+      type: object
+      required: [id, ts_ms, severity, severity_number, body, attributes, resource]
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: 日志唯一 id；同一窗口 + filter 内稳定，也是 context 的锚点。
+          example: "01JQ8Z3K6M2YV0R7T4W9X1B5C8"
+        ts_ms:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 日志时间（毫秒 epoch，UTC）。
+          example: 1765108800123
+        severity:
+          type: string
+          description: 严重度文本（OTel 风格）；常见值 TRACE / DEBUG / INFO / WARN / ERROR / FATAL。
+          example: ERROR
+        severity_number:
+          type: integer
+          minimum: 0
+          maximum: 24
+          description: OTel SeverityNumber（1..24；0 = UNSPECIFIED）。
+          example: 17
+        body:
+          type: string
+          description: 日志正文。
+          example: "upstream timeout after 3000ms"
+        trace_id:
+          type: string
+          description: 可选；关联链路的 32 位十六进制 id（无关联时省略）。
+          example: "4bf92f3577b34da6a3ce929d0e0e4736"
+        span_id:
+          type: string
+          description: 可选；关联 span 的 16 位十六进制 id（无关联时省略）。
+          example: "00f067aa0ba902b7"
+        attributes:
+          type: object
+          description: 记录级属性；值只能是 string / number / bool。
+          additionalProperties:
+            type: [string, number, boolean]
+          example:
+            http.status_code: 504
+            http.method: GET
+            http.route: /api/v1/orders
+        resource:
+          type: object
+          description: 资源属性；键和值都必须是字符串。
+          additionalProperties:
+            type: string
+          example:
+            service: checkout-api
+            host: node-17
+            pod: checkout-api-7d9c8f6b5-4kx2p
+            region: cn-shanghai
+    LogQueryResponse:
+      type: object
+      required: [rows, next_cursor, total, stats]
+      properties:
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/LogRow'
+        next_cursor:
+          type: string
+          description: 下一页游标；空串表示没有下一页。必须显式返回空串（不能省略、不能为 null）。
+          example: "eyJ0cyI6MTc2NTEwODc5OTQ1NiwiaWQiOiIwMUpROFozSzZNMllWMFI3VDRXOVgxQjVDNyJ9"
+        total:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 窗口 + filter 命中的总条数，与 limit / cursor 无关。
+          example: 248
+        stats:
+          $ref: '#/components/schemas/QueryStats'
+    AggregateRow:
+      type: object
+      required: [bucket_ms, group, count]
+      properties:
+        bucket_ms:
+          type: integer
+          format: int64
+          description: 分桶起点（毫秒 epoch，向下取整到 step_ms）；step_ms=0 时整窗一个桶（可为 0）。
+          example: 0
+        group:
+          type: object
+          description: group_by 字段名 → 取值；未指定 group_by 时为 {}。
+          additionalProperties:
+            type: string
+          example:
+            severity: ERROR
+        count:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 该桶 + 分组的日志条数。
+          example: 42
+    AggregateResponse:
+      type: object
+      required: [rows, stats]
+      properties:
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/AggregateRow'
+        stats:
+          $ref: '#/components/schemas/QueryStats'
+    LogField:
+      type: object
+      required: [name, type]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          example: http.status_code
+        type:
+          type: string
+          enum: [string, number, bool]
+          description: 字段类型；决定前端渲染等值输入还是数值输入。
+          example: number
+    FieldsResponse:
+      type: object
+      required: [fields]
+      properties:
+        fields:
+          type: array
+          minItems: 1
+          description: 字段字典；至少包含过滤白名单里的字段。
+          items:
+            $ref: '#/components/schemas/LogField'
+    ContextResponse:
+      type: object
+      required: [rows]
+      properties:
+        rows:
+          type: array
+          description: 同来源的前后 N 条，按 ts_ms 升序，必须包含锚点；id 不存在时为空数组。
+          items:
+            $ref: '#/components/schemas/LogRow'
+    HealthResponse:
+      type: object
+      required: [ok, version]
+      properties:
+        ok:
+          type: boolean
+          const: true
+        version:
+          type: string
+          const: "1"
+          description: obs-v1 契约版本，固定为 "1"。
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: 机器可读错误码（如 invalid_argument / unknown_field / unauthorized / rate_limited / internal / unavailable）。
+              example: unknown_field
+            message:
+              type: string
+              description: 给人看的原因；会原样展示在查询区错误块里。
+              example: "过滤字段 nosuchfield 不在白名单内"
+        retry_after_ms:
+          type: integer
+          minimum: 0
+          description: 仅 429 返回：建议的重试等待时间（毫秒）。
+          example: 500
