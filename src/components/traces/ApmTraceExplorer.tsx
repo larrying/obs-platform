@@ -15,7 +15,6 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Badge } from '@obs/ui';
 import { useGlobalWin, useUrlState } from '../../hooks';
 import { absLabel, winLabel, winToRange } from '../../ui';
-import { currentSystem } from '../../data/agentApi';
 import { FacetsSidePanel } from '../logs/FacetsSidePanel';
 import { persistFacetsCollapsed, readFacetsCollapsed } from '../../data/facets';
 import { TraceQueryBar, type TracePanel } from './TraceQueryBar';
@@ -143,7 +142,9 @@ export default function ApmTraceExplorer() {
   const parsed = useMemo(() => parseTraceDsl(u.filter), [u.filter]);
   const chips: TraceChip[] = parsed.ok ? parsed.chips : [];
   const chipsEditable = parsed.ok && parsed.represented;
-  const systemScope = sp.get('system') ?? currentSystem();
+  // 系统作用域只认 URL：顶栏是唯一真源。之前回退 localStorage 会造成
+  // "顶栏显示全部系统、页面却按上一次的系统过滤"——用户看到的数据与选择器不一致。
+  const systemScope = sp.get('system') ?? '';
   const effectiveFilter = parsed.ok ? withSystemScope(parsed.dsl, systemScope) : '';
 
   const rowsLimit = panel === 'table' ? TRACE_ROWS_MAX : 200;

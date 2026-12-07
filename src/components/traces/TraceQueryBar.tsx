@@ -17,7 +17,7 @@ import {
   SelectValue,
   Textarea,
 } from '@obs/ui';
-import { Play, Plus, RefreshCw, Search, X } from 'lucide-react';
+import { Play, Plus, RefreshCw, X } from 'lucide-react';
 import {
   TRACE_CHIP_FIELDS,
   TRACE_CHIP_FIELD_LABEL,
@@ -134,12 +134,7 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
               <span>{p.parseError ? `表达式无法使用：${p.parseError}` : `查询未执行：${p.serverError}`}</span>
               <span className="text-t3">（结果仍为上一次成功的查询）</span>
             </div>
-          ) : (
-            <div className="flex items-center gap-2 text-note text-t3">
-              <Search className="h-3 w-3" />
-              <span>回车提交；`/` 聚焦这里；写法 field:value，含空格用双引号</span>
-            </div>
-          )}
+          ) : null}
         </div>
 
         <div

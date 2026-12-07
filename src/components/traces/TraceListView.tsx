@@ -13,7 +13,7 @@ export const shortTraceId = (id: string) => (id.length > 12 ? id.slice(-12) : id
 export function TraceListView({ rows, onOpen }: { rows: TraceRow[]; onOpen: (row: TraceRow) => void }) {
   const slowest = Math.max(1, ...rows.map(r => r.duration_ms));
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto p-3" data-testid="traces-list">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto" data-testid="traces-list">
       {rows.map(r => {
         const bad = r.error_count > 0;
         return (
@@ -26,51 +26,30 @@ export function TraceListView({ rows, onOpen }: { rows: TraceRow[]; onOpen: (row
             data-duration-ms={r.duration_ms}
             title={`${r.trace_id}\n${r.service} · ${r.name} · ${ms(r.duration_ms)} · ${r.span_count} span${bad ? ` · ${r.error_count} 个错误` : ''}\n点击打开链路详情`}
             className={
-              'sg-row flex w-full shrink-0 items-center gap-3 rounded-ctl border px-3 text-left transition-colors ' +
-              (bad ? 'border-bad/40 bg-bad/5' : 'border-line bg-surface')
+              // SigNoz 的 List 是"紧凑行"而不是卡片：单行、无圆角外框、只有底部分隔线。
+              'sg-row flex w-full shrink-0 items-center gap-3 border-b border-line px-3 text-left transition-colors hover:bg-surface-2 ' +
+              (bad ? 'bg-bad/5' : 'bg-surface')
             }
             style={{ height: TRACE_CARD_H }}
           >
-            <span className="flex min-w-0 flex-col gap-1" style={{ flex: '1 1 40%' }}>
-              <span className="flex min-w-0 items-center gap-1.5 text-note">
-                <span className="sg-chip sg-mono shrink-0 border-0 bg-surface-2 px-1.5 py-[1px] text-t1">{r.service}</span>
-                <span className="sg-sub">·</span>
-                <span className="sg-mono truncate text-t1">{r.name || '(未命名入口)'}</span>
-                {bad ? (
-                  <span className="sg-badge bad shrink-0" data-testid="traces-card-error">
-                    错误 {r.error_count}
-                  </span>
-                ) : null}
-              </span>
-              <span className="flex min-w-0 items-center gap-1.5 text-note text-t3">
-                <span className="sg-mono" title={r.trace_id}>
-                  …{shortTraceId(r.trace_id)}
-                </span>
-                <span className="sg-sub">·</span>
-                <span className="sg-num">{r.span_count} span</span>
-                {r.status && r.status !== 'ok' ? (
-                  <>
-                    <span className="sg-sub">·</span>
-                    <span className="text-bad">{r.status}</span>
-                  </>
-                ) : null}
-              </span>
+            <span className="sg-mono shrink-0 rounded-[3px] bg-surface-2 px-1.5 text-note text-t1">{r.service}</span>
+            <span className="sg-mono min-w-0 flex-1 truncate text-note text-t1">{r.name || '(未命名入口)'}</span>
+            {bad ? (
+              <span className="sg-badge bad shrink-0" data-testid="traces-card-error">错误 {r.error_count}</span>
+            ) : null}
+            <span className="sg-mono hidden shrink-0 text-note text-t3 md:inline" title={r.trace_id}>…{shortTraceId(r.trace_id)}</span>
+            <span className="sg-num shrink-0 text-note text-t3">{r.span_count} span</span>
+            <span className="h-1.5 w-[180px] shrink-0 overflow-hidden rounded-full bg-surface-3" aria-hidden="true">
+              <span
+                className="block h-full rounded-full"
+                style={{
+                  width: `${Math.max(2, Math.round((r.duration_ms / slowest) * 100))}%`,
+                  background: bad ? 'var(--bad)' : serviceColor(r.service),
+                }}
+              />
             </span>
-
-            <span className="flex shrink-0 items-center gap-2" style={{ flex: '1 1 40%' }}>
-              <span className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-surface-2" aria-hidden="true">
-                <span
-                  className="block h-full rounded-full"
-                  style={{
-                    width: `${Math.max(2, Math.round((r.duration_ms / slowest) * 100))}%`,
-                    background: bad ? 'var(--bad)' : serviceColor(r.service),
-                  }}
-                />
-              </span>
-              <span className="sg-num w-[70px] shrink-0 font-mono text-note text-t1">{ms(r.duration_ms)}</span>
-            </span>
-
-            <span className="sg-num w-[86px] shrink-0 font-mono text-note text-t2">{ts(r.start_ms)}</span>
+            <span className="sg-num w-[70px] shrink-0 font-mono text-note text-t1">{ms(r.duration_ms)}</span>
+            <span className="sg-num w-[76px] shrink-0 font-mono text-note text-t3">{ts(r.start_ms)}</span>
           </button>
         );
       })}

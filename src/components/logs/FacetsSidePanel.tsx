@@ -113,6 +113,15 @@ export function FacetsSidePanel<F extends string = FacetField>(p: FacetsSidePane
   const labelOf = (name: F) =>
     p.fieldLabel ? p.fieldLabel(name) : (FACET_FIELD_LABEL as Record<string, string>)[name] ?? '';
   const q = useFacetsQuery({ from: p.from, to: p.to, filter: p.filter, runTick: p.runTick, enabled: p.interactive, signal: p.signal ?? 'logs', fields });
+  // 该信号根本不支持分类统计（404/405/501）时自动收起：一个整栏红色错误块
+  // 比"没有这个功能"更难看，也更占用本就不够宽的横向空间。
+  const unavailable = !!q.error && isFacetsUnavailable(q.error.status);
+  useEffect(() => {
+    if (unavailable && !p.collapsed) p.onToggleCollapsed();
+    // 只在状态从可用变为不可用时触发一次；依赖里不放 onToggleCollapsed，避免父组件每次渲染都重跑。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unavailable, p.collapsed]);
+
   const isActive = (field: F, value: string) => p.chips.some(c => c.field === (field as string) && c.value === value);
   const hasAnyValue = !!q.data && q.data.fields.some(f => f.values.length > 0);
   const lostData = !!q.error && !!q.data && q.data.fields.length > 0;

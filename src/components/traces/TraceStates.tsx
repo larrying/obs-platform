@@ -8,7 +8,7 @@ import { CircleAlert, RefreshCw, Search } from 'lucide-react';
 import type { ApiFailure } from '../logs/useLogQuery';
 
 /** 列表卡片高度（骨架屏与真实卡片同高，加载完成时不跳动）。 */
-export const TRACE_CARD_H = 64;
+export const TRACE_CARD_H = 40;
 
 export function TraceSkeleton({ rows = 8 }: { rows?: number }) {
   return (
