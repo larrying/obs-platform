@@ -59,3 +59,22 @@ docker stop obs-clickhouse && docker update --restart=no obs-clickhouse
 ```
 
 判断当前后端：`curl -s localhost:18700/api/v1/platform/storage | grep -o '"driver":"[a-z]*"'`
+
+
+## 外部数据源（开发期 mock / 生产只改地址）
+
+| 信号 | 开发期 | 生产 | 说明 |
+|---|---|---|---|
+| 指标 | `OBS_PROM_URL=http://127.0.0.1:19090`（`scripts/mock/prom.py`，28 个指标族） | `OBS_PROM_URL=http://prom.internal:9090` | Prometheus 协议；支持路径前缀、`OBS_PROM_TOKEN`/`OBS_PROM_USER/PASS` |
+| 日志 | `OBS_LOGSTORE=internal` + `OBS_LOG_API=http://127.0.0.1:19080`（`scripts/mock/logs.py`，数据集 A/B） | `OBS_LOG_API=http://log.internal:8080` | **自研 obs-v1 契约**（`api/logstore.openapi.yaml`）；内部服务跑 `scripts/test/logstore-contract.py` 全绿即接入 |
+| 链路 | 本平台自己的存储（OTLP :14320 摄入） | 同 | 唯一由本平台存储的信号 |
+
+启动脚本：`./scripts/mock/up.sh`（19080 日志）与 `python3 scripts/mock/prom.py --port 19090`。
+鉴权：`OBS_LOG_TOKEN` / `OBS_PROM_TOKEN`（Bearer）或 `OBS_PROM_USER/PASS`（Basic）。
+未配置时页面显示"未配置 + 重试"，**不会**返回假数据。
+
+日志契约不变量（适配器与测试都按此校验）：
+1. 同一 filter 下 aggregate 分组之和 = rows.total；
+2. 逐页 cursor 拉完 = 一次大 limit（顺序一致、零重复）；
+3. context 必含锚点；from_ms>0 且窗口 ≤90 天否则 400；
+4. 未知过滤字段 → 400（不静默忽略）。
