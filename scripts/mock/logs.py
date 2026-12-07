@@ -56,7 +56,25 @@ import sys
 import time
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import socketserver
 from urllib.parse import parse_qs, urlparse
+
+class FastHTTPServer(ThreadingHTTPServer):
+    """跳过 server_bind 里的反向 DNS 解析。
+
+    HTTPServer.server_bind 会调用 socket.getfqdn() 做 PTR 反查；在容器/无 DNS 的环境里
+    这一步会阻塞几十秒甚至一直挂着 —— 表现就是"进程在、端口不通、日志空白"。
+    我们只服务 127.0.0.1，不需要这个名字，直接跳过。
+    """
+
+    daemon_threads = True
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = host
+        self.server_port = port
+
 
 VERSION = "1"
 DEFAULT_PORT = 19080
@@ -921,7 +939,7 @@ def main() -> int:
         print(f"未知数据集 {DEFAULT_DATASET!r}（可用 A / B）", flush=True)
         return 2
 
-    srv = ThreadingHTTPServer((args.host, args.port), Handler)
+    srv = FastHTTPServer((args.host, args.port), Handler)
     srv.daemon_threads = True
     srv.verbose = args.verbose
     token_state = "已启用 Bearer 鉴权" if os.environ.get("MOCK_LOG_TOKEN") else "未设 MOCK_LOG_TOKEN（不鉴权）"
