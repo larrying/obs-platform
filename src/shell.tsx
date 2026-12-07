@@ -4,7 +4,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { CommandPalette, Modal, type Cmd } from './ui';
 import Copilot from './components/Copilot';
 import { setTheme, TimeRange, useTheme } from './ui';
-import { IcChevron, IcCommand, IcGear, IcGrid, IcLayers, IcMoon, IcSearch, IcSun } from './icons';
+import { IcChevron, IcCommand, IcGear, IcGrid, IcHelp, IcLayers, IcMoon, IcSearch, IcSun } from './icons';
 import { setAutoRefresh, useAutoRefreshSetting, useGlobalWin } from './hooks';
 import { currentEnv, currentSystem, setCurrentEnv, setCurrentSystem } from './data/agentApi';
 import { useSystems } from './data/systems';
@@ -302,7 +302,7 @@ export default function Shell() {
           </label>
           <label className="syspick" title="业务系统作用域（来自 service.namespace / obs.system）">
             <span>系统</span>
-            <select value={sysSel || (allSystems[0]?.id ?? '')} onChange={e => setSys(e.target.value)}>
+            <select value={sysSel || (allSystems[0]?.id ?? '')} onChange={e => setSys(e.target.value)} data-testid="sys-pick">
               {!allSystems.length && <option value="">（没有系统数据）</option>}
               {allSystems.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
               {sysUnknown && <option value="-">未归属系统</option>}
@@ -310,6 +310,7 @@ export default function Shell() {
               {sysSel && sysSel !== '-' && !allSystems.some(x => x.id === sysSel) && <option value={sysSel}>未知系统（{sysSel}）</option>}
             </select>
           </label>
+          <span className="topbar-sep" aria-hidden="true" />
           <button className="btn btn-ghost ar-toggle" aria-pressed={arOn} onClick={() => setAutoRefresh(!arOn)}
             title={arOn ? '自动刷新：开（后台标签页/弹窗/输入时不会刷）' : '自动刷新：已关闭'}>
             <i className={'dot' + (arOn ? ' on' : '')} />自动刷新
@@ -319,10 +320,15 @@ export default function Shell() {
             onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
             {theme === 'dark' ? <IcSun size={14} /> : <IcMoon size={14} />}
           </button>
+          <span className="topbar-sep" aria-hidden="true" />
           <Copilot />
-          <button className="btn btn-ghost" onClick={() => setCmdk(true)} title="命令面板"><IcCommand size={12} /><span className="kbd" style={{ border: 0 }}>K</span></button>
-          <button className="btn btn-ghost" onClick={() => setHelp(true)}>帮助</button>
-          <span className="dim" style={{ fontSize: 12, padding: "0 6px" }}>admin</span>
+          <button className="btn btn-ghost" onClick={() => setCmdk(true)} title="命令面板（⌘K / Ctrl+K）" aria-label="命令面板">
+            <IcCommand size={13} />
+          </button>
+          <button className="btn btn-ghost" onClick={() => setHelp(true)} title="快捷键与帮助" aria-label="帮助">
+            <IcHelp size={14} />
+          </button>
+          <span className="topbar-user" title="当前用户">admin</span>
         </div>
       </header>
       <div className="body">

@@ -28,7 +28,11 @@ sleep 1
 # 3.5GB 机器上必须给 Go 设内存上限：聚合/分面是短时大分配，GC 默认会把 RSS 顶到 1.5GB，
 # 叠加 chromium 测试进程后内核会直接 OOM 杀 obs（已实测：anon-rss 1513904kB）。
 # GOMEMLIMIT 让运行时在接近上限时更积极地回收，代价是少量 CPU。
-OBS_PPROF=${OBS_PPROF:-1} GOMEMLIMIT=400MiB GOGC=60 setsid nohup ./bin/obs --addr=:18700 --otlp-addr=:14320 --grpc-addr=:14321 >data/server.log 2>&1 < /dev/null &
+# 本地 mock 数据源在跑就自动接上（与 _fresh.sh 同一规则），否则页面只能显示"未配置"
+DEMO_ENV=""
+curl -sf --max-time 1 -o /dev/null http://127.0.0.1:19090/-/ready 2>/dev/null && DEMO_ENV="$DEMO_ENV OBS_PROM_URL=http://127.0.0.1:19090"
+{ curl -sf --max-time 1 -o /dev/null http://127.0.0.1:19080/health 2>/dev/null && DEMO_ENV="$DEMO_ENV OBS_LOGSTORE=internal OBS_LOG_API=http://127.0.0.1:19080"; } || true
+OBS_PPROF=${OBS_PPROF:-1} GOMEMLIMIT=400MiB GOGC=60 env $DEMO_ENV setsid nohup ./bin/obs --addr=:18700 --otlp-addr=:14320 --grpc-addr=:14321 >data/server.log 2>&1 < /dev/null &
 for i in $(seq 1 30); do
   if curl -sf -o /dev/null http://127.0.0.1:18700/healthz; then
     echo "up"

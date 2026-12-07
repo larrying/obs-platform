@@ -565,7 +565,7 @@ export function TagChip({ k, v }: { k: string; v: string }) {
 }
 
 export interface Col<T> { key: string; label: string; right?: boolean; sortable?: boolean; cls?: string; render?: (r: T) => ReactNode }
-export function Table<T extends object>({ cols, rows, onRow, dense, logs, rowTone, rowActions, initialSort, sort: controlledSort, onSort, selectable, selected, onSelect, activeIndex, skin }: {
+export function Table<T extends object>({ cols, rows, onRow, dense, logs, rowTone, rowActions, initialSort, sort: controlledSort, onSort, selectable, selected, onSelect, activeIndex, skin, widths }: {
   cols: Col<T>[]; rows: T[]; onRow?: (r: T) => void; dense?: boolean; logs?: boolean;
   rowTone?: (r: T) => 'ok' | 'warn' | 'bad' | undefined;
   rowActions?: (r: T) => ReactNode;
@@ -578,6 +578,8 @@ export function Table<T extends object>({ cols, rows, onRow, dense, logs, rowTon
   activeIndex?: number;
   /** 'sg' = 挂 sig.css 的 SigNoz 皮肤类；不传时 DOM 与样式和以前完全一致 */
   skin?: 'sg';
+  /** 固定列宽（key → width），渲染成 <colgroup>：SigNoz 的表格列宽不随内容跳动。 */
+  widths?: Record<string, number | string>;
 }) {
   const sg = (cls: string) => (skin === 'sg' ? ' ' + cls : '');
   const [innerSort, setInnerSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(initialSort ?? null);
@@ -614,7 +616,7 @@ export function Table<T extends object>({ cols, rows, onRow, dense, logs, rowTon
                 aria-sort={on ? (sort!.dir === 'asc' ? 'ascending' : 'descending') : undefined}
                 onClick={() => c.sortable && setSort(s0 => s0?.key === c.key ? { key: c.key, dir: s0.dir === 'asc' ? 'desc' : 'asc' } : { key: c.key, dir: 'desc' })}>
                 {c.label}
-                {c.sortable && <span className="sort-ind">{on ? (sort!.dir === 'asc' ? '↑' : '↓') : '⇅'}</span>}
+                {c.sortable && <span className={'sort-ind' + (on ? ' on' : '')}>{on ? (sort!.dir === 'asc' ? '↑' : '↓') : '↕'}</span>}
               </th>
             );
           })}

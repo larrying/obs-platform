@@ -11,7 +11,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { errText, useAutoRefresh, useGlobalWin, useUrlState } from '../hooks';
 import { agentApi, type AMap, type Row } from '../data/agentApi';
-import { Card, Empty, ErrorState, Input, NextSteps, Select, SkeletonRows, TitleRow, nf } from '../ui';
+import { Empty, ErrorState, Input, Select, SkeletonRows, TitleRow, nf } from '../ui';
 import { ServiceTable, type ServiceSort } from '../components/services/ServiceTable';
 import { ServiceDrawer, type ServiceQuickTarget } from '../components/services/ServiceDrawer';
 import { buildServiceRows, collectLlmCalls, type ServiceRowView } from '../components/services/serviceRows';
@@ -117,9 +117,11 @@ export default function Apps() {
         </span>}
       />
       <div className="queryrow sg-toolbar">
-        <Input value={u.q} onChange={v => setU({ q: v })} placeholder="搜索服务名" />
+        <span style={{ width: 320, flex: '0 0 320px' }} data-testid="service-search-wrap">
+          <Input value={u.q} onChange={v => setU({ q: v })} placeholder="搜索服务名" />
+        </span>
         <span className="row" style={{ gap: 4 }}>
-          <span className="sg-sub">排序</span>
+          <span className="sg-sub" style={{ whiteSpace: 'nowrap' }}>排序</span>
           <Select value={sort.key} onChange={v => setU({ sort: v })} options={SORT_OPTIONS} />
           <button className="sg-btn" onClick={() => setU({ dir: sort.dir === 'desc' ? 'asc' : 'desc' })}
             title={sort.dir === 'desc' ? '当前降序，点按改为升序' : '当前升序，点按改为降序'} data-testid="service-sort-dir">
@@ -141,10 +143,12 @@ export default function Apps() {
       </div>
 
       <div className="pad fill" style={{ overflow: 'auto' }}>
-        <Card
-          title="服务"
-          sub={`${win} · 按请求统计（trace 级，不被子 span 稀释）· 已隐藏自检流量（selftest-*）`}
-        >
+        <div className="sg-panel-h" style={{ marginBottom: 0 }}>
+          <span className="sg-sub">
+            {win} · 按请求统计（trace 级，不被子 span 稀释）· 已隐藏自检流量（selftest-*）
+          </span>
+        </div>
+        <div>
           {/* 失败时保留上一次成功的结果：错误块就地插在表格上方，而不是把列表一起清空 */}
           {err && <ErrorState msg={err} onRetry={() => setRetry(r => r + 1)} />}
           {loading && views.length === 0 ? <SkeletonRows n={6} />
@@ -175,16 +179,12 @@ export default function Apps() {
                 win={win}
               />
             )}
-        </Card>
+        </div>
       </div>
 
       {active && <ServiceDrawer view={active} win={win} onClose={() => setU({ activeId: '' })} onQuick={quick} />}
 
-      <NextSteps items={[
-        ['看服务地图', () => nav('/topology')],
-        ['看异常', () => nav('/problems')],
-        ['看依赖（数据库/中间件）', () => nav('/databases')],
-      ]} />
+
     </div>
   );
 }

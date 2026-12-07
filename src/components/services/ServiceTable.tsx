@@ -24,6 +24,8 @@ export function ServiceTable({ rows, sort, onSort, onOpen, onOpenDetail, onOpenL
     <Table<ServiceRowView>
       dense
       skin="sg"
+      // 固定列宽：SigNoz 的列表列宽不随内容跳动；服务名给足，数字列统一 110/100。
+      widths={{ name: 340, health: 90, count: 110, errRate: 110, p95: 100, deps: 90, lastSeen: 110 }}
       rowTone={r => serviceHealth(r.errRate)}
       sort={sort}
       onSort={onSort}

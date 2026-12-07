@@ -9,7 +9,16 @@ fresh_reset() {
   rm -f data/obs.db data/obs.db-shm data/obs.db-wal \
         data/obs.db.control data/obs.db.control-shm data/obs.db.control-wal
   set -a; [ -f scripts/dev-env.sh ] && . scripts/dev-env.sh; set +a
-  OBS_PPROF=1 GOMEMLIMIT=350MiB GOGC=40 setsid nohup ./bin/obs --addr=:18700 --otlp-addr=:14320 --grpc-addr=:14321 \
+  # 若本地 mock 数据源在跑，自动接上（否则指标/日志页只能看到"未配置"）：
+  # 这样 ./scripts/run-all.sh --fresh 出来的实例与生产同构（外部 HTTP 源）。
+  DEMO_ENV=""
+  if curl -sf --max-time 1 -o /dev/null http://127.0.0.1:19090/-/ready 2>/dev/null; then
+    DEMO_ENV="$DEMO_ENV OBS_PROM_URL=http://127.0.0.1:19090"
+  fi
+  if curl -sf --max-time 1 -o /dev/null http://127.0.0.1:19080/health 2>/dev/null; then
+    DEMO_ENV="$DEMO_ENV OBS_LOGSTORE=internal OBS_LOG_API=http://127.0.0.1:19080"
+  fi
+  OBS_PPROF=1 GOMEMLIMIT=350MiB GOGC=40 env $DEMO_ENV setsid nohup ./bin/obs --addr=:18700 --otlp-addr=:14320 --grpc-addr=:14321 \
     >data/server.log 2>&1 < /dev/null &
   for _ in $(seq 1 40); do
     curl -sf -o /dev/null http://127.0.0.1:18700/healthz && break
