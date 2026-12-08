@@ -135,12 +135,32 @@ export function pageBusy(): boolean {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
 }
 
+// ---------- 手动刷新：快捷键 r / 顶栏刷新 ----------
+const refreshSubs = new Set<() => void>();
+
+/**
+ * 让人主动要求「重新取一次数」。
+ * 走的是和自动刷新同一条 tick，所以页面不用为此额外写逻辑。
+ * 返回 false 表示当前页面没有任何 useAutoRefresh 订阅者（例如日志/指标页自己管取数），
+ * 调用方要自己决定用什么方式重取（壳层此时整块重挂载当前路由）。
+ */
+export function refreshNow(): boolean {
+  refreshSubs.forEach(fn => fn());
+  return refreshSubs.size > 0;
+}
+
 /**
  * 自动刷新计时器：后台标签页、关闭全局开关、页面忙碌时都不 tick。
  * 返回递增的 tick，页面把它放进依赖里即可重新取数。
  */
 export function useAutoRefresh(ms: number, enabled = true): number {
   const [tick, setTick] = useState(0);
+  // 手动刷新与定时器共用 tick；与 enabled 无关 —— 关掉自动刷新的人也会想手动刷
+  useEffect(() => {
+    const fn = () => setTick(v => v + 1);
+    refreshSubs.add(fn);
+    return () => { refreshSubs.delete(fn); };
+  }, []);
   useEffect(() => {
     if (!enabled || ms <= 0) return;
     const t = setInterval(() => {

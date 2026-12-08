@@ -2,8 +2,9 @@
 // 组件层：按 Datadog 实测版式实现（两行页头 / 三段式列表 / 抽屉详情）
 // 全部无 UI 库，只有 echarts 用于时序图。
 // ============================================================================
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { cloneElement, isValidElement, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import * as echarts from 'echarts';
+import { CircleAlert, Inbox } from 'lucide-react';
 import type { MetricPoint, MetricSeries, Span } from './types';
 import { IcSearch, IcClock, IcViews, IcChevron } from './icons';
 
@@ -1029,7 +1030,7 @@ export function Waterfall({ spans, onSelect, bare, collapsed, onToggle, zoom, on
   );
 }
 
-// ---------- 抽屉 / 空态 / 骨架 ----------
+// ---------- 抽屉 / 四态（空 / 骨架 / 错 / 未配置） ----------
 export function Drawer({ title, onClose, children, width }: { title: ReactNode; onClose: () => void; children: ReactNode; width?: number }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -1073,8 +1074,229 @@ export function Empty({ main, why, action }: { main: string; why?: string; actio
   );
 }
 
-export function SkeletonRows({ n = 6 }: { n?: number }) {
-  return <>{Array.from({ length: n }).map((_, i) => <div key={i} className="skel skel-row" />)}</>;
+// ============================================================================
+// 四态（R7）：日志 / 指标 / 基础设施 / 容器 / 链路 的空态、骨架、错态、未配置态
+// 都只由下面这几个组件渲染，几何与文案结构因此完全一致。
+//
+// 几何（定死）：错态两行 56 / 未配置单行 40 / 空态上下留白 24 + 主按钮 28 /
+// 骨架 = 表头 32（仅真实内容有表头的页）+ 行高跟随真实行（表 28、日志 26、链路列表 40）。
+// ============================================================================
+
+/** 未配置数据源时要设的环境变量：后端读的就是它（config.Sources.PrometheusURL）。 */
+export const DATA_SOURCE_ENV = 'OBS_PROM_URL';
+
+const STATE_ERROR_H = 56;
+const STATE_UNCONFIGURED_H = 40;
+const STATE_ACTION_H = 28;
+
+/** 接口失败的最小形状（各页的 ApiFailure / ContainersFailure 都满足）。 */
+export interface StateFailure { status: number; message: string }
+
+/** 状态码 → 一句中文原因；不认识的码只说 HTTP 码，不编造原因。 */
+const FAILURE_WHY: Record<number, string> = {
+  0: '没拿到后端响应',
+  400: '请求被后端拒绝',
+  401: '后端要求鉴权',
+  403: '没有权限',
+  404: '后端没有这个接口',
+  500: '后端内部错误',
+  501: '后端未实现这个接口',
+  502: '上游数据源查询失败',
+};
+
+/** 错态第 1 行：`<主体>失败：<中文原因> · <后端原文>`。status 0 没有后端原文，只给中文。 */
+export function failureReason(failure: StateFailure, subject: string): string {
+  const why = FAILURE_WHY[failure.status] ?? `接口返回 HTTP ${failure.status}`;
+  return failure.status ? `${subject}失败：${why} · ${failure.message}` : `${subject}失败：${why}`;
+}
+
+/** 错态第 2 行：可做什么（带端点/表达式）。句式统一，各页只换端点与示例。 */
+function failureNext(failure: StateFailure, p: { endpoint: string; example?: string }): string {
+  switch (failure.status) {
+    case 0:
+      return '确认后端进程在 127.0.0.1:18700 运行后点重试';
+    case 400:
+      return p.example ? `把「${p.example}」改对后点重试` : `修正 ${p.endpoint} 的请求参数后点重试`;
+    case 404:
+    case 501:
+      return `端点 ${p.endpoint} 还没上线，上线后点重试`;
+    case 502:
+      return `上游 Prometheus 返回错误：检查 ${DATA_SOURCE_ENV} 指向的实例后点重试`;
+    default:
+      return `点重试重发 ${p.endpoint}；持续失败就看后端日志`;
+  }
+}
+
+/**
+ * 状态条：错态（bad，红，两行 56）与未配置态（warn，黄，单行 40）共用。
+ * 结构固定：左 14px 警示图标 → 第 1 行一句话原因 → 第 2 行可做什么 → 右侧「重试」。
+ * 仍挂 .empty：外部走查按 `.empty button` 找「这一页有可操作内容」，
+ * 而 .empty 的 40px 留白与居中在这里被行内样式覆盖。
+ */
+export function StateLine({ tone, reason, next, onRetry, retryLabel = '重试', testId }: {
+  tone: 'bad' | 'warn';
+  /** 第 1 行：一句话原因（中文） */
+  reason: string;
+  /** 第 2 行：可做什么（带参数/命令）；未配置态不给 */
+  next?: string;
+  onRetry?: () => void;
+  retryLabel?: string;
+  testId?: string;
+}) {
+  const color = tone === 'bad' ? 'var(--bad)' : 'var(--warn)';
+  const height = tone === 'warn' ? STATE_UNCONFIGURED_H : next ? STATE_ERROR_H : 32;
+  return (
+    <div
+      className="empty"
+      data-testid={testId}
+      role={tone === 'bad' ? 'alert' : 'status'}
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        flex: '0 0 auto',
+        gap: 8,
+        height,
+        padding: '0 10px',
+        background: `color-mix(in srgb, ${color} 10%, transparent)`,
+        border: `1px solid ${color}`,
+        borderRadius: 'var(--r)',
+        color: 'var(--t1)',
+        textAlign: 'left',
+        overflow: 'hidden',
+      }}
+    >
+      <CircleAlert size={14} style={{ flex: '0 0 auto', color }} />
+      <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+        <span
+          title={reason}
+          style={{ fontSize: 12.5, fontWeight: 600, lineHeight: '18px', color, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+        >
+          {reason}
+        </span>
+        {next && (
+          <span
+            title={next}
+            style={{ fontSize: 12, lineHeight: '16px', color: 'var(--t2)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+          >
+            {next}
+          </span>
+        )}
+      </div>
+      <span className="spacer" />
+      {onRetry && (
+        <button type="button" className="sg-btn" onClick={onRetry} style={{ flex: '0 0 auto' }}>
+          {retryLabel}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * 失败态的唯一入口：503 = 数据源未配置（warn 单行 40，文案「数据源未配置：OBS_PROM_URL（HTTP 503）」），
+ * 其余状态码 = 错态（bad 两行 56）。这条分档规则写在这里，五个页面不再各写一遍。
+ * 第 1 行末尾接后端原文（状态 0 没有原文）；两行都带 title，超长时省略号但不丢信息。
+ */
+export function FailureLine({ failure, subject, endpoint, example, next, onRetry, testId }: {
+  failure: StateFailure;
+  /** 第 1 行主体：「日志查询」「指标查询」「容器列表查询」… */
+  subject: string;
+  /** 第 2 行里要写的端点（含方法/路径，便于直接 curl） */
+  endpoint: string;
+  /** 400 时要点名的对象（如 PromQL 示例、过滤表达式） */
+  example?: string;
+  /** 覆盖第 2 行的默认说法（例如「下方是上一次成功的结果」） */
+  next?: string;
+  onRetry?: () => void;
+  testId?: string;
+}) {
+  if (failure.status === 503) {
+    // 固定文案：未配置 + 要设的环境变量 + 状态码（外部回归按这三样找得到原因）。
+    return (
+      <StateLine
+        tone="warn"
+        reason={`数据源未配置：${DATA_SOURCE_ENV}（HTTP ${failure.status}）`}
+        onRetry={onRetry}
+        testId={testId}
+      />
+    );
+  }
+  return (
+    <StateLine
+      tone="bad"
+      reason={failureReason(failure, subject)}
+      next={next ?? failureNext(failure, { endpoint, example })}
+      onRetry={onRetry}
+      testId={testId}
+    />
+  );
+}
+
+/** 空态主行动统一 28px 高：容器页把页内 `.btn`（32px）直接传进来，styles.css 不在本车道可改范围。 */
+function fitAction(node: ReactNode): ReactNode {
+  if (!isValidElement<{ style?: CSSProperties }>(node)) return node;
+  return cloneElement(node, { style: { height: STATE_ACTION_H, ...node.props.style } });
+}
+
+/**
+ * 空态：居中、无外框卡片；20px 灰图标 + 13px/500 标题 + 12px 灰说明 + 一个 28px 主行动。
+ * 仍挂 .empty（语义同上），留白与对齐由行内样式定死为上下 24px。
+ */
+export function EmptyBlock({ title, desc, action, testId }: {
+  title: string;
+  desc?: string;
+  /** 唯一的主动作（一个 28px 主按钮；不传就只有说明） */
+  action?: ReactNode;
+  testId?: string;
+}) {
+  return (
+    <div
+      className="empty"
+      data-testid={testId}
+      role="status"
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        // 有富余空间时在结果区里居中（父级是 flex 容器时生效），否则就是 24px 留白的一行。
+        margin: 'auto',
+        padding: '24px 16px',
+        textAlign: 'center',
+        color: 'var(--t3)',
+      }}
+    >
+      <Inbox size={20} style={{ color: 'var(--t3)' }} />
+      <div style={{ marginTop: 6, fontSize: 13, fontWeight: 500, lineHeight: '20px', color: 'var(--t1)' }}>{title}</div>
+      {desc && <div style={{ marginTop: 2, maxWidth: 460, fontSize: 12, lineHeight: '18px', color: 'var(--t3)' }}>{desc}</div>}
+      {action && <div style={{ marginTop: 10 }}>{fitAction(action)}</div>}
+    </div>
+  );
+}
+
+/**
+ * 骨架：给了 rowH 就按真实表格几何画（表头 32 + n 行），行高与真行同高、不跳、不带圆角大块；
+ * 不给 rowH 时保留原来的通用占位块（其它页面在用，几何不归本轮）。
+ */
+export function SkeletonRows({ n = 6, head = false, rowH, testId }: {
+  n?: number;
+  /** 是否先画一行 32px 表头骨架 */
+  head?: boolean;
+  /** 行高：与真实行同高（表 28 / 日志 26 / 链路列表 40） */
+  rowH?: number;
+  testId?: string;
+}) {
+  if (rowH === undefined) {
+    return <>{Array.from({ length: n }).map((_, i) => <div key={i} className="skel skel-row" />)}</>;
+  }
+  return (
+    <div data-testid={testId} aria-busy="true">
+      {head && <div className="skel" style={{ height: 32 }} />}
+      {Array.from({ length: n }).map((_, i) => (
+        <div key={i} className="skel" style={{ height: rowH, marginTop: 1 }} />
+      ))}
+    </div>
+  );
 }
 
 // ---------- 命令面板 ⌘K（居中 640，分组结果，↑↓ + ↵） ----------

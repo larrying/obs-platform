@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { agentApi } from './data/agentApi';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { CommandPalette, Modal, type Cmd } from './ui';
 import Copilot from './components/Copilot';
 import { setTheme, TimeRange, useTheme } from './ui';
 import { IcChevron, IcCommand, IcGear, IcGrid, IcHelp, IcLayers, IcMoon, IcSearch, IcSun } from './icons';
-import { setAutoRefresh, useAutoRefreshSetting, useGlobalWin } from './hooks';
+import { refreshNow, setAutoRefresh, useAutoRefreshSetting, useGlobalWin } from './hooks';
 import { currentEnv, setCurrentEnv, setCurrentSystem } from './data/agentApi';
 import { useSystems } from './data/systems';
 
@@ -79,6 +79,53 @@ function detailGroupFor(path: string, q: URLSearchParams): string {
   return '';
 }
 
+// 同一路由的第二个入口（main.tsx 里并存两个 path），面包屑不能因为走了别名就消失
+const PATH_ALIAS: Record<string, string> = { '/overview': '/', '/metric': '/metrics' };
+
+// 当前路由命中的侧栏项：面包屑与「当前分组高亮」共用同一条判定，
+// 否则会出现「左栏高亮服务、面包屑写着 LLM 应用」这种自相矛盾。
+// 同一组里多个入口互为前缀（/logs 与 /logs/patterns），取路径最长的那一条。
+function findNavHit(path: string, q: URLSearchParams): { group: (typeof GROUPS)[number]; label: string; to: string; path: string } | null {
+  path = PATH_ALIAS[path] ?? path;
+  let best: { group: (typeof GROUPS)[number]; label: string; to: string; path: string } | null = null;
+  for (const g of GROUPS) {
+    for (const [to, label] of g.items) {
+      const [p, qs] = to.split('?');
+      const path0 = p || '/';
+      const pathHit = path0 === '/' ? path === '/' : path === path0 || path.startsWith(path0 + '/');
+      if (!pathHit) continue;
+      const want = new URLSearchParams(qs ?? '');
+      let ok = true;
+      for (const [k, v] of want.entries()) if ((q.get(k) ?? '') !== v) ok = false;
+      if (!ok) continue;
+      // 不带参数的入口（如 /apps）也能命中它的子集：?type=standard 仍属「服务」，
+      // 只有 ?type=llm 归 AI 可观测（那一条自己带参数，会先命中）。
+      if ([...want.keys()].length === 0 && (q.get('tab') || (q.get('type') && q.get('type') !== 'standard'))) continue;
+      if (!best || path0.length > best.path.length) best = { group: g, label, to, path: path0 };
+    }
+  }
+  return best;
+}
+
+// g 前缀跳转：按 g 后 800ms 内按一个字母（对齐 SigNoz/Linear 的 g 系列）。
+// 只收录规格里约定的五个目的地，多收一个都要同时出现在帮助浮层里。
+const G_JUMP: Record<string, string> = { l: '/logs', t: '/traces', m: '/metrics', h: '/hosts', a: '/apps' };
+
+// 详情页没有侧栏项，但面包屑第二段仍要说出“这是哪一页”，不能写成裸 id。
+function detailCrumbLabel(path: string, group: string): string {
+  const llm = group === 'AI 可观测';
+  if (/^\/apps\//.test(path)) return llm ? 'LLM 应用详情' : '服务详情';
+  if (/^\/trace\//.test(path)) return llm ? 'LLM 链路详情' : '链路详情';
+  if (/^\/sessions\//.test(path)) return '会话详情';
+  if (/^\/problems\/compare/.test(path)) return '异常对比';
+  if (/^\/problems\//.test(path)) return '异常详情';
+  if (/^\/alerts\//.test(path)) return '告警详情';
+  if (/^\/experiments\//.test(path)) return '实验详情';
+  if (/^\/hosts\//.test(path)) return '主机详情';
+  if (/^\/containers\//.test(path)) return '容器详情';
+  return '';
+}
+
 export default function Shell() {
   const theme = useTheme();
   const arOn = useAutoRefreshSetting();
@@ -134,6 +181,7 @@ export default function Shell() {
     // 本项目是 hash 路由：查询串在 #/ 之后，不能写 location.search。
     const [hpath, hq] = (location.hash || '#/').split('?');
     const q = new URLSearchParams(hq || '');
+    // 只改 system：?win= 与其它参数原样保留，否则切系统会偷偷把时间窗口拉回默认
     if (v) q.set('system', v); else q.delete('system');
     const next = `${hpath}${q.toString() ? '?' + q.toString() : ''}`;
     // 系统是“作用域”，换作用域等于换一次数据视图：整页重取。
@@ -149,6 +197,12 @@ export default function Shell() {
   const nav = useNavigate();
   const [cmdk, setCmdk] = useState(false);
   const [help, setHelp] = useState(false);
+  // `r` 刷新：有 useAutoRefresh 订阅者的页面走 tick 增量（不丢选中/展开）；
+  // 没订阅者的页面（日志/指标等自管取数）把路由整块重挂载一次，等价于重新进页取数。
+  const [refreshKey, setRefreshKey] = useState(0);
+  const refreshPage = useCallback(() => {
+    if (!refreshNow()) setRefreshKey(k => k + 1);
+  }, []);
   // 记住手动展开/收起的组合（默认只展开当前路由所在组）
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
     try { return JSON.parse(localStorage.getItem('obs:navOpen') ?? '{}') as Record<string, boolean>; } catch { return {}; }
@@ -224,35 +278,94 @@ export default function Shell() {
     { group: '页面', label: '平台', hint: '/platform', run: () => nav('/platform') },
   ];
 
+  // ---------- 全局快捷键（壳层是唯一入口） ----------
+  // 约定：除了 ⌘K，其余快捷键在输入框/下拉里都不生效 —— 用户正在打字时按键就是文本。
+  // 页面自带的键（列表 j/k/x/a/↵、日志与链路页自己的 / ）不在这里实现，本层只做全局部分。
+  const gUntil = useRef(0);
   useEffect(() => {
+    const inField = (t: EventTarget | null) =>
+      t instanceof HTMLElement && !!t.closest('input,textarea,select,[contenteditable="true"]');
+    // 浮层（命令面板/帮助/抽屉）开着时把按键让给浮层，不抢它背后的焦点
+    const overlayOpen = () => !!document.querySelector('.cmdk-mask, .drawer, [aria-modal="true"]');
+    // 页面搜索框的约定：内容区里 placeholder 带「搜索」的可见输入框
+    const searchBox = () => {
+      const all = Array.from(document.querySelectorAll<HTMLInputElement>('.content input[placeholder*="搜索"]'));
+      return all.find(el => !el.disabled && !el.readOnly && el.offsetParent !== null) ?? null;
+    };
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setCmdk(v => !v); }
-      if (e.key === '?' && !(e.target as HTMLElement)?.closest('input,textarea,select')) { e.preventDefault(); setHelp(v => !v); }
+      // ⌘K 是唯一例外：它把人“带出”输入框，所以输入时也要能开
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') { e.preventDefault(); setCmdk(v => !v); return; }
+      if (e.metaKey || e.ctrlKey || e.altKey) return; // 组合键（含 ⌘R）留给浏览器
+      if (inField(e.target)) return;
+      if (e.key === 'Escape') {
+        // 页面自己的 Esc（取消选择/关抽屉）由页面处理；壳层只关自己开的浮层
+        if (cmdk) { e.preventDefault(); setCmdk(false); }
+        else if (help) { e.preventDefault(); setHelp(false); }
+        return;
+      }
+      // ? 在浮层关着时开帮助；帮助自己开着时再按一次就是关掉它
+      if (e.key === '?') {
+        if (!help && overlayOpen()) return;
+        e.preventDefault(); setHelp(v => !v); return;
+      }
+      if (overlayOpen()) return;
+      // g 前缀先消费下一键：g 之后 800ms 内的一个字母就是目的地
+      if (gUntil.current && Date.now() < gUntil.current) {
+        gUntil.current = 0;
+        const to = G_JUMP[e.key.toLowerCase()];
+        if (to) { e.preventDefault(); nav(to); }
+        return;
+      }
+      if (e.key === '/') {
+        if (!searchBox()) return; // 本页没有搜索框：不拦（Firefox 的 / 是快速查找）
+        e.preventDefault();
+        // 链路/日志页自己也绑了 /：让它们的处理器先跑，已经有焦点就不抢
+        window.setTimeout(() => {
+          const ae = document.activeElement;
+          if (ae instanceof HTMLElement && ae.closest('input,textarea,select')) return;
+          searchBox()?.focus();
+        }, 0);
+        return;
+      }
+      if (e.key.toLowerCase() === 'r') { refreshPage(); return; }
+      if (e.key.toLowerCase() === 'g') gUntil.current = Date.now() + 800;
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
-  // 当前命中的导航项（用于滚动定位 + 判断是否存在“当前分组”）
-  const activeTo = (() => {
+  }, [cmdk, help, nav, refreshPage]);
+  // 当前命中的导航项（用于面包屑 + 滚动定位 + 判断是否存在“当前分组”）
+  const activeHit = findNavHit(loc.pathname || '/', hashQuery());
+  const activeTo = activeHit?.to ?? '';
+
+  // 面包屑：组 / 页（例：APM / 服务、基础设施 / 主机），内容全部来自 GROUPS + 当前 path。
+  // 一级可点（回分组首页）；第二段是当前页（不可点）。
+  const crumbs: { label: string; to?: string }[] = (() => {
     const path = loc.pathname || '/';
     const q = hashQuery();
-    for (const g of GROUPS) {
-      for (const [to] of g.items) {
-        const [p, qs] = to.split('?');
-        const path0 = p || '/';
-        const hit = path0 === '/' ? path === '/' : path === path0 || path.startsWith(path0 + '/');
-        if (!hit) continue;
-        const want = new URLSearchParams(qs ?? '');
-        let ok = true;
-        for (const [k, v] of want.entries()) if ((q.get(k) ?? '') !== v) ok = false;
-        if (!ok) continue;
-        // 不带参数的入口（如 /apps）也能命中它的子集：?type=standard 仍属「服务」，
-        // 只有 ?type=llm 归 AI 可观测（那一条自己带参数，会先命中）。
-        if ([...want.keys()].length === 0 && (q.get('tab') || (q.get('type') && q.get('type') !== 'standard'))) continue;
-        return to;
+    const groupHome = (g: (typeof GROUPS)[number]) => g.items[0][0];
+    if (activeHit) {
+      const { group, label, path: itemPath } = activeHit;
+      // 单页分组（概览/指标）：组名与页名相同，不重复写两遍
+      if (group.items.length === 1 && group.items[0][1] === group.title) return [{ label: group.title }];
+      // 比导航项更深（/apps/:name、/trace/:id）→ 详情页：第二段用详情名而非父页名
+      const deeper = path !== itemPath;
+      if (deeper) {
+        const detail = detailCrumbLabel(path, group.title);
+        return [{ label: group.title, to: groupHome(group) }, { label: detail || label }];
       }
+      return [{ label: group.title, to: groupHome(group) }, { label }];
     }
-    return '';
+    // 侧栏里没有的路径：分组由 detailGroupFor 判定，页名由 detailCrumbLabel 给出；
+    // 两者任一缺失就不显面包屑，不猜。
+    // 先补一类漏洞：一个 path 多个 tab 入口的页（/quality）URL 没带 tab 时，按组内第一条。
+    const tabOnly = GROUPS
+      .flatMap(g => g.items.filter(([to]) => (to.split('?')[0] || '/') === path).map(([, label]) => ({ g, label })))[0];
+    if (tabOnly) return [{ label: tabOnly.g.title, to: groupHome(tabOnly.g) }, { label: tabOnly.label }];
+    const groupTitle = detailGroupFor(path, q);
+    const group = GROUPS.find(g => g.title === groupTitle);
+    const label = detailCrumbLabel(path, groupTitle);
+    if (!group || !label) return [];
+    return [{ label: group.title, to: groupHome(group) }, { label }];
   })();
 
   // 路由变化后把当前项滚进可视区：左栏滚动位置停留会让“当前分组”跑到屏幕外
@@ -265,6 +378,20 @@ export default function Shell() {
     <div className="app">
       <header className="topbar">
         <div className="brand" title={`build ${typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : 'dev'}`}><i />Obs Platform</div>
+        {/* 面包屑：位置固定（品牌后），回答“我现在在哪” —— 侧栏收起/滚动时也还在
+            样式内联，因为全局样式表不属于本车道（见 R9 文件所有权） */}
+        <nav aria-label="面包屑"
+          style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, overflow: 'hidden',
+            whiteSpace: 'nowrap', fontSize: 12, color: 'var(--t3)', marginRight: 8 }}>
+          {crumbs.map((c, i) => (
+            <span key={c.label} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+              {i > 0 && <span aria-hidden="true" style={{ color: 'var(--t3)' }}>/</span>}
+              {c.to
+                ? <Link to={c.to} title={`回到${c.label}分组首页`} style={{ color: 'var(--t3)' }}>{c.label}</Link>
+                : <span aria-current="page" style={{ color: 'var(--t1)' }}>{c.label}</span>}
+            </span>
+          ))}
+        </nav>
         <div className="topbar-right">
           {/* 环境选择器常驻：单环境时禁用并说明如何配置，避免“入口去哪了” */}
           <label className="winpick" title="全局时间范围（所有页面共用）">
@@ -395,20 +522,24 @@ export default function Shell() {
             );
           })}
         </aside>
-        <main className="content"><Outlet /></main>
+        <main className="content"><Outlet key={refreshKey} /></main>
       </div>
       {cmdk && <CommandPalette cmds={cmds} onClose={() => setCmdk(false)} />}
       {help && (
         <Modal title="键盘快捷键" onClose={() => setHelp(false)}>
+          {/* 全局键一律在壳层实现（见上面的 keydown effect）；列表键是页面实现的。
+              “输入框内不生效”是硬规则 —— 除了 ⌘K，它把人带出输入框。 */}
           <dl className="kv" style={{ padding: 0 }}>
-            <dt>⌘K / Ctrl+K</dt><dd>命令面板（页面跳转与搜索）</dd>
-            <dt>/</dt><dd>聚焦查询框</dd>
-            <dt>j / k · ↑ / ↓</dt><dd>在链路列表中上下移动</dd>
-            <dt>x</dt><dd>选中/取消当前行</dd>
-            <dt>a</dt><dd>全选当前页</dd>
-            <dt>Enter</dt><dd>打开当前行链路详情</dd>
-            <dt>Esc</dt><dd>取消选择 / 关闭面板</dd>
+            <dt>⌘K / Ctrl+K</dt><dd>命令面板（页面跳转与搜索）—— 输入框内也生效</dd>
+            <dt>/</dt><dd>聚焦当前页搜索框（本页没有搜索框时不拦）</dd>
+            <dt>r</dt><dd>刷新当前页数据（等同自动刷新一次）</dd>
+            <dt>g 然后 l / t / m / h / a</dt><dd>跳转：l 日志 · t 链路 · m 指标 · h 主机 · a 服务（g 后 800ms 内按字母）</dd>
             <dt>?</dt><dd>打开/关闭本帮助</dd>
+            <dt>Esc</dt><dd>关闭面板 / 弹窗，页面上则取消选择</dd>
+            <dt>j / k · ↑ / ↓</dt><dd>链路列表：上下移动当前行</dd>
+            <dt>x</dt><dd>链路列表：选中/取消当前行</dd>
+            <dt>a</dt><dd>链路列表：全选当前页</dd>
+            <dt>Enter</dt><dd>链路列表：打开当前行详情</dd>
             <dt>build</dt><dd className="mono">{typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : 'dev'}</dd>
           </dl>
         </Modal>
