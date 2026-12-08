@@ -171,14 +171,14 @@ chk('四视图切换不重置查询条件（filter/from/to/system 原样保留�
 // ---------------------------------------------------------------------------
 await b.ev(`(()=>{const el=document.querySelector('[data-testid="traces-panel-table"]');el&&el.click();return !!el})()`);
 await poll(async () => (await b.ev(`document.querySelectorAll('[data-testid="traces-table-row"]').length`)) > 0);
-const headsBefore = await b.ev(`[...document.querySelectorAll('[data-testid="traces-table-grid"] thead th')].map(t=>t.innerText.replace(/[⇅↑↓]/g,'').trim())`);
+const headsBefore = await b.ev(`[...document.querySelectorAll('[data-testid="traces-table-grid"] thead th')].map(t=>t.innerText.replace(/[⇅↑↓↕]/g,'').trim())`);
 const opened = await b.ev(`(()=>{const btn=document.querySelector('[data-testid="traces-table"] button');if(!btn)return false;btn.click();return true})()`);
 await sleep(400);
 const picked = await b.ev(`(()=>{const l=[...document.querySelectorAll('.menu label')].find(x=>x.textContent.trim()==='成本');
   const i=l&&l.querySelector('input');if(!i)return false;i.click();return true})()`);
 await sleep(1200);
 const colsState = await urlState();
-const headsAfter = await b.ev(`[...document.querySelectorAll('[data-testid="traces-table-grid"] thead th')].map(t=>t.innerText.replace(/[⇅↑↓]/g,'').trim())`);
+const headsAfter = await b.ev(`[...document.querySelectorAll('[data-testid="traces-table-grid"] thead th')].map(t=>t.innerText.replace(/[⇅↑↓↕]/g,'').trim())`);
 chk('Table：列选择写进 URL ?cols= 且表头随之变化',
   opened && picked && /(^|,)cost_usd(,|$)/.test(String(colsState.cols)) && headsAfter.includes('成本') && !headsBefore.includes('成本'),
   JSON.stringify({ cols: colsState.cols, headsBefore, headsAfter }));

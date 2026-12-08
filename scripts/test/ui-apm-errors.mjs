@@ -226,7 +226,7 @@ const list = await b.ev(`(() => {
   const rows = [...document.querySelectorAll('.tbl tbody tr')];
   return {
     n: rows.length,
-    heads: [...document.querySelectorAll('.tbl thead th')].map(x => x.textContent.replace(/[⇅↑↓]/g, '').trim()).filter(Boolean),
+    heads: [...document.querySelectorAll('.tbl thead th')].map(x => x.textContent.replace(/[⇅↑↓↕]/g, '').trim()).filter(Boolean),
     cells: rows.map(tr => [...tr.children].map(td => td.innerText.replace(/\\n/g, ' ').trim())),
     cards: [...document.querySelectorAll('.card-title')].map(x => x.textContent.trim()),
     compare: [...document.querySelectorAll('button')].some(x => x.textContent.includes('窗口对比')),

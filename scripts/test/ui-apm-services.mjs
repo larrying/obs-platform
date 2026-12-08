@@ -33,7 +33,7 @@ await poll(async () => (await b.ev(`document.querySelectorAll('.tbl tbody tr').l
 // ---------------------------------------------------------------------------
 // 1 · 列表：表头 = 服务名/健康/请求数/错误率/P95/依赖数/最后出现/LLM 调用·成本
 // ---------------------------------------------------------------------------
-const heads = await b.ev(`[...document.querySelectorAll('.tbl thead th')].map(t=>t.textContent.replace(/[⇅↑↓]/g,'').trim())`);
+const heads = await b.ev(`[...document.querySelectorAll('.tbl thead th')].map(t=>t.textContent.replace(/[⇅↑↓↕]/g,'').trim())`);
 const wantHeads = ['服务名', '健康', '请求数', '错误率', 'P95', '依赖数', '最后出现', 'LLM 调用/成本'];
 chk('列表 8 列与 SigNoz 对齐（末尾多 LLM 调用/成本）', JSON.stringify(heads) === JSON.stringify(wantHeads), JSON.stringify(heads));
 
