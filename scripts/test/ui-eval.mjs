@@ -68,11 +68,7 @@ await b.ev(`(()=>{[...document.querySelectorAll('button')].find(x=>x.innerText.t
 const price = await b.ev(`(()=>({inputs:document.querySelectorAll('.tbl input').length, save:[...document.querySelectorAll('button')].some(x=>x.innerText.includes('保存价目表'))}))()`);
 chk('A9 价目表可编辑（输入框 + 保存）', price.inputs > 3 && price.save, JSON.stringify(price));
 
-// U5：指标页「保存视图」真保存
-await b.nav(B + '/#/metrics'); await sleep(2400);
-await b.ev(`(()=>{[...document.querySelectorAll('button')].find(x=>x.innerText.trim()==='保存视图')?.click();})()`); await sleep(800);
-const mv = await b.ev(`(()=>({bar:document.body.innerText.includes('已存视图'), chips:document.querySelectorAll('.chip').length}))()`);
-chk('U5 指标保存视图写入 localStorage 并展示', mv.bar && mv.chips > 0, JSON.stringify(mv));
+// U5 已删除：产品决策不再提供保存视图（指标页的视图持久化一并移除）
 
 // X1/X3：已删除的入口不再存在
 chk('X1「健康基线」tab 已移除', !(await b.ev(`document.body.innerText.includes('健康基线')`)));

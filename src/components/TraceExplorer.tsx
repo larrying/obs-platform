@@ -1,4 +1,4 @@
-// 链路浏览：查询语言 + facet 面板 + 直方图 + 可展开表格 + 保存视图（对标 Datadog Trace Explorer）
+// 链路浏览：查询语言 + facet 面板 + 直方图 + 可展开表格（对标 Datadog Trace Explorer）
 //
 // 这里是 **profile='llm'（AI 可观测 → LLM 链路）** 的实现，保持原样。
 // profile='apm' 走 src/components/traces/ApmTraceExplorer（对齐 SigNoz 的四视图 + 统一查询
@@ -7,7 +7,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AskAI } from './AskAI';
 import { setCopilotFacts } from '../data/copilot';
-import { SavedViews, type SavedView, SAVED_KEY } from './SavedViews';
 import StructuredFilter from './StructuredFilter';
 import { agentApi, winParams, type AScore, type ATrace, type SeriesPoint } from '../data/agentApi';
 import { Card, Chart, ColumnChooser, Empty, exportCsv, Facets, Field, Modal, ms, nf, PageWrap, Pill, Select, SkeletonRows, Table, TimeRange, TitleRow, toast, ts, usd, winMs, winToRange } from '../ui';
@@ -187,10 +186,6 @@ function LlmTraceExplorer({ profile = 'llm' }: { profile?: 'apm' | 'llm' }) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [rows, cursor, nav]);
-  const [saved, setSaved] = useState<SavedView[]>(() => {
-    try { return JSON.parse(localStorage.getItem(SAVED_KEY) ?? '[]'); } catch { return []; }
-  });
-
   // URL → 状态：后退/前进/粘贴链接时把查询与窗口还原（不触发再次写 URL）
   // 写 URL 和读 URL 是两条异步链：用户连续输入时，旧的 search params 会晚到，
   // 把刚组合好的条件覆盖回去（表现为「facet 合并后手输条件丢了」）。
@@ -210,15 +205,6 @@ function LlmTraceExplorer({ profile = 'llm' }: { profile?: 'apm' | 'llm' }) {
     const nextRange = f > 0 && t > f ? { from: f, to: t } : null;
     if (JSON.stringify(nextRange) !== JSON.stringify(range)) setRange(nextRange);
   }, [sp]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // 默认视图：进页面先套用（URL 里已有 query 时以 URL 为准）
-  useEffect(() => {
-    const star = saved.find(v => v.star);
-    if (!star) return;
-    const hasUrl = new URLSearchParams(location.hash.split('?')[1] ?? '').get('query');
-    if (hasUrl) return;
-    setQ(star.query); setWin(star.win);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // URL 是唯一真源：刷新/分享都能还原
   useEffect(() => {
@@ -396,9 +382,6 @@ function LlmTraceExplorer({ profile = 'llm' }: { profile?: 'apm' | 'llm' }) {
     <PageWrap>
       <TitleRow title={isLlm ? 'LLM 链路' : '链路'} actions={<>
         <ColumnChooser all={ALL_COLS} hidden={hidden} onToggle={toggleCol} storageKey="obs:traceCols" />
-        <SavedViews views={saved} current={{ query: q, win }}
-          onApply={v => { setQ(v.query); setWin(v.win); }}
-          onChange={next => { setSaved(next); localStorage.setItem(SAVED_KEY, JSON.stringify(next)); }} />
         <button className={'btn' + (live ? ' btn-primary' : '')} onClick={() => setLive(v => !v)} title="每 3 秒自动刷新">{live ? '● LIVE' : '○ LIVE'}</button>
         <a className="btn" href={`/api/v1/export/traces.csv?from=${win}${q ? '&query=' + encodeURIComponent(q) : ''}`} download>导出 CSV</a>
         <span className="dim" style={{ fontSize: 12, marginLeft: 8 }}>{nf(total)} 条链路</span>

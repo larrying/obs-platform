@@ -3,20 +3,13 @@ const B=(process.argv[2]||'http://127.0.0.1:18700').replace(/\/$/,'');
 const b=await start(); const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const res=[]; const chk=(n,ok,d='')=>{res.push([n,ok]);console.log((ok?'PASS  ':'FAIL  ')+n+(ok?'':'  · '+d));};
 
-// 1) 保存视图：真存储（不弹 toast）
+// 1) 链路页的「列」选择器可用（保存视图功能已按产品决策删除，这里只验证列选择）
 await b.nav(B+'/#/llm/traces'); await sleep(2600);
-const sv=await b.ev(`(()=>{const btn=[...document.querySelectorAll('button')].find(x=>/^视图/.test(x.textContent.trim()));if(!btn)return 'no';btn.click();return 'ok'})()`);
-await sleep(500);
-const panel=await b.ev(`!!document.querySelector('.sv-panel')`);
-chk('LLM 链路「视图」下拉可用', sv==='ok' && panel===true, `click=${sv} panel=${panel}`);
-// 保存当前
-const saved = await b.ev(`(()=>{const btn=[...document.querySelectorAll('.sv-panel button')].find(x=>x.textContent.includes('保存当前'));if(!btn)return 'no';btn.click();return 'ok'})()`);
+const colBtn = await b.ev(`(()=>{const btn=[...document.querySelectorAll('button')].find(x=>/列/.test(x.textContent)&&/⚙/.test(x.textContent));if(!btn)return 'no';btn.click();return 'ok'})()`);
 await sleep(400);
-const input=await b.ev(`(()=>{const ins=[...document.querySelectorAll('.sv-panel input')];const i=ins[ins.length-1];if(!i)return 'no';const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;set.call(i,'LLM 失败调用');i.dispatchEvent(new Event('input',{bubbles:true}));return 'ok'})()`);
-const save2=await b.ev(`(()=>{const btn=[...document.querySelectorAll('.sv-panel button')].find(x=>x.textContent.trim()==='保存');if(!btn)return 'no';btn.click();return 'ok'})()`);
-await sleep(600);
-const stored=await b.ev(`JSON.parse(localStorage.getItem('obs:savedViews')||'[]').map(v=>v.name)`);
-chk('保存视图真的落盘（localStorage）', Array.isArray(stored) && stored.includes('LLM 失败调用'), JSON.stringify(stored));
+const colPanel = await b.ev(`(()=>{const m=document.querySelector('.menu');return m?m.innerText.includes('显示列'):false})()`);
+chk('LLM 链路「列」选择器可用', colBtn==='ok' && colPanel===true, `click=${colBtn} panel=${colPanel}`);
+await b.ev(`document.body.click()`); await sleep(200);
 
 // 2) 加入标注队列：真的 POST
 await b.ev(`document.body.click()`); await sleep(200);

@@ -24,10 +24,10 @@
 | A-4 | **Score Analytics 分布/相关**（直方图、两评估器 pearson/spearman、混淆矩阵、采样披露） | `features/score-analytics/*`、`scores-chart-view/*` | 2 |
 | A-5 | **Prompt 版本依赖 + 文件夹 + 受保护 label** | `schema.prisma:1213-1265`（`PromptDependency`/`PromptProtectedLabels`）、`features/prompts/components`（`DeleteFolder`/`DuplicateFolderButton`） | 2 |
 | A-6 | **Trace Graph（DAG）** | `features/trace-graph-view/*`（1196 行 + `buildStepData`/`elkLayout`） | 3（自研 expanded 版 150–250 行可吃 60% 价值） |
-| A-7 | **Saved Views 服务端化 + 全站统一**（现在 localStorage，Langfuse 是服务端 preset，含列序/列可见/排序/筛选） | `useTableViewManager`（`TracesTable.tsx:1351-1382`） | 2 |
+| A-7 | ~~Saved Views 服务端化~~ **不做**（产品决策：本项目不提供保存视图功能，含列/排序/筛选的持久化） | — | 0 |
 | A-8 | **API Key 管理页**（现在 `access.tsx` 是 disabled 占位） | `features/public-api/components/*` | 1 |
 | A-9 | **观察级评论 + 评论数徽标** | `features/comments`（`objectType: TRACE/OBSERVATION/SESSION`）、`TraceTree.tsx:130` 徽标 | 0.5 |
-| A-10 | **Sessions 保存视图 + 分页** | `features/sessions/hooks/useSessionViewSelection.ts` | 0.5 |
+| A-10 | Sessions 分页（**不做保存视图**） | — | 0.2 |
 | A-11 | **Tag 管理与按标签筛选** | `features/tag/*`（`TagManager`/`TagInput`）、`schema.prisma` prompts.tags | 1 |
 | A-12 | **批量操作补齐**（打标签 / 加数据集 / 删除） | `features/batch-actions/*` | 1 |
 | A-13 | **Dataset 版本化**（`validFrom/validTo/isDeleted` + `DatasetRuns` 对象） | `schema.prisma:1085-1130` | 2 |

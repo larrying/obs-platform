@@ -59,8 +59,8 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   const summary = row && await waitFor(p, text('链路摘要'));
   check('链路页 行展开出现摘要卡', !!summary, `row=${row}`);
 
-  // 3) 保存视图入口（Datadog 式下拉：搜索/默认/更新/删除）
-  check('链路页 存在「保存视图」入口', await p.ev(`[...document.querySelectorAll('button')].some(b=>b.textContent.includes('视图'))`) === true);
+  // 3) 列选择入口（保存视图已按产品决策删除）
+  check('链路页 存在「列」入口', await p.ev(`[...document.querySelectorAll('button')].some(b=>/列/.test(b.textContent||''))`) === true);
 
   // 4) 告警：规则 tab
   await nav(p, '#/alerts');

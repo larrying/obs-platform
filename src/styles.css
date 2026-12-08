@@ -524,25 +524,6 @@ textarea.input { height: auto; padding: 8px 10px; min-height: 84px; resize: vert
 .cp-ctx { padding: 6px 12px; font-size: 11.5px; color: var(--t2); background: var(--bg2); border-bottom: 1px solid var(--line); }
 .cp-hint { padding: 6px 12px; font-size: 11px; color: var(--t3); border-top: 1px solid var(--line); line-height: 1.5; }
 
-/* 保存视图下拉（Datadog Saved Views） */
-.sv { position: relative; }
-.sv-panel { position: absolute; right: 0; top: 30px; z-index: 50; width: 330px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 10px 30px var(--shadow-2); overflow: hidden; }
-.sv-head { padding: 8px; border-bottom: 1px solid var(--line); }
-.sv-head .input { width: 100%; }
-.sv-list { max-height: 300px; overflow: auto; }
-.sv-empty { padding: 16px 12px; font-size: 12.5px; color: var(--t2); }
-.sv-empty .dim { font-size: 11.5px; margin-top: 4px; }
-.sv-row { display: flex; align-items: center; gap: 6px; padding: 7px 8px; cursor: pointer; border-bottom: 1px solid var(--line-soft); }
-.sv-row:hover { background: var(--bg2); }
-.sv-star { background: none; border: 0; cursor: pointer; font-size: 13px; color: var(--t3); padding: 0 2px; }
-.sv-star.on { color: #f5a623; }
-.sv-main { flex: 1; min-width: 0; }
-.sv-name { font-size: 13px; }
-.sv-q { font-size: 11px; color: var(--t3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sv-del { background: none; border: 0; cursor: pointer; color: var(--t3); font-size: 12px; padding: 2px 4px; }
-.sv-del:hover { color: var(--bad); }
-.sv-foot { display: flex; gap: 6px; padding: 8px; border-top: 1px solid var(--line); background: var(--bg2); }
-
 /* Trace Groups（分组视图） */
 .groupbar { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
 .grouptbl { max-height: 260px; overflow: auto; border-bottom: 1px solid var(--line); }
@@ -829,7 +810,6 @@ body.tv-mode .dash-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 /* 这些行 hover 用的是 --bg2（浅色下已是分区底，深色下与 surface 只差 1.1:1），
    深色再提一档到 --surface-3，否则悬停没有反馈 */
 [data-theme="dark"] .tree-row:hover,
-[data-theme="dark"] .sv-row:hover,
 [data-theme="dark"] .err-head:hover,
 [data-theme="dark"] .err-head.open { background: var(--surface-3); }
 [data-theme="dark"] .toast { background: #2b3644 !important; }
@@ -841,7 +821,7 @@ body.tv-mode .dash-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 [data-theme="dark"] .cp2-sug, [data-theme="dark"] .cp2-action, [data-theme="dark"] .cp2-ref { background: var(--surface-2); }
 [data-theme="dark"] .cp2-sug:hover { background: var(--surface-3); }
 [data-theme="dark"] .cp2-runbtn:hover { background: var(--primary-weak); }
-[data-theme="dark"] .sv-panel, [data-theme="dark"] .menu, [data-theme="dark"] .cmdk,
+[data-theme="dark"] .menu, [data-theme="dark"] .cmdk,
 [data-theme="dark"] .modal, [data-theme="dark"] .q-sugg, [data-theme="dark"] .drawer { background: var(--surface); }
 [data-theme="dark"] .banner-warn { background: #2a2116; border-color: #4a3a1f !important; }
 [data-theme="dark"] .dash-grid, [data-theme="dark"] .kpi, [data-theme="dark"] .card { background: var(--surface); }

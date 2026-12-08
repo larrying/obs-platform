@@ -27,7 +27,7 @@
 | 分面 + 查询 DSL | 三家都有 | 有（8 组 facet、DSL、Tab 补全） | 保持 |
 | 分组聚合视图 | Langfuse TracesTable 分组 | 有（service/model/agent/kind/status） | 保持 |
 | 事件式时间分布 | Jaeger SearchTracePage 直方图 | 有（Histogram + 刷选） | 保持 |
-| 保存视图 | Datadog Saved Views | **无** | **加**（日志页已有实现，复用） |
+| 保存视图 | Datadog Saved Views | **无** | **不做**（产品决策：本项目不需要保存视图） |
 | 列自定义 | 三家都有 | 有（ColumnChooser） | 保持 |
 | 导出 | Jaeger JSON / Datadog CSV | 有 CSV（服务端） | 保持 |
 | LIVE | Datadog Live Tail | 有（3s 轮询） | 保持 |
@@ -59,5 +59,5 @@
 4. **服务过滤 + 相对条 + 导出 CSV**（Jaeger SpanView）— Span 列表增强；
 5. **键盘快捷键**（Jaeger 精简集）— w/s/f/b/a/d/↑↓/]/[/o/p/Esc/ctrl+b；
 6. **同会话上/下一条**（Langfuse）— 从链路详情直接跳到同会话的相邻 trace；
-7. **列表保存视图**（Datadog）— 链路列表复用日志页的 localStorage 方案；
+7. ~~列表保存视图~~（产品决策不做）；
 8. **三方言属性补全**（Phoenix retriever/embedding、Langfuse model.name/tags）。
