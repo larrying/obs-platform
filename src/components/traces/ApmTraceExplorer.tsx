@@ -17,6 +17,7 @@ import { useGlobalWin, useUrlState } from '../../hooks';
 import { absLabel, winLabel, winToRange } from '../../ui';
 import { FacetsSidePanel } from '../logs/FacetsSidePanel';
 import { persistFacetsCollapsed, readFacetsCollapsed } from '../../data/facets';
+import { currentSystem } from '../../data/agentApi';
 import { TraceQueryBar, type TracePanel } from './TraceQueryBar';
 import { TraceAggPanel, TRACE_AGG_GROUP } from './TraceAggregate';
 import { TraceListView } from './TraceListView';
@@ -142,9 +143,8 @@ export default function ApmTraceExplorer() {
   const parsed = useMemo(() => parseTraceDsl(u.filter), [u.filter]);
   const chips: TraceChip[] = parsed.ok ? parsed.chips : [];
   const chipsEditable = parsed.ok && parsed.represented;
-  // 系统作用域只认 URL：顶栏是唯一真源。之前回退 localStorage 会造成
-  // "顶栏显示全部系统、页面却按上一次的系统过滤"——用户看到的数据与选择器不一致。
-  const systemScope = sp.get('system') ?? '';
+  // 与顶栏同一顺序：URL → localStorage → 空。两边读同一个值，口径才一致。
+  const systemScope = sp.get('system') ?? currentSystem();
   const effectiveFilter = parsed.ok ? withSystemScope(parsed.dsl, systemScope) : '';
 
   const rowsLimit = panel === 'table' ? TRACE_ROWS_MAX : 200;

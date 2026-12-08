@@ -161,21 +161,15 @@ export default function Shell() {
         const g = (j.facets ?? []).find((f: { field: string }) => f.field === 'system');
         const items = (g?.items ?? []) as { value: string; count: number }[];
         setSysUnknown(items.some(i => i.value === '-' || i.value === ''));
-        // 强制单选 + URL 一致：URL 没有 system 时，把"默认系统"写进去并发一次 hashchange，
-        // 让 react-router 与页面拿到同一个作用域（否则顶栏显示 A、页面却查全量）。
-        if (!sp0.get('system') && items.length) {
-          const pick = currentSystem() || items[0].value;
-          if (pick) {
-            const [hp, hq] = (location.hash || '#/').split('?');
-            const q = new URLSearchParams(hq || '');
-            q.set('system', pick);
-            history.replaceState(null, '', `${location.pathname}${location.search}${hp}?${q.toString()}`);
-            // react-router 的 hash 路由监听的是 popstate（history 包），
-            // 只发 hashchange 的话 URL 变了但路由与页面不会重取 —— 会看到"顶栏是 A 系统、
-            // 列表却是全量"。两个事件都发，覆盖两种监听方式。
-            window.dispatchEvent(new HashChangeEvent('hashchange'));
-            window.dispatchEvent(new PopStateEvent('popstate'));
-          }
+        // 系统作用域的真源顺序：URL 的 ?system= → localStorage 的当前系统 → 第一个系统。
+        // 顶栏 select 与页面查询读的是同一个顺序，所以不会"顶栏 A、数据全量"。
+        //
+        // 首次访问（两边都没有）时，把第一个系统**写进 localStorage** 并 reload 一次：
+        // 只写不刷的话，页面首帧已经按"全量"查过了，之后不会自己重取（实测 20 行 vs 8 行）。
+        if (!sp0.get('system') && !currentSystem() && items.length) {
+          setCurrentSystem(items[0].value);
+          location.reload();
+          return;
         }
       }).catch(() => {});
     return () => { alive = false; };
@@ -442,7 +436,7 @@ export default function Shell() {
           </label>
           <label className="syspick" title="业务系统作用域（来自 service.namespace / obs.system）">
             <span>系统</span>
-            <select value={sysSel || (allSystems[0]?.id ?? '')} onChange={e => setSys(e.target.value)} data-testid="sys-pick">
+            <select value={sysSel || currentSystem() || (allSystems[0]?.id ?? '')} onChange={e => setSys(e.target.value)} data-testid="sys-pick">
               {/* 系统是强制单选（跨系统求和会算不准，见 docs/design-system.md）。
                   默认选中第一个系统，并在初始化时把它写进 URL，避免"顶栏显示 A、页面查全量"。 */}
               {!allSystems.length && <option value="">（没有系统数据）</option>}

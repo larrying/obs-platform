@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { agentApi, type AOverview, type AProblem, type Row, type SeriesPoint } from '../data/agentApi';
+import { agentApi, currentSystem, type AOverview, type AProblem, type Row, type SeriesPoint } from '../data/agentApi';
 import { Card, Chart, Empty, Kpi, ms, nf, PageWrap, pct, Pill, SkeletonRows, Table, TitleRow, usd, winToRange } from '../ui';
 import { useAutoRefresh, useGlobalWin } from '../hooks';
 
@@ -25,9 +25,9 @@ export default function Overview() {
   // 系统作用域来自 URL（顶栏是唯一真源）。它变化时必须重新取数：
   // 之前依赖数组里没有 system，切系统后概览会一直显示上一个系统的数字
   // （实测：切到 S支付平台后 p95 仍显示全量的 3040ms，而接口是 2100ms）。
-  const [sys, setSys] = useState(() => new URLSearchParams(location.hash.split('?')[1] || '').get('system') || '');
+  const [sys, setSys] = useState(() => new URLSearchParams(location.hash.split('?')[1] || '').get('system') || currentSystem());
   useEffect(() => {
-    const onHash = () => setSys(new URLSearchParams(location.hash.split('?')[1] || '').get('system') || '');
+    const onHash = () => setSys(new URLSearchParams(location.hash.split('?')[1] || '').get('system') || currentSystem());
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
