@@ -84,6 +84,8 @@ function useFacetsQuery<F extends string>(opts: {
 export interface FacetsSidePanelProps<F extends string = FacetField> {
   from: number;
   to: number;
+  /** 侧栏宽度（px），默认取 data/facets 的 FACET_PANEL_WIDTH（日志页 R4 传 240）。 */
+  width?: number;
   /** 已提交的过滤表达式（输入框里未提交的草稿不参与）。 */
   filter: string;
   /** 页面刷新计数：点「刷新」时侧栏跟着重取。 */
@@ -109,6 +111,7 @@ export interface FacetsSidePanelProps<F extends string = FacetField> {
 }
 
 export function FacetsSidePanel<F extends string = FacetField>(p: FacetsSidePanelProps<F>) {
+  const width = p.width ?? FACET_PANEL_WIDTH;
   const fields = p.fields ?? (FACET_FIELDS as unknown as readonly F[]);
   const labelOf = (name: F) =>
     p.fieldLabel ? p.fieldLabel(name) : (FACET_FIELD_LABEL as Record<string, string>)[name] ?? '';
@@ -203,16 +206,17 @@ export function FacetsSidePanel<F extends string = FacetField>(p: FacetsSidePane
         }
         style={{
           // 宽度与 flex-basis 同时给：皮肤类 .sg-left 设了固定 flex 基准，
-          // 只改 width 的话收起（=0）会被 flex-basis 顶回 260px。
-          width: p.collapsed ? 0 : FACET_PANEL_WIDTH,
-          flexBasis: p.collapsed ? 0 : FACET_PANEL_WIDTH,
+          // 只改 width 的话收起（=0）会被 flex-basis 顶回默认宽度。
+          width: p.collapsed ? 0 : width,
+          flexBasis: p.collapsed ? 0 : width,
           // 皮肤类 .sg-left 自带 border-right:1px，收起后会把"宽度 0"变成 1px，
           // 同时 overflow-y:auto 还会留一条不可用的滚动条。收起时必须一起清掉。
           borderRightWidth: p.collapsed ? 0 : undefined,
           overflow: p.collapsed ? 'hidden' : undefined,
         }}
       >
-        <div className="sg-panel-h flex h-9 shrink-0 items-center gap-2 border-b border-line px-3">
+        {/* 32px 头：高度与结果区计数条一致（.sg-panel-h） */}
+        <div className="sg-panel-h flex shrink-0 items-center gap-2 border-b border-line">
           <span className="font-sans text-note font-semibold text-t1">{p.title ?? '分类统计'}</span>
           {q.loading ? <span className="text-note text-t3">更新中…</span> : null}
           <span className="ml-auto truncate text-note text-t3" data-testid="facets-stats">
@@ -235,8 +239,8 @@ export function FacetsSidePanel<F extends string = FacetField>(p: FacetsSidePane
         ) : null}
 
         <div
-          className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-2 py-2"
-          style={{ width: FACET_PANEL_WIDTH }}
+          className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 py-1.5"
+          style={{ width }}
         >
           {inner}
         </div>
@@ -270,14 +274,17 @@ function FacetFieldGroup<F extends string>(props: {
       role="group"
       aria-label={`${props.label || field.name}（${field.name}）`}
       data-testid={`facets-field-${field.name}`}
-      className="flex flex-col gap-0.5"
+      className="flex flex-col gap-px"
     >
-      <div className="flex items-baseline gap-1 px-1 text-note">
+      {/* 字段标题行 24px、12px 字 */}
+      <div className="flex h-6 items-center gap-1 px-1 text-note">
         <span className="truncate font-medium text-t1">{field.name}</span>
         <span className="truncate text-t3">{props.label}</span>
       </div>
 
-      {field.values.length === 0 ? <div className="px-1 text-note text-t3">本字段无取值</div> : null}
+      {field.values.length === 0 ? (
+        <div className="flex h-[22px] items-center px-1 text-note text-t3">本字段无取值</div>
+      ) : null}
 
       {field.values.map(v => {
         const active = props.isActive(v.value);
@@ -295,10 +302,11 @@ function FacetFieldGroup<F extends string>(props: {
             }
             onClick={() => props.onToggle(v.value)}
             className={
-              'flex h-6 items-center gap-2 rounded-[3px] border px-1.5 text-note transition-colors ' +
+              // 取值行 22px；选中/悬停只用 token（--sel-bg / --surface-3），深浅色下都不会过暗
+              'flex h-[22px] items-center gap-1.5 rounded-[3px] border px-1.5 text-note transition-colors ' +
               (active
-                ? 'border-primary/50 bg-primary/10 font-medium text-primary'
-                : 'border-transparent text-t1 hover:bg-surface-2') +
+                ? 'border-primary/60 bg-[var(--sel-bg)] font-medium text-t1'
+                : 'border-transparent text-t1 hover:bg-surface-3') +
               (interactive ? '' : ' cursor-not-allowed opacity-60')
             }
           >
@@ -316,7 +324,7 @@ function FacetFieldGroup<F extends string>(props: {
               ? `Top ${field.values.length} 之外还有其它取值，与空值一起计入「其余」`
               : '没有该属性的行（空值）计入「其余」'
           }
-          className="px-1 pt-0.5 text-note text-t3"
+          className="flex h-[22px] items-center px-1 text-note text-t3"
         >
           其余 {field.otherCount.toLocaleString('zh-CN')}
           {field.truncated ? '（含未展示的取值）' : ''}

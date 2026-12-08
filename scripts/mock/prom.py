@@ -200,7 +200,7 @@ FAMILIES: dict[str, dict] = {
         "type": "counter", "help": "Container restarts", "unit": "",
         "series": lambda: [
             {"namespace": "prod", "pod": pod, "container": svc}
-            for _svc, pod in PODS
+            for svc, pod in PODS
         ],
         "value": _gauge(0, 3),
     },
@@ -208,7 +208,7 @@ FAMILIES: dict[str, dict] = {
         "type": "gauge", "help": "Container last seen", "unit": "s",
         "series": lambda: [
             {"namespace": "prod", "pod": pod, "container": svc}
-            for _svc, pod in PODS
+            for svc, pod in PODS
         ],
         "value": lambda labels, ts: ts - 2,  # 永远“2 秒前还活着”
     },
@@ -245,12 +245,79 @@ FAMILIES: dict[str, dict] = {
 }
 
 
+# 计数器每秒增量：rate(m[5m]) 直接用这个值，保证「百分比」类表达式算出来是合理数字。
+SLOPES = {
+    "node_cpu_seconds_total": 0.68,          # → CPU 使用率 32%
+    "node_network_receive_bytes_total": 240_000.0,
+    "node_network_transmit_bytes_total": 180_000.0,
+    "container_cpu_usage_seconds_total": 0.12,
+    "mysql_global_status_questions": 420.0,
+    "redis_commands_processed_total": 1800.0,
+    "http_requests_total": 60.0,
+    "http_request_duration_seconds_bucket": 3.0,
+    "gen_ai_client_token_usage_total": 120.0,
+    "process_cpu_seconds_total": 0.05,
+}
+
+
 def series_for(metric: str) -> list[dict[str, str]]:
     fam = FAMILIES.get(metric)
     if fam:
         return fam["series"]()
     # 未知指标：给两条序列，保证任何表达式都能画出图（不返回空图骗人）。
     return [{"job": "prom-mock", "instance": "mock-1"}, {"job": "prom-mock", "instance": "mock-2"}]
+
+
+RATE_RE = re.compile(r"rate\(\s*([a-zA-Z_:][a-zA-Z0-9_:]*)\{?[^)]*?\)")
+
+
+def _metric_value(metric: str, labels: dict[str, str], ts: float) -> float:
+    fam = FAMILIES.get(metric)
+    if fam:
+        return float(fam["value"](labels, ts))
+    return float(20 + (fnv(metric + label_key(labels)) % 80))
+
+
+def eval_expr(expr: str, metric: str, labels: dict[str, str], ts: float) -> float:
+    """对 infra 页面用到的少数 PromQL 形态求值。
+
+    真实 Prometheus 会做这些运算，mock 不做的话回去的就是原始计数器
+    （例如 CPU 列显示 1243307634.7%），页面上的数字就是假的。这里只覆盖
+    我们后端实际写死的四种形态：
+      100 * (1 - rate(M))             → 100*(1-slope)
+      100 * (1 - A / B)               → 100*(1-vA/vB)
+      rate(M) / max by() / sum by()   → slope
+      其它                             → 原始值
+    """
+    body = expr
+
+    # 100 * (1 - A / B)
+    # 允许指标名后带标签过滤：100*(1 - node_memory_MemAvailable_bytes{...} / node_memory_MemTotal_bytes{...})
+    m = re.search(
+        r"100\s*\*\s*\(\s*1\s*-\s*([a-zA-Z_:][\w:]*)\s*(?:\{[^}]*\})?\s*/\s*([a-zA-Z_:][\w:]*)\s*(?:\{[^}]*\})?\s*\)",
+        body,
+    )
+    if m:
+        a = _metric_value(m.group(1), labels, ts)
+        b = _metric_value(m.group(2), labels, ts)
+        return 100.0 * (1.0 - (a / b if b else 0.0))
+
+    # 100 * (1 - rate(...))
+    m = re.search(r"100\s*\*\s*\(\s*1\s*-\s*.*?rate\(\s*([a-zA-Z_:][\w:]*)", body)
+    if m:
+        return 100.0 * (1.0 - SLOPES.get(m.group(1), 0.5))
+
+    # 100 * (1 - M)（无 rate 的百分比）
+    m = re.search(r"100\s*\*\s*\(\s*1\s*-\s*([a-zA-Z_:][\w:]*)", body)
+    if m:
+        return 100.0 * (1.0 - _metric_value(m.group(1), labels, ts) / 100.0)
+
+    # rate(M[...])
+    m = RATE_RE.search(body)
+    if m:
+        return SLOPES.get(m.group(1), 0.0)
+
+    return _metric_value(metric, labels, ts)
 
 
 def value_for(metric: str, labels: dict[str, str], ts: float) -> float:
@@ -399,7 +466,7 @@ class Handler(BaseHTTPRequestHandler):
         out = []
         for metric in metrics_in_expr(expr):
             for labels in series_for(metric):
-                out.append({"metric": {"__name__": metric, **labels}, "value": [ts, _fmt(value_for(metric, labels, ts))]})
+                out.append({"metric": {"__name__": metric, **labels}, "value": [ts, _fmt(eval_expr(expr, metric, labels, ts))]})
         return out
 
     def _range(self, qs: dict[str, list[str]]) -> list[dict]:
@@ -411,7 +478,7 @@ class Handler(BaseHTTPRequestHandler):
                 values = []
                 ts = start
                 while ts <= end:
-                    values.append([ts, _fmt(value_for(metric, labels, ts))])
+                    values.append([ts, _fmt(eval_expr(expr, metric, labels, ts))])
                     ts += step
                 out.append({"metric": {"__name__": metric, **labels}, "values": values})
         return out

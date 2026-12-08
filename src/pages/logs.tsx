@@ -20,7 +20,7 @@ import { FacetsSidePanel } from '../components/logs/FacetsSidePanel';
 import { LogRowsView } from '../components/logs/LogList';
 import { SeverityChart } from '../components/logs/SeverityChart';
 import { LogDetailDrawer } from '../components/logs/LogDetailDrawer';
-import { EmptyBlock, ErrorBanner, ErrorBlock, HitCount, LOG_ROW_H, ResultSkeleton } from '../components/logs/ResultStates';
+import { EmptyBlock, ErrorBanner, ErrorBlock, HitCount, LOG_ROW_H, RESULT_HEAD_H, ResultSkeleton } from '../components/logs/ResultStates';
 import { LogResultActions } from '../components/logs/LogResultActions';
 import { useLiveTail, useLogFields, useLogQuery } from '../components/logs/useLogQuery';
 import { persistFacetsCollapsed, readFacetsCollapsed, type FacetField } from '../data/facets';
@@ -40,6 +40,9 @@ import {
 
 /** 单次 rows 查询上限（后端固定 limit；到顶时页面明确提示，不静默截断）。 */
 const ROW_LIMIT = 500;
+
+/** facets 侧栏宽度：R4 按 SigNoz 日志页的 240（链路页仍用 data/facets 的 260，不在本车道）。 */
+const FACET_PANEL_W = 240;
 
 function asPanel(v: string): LogPanel {
   return v === 'table' || v === 'chart' || v === 'live' ? v : 'list';
@@ -396,7 +399,6 @@ export default function Logs() {
       <header className="sg-toolbar flex h-12 shrink-0 items-center gap-2 border-b border-line bg-surface px-4">
         <h1 className="sg-title m-0 font-sans text-[20px] font-semibold tracking-tight text-t1">日志</h1>
         <Badge variant="muted">真实数据 · /api/v1/query</Badge>
-        <span className="sg-sub ml-auto text-note text-t3">顶栏是时间窗默认值；页面固定区间会写进 URL（from/to）</span>
       </header>
 
       <QueryBar
@@ -445,6 +447,7 @@ export default function Logs() {
       {/* §3.2 facets 侧栏 + 结果区：侧栏只占左侧一列，收起时宽度降到 0（结果区跟着变宽）。 */}
       <div className="sg-split flex min-h-0 flex-1">
         <FacetsSidePanel
+          width={FACET_PANEL_W}
           from={range.from}
           to={range.to}
           filter={filter}
@@ -460,30 +463,36 @@ export default function Logs() {
 
         {/* 这里不套 .sg-panel：它是 overflow:hidden，会把「列」弹层裁掉（弹层是本列的绝对定位子元素）。 */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <div className="sg-panel-h flex h-9 shrink-0 items-center gap-3 border-b border-line bg-surface px-4">
-            {chartMode && scalar === null ? (
-              <span className="text-note text-t2">本次查询命中 计算中…</span>
-            ) : (
-              <HitCount
-                n={chartMode ? (scalar ?? 0) : rows.length}
-                source={
-                  chartMode
-                    ? '取自接口 scalar.value'
-                    : `取自接口 rows.length · limit ${ROW_LIMIT}${panel === 'live' ? '（初始查询）' : ''}`
-                }
-              />
-            )}
+          {/* 结果区计数条：单行 32px。命中数 · 耗时/扫描 · 列选择/导出 全部靠右对齐（不分两行） */}
+          <div
+            className="sg-panel-h flex shrink-0 items-center gap-2 border-b border-line bg-surface whitespace-nowrap"
+            style={{ height: RESULT_HEAD_H }}
+          >
+            <div className="ml-auto flex min-w-0 items-center gap-2">
+              {chartMode && scalar === null ? (
+                <span className="text-note text-t2">本次查询命中 计算中…</span>
+              ) : (
+                <HitCount
+                  n={chartMode ? (scalar ?? 0) : rows.length}
+                  source={
+                    chartMode
+                      ? '取自接口 scalar.value'
+                      : `取自接口 rows.length · limit ${ROW_LIMIT}${panel === 'live' ? '（初始查询）' : ''}`
+                  }
+                />
+              )}
 
-            {panel === 'live' ? (
-              <span className="text-note text-t3" data-testid="logs-live-count">
-                实时追加 {live.appended} 条 · 当前展示 {live.rows.length} 条（上限 1000）
-              </span>
-            ) : null}
-            {!chartMode && rows.length >= ROW_LIMIT ? (
-              <span className="text-note text-warn">已达 limit {ROW_LIMIT}，结果可能被截断（后端暂未提供游标）</span>
-            ) : null}
+              {panel === 'live' ? (
+                <span className="truncate text-note text-t3" data-testid="logs-live-count">
+                  实时追加 {live.appended} 条 · 当前展示 {live.rows.length} 条（上限 1000）
+                </span>
+              ) : null}
+              {!chartMode && rows.length >= ROW_LIMIT ? (
+                <span className="truncate text-note text-warn">已达 limit {ROW_LIMIT}，结果可能被截断（后端暂未提供游标）</span>
+              ) : null}
+            </div>
 
-            <span className="ml-auto flex items-center gap-2 text-note text-t3">
+            <div className="flex shrink-0 items-center gap-2 text-note text-t3">
               {panel === 'live' ? <LiveControl live={live} /> : null}
               {loading ? <span>查询中…</span> : null}
               {stats ? (
@@ -491,17 +500,17 @@ export default function Logs() {
                   耗时 {stats.durationMs}ms · 扫描 {stats.rowsScanned.toLocaleString('zh-CN')} 行
                 </span>
               ) : null}
-            </span>
 
-            {/* 列选择 + 导出：导出吃的就是当前结果（最多 ROW_LIMIT 行）和当前可见列。 */}
-            <LogResultActions
-              columns={columns}
-              onColumnsChange={next => setU({ cols: serializeLogColumns(next) })}
-              rows={displayRows}
-              from={range.from}
-              to={range.to}
-              limit={ROW_LIMIT}
-            />
+              {/* 列选择 + 导出：导出吃的就是当前结果（最多 ROW_LIMIT 行）和当前可见列。 */}
+              <LogResultActions
+                columns={columns}
+                onColumnsChange={next => setU({ cols: serializeLogColumns(next) })}
+                rows={displayRows}
+                from={range.from}
+                to={range.to}
+                limit={ROW_LIMIT}
+              />
+            </div>
           </div>
 
           {body}

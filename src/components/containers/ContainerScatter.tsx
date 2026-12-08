@@ -5,6 +5,10 @@
 // 接口没给 cpu 或 mem 的行画不出来，跳过并在图例里说清楚有几个（不补 0 —— 补出来的
 // 点会落在原点，看起来像「这台机器几乎不用资源」）。
 // 自绘 SVG 而不用 ECharts：几十个点，悬停出容器名 / 点击开抽屉比新增一种图表类型更直接。
+//
+// 尺寸（docs/ui-review.md R6）：这是一页里的一个紧凑区块，不单独占一张大卡片——
+// viewBox 宽高比 1160×200、渲染高度写死 196，配下面一行图例合计 ≈ 215，
+// 区块（含 28px 头）不超过 260。
 // DOM 契约：containers-scatter。
 import { useState } from 'react';
 import { fmtBytes, fmtCores } from './format';
@@ -29,7 +33,7 @@ interface Props {
 export function ContainerScatter({ rows, activeId, onOpen }: Props) {
   // 悬停按下标记：容器名在集群里不唯一（一个 Deployment 的多个 Pod 同名），按名字高亮会一次亮一片。
   const [hover, setHover] = useState<number | null>(null);
-  const W = 680, H = 320, L = 66, R = 18, T = 16, B = 42;
+  const W = 1160, H = 200, L = 66, R = 18, T = 16, B = 42;
   const plotted = rows.filter((r): r is Plotted => typeof r.cpu_cores === 'number' && typeof r.mem_bytes === 'number');
   const skipped = rows.length - plotted.length;
   const maxCpu = niceMax(Math.max(0, ...plotted.map(r => r.cpu_cores)));
@@ -47,7 +51,7 @@ export function ContainerScatter({ rows, activeId, onOpen }: Props) {
         viewBox={`0 0 ${W} ${H}`}
         role="img"
         aria-label="容器 CPU 与内存散点图"
-        style={{ width: '100%', maxWidth: 820, height: 'auto', display: 'block' }}
+        style={{ width: '100%', height: 196, display: 'block' }}
       >
         {ticks.map(t => (
           <g key={'x' + t}>
@@ -99,15 +103,14 @@ export function ContainerScatter({ rows, activeId, onOpen }: Props) {
           );
         })}
       </svg>
-      <div className="row" style={{ gap: 14, fontSize: 11.5, marginTop: 6, flexWrap: 'wrap' }}>
+      <div className="row" style={{ gap: 12, fontSize: 11, marginTop: 4, flexWrap: 'wrap' }}>
         {counts.map(([h, n]) => (
           <span key={h} className="row" style={{ gap: 5 }}>
             <i style={{ width: 9, height: 9, borderRadius: 5, background: STATUS_COLOR[h], display: 'inline-block' }} />
             <span className="dim">{h === 'ok' ? 'running' : h === 'warn' ? 'pending' : h === 'bad' ? 'terminated' : 'unknown'} · {n} 个</span>
           </span>
         ))}
-        <span className="dim">一点 = 当前列表的一行（共 {plotted.length} 个容器，随搜索/下拉/透视筛选联动）</span>
-        {skipped > 0 && <span className="dim">· {skipped} 个容器缺 CPU/内存指标，未画点</span>}
+        {skipped > 0 && <span className="dim">{skipped} 个容器缺 CPU/内存指标，未画点</span>}
       </div>
     </div>
   );

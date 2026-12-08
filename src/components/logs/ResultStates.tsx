@@ -5,14 +5,17 @@ import { Button, Empty, Skeleton } from '@obs/ui';
 import { CircleAlert, RefreshCw, Search } from 'lucide-react';
 import type { ApiFailure } from './useLogQuery';
 
-/** 列表行高（虚拟滚动、骨架屏、键盘滚动三处共用同一个常量）。 */
-export const LOG_ROW_H = 28;
+/** 列表行高（R4：26px）——虚拟滚动、骨架屏、键盘滚动三处共用同一个常量。 */
+export const LOG_ROW_H = 26;
 
-/** 骨架屏：行高与真实列表一致（28px），保持布局高度不跳动。 */
+/** 结果区计数条（.sg-panel-h）高度：与表头同为 32px。 */
+export const RESULT_HEAD_H = 32;
+
+/** 骨架屏：行高与真实列表一致（26px），保持布局高度不跳动。 */
 export function ResultSkeleton({ rows = 12 }: { rows?: number }) {
   return (
     <div className="flex flex-1 flex-col" aria-busy="true" data-testid="logs-skeleton">
-      <div className="flex h-9 items-center gap-3 border-b border-line px-4">
+      <div className="flex items-center gap-3 border-b border-line px-3" style={{ height: RESULT_HEAD_H }}>
         <Skeleton className="h-4 w-44" />
         <Skeleton className="h-4 w-24" />
         <Skeleton className="ml-auto h-4 w-16" />
@@ -112,11 +115,11 @@ export function EmptyBlock({
  */
 export function HitCount({ n, source, extra }: { n: number; source: string; extra?: ReactNode }) {
   return (
-    <div className="flex items-center gap-2 text-note">
-      <span data-testid="logs-hit-count" className="font-medium text-t1">
+    <div className="flex min-w-0 items-center gap-2 text-note">
+      <span data-testid="logs-hit-count" className="shrink-0 font-medium text-t1">
         本次查询命中 <b className="sg-num font-semibold tabular-nums">{n.toLocaleString('zh-CN')}</b> 条
       </span>
-      <span className="text-t3" data-testid="logs-hit-source">
+      <span className="min-w-0 truncate text-t3" data-testid="logs-hit-source" title={source}>
         {source}
       </span>
       {extra}

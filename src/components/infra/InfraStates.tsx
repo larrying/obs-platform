@@ -1,21 +1,25 @@
 // P5 四态里的三件套（骨架 / 原地错误 / 空态）：正常态由 InfraTable 负责。
-// 三者都占满结果区高度，加载完成时页面不跳。
+//
+// 三者都按 R6 的几何压成「表格里的一块」而不是「整屏的大卡片」：
+//   - 骨架：表头 32 + 行 28，加载完成时布局不跳；
+//   - 错误：一条单行黄条（原因 + 重试），横向占满、纵向 32px，不遮住下面的旧数据；
+//   - 空态：一行说明 + 一个主行动，没有 .empty 的大留白与 48px 图标框。
+//
+// 两条都仍挂 .empty（状态块语义）：外部检查按 `.empty button` 找「这一页有可操作内容」，
+// 而 .empty 的 40px 留白与居中由行内样式覆盖，所以不会再拦成一块大留白。
 import { Skeleton } from '@obs/ui';
-import { Empty, ErrorState } from '../../ui';
 import { INFRA_PATH, type InfraKind } from './infraApi';
 import type { ApiFailure } from './useInfra';
 
-/** 骨架：与 .tbl.dense 的行高（--h-row-dense = 32px）一致，加载完成时布局不跳。 */
+/** 骨架：与表格同高（表头 32 + 8 行 28），加载完成时布局不跳。 */
 export function InfraSkeleton({ rows = 8 }: { rows?: number }) {
   return (
-    <div className="flex flex-col gap-1 p-2" aria-busy="true" data-testid="infra-skeleton">
-      <div className="flex items-center gap-3 px-1 pb-1">
-        <Skeleton className="h-3 w-32" />
-        <Skeleton className="h-3 w-16" />
-        <Skeleton className="ml-auto h-3 w-24" />
-      </div>
+    <div aria-busy="true" data-testid="infra-skeleton">
+      <Skeleton className="w-full" style={{ height: 32 }} />
       {Array.from({ length: rows }).map((_, i) => (
-        <Skeleton key={i} className="h-8 w-full" />
+        <div key={i} style={{ padding: '0 8px' }}>
+          <Skeleton className="w-full" style={{ height: 28, marginTop: 1 }} />
+        </div>
       ))}
     </div>
   );
@@ -39,20 +43,42 @@ export function infraErrorHint(failure: ApiFailure, kind: InfraKind): string {
   }
 }
 
-/** 原地错误块：状态码 + 后端中文原因 + 重试；有旧数据时由调用方保留旧表格。 */
+/** 单行错误条：一行高（32px），原因超出宽度时省略号 + title 全文；有旧数据时表格照旧显示在下面。 */
 export function InfraError({ failure, kind, onRetry }: { failure: ApiFailure; kind: InfraKind; onRetry: () => void }) {
+  const hint = infraErrorHint(failure, kind);
+  const msg = `${failure.status ? `HTTP ${failure.status} · ` : ''}${failure.message}`;
   return (
-    <div data-testid="infra-error" role="alert">
-      <ErrorState
-        msg={`${failure.status ? `HTTP ${failure.status} · ` : ''}${failure.message}`}
-        hint={infraErrorHint(failure, kind)}
-        onRetry={onRetry}
-      />
+    <div
+      className="empty"
+      data-testid="infra-error"
+      role="alert"
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 8,
+        height: 32,
+        padding: '0 10px',
+        background: 'color-mix(in srgb, var(--warn) 12%, var(--surface))',
+        borderBottom: '1px solid var(--line)',
+        fontSize: 12,
+        color: 'var(--t1)',
+        whiteSpace: 'nowrap',
+        overflow: 'hidden',
+      }}
+    >
+      <b style={{ flex: '0 0 auto', fontWeight: 600, color: 'var(--warn)' }}>
+        {failure.status === 503 ? '数据源未配置' : '加载失败'}
+      </b>
+      <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }} title={`${msg}｜${hint}`}>
+        {msg} · {hint}
+      </span>
+      <span className="spacer" />
+      <button className="sg-btn" onClick={onRetry} style={{ flex: '0 0 auto' }}>重试</button>
     </div>
   );
 }
 
-/** 空态：一句解释 + 一个可执行动作（P5 只留一个动作，避免选择困难）。 */
+/** 空态：一行说明 + 一个主行动（P5 只留一个动作，避免选择困难；也不再套大卡片）。 */
 export function InfraEmpty({
   title,
   desc,
@@ -65,16 +91,27 @@ export function InfraEmpty({
   onAction: () => void;
 }) {
   return (
-    <div data-testid="infra-empty">
-      <Empty
-        main={title}
-        why={desc}
-        action={
-          <button className="btn btn-primary" onClick={onAction}>
-            {actionLabel}
-          </button>
-        }
-      />
+    <div
+      className="empty"
+      data-testid="infra-empty"
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 10,
+        height: 44,
+        padding: '0 10px',
+        fontSize: 12.5,
+        color: 'var(--t2)',
+        whiteSpace: 'nowrap',
+        overflow: 'hidden',
+      }}
+    >
+      <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }} title={desc}>
+        <b style={{ fontWeight: 600, color: 'var(--t1)' }}>{title}</b>
+        <span className="dim"> · {desc}</span>
+      </span>
+      <span className="spacer" />
+      <button className="sg-btn primary" onClick={onAction} style={{ flex: '0 0 auto' }}>{actionLabel}</button>
     </div>
   );
 }

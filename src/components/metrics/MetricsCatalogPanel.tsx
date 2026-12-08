@@ -11,6 +11,16 @@ import type { ResourceState } from './useMetrics';
 /** 单页最多渲染多少行：几千个 <button> 会卡住主线程；超出部分明确提示用搜索缩小。 */
 const VISIBLE_LIMIT = 300;
 
+/**
+ * 目录宽度 240（SigNoz Services 侧栏同值）。
+ * 不能靠 .sg-left：它给的是 --w-facet（260，logs/traces 的 facets 通用值），
+ * 且 .sg-left 不在 Tailwind 层里，会盖掉 w-[240px]，所以这里写死尺寸。
+ */
+const CATALOG_WIDTH = 240;
+
+/** 目录项行高 24：单行（名字 + 类型徽标），不再两行堆叠。 */
+const ROW_HEIGHT = 24;
+
 export interface MetricsCatalogPanelProps {
   state: ResourceState<MetricsCatalog>;
   search: string;
@@ -35,7 +45,11 @@ export function MetricsCatalogPanel(p: MetricsCatalogPanelProps) {
   const shown = filtered.slice(0, VISIBLE_LIMIT);
 
   return (
-    <aside className="sg-left flex w-[292px] shrink-0 flex-col border-r border-line bg-surface" aria-label="指标目录">
+    <aside
+      className="sg-left flex shrink-0 flex-col border-r border-line bg-surface"
+      aria-label="指标目录"
+      style={{ width: CATALOG_WIDTH, flexBasis: CATALOG_WIDTH }}
+    >
       <div className="sg-panel-h flex h-9 shrink-0 items-center gap-2 border-b border-line px-3">
         <span className="font-sans text-ctl font-semibold text-t1">指标目录</span>
         <span className="text-note text-t3">
@@ -86,13 +100,17 @@ export function MetricsCatalogPanel(p: MetricsCatalogPanelProps) {
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         {p.state.data === null && p.state.loading ? (
-          <div className="flex flex-col gap-2 p-3" aria-busy="true">
-            {Array.from({ length: 8 }).map((_, i) => (
-              <div key={i} className="flex flex-col gap-1">
+          <div className="flex flex-col" aria-busy="true">
+            {Array.from({ length: 12 }).map((_, i) => (
+              <div key={i} className="flex items-center px-3" style={{ height: ROW_HEIGHT }}>
                 <Skeleton className="h-3 w-40" />
-                <Skeleton className="h-2.5 w-24" />
               </div>
             ))}
+          </div>
+        ) : p.state.error && p.state.error.status === 503 ? (
+          // 数据源未配置已由页面顶部的单行警示条说明（含重试）：这里只留一行「目录不可用」，不再重复整块。
+          <div className="px-3 py-2 text-[11px] text-warn" role="alert" data-testid="metrics-catalog-error">
+            指标目录不可用：数据源未配置（HTTP 503）
           </div>
         ) : p.state.error ? (
           <div className="flex flex-col items-start gap-2 p-3 text-note" role="alert" data-testid="metrics-catalog-error">
@@ -127,25 +145,24 @@ export function MetricsCatalogPanel(p: MetricsCatalogPanelProps) {
           <ul className="m-0 flex list-none flex-col p-0">
             {shown.map(m => (
               <li key={m.name}>
+                {/* 单行：等宽名字（12px）+ 类型徽标（11px）。unit/help 进 title，不再占第二行。 */}
                 <button
                   type="button"
                   data-testid="metrics-catalog-item"
                   data-metric={m.name}
                   aria-pressed={p.selected === m.name}
-                  title={m.help || m.name}
+                  title={[m.unit, m.help].filter(Boolean).join(' · ') || m.name}
                   onClick={() => p.onSelect(m)}
                   className={
-                    'flex w-full flex-col items-start gap-0.5 border-b border-line px-3 py-1.5 text-left transition-colors ' +
-                    (p.selected === m.name ? 'bg-primary/10' : 'hover:bg-surface-2')
+                    // 原生 <button> 没有 preflight：这里显式归零 UA 的 2px outset 边框与按钮底色，只留 1px 分隔线。
+                    'flex w-full items-center gap-1.5 border-0 border-b border-line px-3 text-left transition-colors ' +
+                    (p.selected === m.name ? 'bg-primary/10' : 'bg-transparent hover:bg-surface-2')
                   }
+                  style={{ height: ROW_HEIGHT }}
                 >
-                  <span className="flex w-full items-center gap-1.5">
-                    <span className="mono min-w-0 flex-1 truncate text-note font-medium text-t1">{m.name}</span>
-                    <span className="shrink-0 rounded-ctl border border-line px-1 text-[10px] text-t3">{m.type || '—'}</span>
-                  </span>
-                  <span className="line-clamp-1 text-[11px] text-t3">
-                    {m.unit ? <span className="mr-1 text-t2">{m.unit}</span> : null}
-                    {m.help || '（无说明）'}
+                  <span className="sg-mono min-w-0 flex-1 truncate font-medium text-t1">{m.name}</span>
+                  <span className="shrink-0 rounded-ctl border border-line px-1 text-[11px] leading-[14px] text-t3">
+                    {m.type || '—'}
                   </span>
                 </button>
               </li>

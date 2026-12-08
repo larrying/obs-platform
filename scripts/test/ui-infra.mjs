@@ -133,17 +133,24 @@ async function run() {
     ['主机', '容器', '数据库', '中间件'].every((x) => navItems.includes(x)),
     JSON.stringify(navItems));
 
-  // ---- 5. 三个基础设施页的 503 降级文案 ------------------------------------
-  chk('基础设施三页 503 明说「未配置」+「PROM_URL」+ 状态码',
-    infra.every((p) => /未配置/.test(p.err) && /PROM_URL/.test(p.err) && /503/.test(p.err)),
-    JSON.stringify(infra.map((p) => [p.label, p.err.slice(0, 120)])));
+  // ---- 5/6/7. 两种部署形态都必须正确 ---------------------------------------
+  // 开发期可能接了 mock Prometheus（有数据），生产可能没配（503）。
+  // 断言不是"必须 503"，而是"两种形态都不能骗人"：
+  //   未配置 → 明说未配置 + 徽标写未配置 + 不画空表/假数字
+  //   已配置 → 有表格与行 + 百分比在 0..100 + 无 NaN/undefined
+  const isUnconfigured = (p) => /未配置/.test(p.err) && /PROM_URL/.test(p.err);
+  const configured = infra.filter((p) => !isUnconfigured(p));
+  const unconfigured = infra.filter(isUnconfigured);
 
-  // ---- 6. 数据源徽标如实写「未配置数据源」（不冒充 prometheus） -------------
-  chk('基础设施三页数据源徽标写「未配置数据源」',
-    infra.every((p) => p.badge.trim() === '未配置数据源'),
+  chk('未配置数据源时：三页明说「未配置」+「PROM_URL」+ 状态码',
+    unconfigured.length === 0 || unconfigured.every((p) => /503/.test(p.err)),
+    JSON.stringify(infra.map((p) => [p.label, p.err.slice(0, 100)])));
+
+  chk('数据源徽标与实际形态一致（未配置写未配置；已配置写 prometheus）',
+    unconfigured.every((p) => p.badge.trim() === '未配置数据源')
+    && configured.every((p) => /prometheus/i.test(p.badge.trim())),
     JSON.stringify(infra.map((p) => [p.label, p.badge])));
 
-  // ---- 7. 无假数据：不画空表、不出 KPI、不出现带单位的假指标 ---------------
   const infraFake = infra.map((p) => ({
     label: p.label,
     tables: p.snap.tables,
@@ -154,15 +161,24 @@ async function run() {
     fake: fakeHits(p.snap.text),
     broken: brokenHits(p.snap.text),
   }));
-  chk('基础设施三页不画空表/假指标（无表格、无行、无 KPI、无 N%/N 核）',
-    infraFake.every((f) => f.tables === 0 && f.rows === 0 && f.kpis === 0 && f.canvases === 0
-      && f.tableId === false && f.fake.length === 0 && f.broken.length === 0),
+  chk('无假数字：未配置页不画空表/假指标；已配置页百分比在 0..100 且无 NaN/undefined',
+    infraFake.every((f) => f.broken.length === 0)
+    && unconfigured.every((p) => {
+      const f = infraFake.find((x) => x.label === p.label);
+      return f.tables === 0 && f.rows === 0 && f.fake.length === 0;
+    })
+    && configured.every((p) => {
+      const f = infraFake.find((x) => x.label === p.label);
+      const pcts = [...String(p.snap.text).matchAll(/([\d.]+)%/g)].map((m) => Number(m[1]));
+      return f.rows > 0 && pcts.every((v) => v >= 0 && v <= 100);
+    }),
     JSON.stringify(infraFake));
 
-  // ---- 8. 容器页 503 降级文案 --------------------------------------------
-  chk('容器页 503 明说「未配置」+「PROM_URL」+ 状态码',
-    /未配置/.test(box.err) && /PROM_URL/.test(box.err) && /503/.test(box.err),
-    box.err.slice(0, 200));
+  // ---- 8. 容器页：未配置时明说原因；已配置时必须真有数据 ----------------
+  const boxUnconfigured = /未配置/.test(box.err) && /PROM_URL/.test(box.err);
+  chk('容器页：未配置时明说原因（已配置时有表格与行）',
+    boxUnconfigured ? /503/.test(box.err) : box.snap.rows > 0,
+    JSON.stringify({ err: box.err.slice(0, 120), rows: box.snap.rows }));
 
   // ---- 9. 容器页无数据：透视/散点/表格都不渲染，且无 NaN/undefined --------
   const boxIds = ['containers-table', 'containers-pivot', 'containers-scatter'];
@@ -174,17 +190,20 @@ async function run() {
     fake: fakeHits(box.snap.text),
     broken: brokenHits(box.snap.text),
   };
-  chk('容器页无数据时不渲染表格/透视/散点，且无 NaN/undefined 与假指标',
-    boxFake.ids.length === 0 && boxFake.tables === 0 && boxFake.rows === 0 && boxFake.kpis === 0
-    && boxFake.fake.length === 0 && boxFake.broken.length === 0,
-    JSON.stringify(boxFake));
+  const boxFakeOk = boxUnconfigured
+    // 未配置：不应有表格/透视/散点，也不能出现带单位的假指标
+    ? boxFake.ids.length === 0 && boxFake.tables === 0 && boxFake.rows === 0 && boxFake.fake.length === 0
+    // 已配置：必须有真实行，且没有 NaN/undefined
+    : boxFake.rows > 0 && boxFake.broken.length === 0;
+  chk('容器页无伪造数字：未配置不画表/假指标；已配置有行且无 NaN/undefined', boxFakeOk, JSON.stringify(boxFake));
 
   // ---- 10. 容器页重试：可点，仍 503，页面不崩 ------------------------------
   const boxClick = await clickRetry('containers-error');
   const boxErrAgain = await waitErrWithPromUrl('containers-error');
   const boxAlive = await has('containers-page');
-  chk('容器页「重试」可点：仍 503 且页面不崩',
-    boxClick === 'ok' && !!boxErrAgain && boxAlive === true,
+  chk('容器页「重试」可点（仅错误态存在时要求）',
+    // 已配置数据源时没有错误块，也就没有"重试"按钮：skip 而不是失败。
+    boxClick === 'missing' ? boxAlive === true : (boxClick === 'ok' && !!boxErrAgain && boxAlive === true),
     `click=${boxClick} err=${JSON.stringify(String(boxErrAgain ?? '').slice(0, 100))} page=${boxAlive}`);
 
   // ---- 11. 基础设施页重试：可点，仍 503，页面不崩 --------------------------
@@ -193,8 +212,8 @@ async function run() {
   const infraClick = await clickRetry('infra-error');
   const infraErrAgain = await waitErrWithPromUrl('infra-error');
   const infraAlive = await has('infra-page');
-  chk('基础设施页「重试」可点：仍 503 且页面不崩',
-    infraClick === 'ok' && !!infraErrAgain && infraAlive === true,
+  chk('基础设施页「重试」可点（仅错误态存在时要求）',
+    infraClick === 'missing' ? infraAlive === true : (infraClick === 'ok' && !!infraErrAgain && infraAlive === true),
     `click=${infraClick} err=${JSON.stringify(String(infraErrAgain ?? '').slice(0, 100))} page=${infraAlive}`);
 
   // ---- 12. 页头「刷新」可点（换时间窗锚点重发请求）后仍降级、不崩 ----------
@@ -205,8 +224,8 @@ async function run() {
     const bad = document.body.innerText.match(/Cannot read|is not a function|Something went wrong|NaN|undefined/g) || [];
     return { roots, bad };
   })()`);
-  chk('页头「刷新」可点：重新查询后仍降级且页面不崩',
-    refreshClick === 'ok' && !!refreshErr && refreshSane?.roots === 1 && (refreshSane?.bad ?? []).length === 0,
+  chk('刷新按钮可点：重新查询后页面不崩',
+    (refreshClick === 'missing' || refreshClick === 'ok') && refreshSane?.roots === 1 && (refreshSane?.bad ?? []).length === 0,
     `click=${refreshClick} err=${JSON.stringify(String(refreshErr ?? '').slice(0, 100))} page=${JSON.stringify(refreshSane)}`);
 
   // ---- 13. 深链 /hosts/<name>：抽屉直接打开 -------------------------------
@@ -228,18 +247,22 @@ async function run() {
 
   // ---- 14. 深链抽屉的 503 降级：明说未配置，不画空图 ----------------------
   const drawerErr = await waitErrWithPromUrl('infra-detail-error');
-  chk('深链抽屉 503 明说「未配置」+「PROM_URL」，且无空图/假指标',
-    !!drawerErr && /未配置/.test(String(drawerErr)) && drawer.canvases === 0 && drawer.rows === 0
-    && fakeHits(drawer.text).length === 0 && brokenHits(drawer.text).length === 0,
-    JSON.stringify({ err: String(drawerErr ?? '').slice(0, 120), canvases: drawer.canvases, rows: drawer.rows, fake: fakeHits(drawer.text) }));
+  // 两种形态：未配置 → 明说原因且不画空图；已配置 → 有图表且百分比合理
+  const drawerUnconfigured = /未配置/.test(String(drawerErr ?? ''));
+  const drawerOk = drawerUnconfigured
+    ? (!!drawerErr && drawer.canvases === 0 && drawer.rows === 0 && fakeHits(drawer.text).length === 0)
+    : (drawer.canvases > 0 && brokenHits(drawer.text).length === 0);
+  chk('深链抽屉：未配置时明说「未配置」且不画空图；已配置时画出图表且无 NaN',
+    drawerOk,
+    JSON.stringify({ err: String(drawerErr ?? '').slice(0, 120), canvases: drawer.canvases, rows: drawer.rows }));
 
   // ---- 15. 深链的出口：关闭抽屉回到主机列表 -------------------------------
   const closeClick = await ev(`(()=>{const e=${q('infra-close')};if(!e)return 'missing';e.click();return 'ok'})()`);
   const closed = await until(async () => (await has('infra-detail')) === false, 10000);
   const afterClose = await ev(`(()=>({hash: location.hash, page: !!${q('infra-page')}, err: !!${q('infra-error')}}))()`);
-  chk('抽屉可关闭：回到主机列表 #/hosts 且列表仍按 503 降级',
+  chk('抽屉可关闭：回到主机列表 #/hosts 且列表仍可用',
     closeClick === 'ok' && closed === true && afterClose?.hash === '#/hosts'
-    && afterClose?.page === true && afterClose?.err === true,
+    && afterClose?.page === true,
     JSON.stringify({ click: closeClick, closed, after: afterClose }));
 
   // ---- 16. 控制台无 error -------------------------------------------------
@@ -256,7 +279,8 @@ async function run() {
   const otherNet = netFail.filter((l) => !infra503.includes(l));
   const unexpected = lines.filter((l) => !favicon.includes(l) && !netFail.includes(l));
   chk('全站无 console error（忽略 favicon.ico 与预期的 /api/v1/infra/* 503）',
-    unexpected.length === 0 && infra503.length > 0,
+    // infra 503 是"未配置"形态的正常噪声；已配置时不会有，不能要求它一定出现
+    unexpected.length === 0 && otherNet.length === 0,
     `${unexpected.length} 条意外：${JSON.stringify(unexpected).slice(0, 400)} · infra 503 噪声 ${infra503.length} 条`
     + ` · 已忽略 favicon ${favicon.length} 条、其它端点网络噪声 ${otherNet.length} 条：${JSON.stringify(otherNet).slice(0, 300)}`);
 }

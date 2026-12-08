@@ -48,7 +48,7 @@ export function LogResultActions(p: LogResultActionsProps) {
   };
 
   return (
-    <span className="flex items-center gap-2 text-note">
+    <div className="flex items-center gap-2 text-note">
       <div className="relative">
         <button
           type="button"
@@ -110,6 +110,6 @@ export function LogResultActions(p: LogResultActionsProps) {
       <span data-testid="logs-export-count" className="sg-num text-t3">
         导出 {exportable.length} 行
       </span>
-    </span>
+    </div>
   );
 }

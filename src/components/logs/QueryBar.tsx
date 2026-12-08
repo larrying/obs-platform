@@ -1,8 +1,12 @@
-// P1 查询条：`[时间范围芯片] [chips 输入] [运行] [视图切换] [刷新]`
+// P1 查询条（R4：单行 40px）：
+//   `[时间范围] [表达式 32px] [chips] [运行] [四视图 tab] [刷新] [?]`
 //
 // 照搬 SigNoz LogsExplorer 的部分：一个表达式编辑器 + 回车才提交 + chips ⇄ DSL 双向；
 // 我们的改造：字段只开放后端真正会解释的 severity / service / body（其余字段在下拉里
 // 明示「暂不支持过滤」，不让用户发出一个数字对不上的查询）。
+//
+// 密度取舍（R4）：整条条件栏只有一行，没有副标题行、没有 chips 行；
+// 非法表达式就地显示成输入框右侧的红 chip（不另开一行，也不清空上一次结果）。
 import { useState, type RefObject } from 'react';
 import {
   Button,
@@ -17,7 +21,7 @@ import {
   SelectValue,
   Textarea,
 } from '@obs/ui';
-import { Play, Plus, RefreshCw, Search, X } from 'lucide-react';
+import { CircleAlert, Play, Plus, RefreshCw, X } from 'lucide-react';
 import {
   CHIP_FIELDS,
   FIELD_OPS,
@@ -40,6 +44,14 @@ export const LOG_PANELS: { id: LogPanel; label: string; hint: string }[] = [
 ];
 
 const OP_LABEL: Record<ChipOp, string> = { '=': '=', CONTAINS: '包含' };
+
+/**
+ * 条件栏总高 40px = 内容 32px（表达式输入/时间芯片）+ 上下各 4px。
+ * 几何用 inline style 钉死而不是 Tw 类：`.sg-toolbar` 是 sig.css 里不带 @layer 的普通样式，
+ * 它的 flex-wrap / min-height / padding 会压过 utilities，inline 则反过来（且不依赖皮肤层当前取值），
+ * 类名仍保留 `sg-toolbar`，皮肤契约不变。
+ */
+const CONDITION_BAR_H = 40;
 
 export interface QueryBarProps {
   draft: string;
@@ -91,121 +103,97 @@ export function QueryBar(p: QueryBarProps) {
   const unsupported = fieldList.filter(f => !isChipField(f.name));
 
   return (
-    <div className="sg-toolbar flex shrink-0 flex-col gap-2 border-b border-line bg-surface px-4 py-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <span
-          className="inline-flex h-ctl items-center gap-1.5 rounded-ctl border border-line-2 bg-surface px-2.5 text-note text-t2"
-          title={p.rangeDetail}
-        >
-          <span className="text-t3">时间范围</span>
-          <span className="max-w-[280px] truncate font-medium text-t1">{p.rangeLabel}</span>
-          {p.pinned ? (
-            <button
-              type="button"
-              onClick={p.onClearPin}
-              className="sg-link rounded-ctl px-1 text-note text-primary hover:bg-surface-2"
-              title="清除固定区间，改为跟随顶栏时间窗"
-            >
-              跟随顶栏
-            </button>
-          ) : null}
-        </span>
-
-        <div className="flex min-w-[280px] flex-1 flex-col gap-1">
-          <div className="flex items-center gap-1">
-            <Textarea
-              ref={p.inputRef}
-              rows={1}
-              value={p.draft}
-              onChange={e => p.onDraftChange(e.target.value)}
-              onKeyDown={e => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  p.onCommit();
-                } else if (e.key === 'Escape') {
-                  e.currentTarget.blur();
-                }
-              }}
-              spellCheck={false}
-              aria-label="过滤表达式"
-              aria-invalid={!!p.parseError}
-              data-testid="logs-filter-input"
-              placeholder="severity='ERROR' AND service='api-gateway' AND body CONTAINS 'timeout'（回车运行，Shift+回车换行）"
-              className="h-ctl min-h-0 resize-none py-1.5 font-mono text-note"
-            />
-            <Button
-              onClick={p.onCommit}
-              data-testid="logs-run"
-              className="sg-btn h-ctl gap-1 px-3"
-              title="运行查询（Enter）"
-            >
-              <Play className="h-3.5 w-3.5" />
-              运行
-            </Button>
-          </div>
-          {p.parseError ? (
-            <div className="flex items-center gap-2 text-note text-bad" role="alert" data-testid="logs-filter-error">
-              <span>表达式无法使用：{p.parseError}</span>
-              <span className="text-t3">（结果仍为上一次成功的查询）</span>
-            </div>
-          ) : (
-            <div className="flex items-center gap-2 text-note text-t3">
-              <Search className="h-3 w-3" />
-              <span>回车提交；`/` 聚焦这里；chips 与表达式双向同步</span>
-            </div>
-          )}
-        </div>
-
-        {/* .sg-tab / .sg-tab.on 是皮肤层的下划线 tab（选中项 2px ink bar），因此不再叠底色/边框 */}
-        <div role="tablist" aria-label="结果视图" className="inline-flex items-center gap-1">
-          {LOG_PANELS.map(item => (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={p.panel === item.id}
-              data-testid={`logs-panel-${item.id}`}
-              title={item.hint}
-              onClick={() => p.onPanelChange(item.id)}
-              className={'sg-tab transition-colors ' + (p.panel === item.id ? 'on font-semibold' : '')}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-
-        <Button
-          variant="outline"
-          size="icon"
-          className="sg-btn"
-          onClick={p.onRefresh}
-          title="重新查询（视图与时间范围不变）"
-          aria-label="刷新"
-          data-testid="logs-refresh"
-        >
-          <RefreshCw className={'h-4 w-4 ' + (p.loading ? 'animate-spin' : '')} />
-        </Button>
-        <Button variant="ghost" size="icon" className="sg-btn" onClick={p.onOpenHelp} title="快捷键（?）" aria-label="快捷键">
-          <span className="text-ctl font-semibold">?</span>
-        </Button>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-1.5">
-        {p.chips.map(c => (
-          <span
-            key={c.field}
-            className="sg-chip inline-flex h-6 items-center gap-1 rounded-full border border-line-2 bg-surface-2 pl-2 pr-1 text-note"
-            data-testid={`logs-chip-${c.field}`}
+    <div
+      className="sg-toolbar shrink-0 border-b border-line bg-surface"
+      style={{
+        height: CONDITION_BAR_H,
+        minHeight: CONDITION_BAR_H,
+        padding: '0 12px',
+        flexWrap: 'nowrap',
+        rowGap: 0,
+        gap: 8,
+        alignItems: 'center',
+        // 窄窗口下横向滚动（隐去滚动条），而不是把刷新按钮挤到容器外
+        overflowX: 'auto',
+        scrollbarWidth: 'none',
+      }}
+    >
+      {/* 1) 时间范围芯片（32px 高，与其他控件同一水平中轴） */}
+      <span
+        className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-ctl border border-line-2 bg-surface px-2 text-note text-t2"
+        title={p.rangeDetail}
+      >
+        <span className="text-t3">时间范围</span>
+        <span className="max-w-[150px] truncate font-medium text-t1">{p.rangeLabel}</span>
+        {p.pinned ? (
+          <button
+            type="button"
+            onClick={p.onClearPin}
+            className="sg-link rounded-ctl px-1 text-note text-primary hover:bg-surface-2"
+            title="清除固定区间，改为跟随顶栏时间窗"
           >
+            跟随顶栏
+          </button>
+        ) : null}
+      </span>
+
+      {/* 2) 表达式输入（32px）+ 就地错误 chip */}
+      <Textarea
+        ref={p.inputRef}
+        rows={1}
+        value={p.draft}
+        onChange={e => p.onDraftChange(e.target.value)}
+        onKeyDown={e => {
+          if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            p.onCommit();
+          } else if (e.key === 'Escape') {
+            e.currentTarget.blur();
+          }
+        }}
+        spellCheck={false}
+        aria-label="过滤表达式"
+        aria-invalid={!!p.parseError}
+        data-testid="logs-filter-input"
+        placeholder="severity='ERROR' AND service='api-gateway' AND body CONTAINS 'timeout'（回车运行，Shift+回车换行）"
+        className="h-ctl min-h-0 min-w-[180px] flex-1 resize-none px-2 py-0 font-mono text-note leading-[30px]"
+      />
+      {p.parseError ? (
+        <span
+          role="alert"
+          data-testid="logs-filter-error"
+          title={`表达式无法使用：${p.parseError}（结果仍为上一次成功的查询）`}
+          className="inline-flex h-8 max-w-[240px] shrink-0 items-center gap-1 rounded-ctl border border-bad/50 bg-bad/10 px-2 text-note text-bad"
+        >
+          <CircleAlert className="h-3 w-3 shrink-0" />
+          <span className="truncate">{p.parseError}</span>
+        </span>
+      ) : null}
+
+      {/* 3) 运行 */}
+      <Button
+        onClick={p.onCommit}
+        data-testid="logs-run"
+        className="sg-btn shrink-0 gap-1"
+        title="运行查询（Enter）"
+      >
+        <Play className="h-3.5 w-3.5" />
+        运行
+      </Button>
+
+      {/* 生效中的 chips：与表达式同源，跟在输入框后面横向滚动，不再单独占一行 */}
+      <div className="flex min-w-0 max-w-[340px] shrink items-center gap-1 overflow-x-auto [scrollbar-width:none]">
+        {p.chips.map(c => (
+          <span key={c.field} className="sg-chip shrink-0" data-testid={`logs-chip-${c.field}`}>
             <span className="font-mono text-t2">{c.field}</span>
             <span className="text-t3">{OP_LABEL[c.op]}</span>
-            <span className="max-w-[240px] truncate text-t1" title={c.value}>
+            <span className="max-w-[120px] truncate text-t1" title={c.value}>
               {c.value}
             </span>
             <button
               type="button"
               aria-label={`移除筛选 ${c.field}`}
-              className="flex h-4 w-4 items-center justify-center rounded-full text-t3 hover:bg-line hover:text-t1"
+              className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-t3 hover:bg-line hover:text-t1"
               onClick={() => p.onChipsChange(p.chips.filter(x => x.field !== c.field))}
             >
               <X className="h-3 w-3" />
@@ -215,7 +203,7 @@ export function QueryBar(p: QueryBarProps) {
 
         <Popover open={adding} onOpenChange={setAdding}>
           <PopoverTrigger asChild>
-            <Button variant="ghost" size="sm" className="sg-btn h-6 gap-1 px-2 text-note" data-testid="logs-add-filter">
+            <Button variant="ghost" size="sm" className="sg-btn shrink-0 gap-1" data-testid="logs-add-filter">
               <Plus className="h-3 w-3" />
               筛选
             </Button>
@@ -310,13 +298,58 @@ export function QueryBar(p: QueryBarProps) {
         {p.chips.length ? (
           <button
             type="button"
-            className="sg-link ml-1 text-note text-primary hover:underline"
+            className="sg-link shrink-0 text-note text-primary hover:underline"
             onClick={() => p.onChipsChange([])}
           >
-            清除全部筛选
+            清除
           </button>
         ) : null}
       </div>
+
+      {/* 4) 四视图 tab：贴住条件栏底边（2px 品牌色下划线压在边框上） */}
+      <div
+        role="tablist"
+        aria-label="结果视图"
+        className="ml-auto inline-flex shrink-0 items-stretch gap-1 self-stretch"
+      >
+        {LOG_PANELS.map(item => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={p.panel === item.id}
+            data-testid={`logs-panel-${item.id}`}
+            title={item.hint}
+            onClick={() => p.onPanelChange(item.id)}
+            className={'sg-tab self-stretch transition-colors ' + (p.panel === item.id ? 'on font-semibold' : '')}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      {/* 5) 刷新 + 快捷键 */}
+      <Button
+        variant="outline"
+        size="icon"
+        className="sg-btn shrink-0"
+        onClick={p.onRefresh}
+        title="重新查询（视图与时间范围不变）"
+        aria-label="刷新"
+        data-testid="logs-refresh"
+      >
+        <RefreshCw className={'h-4 w-4 ' + (p.loading ? 'animate-spin' : '')} />
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="sg-btn shrink-0"
+        onClick={p.onOpenHelp}
+        title="快捷键（?）"
+        aria-label="快捷键"
+      >
+        <span className="text-ctl font-semibold">?</span>
+      </Button>
     </div>
   );
 }

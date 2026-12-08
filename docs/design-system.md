@@ -41,7 +41,7 @@
 ├──────────┬──────────────────────────────────────────────────────┤
 │ facets   │ 结果区（List / Table / Chart / Live）                    │
 │ 侧栏     │   · 命中数 N（取自接口，可手算）                          │
-│ 260px    │   · 空态 / 骨架 / 错误块                                 │
+│ 240px    │   · 空态 / 骨架 / 错误块                                 │
 │ 可收起    │                                                      │
 └──────────┴──────────────────────────────────────────────────────┘
          点行 → 右侧抽屉（480~640px，不跳页，URL 带 activeId）
@@ -53,7 +53,7 @@
 - 视图切换不改 `filter/from/to`；视图写进 URL（`?panel=`）。
 
 ### 3.2 facets 侧栏规格
-- 宽 260px，可收起（`?facets=0` + `localStorage['obs:facets']`）；
+- 宽 240px（对齐 SigNoz SideNav），可收起（`?facets=0` + `localStorage['obs:facets']`）；
 - 字段白名单（每信号固定）：
   - 日志：`severity / service / host / pod / http.status_code`
   - 链路：`service / status / system / agent / app`（按后端真实支持的字段；
@@ -135,7 +135,7 @@
 | `.sg-num` `.sg-mono` | 右对齐等宽数字 / 等宽文本 |
 | `.sg-chip` `.sg-chip.on` | 过滤芯片（22px、3px 圆角） |
 | `.sg-tab` `.sg-tab.on` | 下划线 tab（2px `--brand`） |
-| `.sg-split` `.sg-left` | 左查询/facets 栏（260px）+ 右内容 |
+| `.sg-split` `.sg-left` | 左查询/facets 栏（240px）+ 右内容 |
 | `.sg-panel` `.sg-panel-h` | 面板与面板头（32px） |
 | `.sg-badge` `.sg-badge.ok/.warn/.bad` | 状态徽标（11px） |
 | `.sg-btn` `.sg-btn.primary` | 小按钮（28px、3px 圆角） |

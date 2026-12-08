@@ -41,10 +41,9 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
-  row-gap: 6px;
-  min-height: 36px;
-  padding: 4px 12px;
+  flex-wrap: nowrap;
+  min-height: 40px;
+  padding: 0 12px;
   border-bottom: 1px solid var(--line);
   background: var(--surface);
   font-size: 12px;
@@ -91,8 +90,8 @@
   position: sticky;
   top: 0;
   z-index: 2;
-  height: auto;
-  padding: 6px 8px;
+  height: 32px;
+  padding: 0 8px;
   text-align: left;
   font-size: 12px;
   font-weight: 500;
@@ -107,10 +106,10 @@
 /* 单元格：0.3rem → 4px 8px（我们的正文 13px，比上游 14px 小半档），单行省略号 */
 .sg-td,
 .sg-table tbody td.sg-td {
-  padding: 4px 8px;
-  height: auto;
+  padding: 0 8px;
+  height: 28px;
   font-size: 13px;
-  line-height: 18px;
+  line-height: 28px;
   letter-spacing: -0.07px;
   color: var(--t1);
   background: transparent;
@@ -327,3 +326,8 @@
 .sg-page .pad.fill {
   padding: 8px;
 }
+
+/* 日志这类超密集列表（同时支持 table 与 div 行两种实现）：行高 26 */
+.sg-table.compact .sg-row { height: 26px; line-height: 26px; }
+.sg-table.compact .sg-td, .sg-table.compact tbody td { height: 26px; line-height: 26px; font-size: 12.5px; }
+.sg-table.compact .sg-th { height: 30px; }

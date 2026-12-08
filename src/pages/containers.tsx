@@ -10,13 +10,17 @@
 //   · 散点图 = 一点一行，X = cpu_cores、Y = mem_bytes（轴上限 niceMax / niceMaxBytes，见同文件）；
 //   · 点行 → 抽屉（URL ?activeId=），抽屉里的对比条 = 本行 vs 同 namespace 中位数 vs 全体中位数。
 //
+// 版式（docs/ui-review.md R6）：标题行 44 + 工具条一行 40（搜索 280 / 两个下拉 / 刷新 / 时间窗）
+// 就见到表头；表头 32、行 28（见 ContainerTable.tsx）；透视与散点合并成一张面板里的两个
+// ≤260px 紧凑区块，不再各自套一张带标题 + 副标题的大卡片。
+//
 // 四态（docs/design-system.md §3.4）：
-//   骨架屏（>800ms 才出现）/ 原地错误块（503 = 指标数据源未配置：请设置 PROM_URL，保留上次结果）/
-//   空态（一个可执行动作）/ 正常。接口没上线（404）时也只报错，不填占位数据。
-import { useEffect, useMemo, useState } from 'react';
+//   骨架屏（>800ms 才出现）/ 一行黄条错误（503 = 指标数据源未配置：请设置 PROM_URL，保留上次结果）/
+//   一行空态（一个可执行动作）/ 正常。接口没上线（404）时也只报错，不填占位数据。
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useAutoRefresh, useGlobalWin, useUrlState } from '../hooks';
-import { Card, Kpi, Pill, TimeRange, TitleRow, winToRange } from '../ui';
+import { Kpi, Pill, TitleRow, winToRange } from '../ui';
 import { ContainerPivot, type PivotPick } from '../components/containers/ContainerPivot';
 import { ContainerScatter } from '../components/containers/ContainerScatter';
 import { ContainerTable } from '../components/containers/ContainerTable';
@@ -25,6 +29,34 @@ import { ContainersEmpty, ContainersError, ContainersSkeleton } from '../compone
 import { fmtBytes, fmtCores } from '../components/containers/format';
 import { distinctValues, filterContainers, pivotContainers, rowsNamed, statusHealth, sumOf, type ContainerRow } from '../components/containers/model';
 import { useContainers } from '../components/containers/useContainers';
+
+/** 页内紧凑区块头：28px，一行（标题 + 一句口径/维度说明），没有副标题行。 */
+function BlockHead({ title, note, first = false, right }: { title: string; note: string; first?: boolean; right?: ReactNode }) {
+  return (
+    <div
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        gap: 8,
+        height: 28,
+        padding: '0 10px',
+        background: 'var(--surface-2)',
+        borderTop: first ? 0 : '1px solid var(--line)',
+        borderBottom: '1px solid var(--line)',
+        fontSize: 12,
+        fontWeight: 600,
+        color: 'var(--t2)',
+        whiteSpace: 'nowrap',
+        overflow: 'hidden',
+      }}
+    >
+      <span style={{ flex: '0 0 auto' }}>{title}</span>
+      <span className="sg-sub" style={{ fontWeight: 400, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{note}</span>
+      <span className="spacer" />
+      {right}
+    </div>
+  );
+}
 
 export default function Containers() {
   const nav = useNavigate();
@@ -35,7 +67,7 @@ export default function Containers() {
   const tick = useAutoRefresh(15_000);
   const range = useMemo(() => winToRange(win), [win]);
   const params = useMemo(() => ({ from: range.from, to: range.to }), [range.from, range.to]);
-  const { data, slow, error, retry } = useContainers(params, tick);
+  const { data, loading, slow, error, retry } = useContainers(params, tick);
   // 透视格子的筛选只在页内（不进 URL）：它是「点一下看看这一格」的临时视角。
   const [pick, setPick] = useState<PivotPick | null>(null);
 
@@ -93,12 +125,17 @@ export default function Containers() {
         actions={
           <span className="sg-sub">
             {data
-              ? `${tableRows.length} / ${data.total} 个容器 · ${win}`
+              ? `${tableRows.length} / ${data.total} 个容器`
               : error ? '数据不可用（见下方原因）' : '加载中…'}
           </span>
         }
       />
-      <div className="queryrow sg-toolbar">
+
+      {/* 工具条：一行 40px 不换行（搜索 280 定宽 + namespace/workload 下拉 + 刷新） */}
+      <div
+        className="queryrow sg-toolbar"
+        style={{ height: 40, minHeight: 40, padding: '0 12px', flexWrap: 'nowrap', rowGap: 0 }}
+      >
         <input
           className="input"
           data-testid="containers-search"
@@ -106,50 +143,58 @@ export default function Containers() {
           placeholder="搜索容器 / namespace / workload / 节点"
           aria-label="搜索容器"
           onChange={e => setU({ q: e.target.value })}
-          style={{ minWidth: 260 }}
+          style={{ width: 280, flex: '0 0 280px', height: 28, fontSize: 12.5 }}
         />
-        <span className="row" style={{ gap: 4 }}>
-          <span className="sg-sub">namespace</span>
-          <select
-            className="input"
-            data-testid="containers-ns"
-            aria-label="namespace 筛选"
-            value={u.ns}
-            onChange={e => setU({ ns: e.target.value })}
-          >
-            <option value="">全部（{nsOptions.length}）</option>
-            {nsOptions.map(v => <option key={v} value={v}>{v}</option>)}
-          </select>
-        </span>
-        <span className="row" style={{ gap: 4 }} data-testid="containers-workload">
-          <span className="sg-sub">workload</span>
+        <select
+          className="input"
+          data-testid="containers-ns"
+          aria-label="namespace 筛选"
+          value={u.ns}
+          onChange={e => setU({ ns: e.target.value })}
+          style={{ width: 152, flex: '0 0 152px', height: 28, fontSize: 12.5 }}
+        >
+          <option value="">namespace：全部（{nsOptions.length}）</option>
+          {nsOptions.map(v => <option key={v} value={v}>{v}</option>)}
+        </select>
+        <span data-testid="containers-workload" style={{ display: 'contents' }}>
           <select
             className="input"
             data-testid="containers-workload-metadata"
             aria-label="workload 筛选"
             value={u.workload}
             onChange={e => setU({ workload: e.target.value })}
+            style={{ width: 168, flex: '0 0 168px', height: 28, fontSize: 12.5 }}
           >
-            <option value="">全部（{workloadOptions.length}）</option>
+            <option value="">workload：全部（{workloadOptions.length}）</option>
             {workloadOptions.map(v => <option key={v} value={v}>{v}</option>)}
           </select>
         </span>
-        {filteredByAnything && <button className="sg-btn" onClick={clearAll}>清除筛选</button>}
-        <span className="spacer" />
-        <TimeRange value={win} onChange={setWin} />
+        {pick && (
+          <button
+            className="sg-btn"
+            onClick={() => setPick(null)}
+            title="清除透视矩阵筛选（列表恢复全部行）"
+          >
+            透视：{pick.namespace} @ {pick.node} ✕
+          </button>
+        )}
+        {(u.q.trim() || u.ns || u.workload) && <button className="sg-btn" onClick={() => { setU({ q: '', ns: '', workload: '' }); }}>清除筛选</button>}
+        <button className="sg-btn" data-testid="containers-refresh" onClick={retry} disabled={loading} title="重新查询（时间窗锚点刷新到现在，时间范围在顶栏切换）">
+          {loading ? '刷新中…' : '刷新'}
+        </button>
       </div>
 
-      <div className="pad fill" style={{ overflow: 'auto' }}>
-        {/* 失败时保留上一次成功结果：错误块就地插在上方，列表不被清空（§3.4） */}
+      <div className="pad fill" style={{ overflow: 'auto', padding: 8 }}>
+        {/* 失败时保留上一次成功结果：错误条就地插在上方，列表不被清空（§3.4） */}
         {error && <ContainersError failure={error} onRetry={retry} />}
         {initialLoading && slow && <ContainersSkeleton />}
-        {initialLoading && !slow && <div style={{ minHeight: 200 }} />}
+        {initialLoading && !slow && <div style={{ minHeight: 160 }} />}
 
         {data && (
           <>
             {/* 空态时不出 KPI 条：一排 0 会被读成「资源用量为 0」 */}
             {filtered.length > 0 && (
-              <div className="kpis" style={{ marginBottom: 10 }}>
+              <div className="kpis" style={{ marginBottom: 8 }}>
                 <Kpi label="容器" value={String(filtered.length)} foot={`接口 total ${data.total}`} />
                 <Kpi
                   label="运行中"
@@ -171,16 +216,8 @@ export default function Containers() {
               </div>
             )}
 
-            <Card
-              title="容器列表"
-              sub={`${win} · /api/v1/infra/containers · 统计范围 = 当前筛选后的 ${filtered.length} 个容器`
-                + (pick ? ` · 列表再叠加透视格子 ${pick.namespace} @ ${pick.node}（${tableRows.length} 个）` : '')}
-              right={pick && (
-                <button className="btn btn-ghost" onClick={() => setPick(null)} title="清除透视矩阵筛选">
-                  透视筛选：{pick.namespace} @ {pick.node} ✕
-                </button>
-              )}
-            >
+            {/* 表格直接铺在面板里：页头已经写了「容器」与容器数，不再用卡片标题 + 副标题重复一遍 */}
+            <div className="sg-panel">
               {filtered.length === 0 ? (
                 <ContainersEmpty
                   main={filteredByAnything ? '没有匹配的容器' : '当前窗口没有容器'}
@@ -200,25 +237,27 @@ export default function Containers() {
               ) : (
                 <ContainerTable rows={tableRows} activeId={activeId} onOpen={open} onOpenHost={openHost} />
               )}
-            </Card>
+            </div>
 
+            {/* 透视 + 散点：同一张面板里上下两个紧凑区块（各 ≤260px），不再各占一张大卡片 */}
             {filtered.length > 0 && (
-              <>
-                <div style={{ height: 10 }} />
-                <Card
+              <div className="sg-panel" style={{ marginTop: 8 }}>
+                <BlockHead
+                  first
                   title="透视矩阵"
-                  sub={`行 = namespace，列 = 节点；格子 = 容器数与 cpu/mem 合计（Σ 当前筛选的 ${filtered.length} 个容器）`}
-                >
+                  note={`${pivot.rows.length} namespace × ${pivot.nodes.length} 节点 · 点格子筛选列表`}
+                />
+                <div style={{ maxHeight: 232, overflow: 'auto' }}>
                   <ContainerPivot pivot={pivot} pick={pick} onPick={setPick} />
-                </Card>
-                <div style={{ height: 10 }} />
-                <Card
+                </div>
+                <BlockHead
                   title="散点图"
-                  sub={`X = CPU（核）、Y = 内存；一点 = 当前筛选的一个容器（${filtered.length} 个，颜色 = 状态）`}
-                >
+                  note="一点 = 一个容器（X 轴 CPU 核、Y 轴内存，颜色 = 状态）"
+                />
+                <div style={{ maxHeight: 232, overflow: 'auto' }}>
                   <ContainerScatter rows={filtered} activeId={activeId} onOpen={open} />
-                </Card>
-              </>
+                </div>
+              </div>
             )}
           </>
         )}

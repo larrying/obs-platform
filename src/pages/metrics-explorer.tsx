@@ -25,6 +25,7 @@ import { MetricsLegend, type LegendRow } from '../components/metrics/MetricsLege
 import { MetricDetailDrawer } from '../components/metrics/MetricDetailDrawer';
 import { MetricsEmpty, MetricsError, MetricsSkeleton } from '../components/metrics/MetricsStates';
 import { useMetricMetadata, useMetricsCatalog, useMetricsQuery } from '../components/metrics/useMetrics';
+import { useAutoHeight } from '../components/metrics/useAutoHeight';
 import {
   AGGREGATIONS,
   buildExpression,
@@ -71,6 +72,10 @@ export default function Metrics() {
   const [draft, setDraft] = useState(u.expr);
   const [zoom, setZoom] = useState<{ from: number; to: number } | null>(null);
   const [detail, setDetail] = useState('');
+  // 图例统计开关（P2：avg/min/max/last）。默认开，关掉时只留序列名给图腾高度。
+  const [showStats, setShowStats] = useState(true);
+  // 图表撑满结果区剩余高度：Chart 只吃固定像素 height，所以要量容器（见 useAutoHeight）。
+  const chartBox = useAutoHeight();
 
   const agg: Aggregation = (AGGREGATIONS as readonly string[]).includes(u.agg) ? (u.agg as Aggregation) : 'avg';
   const graph: GraphType = u.graph === 'area' || u.graph === 'bars' ? u.graph : 'line';
@@ -192,6 +197,8 @@ export default function Metrics() {
 
   const firstMetric = catalog.data?.metrics[0];
   const stats = q.data?.stats ?? null;
+  // 数据源未配置：整页只有顶部那一条单行警示条负责说明，结果区不再堆第二块大错误。
+  const sourceUnconfigured = catalog.error?.status === 503;
 
   return (
     <div className="sg-page flex h-full min-h-0 flex-col bg-page text-t1" data-testid="metrics-page">
@@ -212,17 +219,14 @@ export default function Metrics() {
         </span>
       </header>
 
-      {catalog.error && catalog.error.status === 503 ? (
+      {sourceUnconfigured ? (
         <div
           data-testid="metrics-error"
-          className="sg-panel mx-4 mt-3 flex items-center gap-2 rounded-ctl border border-warn/40 bg-warn/10 px-3 py-2 text-note text-warn"
+          className="mx-3 mt-2 flex h-[28px] shrink-0 items-center gap-2 rounded-ctl border border-warn/40 bg-warn/10 px-2 text-[12px] text-warn"
           role="alert"
         >
           <CircleAlert className="h-3.5 w-3.5 shrink-0" />
-          <span className="min-w-0">
-            指标数据源未配置：服务器没有指向 Prometheus 协议地址（OBS_PROM_URL）。这是部署配置问题，不是表达式写错——
-            配好后「重试」即可，本页不显示任何伪造的空图。
-          </span>
+          <span className="min-w-0 truncate">数据源未配置（OBS_PROM_URL）：部署配置问题，不是表达式写错。</span>
           <button type="button" className="ml-auto shrink-0 text-primary hover:underline" onClick={catalog.retry}>
             重试
           </button>
@@ -243,7 +247,6 @@ export default function Metrics() {
         <div className="sg-panel flex min-h-0 min-w-0 flex-1 flex-col">
           <MetricsQueryBar
             metric={u.metric}
-            metricType={selected?.type ?? ''}
             expr={draft}
             onExprChange={setDraft}
             onRun={run}
@@ -255,24 +258,25 @@ export default function Metrics() {
             step={u.step}
             resolvedStep={step}
             onStep={v => setU({ step: v })}
+            submittedExpr={u.expr}
             formula={u.formula}
             onFormula={v => setU({ formula: v })}
             formulaError={formulaError}
+            showStats={showStats}
+            onShowStats={setShowStats}
             loading={q.loading}
             onOpenDetail={() => openDetail()}
           />
 
-          <div className="sg-panel-h flex h-9 shrink-0 items-center gap-3 border-b border-line bg-surface px-3 text-note">
-            <span data-testid="metrics-series-count" className="sg-num font-medium text-t1">
+          <div className="sg-panel-h flex shrink-0 items-center gap-3 px-3 text-note">
+            <span data-testid="metrics-series-count" title="取自接口 series.length" className="sg-num font-medium text-t1">
               {series.length} 条序列
             </span>
-            <span className="text-t3">取自接口 series.length</span>
             <span data-testid="metrics-stats" className="sg-num text-t3">
               {stats
                 ? `耗时 ${stats.durationMs}ms · 点数 ${stats.rowsScanned.toLocaleString('zh-CN')} · 步长 ${stepLabel(step)}`
                 : '—'}
             </span>
-            {u.formula.trim() && !formulaError ? <span className="text-t3">· 公式 1 条（客户端计算，不计入接口序列数）</span> : null}
             <span className="ml-auto flex items-center gap-2 text-t3">
               {q.loading ? <span>查询中…</span> : null}
               {zoom ? (
@@ -283,7 +287,7 @@ export default function Metrics() {
             </span>
           </div>
 
-          <div className="flex min-h-0 flex-1 flex-col gap-2 p-3">
+          <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden p-3">
             {dataReady && q.error ? (
               <div
                 data-testid="metrics-error"
@@ -302,11 +306,8 @@ export default function Metrics() {
             {spikes.length > 0 ? <AnomalyBanner spikes={spikes} activeTs={zoom ? (zoom.from + zoom.to) / 2 : undefined} onPick={zoomTo} /> : null}
 
             <section className="sg-panel flex min-h-0 flex-1 flex-col rounded-lg border border-line bg-card">
-              <header className="sg-panel-h flex h-8 shrink-0 items-center gap-2 border-b border-line px-3">
-                <span className="font-sans text-note font-semibold text-t1">图形</span>
-                <span className="text-[11px] text-t3">
-                  {winLabel(gwin)} · 步长 {step} · {GRAPH_TYPES.find(g => g.value === graph)?.label}
-                </span>
+              <header className="sg-panel-h flex shrink-0 items-center gap-2">
+                <span>图形</span>
                 {/* 皮肤层的下划线 tab：选中项用 .sg-tab.on（2px ink bar），不再叠底色 */}
                 <div className="ml-auto inline-flex items-center gap-1" role="group" aria-label="图形类型">
                   {GRAPH_TYPES.map(g => (
@@ -324,7 +325,11 @@ export default function Metrics() {
                 </div>
               </header>
 
-              {!u.expr.trim() ? (
+              {sourceUnconfigured ? (
+                <div className="flex min-h-0 flex-1 items-center justify-center px-4 text-note text-t3">
+                  数据源未配置，无法查询；配好后点上方「重试」。
+                </div>
+              ) : !u.expr.trim() ? (
                 <MetricsEmpty
                   title="还没有查询"
                   desc="从左侧指标目录选一个指标（会自动生成 PromQL），或在查询条里手写表达式后按回车。"
@@ -349,24 +354,27 @@ export default function Metrics() {
                   onAction={clearEmpty}
                 />
               ) : (
-                <div className="min-h-0 flex-1 p-2" data-testid="metrics-chart">
-                  <Chart
-                    height={272}
-                    range={zoom ?? { from: range.from, to: range.to }}
-                    series={plotRows.map(r => ({
-                      name: r.name,
-                      color: r.color,
-                      chart: graph === 'bars' ? 'bar' : graph,
-                      points: r.points,
-                    }))}
-                  />
+                <div ref={chartBox.ref} className="min-h-0 flex-1 p-2" data-testid="metrics-chart">
+                  {chartBox.height > 0 ? (
+                    <Chart
+                      height={chartBox.height}
+                      range={zoom ?? { from: range.from, to: range.to }}
+                      series={plotRows.map(r => ({
+                        name: r.name,
+                        color: r.color,
+                        chart: graph === 'bars' ? 'bar' : graph,
+                        points: r.points,
+                      }))}
+                    />
+                  ) : null}
                 </div>
               )}
             </section>
 
             {dataReady && plotRows.length > 0 ? (
-              <div className="max-h-[220px] min-h-[96px] shrink-0">
-                <MetricsLegend rows={plotRows} onOpen={row => openDetail(row.metricName)} />
+              // flex 容器 + max-h：图例超过 220px 时在面板内部滚动，而不是把页面顶出一条二级滚动条。
+              <div className="flex max-h-[220px] shrink-0 flex-col">
+                <MetricsLegend rows={plotRows} showStats={showStats} onOpen={row => openDetail(row.metricName)} />
               </div>
             ) : null}
           </div>

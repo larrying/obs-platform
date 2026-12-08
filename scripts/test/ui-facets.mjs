@@ -176,14 +176,14 @@ const pageState = () =>
   })()`);
 
 // ---------------------------------------------------------------------------
-// 1 · 侧栏存在、260px、折叠按钮在（真实后端未就绪也必须有这一栏）
+// 1 · 侧栏存在、240px、折叠按钮在（真实后端未就绪也必须有这一栏）
 // ---------------------------------------------------------------------------
 await hardNav(urlWith('notready'));
 const ready = await until(`document.querySelectorAll('[data-testid^="logs-row-"]').length > 0`);
 const s1 = await pageState();
 chk(
-  '侧栏：左栏宽 260px 且带折叠按钮',
-  ready && s1.width === 260,
+  '侧栏：左栏宽 240px 且带折叠按钮',
+  ready && s1.width === 240,
   s1.width === -1
     ? `${JSON.stringify(s1)} · 页面上没有 facets-panel：这个 base 上跑的是旧构建产物。用 vite dev 跑或重建后再试`
     : JSON.stringify(s1),
@@ -336,9 +336,11 @@ if (hostSupported) {
 }
 
 // ---------------------------------------------------------------------------
-// 9 · 收起 260px → 0px，写 URL ?facets=0 与 localStorage 'obs:facets'
+// 9 · 收起 240px → 0px，写 URL ?facets=0 与 localStorage 'obs:facets'
 // ---------------------------------------------------------------------------
-await hardNav(urlWith('ok'));
+// 显式以「展开」状态进入：前面几条会点值/清空筛选，收起状态可能是上一条留下的，
+// 若只点一次 toggle 就会把"展开"当成"收起"来断言（顺序依赖，不是产品问题）。
+await hardNav(`${urlWith('ok')}&facets=1`);
 await until(`document.querySelectorAll('[data-testid^="logs-row-"]').length > 0`);
 await until(`!!document.querySelector('[data-testid="facets-toggle"]')`);
 await b.ev(`(()=>{document.querySelector('[data-testid="facets-toggle"]').click();return 1})()`);
@@ -348,7 +350,7 @@ chk('收起：宽度降为 0 + URL ?facets=0 + localStorage obs:facets=0',
   s9.width === 0 && s9.facets === '0' && s9.lsFacets === '0' && s9.expanded === 'false', JSON.stringify(s9));
 
 // ---------------------------------------------------------------------------
-// 10 · 刷新后仍收起（URL 深链一致）；再展开恢复 260；localStorage=1 时 ?facets=0 优先
+// 10 · 刷新后仍收起（URL 深链一致）；再展开恢复 240；localStorage=1 时 ?facets=0 优先
 // ---------------------------------------------------------------------------
 await hardReload();
 await until(`document.querySelectorAll('[data-testid^="logs-row-"]').length > 0`);
@@ -359,8 +361,8 @@ const s11 = await pageState();
 await hardNav(`${urlWith('ok')}&facets=0`);
 await until(`document.querySelectorAll('[data-testid^="logs-row-"]').length > 0`);
 const s12 = await pageState();
-chk('刷新保持收起；再展开恢复 260px（URL=1 / ls=1）；深链 ?facets=0 优先于 localStorage',
-  s10.width === 0 && s11.width === 260 && s11.facets === '1' && s11.lsFacets === '1' && s12.width === 0,
+chk('刷新保持收起；再展开恢复 240px（URL=1 / ls=1）；深链 ?facets=0 优先于 localStorage',
+  s10.width === 0 && s11.width === 240 && s11.facets === '1' && s11.lsFacets === '1' && s12.width === 0,
   JSON.stringify({ afterReload: s10, reopened: s11, deepLink: s12 }));
 
 // ---------------------------------------------------------------------------

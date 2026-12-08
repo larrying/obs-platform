@@ -5,7 +5,7 @@
 //     → 概览指标图 + 属性表；
 //   - 数据库 / 中间件：契约里没有逐实例时序端点，只有清单行。因此抽屉里展示清单行的当前值
 //     与标签，**不画曲线**——拿单点值编一条曲线就是造假。
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Card, Chart, Empty, ErrorState, Pill, SkeletonRows, nf } from '../../ui';
 import { INFRA_PATH, type InfraKind, type InfraRange, type InfraRow } from './infraApi';
 import {
@@ -20,6 +20,28 @@ import {
   type Health,
 } from './format';
 import { useInfraHostDetail } from './useInfra';
+
+/** 抽屉几何（docs/ui-review.md R6）：头部 44px、内容 padding 12。 */
+const HEAD_H = 44;
+const BODY_PAD = 12;
+
+/**
+ * 图表区在视口 ≥1440 时排两列：640 宽的抽屉里两列各 ~300，再窄就只能单列，
+ * 否则每张图不到 300px、刻度文字互相压住。用 matchMedia 而不是 CSS 媒体查询是因为
+ * 样式类都在 sig.css / styles.css（本车道没有修改权），布局只能写在组件里。
+ */
+function useWideViewport(minWidth = 1440): boolean {
+  const query = `(min-width: ${minWidth}px)`;
+  const [wide, setWide] = useState(() => (typeof window === 'undefined' ? false : window.matchMedia(query).matches));
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const sync = () => setWide(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, [query]);
+  return wide;
+}
 
 /** 主机时序的图表标题与单位：只画契约里定义的四个键（后端 HostSeries 就这四个），顺序也固定。 */
 const SERIES_META: Record<string, { label: string; unit: string }> = {
@@ -64,14 +86,14 @@ export function InfraDrawer({ kind, name, row, range, winText, onClose, onOpenLo
     <>
       <div className="drawer-mask" onClick={onClose} />
       <aside className="drawer" data-testid="infra-detail" style={{ width: 640 }} aria-label={`${label}详情 ${name}`}>
-        <div className="drawer-head">
+        <div className="drawer-head" style={{ height: HEAD_H, flex: `0 0 ${HEAD_H}px`, padding: '0 12px' }}>
           <span className="mono" style={{ fontWeight: 600, fontSize: 14, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>
           <Pill state={health}>{row?.status || '—'}</Pill>
           <span className="spacer" />
           <button className="btn btn-ghost" data-testid="infra-close" onClick={onClose} title="关闭（Esc）">✕</button>
         </div>
         <div className="drawer-body">
-          <div className="pad" style={{ paddingTop: 12 }}>
+          <div style={{ padding: BODY_PAD }}>
             {kind === 'host' ? (
               <HostBody name={name} range={range} winText={winText} />
             ) : row ? (
@@ -84,7 +106,7 @@ export function InfraDrawer({ kind, name, row, range, winText, onClose, onOpenLo
               />
             )}
 
-            <div className="row" style={{ gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+            <div className="row" style={{ gap: 8, marginTop: BODY_PAD, flexWrap: 'wrap' }}>
               <button className="btn" onClick={onOpenLogs} title={`打开日志页，按「${name}」全文搜索`}>
                 {kind === 'host' ? '看该主机日志' : '看该实例日志'}
               </button>
@@ -92,7 +114,7 @@ export function InfraDrawer({ kind, name, row, range, winText, onClose, onOpenLo
                 看相关链路
               </button>
             </div>
-            <div className="dim" style={{ fontSize: 11.5, marginTop: 10 }}>
+            <div className="dim" style={{ fontSize: 11.5, marginTop: 8 }}>
               数据来自公司已有的 Prometheus 协议采集（本平台只查询、不接入）；Esc 关闭抽屉。
             </div>
           </div>
@@ -106,6 +128,7 @@ export function InfraDrawer({ kind, name, row, range, winText, onClose, onOpenLo
 function HostBody({ name, range, winText }: { name: string; range: InfraRange; winText: string }) {
   const detail = useInfraHostDetail(name, range);
   const d = detail.data;
+  const twoCol = useWideViewport();
 
   if (detail.error) {
     return (
@@ -136,7 +159,14 @@ function HostBody({ name, range, winText }: { name: string; range: InfraRange; w
           action={<button className="btn" onClick={detail.retry}>重新查询</button>}
         />
       ) : (
-        <div className="grid2" style={{ marginBottom: 10 }}>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: twoCol ? '1fr 1fr' : '1fr',
+            gap: 8,
+            marginBottom: 10,
+          }}
+        >
           {keys.map(key => {
             const points = d.series[key];
             const last = points[points.length - 1];

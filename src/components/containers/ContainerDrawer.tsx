@@ -5,12 +5,46 @@
 // 奇数取正中间、偶数取中间两数均值，只统计有该指标的行）。
 // 本平台不存指标：不配置 PROM_URL 就拿不到按容器的时间序列，所以这里不画任何曲线——
 // 曲线必须等后端提供 per-container series 再接，猜标签名拼 PromQL 会造出假序列。
-import { Drawer, Pill } from '../../ui';
+import { useEffect, type ReactNode } from 'react';
+import { Pill } from '../../ui';
 import { AskAI } from '../AskAI';
 import { fmtBytes, fmtCount, fmtCores, fmtUptime } from './format';
 import { medianCompare, rowsNamed, statusHealth, type ContainerRow } from './model';
 
 const PILL = { ok: 'ok', warn: 'warn', bad: 'bad', nodata: 'nodata' } as const;
+
+/**
+ * 抽屉外壳：头部 44px（标题 + 关闭）、内容 padding 12（docs/ui-review.md R6）。
+ * 几何要固定在这里，所以不用 ui.Drawer（它的头部是全局 56px，本车道没有改它的权限）；
+ * Esc 关闭 / 点遮罩关闭与 ui.Drawer 一致。
+ */
+function Shell({ title, width, label, onClose, children }: {
+  title: ReactNode;
+  width: number;
+  label: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return (
+    <>
+      <div className="drawer-mask" onClick={onClose} />
+      <aside className="drawer" style={{ width }} aria-label={label}>
+        <div className="drawer-head" style={{ height: 44, flex: '0 0 44px', padding: '0 12px' }}>
+          <div style={{ fontWeight: 600, fontSize: 14, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {title}
+          </div>
+          <button className="btn btn-ghost" onClick={onClose} title="关闭（Esc）">✕</button>
+        </div>
+        <div className="drawer-body">{children}</div>
+      </aside>
+    </>
+  );
+}
 
 interface Props {
   /** 要展示的容器；当前窗口里找不到时为 null（深链指向已消失的容器）。 */
@@ -28,12 +62,12 @@ interface Props {
 export function ContainerDrawer({ row, requestedName, all, onClose, onOpenHost, onOpenLogs, onOpenTraces }: Props) {
   if (!row) {
     return (
-      <Drawer title={<span className="mono">{requestedName || '容器'}</span>} onClose={onClose} width={520}>
-        <div style={{ padding: 16, fontSize: 12.5 }}>
+      <Shell title={<span className="mono">{requestedName || '容器'}</span>} width={520} label={`容器详情 ${requestedName}`} onClose={onClose}>
+        <div style={{ padding: 12, fontSize: 12.5 }}>
           当前时间窗口里没有容器 <span className="mono">{requestedName}</span>。
           它可能已经被删除/重建，或不在这个时间范围与筛选里。
         </div>
-      </Drawer>
+      </Shell>
     );
   }
 
@@ -45,17 +79,18 @@ export function ContainerDrawer({ row, requestedName, all, onClose, onOpenHost, 
   const health = statusHealth(row.status);
 
   return (
-    <Drawer
+    <Shell
       title={
         <span className="row" style={{ gap: 8 }}>
           <span className="mono">{row.name}</span>
           <Pill state={PILL[health]}>{row.status || 'unknown'}</Pill>
         </span>
       }
-      onClose={onClose}
       width={560}
+      label={`容器详情 ${row.name}`}
+      onClose={onClose}
     >
-      <dl className="kv">
+      <dl className="kv" style={{ padding: 12 }}>
         <dt>namespace</dt><dd className="mono">{row.namespace || '—'}</dd>
         <dt>workload</dt><dd className="mono">{row.workload || '—'}</dd>
         <dt>节点</dt>
@@ -68,12 +103,12 @@ export function ContainerDrawer({ row, requestedName, all, onClose, onOpenHost, 
       </dl>
 
       {namesakes > 1 && (
-        <div className="dim" style={{ padding: '0 16px 6px', fontSize: 11.5 }}>
+        <div className="dim" style={{ padding: '0 12px 6px', fontSize: 11.5 }}>
           当前窗口有 {namesakes} 个同名容器「{row.name}」（不同 Pod 的容器同名）；这里按第一行展示，可用搜索或透视格子缩小范围。
         </div>
       )}
 
-      <div style={{ padding: '0 16px 4px' }}>
+      <div style={{ padding: '0 12px 4px' }}>
         <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8 }}>指标对比（本窗口行数据）</div>
         {cmp.map(c => (
           <div key={c.metric} style={{ marginBottom: 12 }}>
@@ -114,7 +149,7 @@ export function ContainerDrawer({ row, requestedName, all, onClose, onOpenHost, 
         </div>
       </div>
 
-      <div style={{ padding: '12px 16px 16px' }}>
+      <div style={{ padding: 12 }}>
         <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8 }}>快捷入口</div>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           <button className="btn" onClick={() => onOpenLogs(row)}>日志</button>
@@ -129,6 +164,6 @@ export function ContainerDrawer({ row, requestedName, all, onClose, onOpenHost, 
           />
         </div>
       </div>
-    </Drawer>
+    </Shell>
   );
 }
