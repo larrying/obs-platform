@@ -6,7 +6,7 @@ import Copilot from './components/Copilot';
 import { setTheme, TimeRange, useTheme } from './ui';
 import { IcChevron, IcCommand, IcGear, IcGrid, IcHelp, IcLayers, IcMoon, IcSearch, IcSun } from './icons';
 import { refreshNow, setAutoRefresh, useAutoRefreshSetting, useGlobalWin } from './hooks';
-import { currentEnv, setCurrentEnv, setCurrentSystem } from './data/agentApi';
+import { currentEnv, currentSystem, setCurrentEnv, setCurrentSystem } from './data/agentApi';
 import { useSystems } from './data/systems';
 
 // 左栏两级：L1 = 可折叠分组（带图标与计数），L2 = 分组内的页面。
@@ -161,7 +161,18 @@ export default function Shell() {
         const g = (j.facets ?? []).find((f: { field: string }) => f.field === 'system');
         const items = (g?.items ?? []) as { value: string; count: number }[];
         setSysUnknown(items.some(i => i.value === '-' || i.value === ''));
-        // 不再默认选中某个系统：保持"全部系统"，避免顶栏与页面数据口径不一致。
+        // 强制单选 + URL 一致：URL 没有 system 时，把"默认系统"写进去并发一次 hashchange，
+        // 让 react-router 与页面拿到同一个作用域（否则顶栏显示 A、页面却查全量）。
+        if (!sp0.get('system') && items.length) {
+          const pick = currentSystem() || items[0].value;
+          if (pick) {
+            const [hp, hq] = (location.hash || '#/').split('?');
+            const q = new URLSearchParams(hq || '');
+            q.set('system', pick);
+            history.replaceState(null, '', `${location.pathname}${location.search}${hp}?${q.toString()}`);
+            window.dispatchEvent(new HashChangeEvent('hashchange'));
+          }
+        }
       }).catch(() => {});
     return () => { alive = false; };
   }, []);
@@ -427,12 +438,10 @@ export default function Shell() {
           </label>
           <label className="syspick" title="业务系统作用域（来自 service.namespace / obs.system）">
             <span>系统</span>
-            <select value={sysSel} onChange={e => setSys(e.target.value)} data-testid="sys-pick">
-              {/* 默认「全部系统」：之前默认选中第一个系统但没写进 URL，
-                  导致顶栏显示"只看 A 系统"而页面实际查的是全量 —— 口径不一致比看到空列表更糟。
-                  单选语义不变：选中某个系统后就是单选，只是允许"全部"。 */}
-              <option value="">全部系统</option>
-              {!allSystems.length && <option value="" disabled>（没有系统数据）</option>}
+            <select value={sysSel || (allSystems[0]?.id ?? '')} onChange={e => setSys(e.target.value)} data-testid="sys-pick">
+              {/* 系统是强制单选（跨系统求和会算不准，见 docs/design-system.md）。
+                  默认选中第一个系统，并在初始化时把它写进 URL，避免"顶栏显示 A、页面查全量"。 */}
+              {!allSystems.length && <option value="">（没有系统数据）</option>}
               {allSystems.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
               {sysUnknown && <option value="-">未归属系统</option>}
               {/* URL 里的未知 id：显示「未知系统」而不是裸 id，避免误当成合法选项 */}

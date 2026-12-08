@@ -22,6 +22,16 @@ export default function Overview() {
   useEffect(() => { if (autoTick) setTick(v => v + 1); }, [autoTick]);
   const [at, setAt] = useState<number>(0);
 
+  // 系统作用域来自 URL（顶栏是唯一真源）。它变化时必须重新取数：
+  // 之前依赖数组里没有 system，切系统后概览会一直显示上一个系统的数字
+  // （实测：切到 S支付平台后 p95 仍显示全量的 3040ms，而接口是 2100ms）。
+  const [sys, setSys] = useState(() => new URLSearchParams(location.hash.split('?')[1] || '').get('system') || '');
+  useEffect(() => {
+    const onHash = () => setSys(new URLSearchParams(location.hash.split('?')[1] || '').get('system') || '');
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
   useEffect(() => {
     let alive = true;
     setLoading(true); setErr(null);
@@ -31,7 +41,7 @@ export default function Overview() {
       .finally(() => alive && setLoading(false));
   
   return () => { alive = false; };
-  }, [win, tick]);
+  }, [win, tick, sys]);
 
   const o = ov?.overview;
   const active = probs.filter(p => p.status !== 'closed');

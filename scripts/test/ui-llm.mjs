@@ -16,8 +16,15 @@ await b.nav(B+'/#/'); await sleep(1500);
 await b.ev(`localStorage.setItem('obs:system', ${JSON.stringify(SYSID)})`);
 const ov=(await api('/overview?from=6h&system='+encodeURIComponent(SYS))).overview;
 // 1) 概览
-await b.nav(B+'/#/?system='+encodeURIComponent(SYS)); await sleep(2800);
-let t=await text();
+await b.nav(B+'/#/?system='+encodeURIComponent(SYS));
+// 概览页同时拉 /overview、/series、/breakdown，数据没回来时只画出第一张卡（可用性）。
+// 固定 sleep 会偶发断言在"半渲染"状态上 —— 这里轮询等 KPI 区出现「链路」。
+let t='';
+for (let i=0;i<40;i++){
+  t=await text();
+  if (t.includes('链路') && /\b12\b/.test(t)) break;
+  await sleep(300);
+}
 chk('概览 链路数 12（当前系统）', /\b12\b/.test(t) && t.includes('链路'), t.slice(0,80));
 chk('概览 错误率 16.67%', /16\.(67|7)%/.test(t), t.match(/\d+(\.\d+)?%/g)?.join(','));
 chk('概览 p95 = ' + ov.p95 + 'ms', t.includes((ov.p95/1000).toFixed(2)+'s')||t.includes(ov.p95+'ms'), 'p95='+ov.p95);
