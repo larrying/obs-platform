@@ -78,3 +78,23 @@ docker stop obs-clickhouse && docker update --restart=no obs-clickhouse
 2. 逐页 cursor 拉完 = 一次大 limit（顺序一致、零重复）；
 3. context 必含锚点；from_ms>0 且窗口 ≤90 天否则 400；
 4. 未知过滤字段 → 400（不静默忽略）。
+
+
+## 本地 mock 的生命周期（避免"又显示未配置"）
+
+`scripts/mock/up.sh`（默认两个都起）：
+- `logs` → `:19080`（obs-v1 日志，数据集 A/B / 故障注入）
+- `prom` → `:19090`（Prometheus 协议，28 个指标族 + 最小 PromQL 求值）
+
+`scripts/rebuild.sh` 与 `scripts/_fresh.sh` 会**自动拉起**缺失的 mock 并轮询到健康为止，
+然后把 `OBS_PROM_URL` / `OBS_LOGSTORE=internal` / `OBS_LOG_API` 注入实例 —— 所以正常情况下
+不需要手动起 mock。
+
+若页面仍显示「数据源未配置」，按顺序查：
+
+1. `curl -s localhost:19090/-/ready` 与 `curl -s localhost:19080/health`；
+2. `tr '\0' '\n' < /proc/$(pgrep -f 'bin/obs --addr=:18700' | head -1)/environ | grep OBS_`
+   —— 实例启动时没带 env，说明当时 mock 没就绪（脚本已加轮询，若仍发生请贴日志）；
+3. `./scripts/mock/down.sh && ./scripts/mock/up.sh`，再 `./scripts/rebuild.sh`。
+
+清理一切残留：`./scripts/dev-clean.sh`（不动 mock，只清临时端口/浏览器）。

@@ -11,7 +11,20 @@ fresh_reset() {
   set -a; [ -f scripts/dev-env.sh ] && . scripts/dev-env.sh; set +a
   # 若本地 mock 数据源在跑，自动接上（否则指标/日志页只能看到"未配置"）：
   # 这样 ./scripts/run-all.sh --fresh 出来的实例与生产同构（外部 HTTP 源）。
-  DEMO_ENV=""
+  # mock 数据源没在跑就自动拉起（幂等）：否则实例启动时探测不到，页面会显示"数据源未配置"，
+# 而 mock 随后才起来 —— 这类"先有鸡还是先有蛋"的假故障已经踩过两次。
+if ! curl -sf --max-time 1 -o /dev/null http://127.0.0.1:19090/-/ready 2>/dev/null \
+   || ! curl -sf --max-time 1 -o /dev/null http://127.0.0.1:19080/health 2>/dev/null; then
+  ./scripts/mock/up.sh >/dev/null 2>&1 || true
+  # python 起监听需要 1~3s：必须轮询等就绪，否则实例先启动、探测失败，
+  # 页面就会显示"数据源未配置"（已经踩过两次）。
+  for _ in $(seq 1 30); do
+    curl -sf --max-time 1 -o /dev/null http://127.0.0.1:19090/-/ready 2>/dev/null \
+      && curl -sf --max-time 1 -o /dev/null http://127.0.0.1:19080/health 2>/dev/null && break
+    sleep 0.4
+  done
+fi
+DEMO_ENV=""
   if curl -sf --max-time 1 -o /dev/null http://127.0.0.1:19090/-/ready 2>/dev/null; then
     DEMO_ENV="$DEMO_ENV OBS_PROM_URL=http://127.0.0.1:19090"
   fi

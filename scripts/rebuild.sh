@@ -29,6 +29,19 @@ sleep 1
 # 叠加 chromium 测试进程后内核会直接 OOM 杀 obs（已实测：anon-rss 1513904kB）。
 # GOMEMLIMIT 让运行时在接近上限时更积极地回收，代价是少量 CPU。
 # 本地 mock 数据源在跑就自动接上（与 _fresh.sh 同一规则），否则页面只能显示"未配置"
+# mock 数据源没在跑就自动拉起（幂等）：否则实例启动时探测不到，页面会显示"数据源未配置"，
+# 而 mock 随后才起来 —— 这类"先有鸡还是先有蛋"的假故障已经踩过两次。
+if ! curl -sf --max-time 1 -o /dev/null http://127.0.0.1:19090/-/ready 2>/dev/null \
+   || ! curl -sf --max-time 1 -o /dev/null http://127.0.0.1:19080/health 2>/dev/null; then
+  ./scripts/mock/up.sh >/dev/null 2>&1 || true
+  # python 起监听需要 1~3s：必须轮询等就绪，否则实例先启动、探测失败，
+  # 页面就会显示"数据源未配置"（已经踩过两次）。
+  for _ in $(seq 1 30); do
+    curl -sf --max-time 1 -o /dev/null http://127.0.0.1:19090/-/ready 2>/dev/null \
+      && curl -sf --max-time 1 -o /dev/null http://127.0.0.1:19080/health 2>/dev/null && break
+    sleep 0.4
+  done
+fi
 DEMO_ENV=""
 curl -sf --max-time 1 -o /dev/null http://127.0.0.1:19090/-/ready 2>/dev/null && DEMO_ENV="$DEMO_ENV OBS_PROM_URL=http://127.0.0.1:19090"
 { curl -sf --max-time 1 -o /dev/null http://127.0.0.1:19080/health 2>/dev/null && DEMO_ENV="$DEMO_ENV OBS_LOGSTORE=internal OBS_LOG_API=http://127.0.0.1:19080"; } || true

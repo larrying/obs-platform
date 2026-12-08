@@ -1,62 +1,59 @@
 #!/usr/bin/env bash
-# 启动 obs-v1 日志参考实现（scripts/mock/logs.py），默认 http://127.0.0.1:19080。
+# 启动本地 mock 数据源（开发/演示用；上生产只改 OBS_PROM_URL / OBS_LOG_API 指向真实系统）。
 #
-#   ./scripts/mock/up.sh            # 19080
-#   ./scripts/mock/up.sh 19081      # 换端口（也可 MOCK_LOG_PORT=19081）
-#   MOCK_LOG_TOKEN=tok ./scripts/mock/up.sh   # 顺带打开 Bearer 鉴权（子进程继承）
+#   ./scripts/mock/up.sh             # 两个都起：logs :19080 + prom :19090
+#   ./scripts/mock/up.sh prom        # 只起 Prometheus 协议 mock
+#   ./scripts/mock/up.sh logs        # 只起 obs-v1 日志 mock
+#   ./scripts/mock/up.sh 19081       # 兼容旧用法：把参数当 logs 端口
+#   MOCK_LOG_TOKEN=tok ./scripts/mock/up.sh logs   # 打开 Bearer 鉴权
 #
 # pid / 日志落在 $OBS_MOCK_STATE（默认 /tmp/obs-mock），down.sh 读同一份。
 set -uo pipefail
 
-PORT=${1:-${MOCK_LOG_PORT:-19080}}
+ARG=${1:-all}
+case "$ARG" in
+  all|logs|prom) WHAT=$ARG ;;
+  *) WHAT=logs; PORT_OVERRIDE=$ARG ;;
+esac
+
+LOG_PORT=${PORT_OVERRIDE:-${MOCK_LOG_PORT:-19080}}
+PROM_PORT=${MOCK_PROM_PORT:-19090}
 HOST=${MOCK_LOG_HOST:-127.0.0.1}
 STATE=${OBS_MOCK_STATE:-/tmp/obs-mock}
-PID_FILE="$STATE/logs-$PORT.pid"
-LOG_FILE="$STATE/logs-$PORT.log"
-BASE="http://$HOST:$PORT"
-
 cd "$(dirname "$0")/../.." || exit 1
 mkdir -p "$STATE"
 
-if [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
-  echo "已在运行：pid=$(cat "$PID_FILE")  $BASE"
-  exit 0
+start_one() { # name port cmd...
+  local name=$1 port=$2; shift 2
+  local pid_file="$STATE/$name-$port.pid" log_file="$STATE/$name-$port.log"
+  if [ -f "$pid_file" ] && kill -0 "$(cat "$pid_file")" 2>/dev/null; then
+    echo "[mock] $name 已在运行 pid=$(cat "$pid_file")  http://$HOST:$port"
+    return 0
+  fi
+  nohup "$@" >"$log_file" 2>&1 </dev/null &
+  echo $! >"$pid_file"
+  # 等端口就绪（由调用方给出的健康 URL 判断，最多 8s）
+  echo "[mock] $name 启动 pid=$(cat "$pid_file")  http://$HOST:$port  日志 $log_file"
+}
+
+if [ "$WHAT" = all ] || [ "$WHAT" = logs ]; then
+  start_one logs "$LOG_PORT" python3 scripts/mock/logs.py --port "$LOG_PORT" --host "$HOST"
+  curl -sf --max-time 2 -o /dev/null "http://$HOST:$LOG_PORT/health" \
+    && echo "        健康：http://$HOST:$LOG_PORT/health  ✓" || echo "        健康检查未通过，见 $STATE/logs-$LOG_PORT.log"
 fi
 
-# nohup + & 而不是 setsid：$! 就是 python 的 pid，down.sh 才能准确回收。
-nohup python3 scripts/mock/logs.py --port "$PORT" --host "$HOST" >"$LOG_FILE" 2>&1 </dev/null &
-PID=$!
-echo "$PID" >"$PID_FILE"
-
-for _ in $(seq 1 40); do
-  curl -sf --max-time 2 -o /dev/null "$BASE/health" && break
-  kill -0 "$PID" 2>/dev/null || break
-  sleep 0.25
-done
-if ! curl -sf --max-time 2 -o /dev/null "$BASE/health"; then
-  echo "启动失败（$BASE/health 无响应），日志尾部：" >&2
-  tail -20 "$LOG_FILE" >&2
-  rm -f "$PID_FILE"
-  exit 1
+if [ "$WHAT" = all ] || [ "$WHAT" = prom ]; then
+  start_one prom "$PROM_PORT" python3 scripts/mock/prom.py --port "$PROM_PORT" --host "$HOST"
+  curl -sf --max-time 2 -o /dev/null "http://$HOST:$PROM_PORT/-/ready" \
+    && echo "        健康：http://$HOST:$PROM_PORT/-/ready  ✓" || echo "        健康检查未通过，见 $STATE/prom-$PROM_PORT.log"
 fi
-
-TOK_STATE="未设 MOCK_LOG_TOKEN（不鉴权）"
-[ -n "${MOCK_LOG_TOKEN:-}" ] && TOK_STATE="已启用 Bearer 鉴权（Authorization: Bearer $MOCK_LOG_TOKEN）"
-NOW=$(($(date +%s) * 1000))
-FROM=$((NOW - 6 * 3600 * 1000))
 
 cat <<TXT
-obs-v1 log mock 已启动
-  base      $BASE        （pid=$(cat "$PID_FILE")，日志 $LOG_FILE）
-  数据集    A（默认）/ B（?dataset=B 或 -H 'X-Mock-Dataset: B'）
-  鉴权      $TOK_STATE
 
-示例：
-  curl -s "$BASE/health"
-  curl -s "$BASE/v1/logs/fields" | head -c 400
-  curl -s "$BASE/v1/logs?from_ms=$FROM&to_ms=$NOW&limit=3" | head -c 800
-  curl -s "$BASE/v1/logs/aggregate?from_ms=$FROM&to_ms=$NOW&group_by=service"
-  curl -s "$BASE/v1/logs?from_ms=$FROM&to_ms=$NOW&dataset=B&seed=42&limit=1"
+接入我们的实例（开发期）：
+  OBS_PROM_URL=http://$HOST:$PROM_PORT
+  OBS_LOGSTORE=internal  OBS_LOG_API=http://$HOST:$LOG_PORT
 
-停止：./scripts/mock/down.sh $PORT
+停止：./scripts/mock/down.sh            # 全部
+      ./scripts/mock/down.sh logs 19080 # 单个
 TXT
