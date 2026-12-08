@@ -8,7 +8,8 @@ import { Chart, ms, nf } from '../../ui';
 import type { MetricSeries } from '../../types';
 import type { TraceSeries } from './traceQuery';
 
-export const TRACE_GROUPS = ['service', 'system', 'status'] as const;
+// model 是 LLM 排障的主视角（按模型看成本/错误），由后端 traces series 的 groupBy 支持。
+export const TRACE_GROUPS = ['service', 'system', 'status', 'model'] as const;
 export type TraceGroup = (typeof TRACE_GROUPS)[number];
 
 export const TRACE_STEPS = ['1m', '5m', '15m', '1h', '6h'] as const;

@@ -7,16 +7,24 @@ const openRow=async(sel)=>{ return b.ev(`(()=>{const el=${sel};if(!el)return 'no
 const panel=async()=>b.ev(`(()=>({open:!!document.querySelector('.cp2'), input:document.querySelector('.cp2-input')?.value||'', facts:document.querySelectorAll('.cp2-ctx-fact').length}))()`);
 
 await b.nav(B+'/?'+Date.now()+'#/traces'); await sleep(2500);
-// 链路列表已改为 SigNoz 风格卡片（点卡片进详情），「问 AI」在详情页头部，
-// 所以这里断言两步：卡片可点开 → 详情里有「问这条链路」。
-await b.ev(`(()=>{const c=document.querySelector('[data-testid="traces-card"]');c&&c.click();return 1})()`);
+// 链路页默认表格视图：「问 AI」在详情页头部，所以断言两步：行可点开 → 详情里有「问这条链路」。
+await b.ev(`(()=>{const c=document.querySelector('[data-testid="traces-card"]')||document.querySelector('.sg-table tbody tr')||document.querySelector('.tbl tbody tr');c&&c.click();return 1})()`);
 await sleep(1500);
 const traceAsk = await b.ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>/问这条链路/.test(x.textContent));if(!b)return 'no-btn';b.click();return 'ok'})()`);
 chk('链路行「问 AI」', traceAsk==='ok' && /链|卡在哪一步/.test((await panel()).input), JSON.stringify(await panel()).slice(0,120));
 await b.ev(`(()=>{const x=[...document.querySelectorAll('.cp2-head button')].find(b=>b.textContent.trim()==='✕');x&&x.click();return 1})()`);
 
 await b.nav(B+'/?'+Date.now()+'#/llm/traces'); await sleep(2500);
-chk('LLM 链路行「问 AI」', await openRow(`document.querySelector('.tbl tbody tr')`)==='ok' && (await panel()).input.includes('LLM 调用'), JSON.stringify(await panel()).slice(0,120));
+// LLM 链路 = 统一链路页（表格默认）：先进详情，再用「问这条链路」
+await b.ev(`(()=>{const c=document.querySelector('.sg-table tbody tr')||document.querySelector('.tbl tbody tr');c&&c.click();return 1})()`);
+await sleep(1600);
+const llmAsk = await b.ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>/问这条链路/.test(x.textContent));if(!b)return 'no-btn';b.click();return 'ok'})()`);
+{
+  // 合并后「问这条链路」是同一个入口：提示词带链路摘要（名称/耗时/错误数）+ 页面事实
+  const p2 = await panel();
+  chk('LLM 链路行「问 AI」', llmAsk==='ok' && String(p2.input).includes('这条链路') && p2.facts > 0,
+    JSON.stringify({ llmAsk, ...p2 }).slice(0, 160));
+}
 await b.ev(`(()=>{const x=[...document.querySelectorAll('.cp2-head button')].find(b=>b.textContent.trim()==='✕');x&&x.click();return 1})()`);
 
 await b.nav(B+'/?'+Date.now()+'#/problems'); await sleep(2300);

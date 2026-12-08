@@ -29,25 +29,42 @@ chk('概览 链路数 12（当前系统）', /\b12\b/.test(t) && t.includes('链
 chk('概览 错误率 16.67%', /16\.(67|7)%/.test(t), t.match(/\d+(\.\d+)?%/g)?.join(','));
 chk('概览 p95 = ' + ov.p95 + 'ms', t.includes((ov.p95/1000).toFixed(2)+'s')||t.includes(ov.p95+'ms'), 'p95='+ov.p95);
 
-// 2) LLM 链路
-await b.nav(B+'/#/llm/traces'); await sleep(2500);
-// 顶部 5 个 KPI 卡片已压成一行统计（省 83px 给列表），断言读这行
-const kstr=String(await b.ev(`document.querySelector('.llm-stats')?.innerText.replace(/\\s+/g,' ')||''`));
-chk('LLM 链路统计条 条数 = 12（当前系统）', /^12 条/.test(kstr), kstr);
-chk('LLM 链路统计条 Token = 1800', kstr.includes('1800 Token'), kstr);
-chk('LLM 链路统计条 成本与接口一致', kstr.includes('$'+ov.cost_usd.toFixed(4)), `api=${ov.cost_usd} kpi=${kstr}`);
-const rows=await b.ev(`document.querySelectorAll('.tbl tbody tr').length`);
-chk('LLM 链路列表 12 行', rows===12, rows);
-const sessLink=await b.ev(`(()=>{const a=document.querySelector('.tbl tbody tr a, .tbl tbody tr .link');return a? a.textContent.trim():''})()`);
-chk('LLM 链路行内会话可点', !!sessLink, sessLink);
+// 2) LLM 链路（已合并进统一链路页：/llm/traces 重定向到 /traces?filter=kind:llm）
+await b.nav(B+'/#/llm/traces');
+await poll(async () => (await b.ev(`document.querySelectorAll('[data-testid="traces-card"]').length`)) > 0, 20000);
+const llmPage = await b.ev(`(()=>({
+  hash: location.hash,
+  chip: document.querySelector('[data-testid="traces-llm-view"]')?.innerText || '',
+  cards: document.querySelectorAll('[data-testid="traces-card"]').length,
+  heads: [...document.querySelectorAll('.sg-th')].map(x => x.innerText.trim()),
+}))()`);
+chk('LLM 链路重定向到统一链路页并显示「LLM 视图」',
+  /^#\/traces/.test(llmPage.hash) && llmPage.chip === 'LLM 视图', JSON.stringify(llmPage).slice(0, 140));
+// 默认列要切到「表格」视图才能读表头（列表视图是卡片，没有列）
+// 直接以 panel=table 进入（点击切换在测试机上有重查询时序问题，URL 进入更稳定）
+await b.nav(B+'/#/traces?filter=kind%3Allm&panel=table');
+await sleep(2200);
+const tableHeads = await b.ev(`[...document.querySelectorAll('.sg-th')].map(x => x.innerText.replace(/[↕↑↓]/g,'').trim())`);
+chk('LLM 视图默认列含 模型 / Token / 成本',
+  ['模型', 'Token', '成本'].every(h => tableHeads.some(x => x.startsWith(h))), JSON.stringify(tableHeads));
+// 命中数 = 接口（同一系统 + kind:llm）
+// 命中数 = 接口 total（用文本包含判断，避免 number 解析链上的偶发空值）
+const llmApi = await api('/traces?from=6h&limit=1&system=' + encodeURIComponent(SYS) + '&query=' + encodeURIComponent('kind:llm'));
+let llmHitText = '';
+for (let i = 0; i < 50; i++) {
+  llmHitText = String(await b.ev(`(document.querySelector('[data-testid="traces-hit-count"]')||{}).innerText||''`));
+  if (llmHitText.includes(String(llmApi.total))) break;
+  await sleep(400);
+}
+chk('LLM 视图命中数 = 接口 total', llmHitText.includes(`${llmApi.total} 条`), `ui="${llmHitText.replace(/\n/g,' ')}" api=${llmApi.total}`);
 
-// 点行 → 抽屉
-await b.ev(`(()=>{const tr=document.querySelector('.tbl tbody tr');tr&&tr.click();return 1})()`);
-await sleep(1200);
-const drawer=await b.ev(`!!document.querySelector('.drawer') || !!document.querySelector('.wf') || location.hash.includes('/trace')`);
-chk('LLM 链路点行打开详情/瀑布', drawer===true, '');
-await b.ev(`(()=>{const b=document.querySelector('.drawer-head button');b&&b.click();return 1})()`);
-await b.ev(`location.hash='#/llm/traces'`); await sleep(1500);
+// 点卡片 → 链路详情（先切回列表视图；表格视图没有卡片）
+await b.ev(`(()=>{document.querySelector('[data-testid="traces-panel-list"]')?.click();return 1})()`);
+await sleep(1500);
+await b.ev(`(()=>{document.querySelector('[data-testid="traces-card"]')?.click();return 1})()`);
+await sleep(1800);
+const went = await b.ev(`(()=>({hash: location.hash, wf: !!document.querySelector('.wf')}))()`);
+chk('LLM 链路点卡片直达详情瀑布', went.wf === true || /\/trace\//.test(went.hash), JSON.stringify(went));
 
 // 3) 应用
 await b.nav(B+'/#/llm/apps'); await sleep(2500);
@@ -84,17 +101,15 @@ const qTxt=await text();
 const scApi=(await api('/evaluations/scores?from=6h&limit=1&system='+encodeURIComponent(SYS)));
 chk('评估条数与接口一致', qTxt.includes(`${scApi.total} 条评分`), `ui=${qTxt.match(/\d+ 条评分/g)?.join()} api=${scApi.total}`);
 
-// 7) Agent 维度由统一 TraceExplorer 的分组视图承担（不再有独立页面）
-await b.nav(B+'/#/llm/traces'); await sleep(2600);
-await poll(async () => (await b.ev(`document.querySelectorAll('.tbl tbody tr').length`)) > 0, 15000);
-const gsel = await b.ev(`(()=>{const seg=[...document.querySelectorAll('.seg')].find(x=>[...x.querySelectorAll('button')].some(y=>y.textContent.trim()==='agent'));
-  if(!seg)return 'none';const btn=[...seg.querySelectorAll('button')].find(y=>y.textContent.trim()==='agent');btn.click();return 'ok'})()`);
-await sleep(1800);
-const ginfo = await b.ev(`(()=>({hash:location.hash,
-  rows: document.querySelectorAll('.grouptbl table tbody tr').length,
-  head: [...document.querySelectorAll('.grouptbl table thead th')].map(x=>x.innerText.trim())}))()`);
-chk('LLM 链路可按 Agent 分组（承接原 Agent 概览）', gsel==='ok' && /group=agent/.test(ginfo.hash) && ginfo.rows>0, JSON.stringify(ginfo).slice(0,160));
-chk('分组表含错误率列（谁最差一眼可见）', (ginfo.head||[]).some(h=>/ERR|错误率/.test(h)), JSON.stringify(ginfo.head));
+// 7) LLM 视图与 APM 是同一实现：四视图齐全、切换视图保留 filter
+await b.nav(B+'/#/llm/traces');
+await poll(async () => (await b.ev(`document.querySelectorAll('[data-testid="traces-card"]').length`)) > 0, 20000);
+const panels = await b.ev(`[...document.querySelectorAll('[data-testid^="traces-panel-"]')].map(x=>x.getAttribute('data-testid'))`);
+await b.ev(`(()=>{document.querySelector('[data-testid="traces-panel-table"]')?.click();return 1})()`);
+await sleep(1500);
+const afterPanel = await b.ev(`(()=>({hash: location.hash, table: !!document.querySelector('.sg-table')}))()`);
+chk('LLM 视图保留四视图（列表/表格/时序/火焰）', panels.length === 4, JSON.stringify(panels));
+chk('LLM 视图切到表格后 filter 仍保留', /kind%3Allm|kind:llm/.test(afterPanel.hash), afterPanel.hash);
 
 const bad=res.filter(([,ok])=>!ok);
 console.log(`\n${res.length-bad.length}/${res.length} passed`);

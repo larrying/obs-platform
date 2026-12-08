@@ -5,10 +5,15 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/obsplatform/obs/server/internal/ingest"
 	"github.com/obsplatform/obs/server/internal/logs"
+	"github.com/obsplatform/obs/server/internal/store/sqlite"
 )
 
 // fakeLogSource 用一张 "字段 → 取值 → 行数" 的表冒充日志后端。
@@ -280,16 +285,67 @@ func TestFacetsRejectsInvalidWindow(t *testing.T) {
 }
 
 // traces 还没接：501 + 中文说明，不给一个看起来成功的空结果。
-func TestFacetsTracesNotImplemented(t *testing.T) {
-	src := newFacetFake()
-	rec := postFacets(t, src, `{"signal":"traces","from":1000,"to":2000,"fields":["service"]}`)
-	if rec.Code != http.StatusNotImplemented {
-		t.Fatalf("status = %d, want 501; body = %s", rec.Code, rec.Body.String())
+// 链路 facets：口径是「按 trace 计数」，且必须支持信号 traces（此前是 501，
+// 前端侧栏只能自动收起）。这里用真实 SQLite 灌两条 trace 验证计数与字段过滤。
+func TestFacetsTracesCountsTraces(t *testing.T) {
+	db, err := sqlite.Open(filepath.Join(t.TempDir(), "obs.db"), 4, 8192, 5*time.Second)
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
 	}
-	if msg := facetsErrMessage(t, rec); !strings.Contains(msg, "尚未接入") {
-		t.Errorf("error = %q, want a 中文 未接入 explanation", msg)
+	t.Cleanup(func() { db.Close() })
+
+	now := time.Now().UnixMilli()
+	ns := func(off int64) string { return strconv.FormatInt((now+off)*1_000_000, 10) }
+	// 两条 trace：都在 svc-a，一条带 model，一条是 error
+	spans := []string{
+		`{"traceId":"11111111111111111111111111111111","spanId":"1111111111111111","name":"chat","kind":1,
+		  "startTimeUnixNano":"` + ns(-3000) + `","endTimeUnixNano":"` + ns(-2000) + `",
+		  "attributes":[{"key":"gen_ai.request.model","value":{"stringValue":"gpt-4o"}}]}`,
+		`{"traceId":"22222222222222222222222222222222","spanId":"2222222222222222","name":"chat","kind":1,
+		  "startTimeUnixNano":"` + ns(-2000) + `","endTimeUnixNano":"` + ns(-1000) + `",
+		  "status":{"code":"STATUS_CODE_ERROR"},"attributes":[]}`,
 	}
-	if src.calls != 0 {
-		t.Errorf("aggregate calls = %d, want 0", src.calls)
+	body := `{"resourceSpans":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"svc-facet"}}]},
+		"scopeSpans":[{"spans":[` + strings.Join(spans, ",") + `]}]}]}`
+	parsed, err := ingest.ParseOTLPJSON([]byte(body), "default", "prod", time.UnixMilli(now))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if err := db.InsertSpans(t.Context(), parsed); err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+
+	s := &Server{st: db}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/facets",
+		strings.NewReader(`{"signal":"traces","from":`+strconv.FormatInt(now-60_000, 10)+`,"to":`+strconv.FormatInt(now+60_000, 10)+`,
+			"fields":["service","model","status"],"limit":10}`))
+	rec := httptest.NewRecorder()
+	s.handleFacetsMulti(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d; body = %s", rec.Code, rec.Body.String())
+	}
+	var got facetsResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	byName := map[string]facetsField{}
+	for _, f := range got.Fields {
+		byName[f.Name] = f
+	}
+	// service：2 条 trace 都算，count=2（按 trace 计数，不是 span）
+	if v := byName["service"].Values; len(v) != 1 || v[0].Value != "svc-facet" || v[0].Count != 2 {
+		t.Fatalf("service facet = %+v, want svc-facet:2", v)
+	}
+	// model：只有第一条带模型
+	if v := byName["model"].Values; len(v) != 1 || v[0].Value != "gpt-4o" || v[0].Count != 1 {
+		t.Fatalf("model facet = %+v, want gpt-4o:1", v)
+	}
+	// 白名单外字段 → 400
+	bad := httptest.NewRequest(http.MethodPost, "/api/v1/facets",
+		strings.NewReader(`{"signal":"traces","from":1,"to":2,"fields":["nope"]}`))
+	badRec := httptest.NewRecorder()
+	s.handleFacetsMulti(badRec, bad)
+	if badRec.Code != http.StatusBadRequest {
+		t.Fatalf("unknown field status = %d, want 400; body = %s", badRec.Code, badRec.Body.String())
 	}
 }

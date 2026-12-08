@@ -85,12 +85,13 @@ export default function Problems() {
             <Empty main={showClosed ? '没有匹配的错误分组' : '没有活跃错误分组'}
               why={!showClosed && rows.length > 0
                 ? `${rows.length} 条已恢复或被忽略 · 打开「含已恢复」查看`
-                : '当前窗口内未达到问题检测阈值（连续错误率 > 5% 且持续 2 分钟）。想先看原始错误？'}
+                : '当前窗口内未达到问题检测阈值（同类错误 ≥ 20 次且错误率 ≥ 10%）。单条异常不会成为「问题」，可以直接看错误链路。'}
               action={<div className="row" style={{ gap: 8, marginTop: 4 }}>
                 {!showClosed && rows.length > 0 && (
                   <button className="btn btn-primary" onClick={() => setShowClosed(() => true)}>查看已恢复（{rows.length}）</button>
                 )}
-                <button className="btn" onClick={() => nav('/traces?query=' + encodeURIComponent('status:error'))}>看错误链路</button>
+                <button className="btn" data-testid="problems-to-error-traces"
+                  onClick={() => nav('/traces?panel=table&filter=' + encodeURIComponent('status:error'))}>看错误链路</button>
                 <button className="btn btn-ghost" onClick={() => nav('/topology')}>看服务地图</button>
               </div>} />
           ) : (

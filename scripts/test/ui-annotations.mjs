@@ -4,23 +4,26 @@ const b=await start(); const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const res=[]; const chk=(n,ok,d='')=>{res.push([n,ok]);console.log((ok?'PASS  ':'FAIL  ')+n+(ok?'':'  · '+d));};
 
 // 1) 链路页的「列」选择器可用（保存视图功能已按产品决策删除，这里只验证列选择）
-await b.nav(B+'/#/llm/traces'); await sleep(2600);
+await b.nav(B+'/?'+Date.now()+'#/traces?panel=table&filter=kind%3Allm'); await sleep(2600);
 const colBtn = await b.ev(`(()=>{const btn=[...document.querySelectorAll('button')].find(x=>/列/.test(x.textContent)&&/⚙/.test(x.textContent));if(!btn)return 'no';btn.click();return 'ok'})()`);
 await sleep(400);
 const colPanel = await b.ev(`(()=>{const m=document.querySelector('.menu');return m?m.innerText.includes('显示列'):false})()`);
 chk('LLM 链路「列」选择器可用', colBtn==='ok' && colPanel===true, `click=${colBtn} panel=${colPanel}`);
 await b.ev(`document.body.click()`); await sleep(200);
 
-// 2) 加入标注队列：真的 POST
-await b.ev(`document.body.click()`); await sleep(200);
-const add=await b.ev(`(()=>{const tr=document.querySelector('.tbl tbody tr');if(!tr)return 'no-row';const btn=[...tr.querySelectorAll('button')].find(x=>x.textContent.includes('加入标注队列'));if(!btn)return 'no-btn';btn.click();return 'ok'})()`);
-await sleep(800);
-const modal=await b.ev(`!!document.querySelector('.modal, .dlg')`);
-chk('点「加入标注队列」打开弹窗', add==='ok' && modal===true, `add=${add} modal=${modal}`);
-await b.ev(`(()=>{const btn=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='加入');btn&&btn.click();return 1})()`);
+// 2) 加入标注队列：从链路详情头部加入（表格行没有行内按钮；批量勾选尚未接）
+await b.nav(B+'/?'+Date.now()+'#/traces?panel=table&filter=kind%3Allm');
+await sleep(2200);
+await b.ev(`(()=>{const tr=document.querySelector('.sg-table tbody tr')||document.querySelector('.tbl tbody tr');tr&&tr.click();return 1})()`);
+let add='no-page';
+for (let i=0;i<30;i++){
+  add = await b.ev(`(()=>{const btn=document.querySelector('[data-testid="trace-enqueue"]');if(!btn)return 'no-btn';btn.click();return 'ok'})()`);
+  if (add==='ok') break;
+  await sleep(300);
+}
 let toastTxt='';
-for(let i=0;i<10;i++){ await sleep(150); toastTxt=await b.ev(`document.querySelector('.toast')?.textContent||''`); if(toastTxt) break; }
-chk('加入后有成功反馈', /已加入/.test(String(toastTxt)), String(toastTxt));
+for(let i=0;i<15;i++){ await sleep(150); toastTxt=await b.ev(`document.querySelector('.toast')?.textContent||''`); if(toastTxt) break; }
+chk('链路详情可加入标注队列并有反馈', add==='ok' && /已加入标注队列/.test(String(toastTxt)), `${add} toast=${toastTxt}`);
 
 // 3) 标注队列页显示真样本
 await b.nav(B+'/#/annotations'); await sleep(2400);

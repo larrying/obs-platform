@@ -120,7 +120,18 @@ export default function Sessions() {
           {err ? <ErrorState msg={err} onRetry={() => setReload(n => n + 1)} /> : loading ? <SkeletonRows n={8} /> : (
             <>
               {rows.length === 0
-                ? <Empty main="没有会话" why={minTurns || hasError || minCost ? '当前筛选条件下没有会话：放宽轮次/成本/错误条件' : '换一个时间范围'} />
+                ? <Empty main="没有会话"
+                    why={minTurns || hasError || minCost
+                      ? '当前筛选条件下没有会话：放宽轮次/成本/错误条件'
+                      : '当前时间窗内没有带 session.id 的链路。SDK 要设置 session.id（或 Langfuse 的 sessionId）才会出现在这里'}
+                    action={<div className="row" style={{ gap: 8, marginTop: 4 }}>
+                      {(minTurns || hasError || minCost) ? (
+                        <button className="btn btn-primary" data-testid="sessions-clear-filters"
+                          onClick={() => setWinObj({ min_turns: '', has_error: '', min_cost: '', off: '' })}>清空筛选</button>
+                      ) : null}
+                      <button className="btn" data-testid="sessions-to-traces" onClick={() => nav('/traces?panel=table&filter=' + encodeURIComponent('kind:llm'))}>看 LLM 链路</button>
+                      <button className="btn btn-ghost" onClick={() => nav('/datasources')}>看接入与数据源</button>
+                    </div>} />
                 : (
                   <Table<ASession>
                     dense

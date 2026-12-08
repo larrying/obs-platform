@@ -241,6 +241,9 @@ func (s *Server) queryTraceRows(w http.ResponseWriter, r *http.Request, req quer
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	// 明细行是唯一需要输入/输出摘要的地方（Langfuse 的 trace 列表核心列就是 input/output）。
+	// 两条相关子查询，靠 ix_spans_trace 走索引，limit ≤ 500 可控。
+	f.Preview = true
 	rows, total, err := s.st.ListTraces(r.Context(), f)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "链路查询失败："+err.Error())

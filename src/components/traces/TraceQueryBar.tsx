@@ -30,8 +30,8 @@ import {
 export type TracePanel = 'list' | 'table' | 'timeseries' | 'flame';
 
 export const TRACE_PANELS: { id: TracePanel; label: string; hint: string }[] = [
-  { id: 'list', label: '列表', hint: '每条链路一张卡：服务·操作 / 耗时条 / span 数 / 错误 / 时间' },
   { id: 'table', label: '表格', hint: '可配列 + 服务端排序（点列头），列选择写进 URL ?cols=' },
+  { id: 'list', label: '列表', hint: '卡片视图：每条链路一张卡，入口信息更集中（同屏条数少于表格）' },
   { id: 'timeseries', label: '时序', hint: '按 service/system/status 分组的耗时 p95 与条数，点桶下钻时间' },
   { id: 'flame', label: '火焰图', hint: '选中链路的火焰图（复用链路详情的同一组件）' },
 ];

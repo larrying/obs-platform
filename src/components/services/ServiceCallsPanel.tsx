@@ -55,7 +55,7 @@ export function ServiceCallsPanel({ name, win, kind }: { name: string; win: stri
             main={copy.emptyMain}
             why={`${copy.emptyWhy}换一个更长的时间窗再确认；若链路里确实有这类调用，先补插桩。`}
             action={<div className="row" style={{ gap: 8 }}>
-              <button className="btn btn-primary" onClick={() => nav('/traces?query=' + encodeURIComponent(`service:${name}`))}>去链路探索</button>
+              <button className="btn btn-primary" onClick={() => nav('/traces?filter=' + encodeURIComponent(`service:${name}`))}>去链路探索</button>
               <button className="btn" onClick={() => nav('/datasources')}>看数据源接入</button>
             </div>}
           />

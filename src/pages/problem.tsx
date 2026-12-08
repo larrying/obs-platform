@@ -111,7 +111,7 @@ export default function ProblemPage() {
             finally { setBusy(false); }
           }}>{ctx?.problem.assignee ? `负责人 ${ctx.problem.assignee}` : '指派'}</button>
           <button className="btn" disabled={busy} onClick={() => setIgnore({ open: true, minutes: 60, reason: '' })}>忽略</button>
-          <button className="btn" onClick={() => nav(`/traces?query=${encodeURIComponent(ctx?.queries.errors ?? 'status:error')}`)}>看错误链路</button>
+          <button className="btn" onClick={() => nav(`/traces?filter=${encodeURIComponent(ctx?.queries.errors ?? 'status:error')}`)}>看错误链路</button>
           <button className="btn" disabled={busy} onClick={async () => {
             setBusy(true);
             try { await agentApi.ackProblem(p.id); toast('已确认'); setCtx(c => (c ? { ...c, problem: { ...c.problem, status: 'ack' } } : c)); }
@@ -183,7 +183,7 @@ export default function ProblemPage() {
                     ? rc.impact.filter(r => r.type === (tab === '服务' ? 'service' : tab === '模型' ? 'model' : 'tool'))
                       .map(r => ({ key: r.name, count: r.requests, errors: r.errors, p95: r.p95_ms, is_root: r.is_root, issue: r.issue }))
                     : impact) as never)}
-                  onRow={r => nav(`/traces?query=${encodeURIComponent(`${tab === '服务' ? 'service' : tab === '模型' ? 'model' : 'tool'}:${r.key}`)}`)} />
+                  onRow={r => nav(`/traces?filter=${encodeURIComponent(`${tab === '服务' ? 'service' : tab === '模型' ? 'model' : 'tool'}:${r.key}`)}`)} />
                 <div className="row" style={{ gap: 6, marginTop: 10, flexWrap: 'wrap' }} data-testid="problem-ops">
                   <span className="dim" style={{ fontSize: 11.5 }}>失败操作</span>
                   {ops.length > 0

@@ -421,7 +421,7 @@ export default function TracePage() {
     const text = typeof value === 'string' ? value : JSON.stringify(value);
     if (ev.altKey) {
       const expr = `${k.includes('.') ? '@' + k : k}:${/^[\w.\-]+$/.test(text) ? text : `"${text}"`}`;
-      nav('/traces?query=' + encodeURIComponent(expr) + '&win=6h');
+      nav('/traces?filter=' + encodeURIComponent(expr) + '&win=6h');
       toast('已按该属性查询');
       return;
     }
@@ -441,6 +441,15 @@ export default function TracePage() {
         </span>}
         actions={<><AskAI label="问这条链路" prompt={`这条链路（${sm.service} ${sm.name}，${Math.round(sm.duration_ms)}ms，${sm.error_count} 个错误）卡在哪一步？根因是什么？`}
             facts={{ chips: [`${nf(sm.duration_ms)}ms`, `${sm.span_count} span`, `${sm.error_count} 错误`] }} />
+          {/* 标注队列的唯一入口：链路详情头部。批量勾选尚未接（后端 /annotations/batch 已就绪）。 */}
+          <button className="btn" data-testid="trace-enqueue"
+            title="把这条链路放进标注队列，之后在「标注队列」页做人工复核"
+            onClick={async () => {
+              try {
+                await agentApi.enqueueAnnotationsBatch({ trace_ids: [sm.trace_id], queue: 'default', reason: '人工挑选' });
+                toast('已加入标注队列，可在 AI 可观测 → 标注队列复核');
+              } catch (e) { toast('加入失败：' + errText(e)); }
+            }}>加入标注队列</button>
           <span title={sm.service ? `打开服务页：${sm.service}` : '这条链路没有服务名（service 为空），无法打开服务页'}>
             <button className="btn" disabled={!sm.service} onClick={() => nav('/apps/' + sm.service)}>服务页</button>
           </span><button className="btn btn-primary" onClick={() => navigator.clipboard?.writeText(location.href)}>复制链接</button></>}
@@ -506,7 +515,7 @@ export default function TracePage() {
             <span className="dim" style={{ fontSize: 11 }}>{rc.service} · {ms(rc.duration)}</span>
             <span className="spacer" />
             <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => setSel(rc)}>定位 span</button>
-            <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => nav(`/traces?query=${encodeURIComponent('service:' + rc.service + ' status:error')}`)}>看该服务的错误</button>
+            <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => nav(`/traces?filter=${encodeURIComponent('service:' + rc.service + ' status:error')}`)}>看该服务的错误</button>
           </div>
         );
       })()}

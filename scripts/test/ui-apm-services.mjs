@@ -105,54 +105,38 @@ const lastSeen = await b.ev(`[...document.querySelectorAll('[data-testid="servic
 chk('「最后出现」有时间且能追到 /traces?limit=1', lastSeen.length > 0 && lastSeen.some(x => x.text !== '—' && /最后一条链路开始于/.test(x.title)), JSON.stringify(lastSeen).slice(0, 300));
 
 // ---------------------------------------------------------------------------
-// 6 · 行点击开右侧抽屉（不跳页，URL 带 ?activeId=），抽屉里的数字与行同源
+// 6 · 行点击 = 直达服务详情（对齐 SigNoz：服务名是链接，行上没有第二层「抽屉」）
 // ---------------------------------------------------------------------------
 const beforeHash = await b.ev('location.hash');
-const clicked = await b.ev(`(()=>{const tr=document.querySelector('.tbl tbody tr');if(!tr)return 'no-row';const n=tr.children[0].innerText.trim().split('\\n')[0];const c=tr.children[2].innerText.trim();tr.click();return {name:n,count:c}})()`);
-const drawerOpen = await poll(async () => (await b.ev(`!!document.querySelector('.drawer [data-testid="service-drawer"]')`)) === true, 5000);
-const afterHash = await b.ev('location.hash');
-chk('行点击开抽屉且不跳页（?activeId= 可深链）',
-  drawerOpen && /\/apps\?.*activeId=/.test(String(afterHash)) && String(afterHash).startsWith(String(beforeHash).split('?')[0]),
-  JSON.stringify({ clicked, beforeHash, afterHash }));
-// 抽屉概览的六个小卡：结构是「标签 div + 数值 div」，按标签取，不依赖具体 testid
-const drawerStats = await b.ev(`(()=>{
-  const root = document.querySelector('[data-testid="service-drawer"]');
-  if(!root) return {};
-  const want = ['请求数','错误率','P95','依赖数','最后出现','LLM 调用/成本'];
-  const out = {};
-  for (const box of root.querySelectorAll('div')) {
-    // 小卡 = 标签(div.dim) + 数值(div.mono) [+ 脚注(div.dim)]；按标签取，不数子节点个数
-    if (box.children.length < 2) continue;
-    const label = box.firstElementChild?.innerText.trim();
-    if (want.includes(label) && !(label in out)) out[label] = box.children[1].innerText.trim();
-  }
-  return out;
-})()`);
-chk('抽屉概览与行内数字同源（请求数一致，六个指标都在）',
-  String(drawerStats['请求数'] || '').includes(String(clicked.count)) && ['请求数', '错误率', 'P95', '依赖数', '最后出现', 'LLM 调用/成本'].every(k => k in drawerStats),
-  JSON.stringify({ clicked, drawerStats }));
-
-// Esc 关闭（docs/design-system.md §3.3）：关掉后 URL 里的 activeId 也要清掉
-await b.call('browser_press_key', { key: 'Escape' });
-const esc = await poll(async () => (await b.ev(`!document.querySelector('[data-testid="service-drawer"]') && !/activeId=/.test(location.hash)`)) === true, 5000);
-chk('Esc 关闭抽屉并清掉 ?activeId=', esc, JSON.stringify(await b.ev('location.hash')));
+const clicked = await b.ev(`(()=>{const tr=document.querySelector('.tbl tbody tr');if(!tr)return 'no-row';const n=tr.children[0].innerText.trim().split('\\n')[0];tr.click();return {name:n}})()`);
+await sleep(1600);
+const afterHash = String(await b.ev('location.hash'));
+const detail = await b.ev(`(()=>({
+  title: document.querySelector('.ph-title')?.innerText.trim() || '',
+  drawer: !!document.querySelector('.drawer'),
+  tabs: [...document.querySelectorAll('.tab')].map(t=>t.innerText.trim()),
+}))()`);
+chk('行点击直达服务详情（/apps/:name，不再弹抽屉）',
+  /#\/apps\//.test(afterHash) && detail.drawer === false && afterHash.includes(encodeURIComponent(clicked.name)),
+  JSON.stringify({ clicked, beforeHash, afterHash, drawer: detail.drawer }));
+chk('详情页标题就是这个服务名', detail.title.includes(clicked.name), JSON.stringify({ title: detail.title, name: clicked.name }));
 
 // ---------------------------------------------------------------------------
-// 7 · 抽屉三个快捷入口：链路 / 日志 / 依赖
+// 7 · 详情页头部三个跳转：链路 / 日志 / LLM 应用（原始数据不在详情页再嵌一遍）
 // ---------------------------------------------------------------------------
-const quickHits = [];
-for (const [target, want] of [['traces', 'tab=traces'], ['logs', 'tab=logs'], ['deps', '/topology']]) {
-  await open('/apps');
+const svcName = encodeURIComponent(clicked.name);
+const jumps = [];
+for (const [tid, want] of [['svc-goto-traces', '/traces'], ['svc-goto-logs', '/logs'], ['svc-goto-llm', '/llm/apps']]) {
+  await open('/apps/' + svcName);
   await ready();
-  await poll(async () => (await b.ev(`document.querySelectorAll('.tbl tbody tr').length`)) > 0);
-  await b.ev(`(()=>{const tr=document.querySelector('.tbl tbody tr');tr&&tr.click();return 1})()`);
-  await poll(async () => (await b.ev(`!!document.querySelector('[data-testid="drawer-quick-${target}"]')`)) === true, 5000);
-  await b.ev(`(()=>{const btn=document.querySelector('[data-testid="drawer-quick-${target}"]');btn&&btn.click();return 1})()`);
-  await sleep(1200);
+  const clickedOk = await b.ev(`(()=>{const b=document.querySelector('[data-testid="${tid}"]');if(!b)return false;b.click();return true;})()`);
+  await sleep(1400);
   const h = String(await b.ev('location.hash'));
-  quickHits.push({ target, hash: h, ok: h.includes(want) && h.startsWith('#/apps/') === (target !== 'deps') });
+  // 链路/日志要带上服务过滤条件（否则跳过去是"全部数据"，等于没带上下文）
+  const filtered = tid === 'svc-goto-llm' ? /service=/.test(h) : /filter=.*service/.test(decodeURIComponent(h));
+  jumps.push({ tid, clickedOk, hash: h, ok: clickedOk && h.includes(want) && filtered });
 }
-chk('抽屉快捷入口落到正确路由（链路/日志/依赖）', quickHits.every(x => x.ok), JSON.stringify(quickHits));
+chk('详情页「链路 / 日志 / LLM 应用」跳转带服务过滤条件', jumps.every(x => x.ok), JSON.stringify(jumps).slice(0, 500));
 
 // ---------------------------------------------------------------------------
 // 8 · 类型切换（llm | standard | 全部）：过滤生效且状态写进 URL
@@ -198,18 +182,20 @@ chk('空态的「清空搜索」真的把列表恢复回来',
 
 // 用一个必然没有数据的服务名逐 tab 验证空态：每个 tab 都要给「一个可执行动作」，不能只有一句「没有数据」
 const emptyTabs = [];
-for (const tab of ['overview', 'metrics', 'external', 'db', 'operations', 'logs', 'traces', 'llm']) {
+for (const tab of ['overview', 'metrics', 'external', 'db', 'operations']) {
   await open('/apps/__no-such-service__?tab=' + tab);
   await ready();
   await poll(async () => (await b.ev(`!!document.querySelector('.empty') || document.querySelectorAll('.tbl tbody tr').length > 0`)) === true);
   const state = await b.ev(`(()=>({on:document.querySelector('.tab.on')?.innerText||'', empty:!!document.querySelector('.empty'), btns:[...document.querySelectorAll('.empty button')].map(x=>x.innerText.trim())}))()`);
   emptyTabs.push({ want: tab, ...state, ok: state.empty && state.btns.length >= 1 });
 }
-chk('六个 tab 无数据时都给可执行空态（每个空态至少一个按钮）', emptyTabs.every(x => x.ok), JSON.stringify(emptyTabs).slice(0, 700));
-const logsTab = emptyTabs.find(x => x.want === 'logs') || {};
-chk('日志 tab 空态的可执行出口是「去日志 / 改看链路」',
-  /日志/.test(logsTab.on || '') && (logsTab.btns || []).some(t => /去日志|改看链路/.test(t)),
-  JSON.stringify(logsTab));
+chk('五个 tab 无数据时都给可执行空态（每个空态至少一个按钮）', emptyTabs.every(x => x.ok), JSON.stringify(emptyTabs).slice(0, 700));
+// 旧深链 ?tab=logs 不再渲染 tab，而是带去过滤条件跳到日志页（保留可分享的旧链接）
+await open('/apps/__no-such-service__?tab=logs');
+await sleep(1600);
+const legacyLogs = String(await b.ev('location.hash'));
+chk('旧深链 ?tab=logs 跳到日志页并带上服务过滤',
+  /#\/logs/.test(legacyLogs) && /filter=.*service/.test(decodeURIComponent(legacyLogs)), legacyLogs);
 
 // ---------------------------------------------------------------------------
 // 10 · 详情页 tab 深链：?tab= 直达并渲染该 tab 的内容
@@ -219,8 +205,6 @@ for (const [tab, svc, probe] of [
   ['overview', topSvc, 'P50 / P95 / P99'],
   ['metrics', topSvc, '逐桶 RED'],
   ['operations', topSvc, '操作（Endpoint'],
-  ['traces', topSvc, '最近链路'],
-  ['llm', llmSvc, '模型分布'],
 ]) {
   if (!svc) { deep.push({ tab, ok: false, why: '接口里没有可用的服务名' }); continue; }
   await open('/apps/' + encodeURIComponent(svc) + '?tab=' + tab);
@@ -229,9 +213,24 @@ for (const [tab, svc, probe] of [
   const state = await b.ev(`(()=>({on:document.querySelector('.tab.on')?.innerText||'', has:document.body.innerText.includes(${JSON.stringify(probe)}), hash:location.hash}))()`);
   deep.push({ tab, svc, ...state, ok: state.has && /tab=/.test(state.hash) });
 }
-chk('?tab= 深链直达五个数据 tab（概览/指标/操作/链路/LLM）', deep.every(x => x.ok), JSON.stringify(deep).slice(0, 500));
+chk('?tab= 深链直达三个分析 tab（概览/指标/操作）', deep.every(x => x.ok), JSON.stringify(deep).slice(0, 500));
+// 旧深链 ?tab=traces / ?tab=llm 重定向到链路页 / LLM 应用（不再在详情页里出现第 4、5 个 tab）
+const legacyJump = [];
+for (const [tab, want] of [['traces', '#/traces'], ['llm', '#/llm/apps']]) {
+  await open('/apps/' + encodeURIComponent(topSvc) + '?tab=' + tab);
+  await sleep(1500);
+  const h = String(await b.ev('location.hash'));
+  legacyJump.push({ tab, hash: h, ok: h.startsWith(want) });
+}
+chk('旧深链 ?tab=traces|llm 跳到对应页面', legacyJump.every(x => x.ok), JSON.stringify(legacyJump));
+await open('/apps/' + encodeURIComponent(topSvc));
+await ready();
+await poll(async () => (await b.ev(`document.querySelectorAll('.tab').length`)) > 0, 8000);
 const tabLabels = await b.ev(`[...document.querySelectorAll('.tab')].map(t=>t.innerText.replace(/\\d+$/,'').trim())`);
-chk('详情页 tab = 概览/指标/外部调用/数据库调用/操作/日志/链路/LLM', ['概览', '指标', '操作', '日志', '链路', 'LLM'].every(x => tabLabels.includes(x)), JSON.stringify(tabLabels));
+chk('详情页 tab = 概览/指标/外部调用/数据库调用/操作（日志/链路/LLM 改为跳转）',
+  ['概览', '指标', '外部调用', '数据库调用', '操作'].every(x => tabLabels.includes(x)) && tabLabels.length === 5,
+  JSON.stringify(tabLabels));
+chk('详情页头部有 链路/日志/LLM 三个跳转', (await b.ev(`['svc-goto-traces','svc-goto-logs','svc-goto-llm'].every(t=>!!document.querySelector('[data-testid="'+t+'"]'))`)) === true, '');
 
 // ---------------------------------------------------------------------------
 // 11 · 无 console error（favicon 除外）

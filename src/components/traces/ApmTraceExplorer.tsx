@@ -16,6 +16,7 @@ import { Badge } from '@obs/ui';
 import { useGlobalWin, useUrlState } from '../../hooks';
 import { absLabel, winLabel, winToRange } from '../../ui';
 import { FacetsSidePanel } from '../logs/FacetsSidePanel';
+import { Link } from 'react-router-dom';
 import { persistFacetsCollapsed, readFacetsCollapsed } from '../../data/facets';
 import { currentSystem } from '../../data/agentApi';
 import { TraceQueryBar, type TracePanel } from './TraceQueryBar';
@@ -41,13 +42,16 @@ import {
 } from './traceQuery';
 
 /** 链路页的 facets 字段：只放后端 traces filter 真支持的（operation/peer.service 会 400）。 */
-const TRACE_FACET_FIELDS = ['service', 'status', 'system', 'agent', 'app'] as const;
+// 与后端 store.TracesFacets 的维度同名；计数是「链路条数」（不是 span 数）
+const TRACE_FACET_FIELDS = ['service', 'status', 'system', 'agent', 'app', 'model', 'env'] as const;
 const TRACE_FACET_LABEL: Record<(typeof TRACE_FACET_FIELDS)[number], string> = {
   service: '服务',
   status: '状态',
   system: '业务系统',
   agent: 'Agent',
   app: '应用',
+  model: '模型',
+  env: '环境',
 };
 
 function asPanel(v: string): TracePanel {
@@ -79,8 +83,12 @@ export default function ApmTraceExplorer() {
   const [sp] = useSearchParams();
   const [gwin, setGwin] = useGlobalWin('6h');
   const [u, setU] = useUrlState({
-    panel: 'list',
+    // 默认表格：Langfuse 的 Tracing 页只有表格（行高可切 compact），SigNoz 的 Traces 默认也是 Table。
+    // 卡片列表（列表视图）信息密度低、同屏条数少，保留为可选视图而不是默认。
+    panel: 'table',
+    // ?query= 是合并前 LLM 链路页的参数名：旧书签/外部链接仍然要能用
     filter: '',
+    query: '',
     from: '',
     to: '',
     cols: '',
@@ -100,7 +108,7 @@ export default function ApmTraceExplorer() {
   const dir = asDir(u.dir);
   const group = asGroup(u.group);
   const [runTick, setRunTick] = useState(0);
-  const [draft, setDraft] = useState(u.filter);
+  const [draft, setDraft] = useState(u.filter || u.query);
   const [commitError, setCommitError] = useState<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -136,11 +144,13 @@ export default function ApmTraceExplorer() {
   }, [gwin]);
 
   // URL 是过滤条件的唯一真源：draft 只是输入框里的草稿（回车才提交）。
+  // ?query= 是旧参数名（合并前的 LLM 链路页），按 filter 处理，只读不改写 URL。
+  const filterText = u.filter || u.query;
   useEffect(() => {
-    setDraft(u.filter);
-  }, [u.filter]);
+    setDraft(filterText);
+  }, [filterText]);
 
-  const parsed = useMemo(() => parseTraceDsl(u.filter), [u.filter]);
+  const parsed = useMemo(() => parseTraceDsl(filterText), [filterText]);
   const chips: TraceChip[] = parsed.ok ? parsed.chips : [];
   const chipsEditable = parsed.ok && parsed.represented;
   // 与顶栏同一顺序：URL → localStorage → 空。两边读同一个值，口径才一致。
@@ -228,12 +238,25 @@ export default function ApmTraceExplorer() {
   const resultError = activeQ.error && activeQ.error.status !== 400 ? activeQ.error : null;
   const parseError = commitError ?? (parsed.ok ? null : parsed.error);
 
+  // LLM 视图 = filter 里带 kind:llm（AI 可观测的「LLM 链路」入口用的就是这个预设）。
+  // 它只影响默认列与标题芯片，不改变查询引擎/接口——同一份数据、同一个页面。
+  const llmView = /\bkind\s*:\s*"?llm"?/i.test(effectiveFilter);
+
+  const defaultCols = useMemo(() => {
+    if (!llmView) return DEFAULT_TRACE_COLS;
+    // LLM 视图默认多带 模型 / Token / 成本 / Agent / 应用 / 会话（这些是 LLM 排障要看的第一屏）
+    // 默认列对齐 Langfuse 的 trace 列表（Name / Input / Output / Model / Tokens / Cost / Session）：
+    // 其余维度（agent/app/system/env/user）在「列」里按需打开，避免 14 列挤成一排省略号。
+    const extra = ['io', 'models', 'tokens', 'cost_usd', 'session_id'];
+    return [...DEFAULT_TRACE_COLS, ...extra.filter(k => TRACE_COL_KEYS.includes(k))];
+  }, [llmView]);
+
   const visibleCols = useMemo<Set<string>>(() => {
-    if (!u.cols) return new Set(DEFAULT_TRACE_COLS);
+    if (!u.cols) return new Set(defaultCols);
     const known = new Set(TRACE_COL_KEYS);
     const asked = u.cols.split(',').map(x => x.trim()).filter(x => known.has(x));
-    return new Set(asked.length ? asked : DEFAULT_TRACE_COLS);
-  }, [u.cols]);
+    return new Set(asked.length ? asked : defaultCols);
+  }, [u.cols, defaultCols]);
 
   const toggleColumn = (key: string) => {
     const next = new Set(visibleCols);
@@ -411,6 +434,12 @@ export default function ApmTraceExplorer() {
       <header className="sg-toolbar flex h-12 shrink-0 items-center gap-2 border-b border-line bg-surface px-4">
         <h1 className="sg-title m-0 font-sans text-[20px] font-semibold tracking-tight text-t1">链路</h1>
         <Badge variant="muted">真实数据 · POST /api/v1/query</Badge>
+        {llmView ? (
+          <>
+            <Badge variant="muted" data-testid="traces-llm-view">LLM 视图</Badge>
+            <Link to="/llm/apps" className="sg-link text-note" data-testid="traces-back-llm">← 回 LLM 应用</Link>
+          </>
+        ) : null}
         {systemScope ? <Badge variant="muted">系统 {systemScope}</Badge> : null}
         <span className="sg-sub ml-auto text-note text-t3">顶栏是时间窗默认值；下钻/固定区间会写进 URL（from/to）</span>
       </header>
@@ -439,7 +468,7 @@ export default function ApmTraceExplorer() {
         inputRef={inputRef}
       />
 
-      {parsed.ok && !parsed.represented && u.filter ? (
+      {parsed.ok && !parsed.represented && filterText ? (
         <div className="flex items-center gap-2 border-b border-line bg-surface-2 px-4 py-1 text-note text-t3">
           <span>
             这个表达式含 chips 表示不了的部分（否定 / OR / 比较符 / 全文词），chips 只展示不接管编辑；改成
@@ -469,8 +498,7 @@ export default function ApmTraceExplorer() {
             setFacetsPref(next);
             setU({ facets: next ? '0' : '1' });
           }}
-          // 链路页的 facets 尚未实现（501）：自动收起只写 URL，不落 localStorage，
-          // 否则会把日志页的偏好一起改掉。
+          // 接口不可用时自动收起只写 URL（不落 localStorage），否则会把日志页的偏好一起改掉。
           onAutoCollapse={() => setU({ facets: '0' })}
           signal="traces"
           fields={TRACE_FACET_FIELDS}

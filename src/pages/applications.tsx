@@ -73,7 +73,8 @@ export default function Applications() {
           ) : (
             <Table<AApplication> dense
               rowTone={r => (r.error_rate > 10 ? 'bad' : r.error_rate > 3 ? 'warn' : 'ok')}
-              onRow={r => nav('/llm/traces?query=' + encodeURIComponent(`ml_app:${r.app}`))}
+              // LLM 链路 = 统一链路页 + filter（app: 就是 ml_app，chips 里能显示、能改）
+              onRow={r => nav('/traces?panel=table&filter=' + encodeURIComponent(`kind:llm app:${r.app}`))}
               cols={[
                 { key: 'system', label: '系统', render: r => <span className="dim">{sysName(r.system)}</span> },
                 { key: 'app', label: '应用', render: r => <b className="mono">{r.app}</b> },
@@ -89,7 +90,7 @@ export default function Applications() {
                 { key: 'models', label: '模型', render: r => <span className="dim">{(r.models ?? []).slice(0, 2).join(', ') || '—'}</span> },
                 { key: 'act', label: '查看', render: r => (
                   <span className="row" style={{ gap: 6 }}>
-                    <button className="linkbtn" style={{ height: 22, fontSize: 11 }} onClick={e => { e.stopPropagation(); nav('/llm/traces?query=' + encodeURIComponent(`ml_app:${r.app}`)); }}>链路</button>
+                    <button className="linkbtn" style={{ height: 22, fontSize: 11 }} onClick={e => { e.stopPropagation(); nav('/traces?panel=table&filter=' + encodeURIComponent(`kind:llm app:${r.app}`)); }}>链路</button>
                     <button className="linkbtn" style={{ height: 22, fontSize: 11 }} onClick={e => { e.stopPropagation(); nav('/cost'); }}>成本</button>
                     <button className="linkbtn" style={{ height: 22, fontSize: 11 }} onClick={e => { e.stopPropagation(); nav('/quality?tab=scores'); }}>评估</button>
                   </span>

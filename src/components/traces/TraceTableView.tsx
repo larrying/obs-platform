@@ -23,6 +23,14 @@ interface TraceColumn {
 
 const mono = (v: ReactNode) => <span className="sg-mono">{v}</span>;
 
+// 每列的目标宽度（px）。表格是 auto layout，不给宽度时 14 列会被均分，
+// 结果每格都是「llm-…」「22:…」。给了宽度后按内容伸缩，超宽时横向滚动。
+const COL_W: Record<string, number> = {
+  trace_id: 132, service: 140, name: 160, agent: 90, app: 120, system: 120, env: 72,
+  session_id: 100, status: 72, duration_ms: 84, span_count: 68, error_count: 64,
+  models: 140, io: 340, user_id: 92, cost_usd: 84, tokens: 100, start_ms: 116,
+};
+
 export const TRACE_COLUMNS: TraceColumn[] = [
   {
     key: 'trace_id',
@@ -49,6 +57,20 @@ export const TRACE_COLUMNS: TraceColumn[] = [
     right: true,
     render: r => (r.error_count ? <span className="sg-num font-semibold text-bad">{r.error_count}</span> : <span className="sg-num text-t3">0</span>),
   },
+  { key: 'models', label: '模型', render: r => mono(r.models && r.models.length ? r.models.join('、') : '—') },
+  // 输入/输出摘要是 LLM 列表的核心列（Langfuse TracesTable 的 input/output）：
+  // 不看一眼 prompt 就得进瀑布，等于列表没有筛选价值。两行截断，hover 看全文。
+  {
+    key: 'io',
+    label: '输入 / 输出',
+    render: r => (
+      <span className="sg-io" title={`输入：${r.preview_in || '—'}\n输出：${r.preview_out || '—'}`}>
+        <span className="sg-io-in">{r.preview_in || '—'}</span>
+        <span className="sg-io-out">{r.preview_out || '—'}</span>
+      </span>
+    ),
+  },
+  { key: 'user_id', label: '用户', render: r => mono(r.user_id || '—') },
   { key: 'cost_usd', label: '成本', right: true, sort: 'cost_usd', render: r => <span className="sg-num">{r.cost_usd ? usd(r.cost_usd) : '—'}</span> },
   { key: 'tokens', label: 'Token', right: true, render: r => <span className="sg-num">{r.input_tokens || r.output_tokens ? `${nf(r.input_tokens)} / ${nf(r.output_tokens)}` : '—'}</span> },
   { key: 'start_ms', label: '开始', sort: 'start_ms', render: r => <span className="sg-mono sg-num">{ts(r.start_ms)}</span> },
@@ -93,7 +115,8 @@ export function TraceTableView({
         />
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
-        <table className="tbl dense sg-table" data-testid="traces-table-grid">
+        <table className="tbl dense sg-table" data-testid="traces-table-grid"
+          style={{ minWidth: cols.reduce((n, c) => n + (COL_W[c.key] ?? 110), 0) }}>
           <thead>
             <tr>
               {cols.map(c => {
@@ -102,6 +125,7 @@ export function TraceTableView({
                   <th
                     key={c.key}
                     className={'sg-th' + (c.right ? ' sg-num' : '') + (c.sort ? ' sortable' : '')}
+                    style={{ width: COL_W[c.key] }}
                     aria-sort={on && c.sort ? (dir === 'asc' ? 'ascending' : 'descending') : undefined}
                     data-testid={c.sort ? `traces-sort-${c.key}` : undefined}
                     title={c.sort ? `按${c.label}排序（服务端）` : undefined}

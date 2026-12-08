@@ -32,6 +32,8 @@ export interface TraceRow {
   cost_usd: number;
   status: string;
   models?: string[] | null;
+  preview_in?: string;
+  preview_out?: string;
   tools?: string[] | null;
 }
 

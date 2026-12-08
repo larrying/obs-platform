@@ -32,14 +32,14 @@ export function ServiceOperationsPanel({ name, win }: { name: string; win: strin
         <Empty
           main="窗口内没有端点数据"
           why={`${name} 在 ${win} 内没有 span；换个时间范围或确认上报。`}
-          action={<button className="btn" onClick={() => nav('/traces?query=' + encodeURIComponent(`service:${name}`))}>去链路探索</button>}
+          action={<button className="btn" onClick={() => nav('/traces?filter=' + encodeURIComponent(`service:${name}`))}>去链路探索</button>}
         />
       ) : (
         <Table<Row>
           dense
           rows={rows}
           rowTone={r => (r.count && r.errors / r.count > 0.12 ? 'bad' : r.errors > 0 ? 'warn' : 'ok')}
-          onRow={r => nav('/traces?query=' + encodeURIComponent(`service:${name} name:${r.key}`))}
+          onRow={r => nav('/traces?filter=' + encodeURIComponent(`service:${name} name:${r.key}`))}
           cols={[
             { key: 'key', label: '端点', render: r => <span className="mono">{r.key}</span> },
             { key: 'count', label: '请求', right: true, sortable: true, render: r => nf(r.count) },

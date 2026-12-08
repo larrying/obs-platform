@@ -28,9 +28,13 @@ if (hasManual) await fetch(B+'/api/v1/service-types',{method:'POST',headers:{'Co
 // 详情页 tab 随 profile：同一个服务，用 ?type= 切换两种视角
 await b.nav(B+'/?'+Date.now()+'#/apps/llm-bot'); await sleep(2400);
 const svcTabs=await b.ev(`[...document.querySelectorAll('button.tab')].map(x=>x.textContent)`);
-// 产品决定（2026-12-06）：服务详情**保留** LLM tab —— 融合体的价值就是
-// "同一个服务的 APM 指标与 LLM 调用/成本放在一起看"。旧断言（不含 LLM tab）已作废。
-chk('服务详情含 LLM tab（融合体：APM 与 LLM 同页）', (svcTabs||[]).some(t=>String(t).startsWith('LLM')), JSON.stringify(svcTabs));
+// 2026-12 改版：服务详情只保留「分析视图」5 个 tab（对齐 SigNoz 的 Overview/DB/External + 指标/操作），
+// LLM 从 tab 改为头部跳转按钮（/llm/apps?service=），因为 LLM 调用本身是链路数据、由链路/LLM 页承担。
+chk('服务详情 tab = 概览/指标/外部调用/数据库调用/操作（LLM 改为头部跳转）',
+  ['概览','指标','外部调用','数据库调用','操作'].every(x => (svcTabs||[]).some(t => String(t).startsWith(x))),
+  JSON.stringify(svcTabs));
+const llmJump = await b.ev(`!!document.querySelector('[data-testid="svc-goto-llm"]')`);
+chk('服务详情头部保留 LLM 应用入口', llmJump === true, String(llmJump));
 const hasLink=await b.ev(`[...document.querySelectorAll('button')].some(x=>/LLM 应用/.test(x.textContent))`);
 chk('服务详情提供「LLM 应用 →」入口（Correlate with APM）', hasLink===true, '');
 if (hasLink) {

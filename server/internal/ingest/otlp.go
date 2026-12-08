@@ -1,6 +1,7 @@
 package ingest
 
 import (
+	"os"
 	"encoding/json"
 	"fmt"
 	"strconv"
@@ -129,6 +130,7 @@ func buildSpan(sp rawSpan, res map[string]any, tenant, env string, now time.Time
 	if s.System == "" {
 		s.System = firstNonEmpty(attrStr(s.Attrs, "obs.system"), attrStr(s.Attrs, "service.namespace"), attrStr(s.Attrs, "sys"))
 	}
+	s.System = normalizeSystem(s.System)
 	applyGenAIAttrs(s)
 	if s.StartMs == 0 {
 		s.StartMs = now.UnixMilli()
@@ -547,6 +549,7 @@ func ParseSpansJSON(body []byte, tenant, env string, now time.Time) ([]*model.Sp
 		if s.System == "" {
 			s.System = firstNonEmpty(attrStr(s.Attrs, "obs.system"), attrStr(s.Attrs, "service.namespace"), attrStr(s.Attrs, "sys"))
 		}
+		s.System = normalizeSystem(s.System)
 		// Langfuse 用 observation.level 表达失败（ERROR/WARNING/DEFAULT）
 		if strings.EqualFold(attrStr(s.Attrs, string(aLangfuseLevel)), "error") && s.Status != model.StatusError {
 			s.Status = model.StatusError
@@ -808,4 +811,21 @@ func truncRunes(s string, n int) string {
 		return s
 	}
 	return string(r[:n]) + "…"
+}
+
+
+// normalizeSystem 给"没有业务系统归属"的链路兜底。
+//
+// 为什么必须兜底：页面按系统作用域强制单选（不允许"全部系统"，否则跨系统求和不准）。
+// 一条只带 service.name 的普通 OTLP trace 如果没有 obs.system / service.namespace，
+// system 会是空串 —— 它不属于任何系统，用户默认视角永远看不到，会误以为"数据没进来"。
+// 兜底值可用 OBS_DEFAULT_SYSTEM 覆盖（例如公司只有一个系统时直接设成它）。
+func normalizeSystem(v string) string {
+	if v = strings.TrimSpace(v); v != "" {
+		return v
+	}
+	if d := strings.TrimSpace(os.Getenv("OBS_DEFAULT_SYSTEM")); d != "" {
+		return d
+	}
+	return "默认系统"
 }

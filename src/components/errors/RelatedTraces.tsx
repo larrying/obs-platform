@@ -14,7 +14,7 @@ export function RelatedTraces({ traces, query }: { traces: ATrace[]; query?: str
       <Empty main="窗口内没有采样到相关链路"
         why="问题窗口内没有命中错误链路，也没有慢链路样本；可以放宽时间范围或直接按错误条件查链路"
         action={<button className="btn btn-ghost"
-          onClick={() => nav('/traces?query=' + encodeURIComponent(query || 'status:error'))}>按错误条件查链路</button>} />
+          onClick={() => nav('/traces?filter=' + encodeURIComponent(query || 'status:error'))}>按错误条件查链路</button>} />
     );
   }
 

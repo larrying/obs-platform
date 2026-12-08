@@ -9,7 +9,8 @@ await b.nav(B+'/#/llm/apps'); await sleep(2600);
 let r = await b.ev(`(()=>{const tr=document.querySelector('.tbl tbody tr');if(!tr)return 'no';tr.click();return 'ok'})()`);
 await sleep(2000);
 let h = await b.ev('location.hash');
-chk('应用行 → 该应用的 LLM 链路（ml_app 过滤）', r==='ok' && /^#\/llm\/traces\?query=ml_app%3A|^#\/llm\/traces\?query=ml_app:/.test(h), h);
+chk('应用行 → 该应用的 LLM 链路（统一链路页 + app 过滤）',
+  r==='ok' && /^#\/traces\?/.test(h) && /filter=.*app%3A|filter=.*app:/.test(h) && /panel=table/.test(h), h);
 await b.nav(B+'/#/apps'); await sleep(2400);
 r = await b.ev(`(()=>{const a=document.querySelector('.tbl tbody tr a');if(!a)return 'no';a.click();return 'ok'})()`);
 await sleep(1800);
@@ -29,16 +30,16 @@ const drawer = await b.ev(`!!document.querySelector('.drawer')`);
 // 交互已改（对齐 Datadog/Jaeger/Langfuse）：点行直达详情，不再有中间抽屉
 chk('LLM 链路点行直达详情', r==='ok' && String(await b.ev('location.hash')).startsWith('#/trace/'), String(await b.ev('location.hash')));
 
-await b.nav(B+'/?'+Date.now()+'#/llm/traces?query=kind%3Allm'); await sleep(2800);
-r = await b.ev(`(()=>{const seg=[...document.querySelectorAll('.seg')].find(x=>[...x.querySelectorAll('button')].some(y=>y.textContent.trim()==='model'));return seg?'found':'no-group-ui'})()`);
-chk('LLM 链路有分组入口', r==='found', r);
-await b.ev(`(()=>{const seg=[...document.querySelectorAll('.seg')].find(x=>[...x.querySelectorAll('button')].some(y=>y.textContent.trim()==='model'));
-  if(!seg)return 0;const btn=[...seg.querySelectorAll('button')].find(y=>y.textContent.trim()==='model');btn.click();return 1})()`);
+// 分组在统一链路页的「时序」视图（group=service|model|…），与 APM 同一套控件
+await b.nav(B+'/?'+Date.now()+'#/traces?panel=timeseries&filter=kind%3Allm'); await sleep(2800);
+r = await b.ev(`document.querySelector('[data-testid="traces-group-model"]') ? 'found' : 'no-group-ui'`);
+chk('LLM 视图的时序分组入口（model）', r==='found', r);
+await b.ev(`(()=>{const btn=document.querySelector('[data-testid="traces-group-model"]');if(!btn)return 0;btn.click();return 1})()`);
 await sleep(2200);
 const gh = await b.ev('location.hash');
 chk('分组就地渲染并写进 URL', String(gh).includes('group=model'), gh);
-const grouped = await b.ev(`document.querySelectorAll('.grouptbl table tbody tr').length`);
-chk('分组表有数据行', grouped > 0, String(grouped));
+const grouped = await b.ev(`document.querySelectorAll('.sg-panel-h, .chart-box').length`);
+chk('分组后图表有内容（不是空白）', grouped > 0, String(grouped));
 
 // A3 会话 → 详情 → 轮次 → 返回
 await b.nav(B+'/#/sessions'); await sleep(2200);

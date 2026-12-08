@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { agentApi, apiMissing, type APiiPattern, type ATopicRule } from '../data/agentApi';
 import { errText } from '../hooks';
+import { SemanticFlow } from '../components/SemanticFlow';
 import { Card, Empty, ErrorState, Input, PageWrap, Pill, SkeletonRows, Table, TitleRow, toast } from '../ui';
 
 // words 在接口里是数组，在界面上按「逗号分隔」编辑：手改一行数组不如直接打字快
@@ -135,6 +136,7 @@ export default function TopicRules() {
       <TitleRow title="话题规则" actions={
         <span className="dim" style={{ fontSize: 12 }}>改了规则后，已有链路要等下一次聚类才会按新规则归类</span>
       } />
+      <SemanticFlow current="rules" />
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
         <div className="stack">
           <Card title="话题 / 子话题" sub="关键词任一命中即归到该话题；顺序即优先级，先匹配到的为准"

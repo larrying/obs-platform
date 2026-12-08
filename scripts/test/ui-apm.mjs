@@ -17,15 +17,16 @@ for (const [p, wantGroup, wantItem] of [['/apps','APM','服务'],['/apps?type=st
 }
 
 // 链路 ID 至少可区分（不能 20 行全一样）
-// 链路页已改为 SigNoz 风格卡片列表（List 视图），ID 在卡片里而不是表格行；
-// 两种视图都取（List 默认，Table 视图仍是 .tbl 行）。
+// 链路页默认是 Table 视图（Langfuse/SigNoz 同做法），List 视图仍可取卡片；
+// 两种视图都取：卡片带 data-trace-id，表格第 1 列是 trace_id。
 await b.nav(B+'/#/traces'); await sleep(2600);
 const ids=await b.ev(`(()=>{
   const cards=[...document.querySelectorAll('[data-testid="traces-card"]')]
     .map(c=>(c.getAttribute('data-trace-id')||c.querySelector('[data-testid="traces-card-id"]')?.textContent||'').trim())
     .filter(Boolean);
   if(cards.length) return cards;
-  return [...document.querySelectorAll('.tbl tbody tr')].map(tr=>tr.children[1]?.textContent.trim()).filter(Boolean);
+  // 表格视图：第 1 列是 trace_id（默认视图已改为表格）
+  return [...document.querySelectorAll('.sg-table tbody tr, .tbl tbody tr')].map(tr=>tr.children[0]?.textContent.trim()).filter(Boolean);
 })()`);
 chk('链路 ID 不重复（可区分）', ids.length>1 && new Set(ids).size===ids.length, `${ids.length} 行 / ${new Set(ids).size} 个不同`);
 

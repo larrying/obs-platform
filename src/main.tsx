@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { createHashRouter, RouterProvider } from 'react-router-dom';
+import { createHashRouter, Navigate, RouterProvider } from 'react-router-dom';
 import './styles.css';
 import './tw.css';
 import './sig.css';
@@ -13,6 +13,7 @@ import TracePage from './pages/trace';
 import Sessions from './pages/sessions';
 import SessionPage from './pages/session';
 import Traces from './pages/traces';
+import AttrMapping from './pages/attr-mapping';
 import TraceFunnel from './pages/traces-funnel';
 import LlmTopics from './pages/llm-topics';
 import Logs from './pages/logs';
@@ -33,7 +34,6 @@ import ExperimentPage from './pages/experiment';
 import ProblemPage from './pages/problem';
 import Compare from './pages/compare';
 import AlertPage from './pages/alert';
-import LLMTraces from './pages/llmtraces';
 import LLMOnboarding from './pages/llmonboarding';
 import TopicRules from './pages/topicrules';
 import Annotations from './pages/annotations';
@@ -67,7 +67,9 @@ const router = createHashRouter([
       { path: 'traces', element: <Traces /> },
       // Trace Funnel（对齐 SigNoz）：多步漏斗，跳失率与转化率
       { path: 'traces/funnel', element: <TraceFunnel /> },
-      { path: 'llm/traces', element: <LLMTraces /> },
+      // LLM 链路已合并进「链路」：同一页面 + filter=kind:llm 预设（保留旧深链可用）
+      { path: 'llm/traces', element: <LlmTracesRedirect /> },
+      { path: 'attr-mapping', element: <AttrMapping /> },
       { path: 'llm/onboarding', element: <LLMOnboarding /> },
       { path: 'llm/topic-rules', element: <TopicRules /> },
       { path: 'patterns', element: <LlmTopics /> },
@@ -111,3 +113,19 @@ const router = createHashRouter([
 createRoot(document.getElementById('root')!).render(
   <StrictMode><RouterProvider router={router} /></StrictMode>,
 );
+
+
+/**
+ * 旧入口 /llm/traces → 统一链路页 + LLM 预设过滤。
+ * 保留 from/to/win 等其它参数，只补上 filter=kind:llm（已有 filter 则以已有为准）。
+ */
+function LlmTracesRedirect() {
+  const hash = location.hash || '#/';
+  // location.hash 自带前导 '#'，直接拿来当 to 会变成 "#/traces…" → 出现双 hash
+  const [rawPath, qs] = hash.split('?');
+  const path = rawPath.replace(/^#/, '');
+  const q = new URLSearchParams(qs || '');
+  const filter = q.get('filter') || 'kind:llm';
+  q.set('filter', filter);
+  return <Navigate to={`${path.replace('/llm/traces', '/traces')}?${q.toString()}`} replace />;
+}

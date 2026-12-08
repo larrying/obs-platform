@@ -160,9 +160,9 @@ for (const view of ['table', 'timeseries', 'flame', 'list']) {
   await b.ev(`(()=>{const el=document.querySelector('[data-testid="traces-panel-${view}"]');el&&el.click();return !!el})()`);
   await sleep(1800);
   const st = await urlState();
-  // 默认值不写进 URL（链接保持短）：panel 缺省就是 list，dir 缺省就是 desc
-  viewHops.push({ view, panel: st.panel ?? 'list', filter: st.filter, from: st.from, to: st.to, system: st.system });
-  if ((st.panel ?? 'list') !== view || st.filter !== filter || st.from !== String(from) || st.to !== String(to) || st.system !== system) stable = false;
+  // 默认值不写进 URL（链接保持短）：panel 缺省就是 table（Langfuse/SigNoz 都是表格优先），dir 缺省就是 desc
+  viewHops.push({ view, panel: st.panel ?? 'table', filter: st.filter, from: st.from, to: st.to, system: st.system });
+  if ((st.panel ?? 'table') !== view || st.filter !== filter || st.from !== String(from) || st.to !== String(to) || st.system !== system) stable = false;
 }
 chk('四视图切换不重置查询条件（filter/from/to/system 原样保留）', stable, JSON.stringify(viewHops));
 
@@ -306,7 +306,8 @@ chk('后端 400：同样就地报错并保留上一次结果',
 // ---------------------------------------------------------------------------
 // 上一步故意留了一个非法表达式（后端 400）。表达式非法时 facets 会正确地「停止更新」，
 // 那不是 501 降级 —— 所以这里先回到一个干净查询，再断言降级文案。
-await open('/traces?' + baseQs);
+// facets=1 显式展开：localStorage 里可能残留着上一轮的收起偏好（收起时不该有数字）
+await open('/traces?' + baseQs + '&facets=1');
 await sleep(1200);
 
 // 前面的步骤可能把侧栏收起了（收起时 innerText 为空且 inert），先确保展开再断言：
@@ -316,23 +317,29 @@ await b.ev(`(()=>{const p=document.querySelector('[data-testid="facets-panel"]')
   return 1})()`);
 await sleep(800);
 
-// 单次快照会抢在 501 响应回来之前（页面此时还在 loading），所以这里轮询等降级块出现。
-// 注意：轮询只是消除时序竞争，等不到仍会 FAIL，不是放宽断言。
+// 接口现在实现了 signal=traces（此前 501）：先看状态码，再按状态码等对应的 DOM。
+const facetsSupported = await b.ev(`fetch('/api/v1/facets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({signal:'traces',from:${from},to:${to},fields:['service']})}).then(r=>r.status)`);
 const facets = await poll(async () => {
   const s = await b.ev(`(()=>{
     const err = document.querySelector('[data-testid="facets-error"]');
     const panel = document.querySelector('[data-testid="facets-panel"]');
     return {err: err?err.innerText:'', panel: !!panel, width: panel?getComputedStyle(panel).width:null,
       title: panel?panel.innerText.slice(0,60):'', values: document.querySelectorAll('[data-testid^="facets-value-"]').length};})()`);
-  return s && s.err ? s : false;
-}, 10000) || { err: '', panel: false, values: 0 };
-const facetsSupported = await b.ev(`fetch('/api/v1/facets',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({signal:'traces',from:${from},to:${to},fields:['service']})}).then(r=>r.status)`);
+  if (!s) return false;
+  // 返回状态对象本身（poll 以「第一个真值」为准，不能只返回 boolean，否则后面读不到 .values）
+  const ok = facetsSupported === 200 ? s.values > 0 : !!s.err;
+  return ok ? s : false;
+}, 15000) || { err: '', panel: false, values: 0 };
 if (facetsSupported === 501 || facetsSupported === 404) {
   chk('facets：接口未就绪（501/404）时给降级文案，不显示占位数字',
     /分类统计不可用（接口未就绪）/.test(facets.err) && facets.values === 0 && facets.panel,
     JSON.stringify({ status: facetsSupported, err: facets.err.replace(/\n/g, ' ').slice(0, 160), values: facets.values }));
 } else {
-  chk('facets：接口可用时渲染真实取值与条数（不使用 mock）', facets.values > 0, JSON.stringify({ status: facetsSupported, values: facets.values }));
+const fdbg = await b.ev(`(()=>({url:location.hash, vals:document.querySelectorAll('[data-testid^="facets-value-"]').length,
+    panel:!!document.querySelector('[data-testid="facets-panel"]'),
+    txt:(document.querySelector('[data-testid="facets-panel"]')||{}).innerText?.slice(0,100)||''}))()`);
+  chk('facets：接口可用时渲染真实取值与条数（不使用 mock）', facets.values > 0,
+    JSON.stringify({ status: facetsSupported, values: facets.values, dbg: fdbg }));
 }
 
 // ---------------------------------------------------------------------------
@@ -372,14 +379,15 @@ chk('取数只走 POST /api/v1/query，没有 /api/v1/traces 分页请求',
 // ---------------------------------------------------------------------------
 await open('/llm/traces', 2600);
 await poll(async () => (await b.ev(`document.body.innerText.length > 200`)) === true, 20000);
+// LLM 链路已合并进本页：同一实现 + 「LLM 视图」芯片（不再有独立 LLM 实现）
 const llm = await b.ev(`(()=>({
   newViews: document.querySelectorAll('[data-testid^="traces-panel-"]').length,
-  oldQueryBar: !!document.querySelector('.qbox input'),
-  table: document.querySelectorAll('.tbl tbody tr').length,
-  text: document.body.innerText.slice(0, 120),
+  chip: document.querySelector('[data-testid="traces-llm-view"]')?.innerText || '',
+  rows: document.querySelectorAll('.sg-table tbody tr').length,
 }))()`);
-chk('profile=llm：AI 链路页仍是原实现（无四视图，无新测试点）',
-  llm.newViews === 0 && llm.oldQueryBar === true, JSON.stringify({ newViews: llm.newViews, oldQueryBar: llm.oldQueryBar, table: llm.table }));
+chk('LLM 视图与 APM 同一实现（四视图 + LLM 视图芯片）',
+  llm.newViews === 4 && llm.chip === 'LLM 视图' && llm.rows > 0,
+  JSON.stringify(llm));
 
 // ---------------------------------------------------------------------------
 // 11 · 全程无 console error（facets 的 501 是「接口未就绪」的既定降级路径，单列放行）

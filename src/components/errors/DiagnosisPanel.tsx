@@ -74,7 +74,7 @@ export function DiagnosisPanel({ problem: p, rc, queries, stats }: {
                 {h.trace_id && <button className="linkbtn" style={{ height: 24, fontSize: 11.5 }}
                   onClick={() => nav('/trace/' + h.trace_id + (h.span_id ? '?span=' + h.span_id : ''))}>看样例链路</button>}
                 {h.query && <button className="linkbtn" style={{ height: 24, fontSize: 11.5 }}
-                  onClick={() => nav('/traces?query=' + encodeURIComponent(h.query!))}>下钻 <span className="mono">{h.query}</span></button>}
+                  onClick={() => nav('/traces?filter=' + encodeURIComponent(h.query!))}>下钻 <span className="mono">{h.query}</span></button>}
               </div>
             </div>
           ))}
@@ -101,7 +101,7 @@ export function DiagnosisPanel({ problem: p, rc, queries, stats }: {
         <div className="row" style={{ gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
           {drills.map(d => (
             <button key={d.label} className="linkbtn" style={{ height: 24, fontSize: 11.5 }}
-              onClick={() => nav('/traces?query=' + encodeURIComponent(d.query))}>
+              onClick={() => nav('/traces?filter=' + encodeURIComponent(d.query))}>
               {d.label} · <span className="mono">{d.query}</span>
             </button>
           ))}

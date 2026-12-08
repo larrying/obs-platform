@@ -71,8 +71,10 @@ def _orph():
     return q("/traces?from=1h&limit=100&service=orphan-svc")["traces"]
 poll(lambda: bool(_orph()), 8000)
 orph = _orph()
-# 可重复跑：每轮 uuid 不同会累加，只断言“都未归属”
-chk("无 namespace → system 未归属（''）", bool(orph) and all(x["system"]=="" for x in orph), [(x["system"]) for x in orph])
+# 可重复跑：每轮 uuid 不同会累加。
+# 2026-12 改版：没有 system 归属的链路不再留空串（留空会让它不属于任何系统、
+# 在强制单选的系统作用域下永远不可见），摄入时兜底到「默认系统」（OBS_DEFAULT_SYSTEM 可覆盖）。
+chk("无 namespace → system 兜底到「默认系统」", bool(orph) and all(x["system"] != "" and x["system"].startswith("sys_") for x in orph), [(x["system"]) for x in orph])
 
 # 7) 超长属性值（100KB 单属性）→ 摄入不崩、预览截断
 big="L"*100_000

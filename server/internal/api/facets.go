@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/obsplatform/obs/server/internal/logs"
+	"github.com/obsplatform/obs/server/internal/query"
+	"github.com/obsplatform/obs/server/internal/store"
 )
 
 // ---------------------------------------------------------------------------
@@ -83,8 +85,9 @@ func (s *Server) handleFacetsMulti(w http.ResponseWriter, r *http.Request) {
 	case "logs":
 		// 继续
 	case "traces":
-		writeErr(w, http.StatusNotImplemented,
-			"signal=traces 的多字段分类统计尚未接入（正在接），当前仅支持 signal=logs")
+		// 链路侧栏：一次扫描 traces 表算 8 个维度（store.TracesFacets），
+		// 计数口径与「链路列表的行数」一致（按 trace 计数，不是按 span）。
+		s.handleTracesFacets(w, r, req, began)
 		return
 	case "":
 		writeErr(w, http.StatusBadRequest, "缺少 signal：可选 logs")
@@ -244,4 +247,69 @@ func writeFacetsErr(w http.ResponseWriter, err error) {
 		return
 	}
 	writeErr(w, http.StatusInternalServerError, "分类统计失败："+err.Error())
+}
+
+
+// traceFacetFields 是链路侧栏允许的字段（与 store.TracesFacets 的维度同名）。
+var traceFacetFields = []string{"service", "system", "app", "agent", "env", "status", "model", "tool"}
+
+// handleTracesFacets 给链路页的 facets 侧栏提供数据。
+// 口径：一个取值 count = 命中该取值的**链路条数**（与列表行数一致），不是 span 数。
+func (s *Server) handleTracesFacets(w http.ResponseWriter, r *http.Request, req facetsRequest, began time.Time) {
+	fields := req.Fields
+	if len(fields) == 0 {
+		fields = traceFacetFields[:5]
+	}
+	if len(fields) > facetsMaxFields {
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("一次最多统计 %d 个字段（收到 %d 个）", facetsMaxFields, len(fields)))
+		return
+	}
+	allowed := make(map[string]bool, len(traceFacetFields))
+	for _, f := range traceFacetFields {
+		allowed[f] = true
+	}
+	for _, f := range fields {
+		if !allowed[f] {
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf("traces 不支持字段 %q；可选：%s", f, strings.Join(traceFacetFields, " / ")))
+			return
+		}
+	}
+	limit := req.Limit
+	if limit <= 0 {
+		limit = facetsDefaultValueLimit
+	}
+	base := store.Filter{FromMs: req.From, ToMs: req.To}
+	f, err := query.Parse(req.Filter, base)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "filter 不是合法的查询表达式："+err.Error())
+		return
+	}
+	all, err := s.st.TracesFacets(r.Context(), f)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "分类统计失败："+err.Error())
+		return
+	}
+	byField := make(map[string]store.Facet, len(all))
+	for _, fc := range all {
+		byField[fc.Field] = fc
+	}
+	out := make([]facetsField, 0, len(fields))
+	var scanned int64
+	for _, name := range fields {
+		fc := byField[name]
+		vals := make([]facetsValue, 0, limit)
+		var total, shown int64
+		for _, it := range fc.Items {
+			total += it.Count
+			if len(vals) < limit {
+				vals = append(vals, facetsValue{Value: it.Value, Count: it.Count})
+				shown += it.Count
+			}
+		}
+		out = append(out, facetsField{Name: name, Values: vals, OtherCount: total - shown, Truncated: total > shown})
+		if scanned == 0 {
+			scanned = total
+		}
+	}
+	writeJSON(w, http.StatusOK, facetsResponse{Fields: out, Stats: queryStats{RowsScanned: scanned, DurationMs: time.Since(began).Milliseconds()}})
 }

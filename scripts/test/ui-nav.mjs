@@ -9,7 +9,7 @@ await b.nav(B+'/#/llm/apps'); await sleep(2500);
 
 const pages=[
   ['LLM 应用','#/llm/apps'],
-  ['LLM 链路','#/llm/traces'],
+  ['LLM 链路','#/traces'],
   ['会话','#/sessions'],
   ['话题聚类','#/patterns'],
   ['评估','#/quality?tab=evals'],
@@ -49,7 +49,7 @@ check(`${name} 页面无错误`, !s.err && (s.bodyLen > 300 || s.empty), `err=${
 // 详情跳转：LLM 链路行 → /traces/:id
 await b.ev(`(()=>{const el=[...document.querySelectorAll('.rail-item')].find(x=>x.textContent.trim().startsWith('LLM 链路'));el.click();})()`);
 await sleep(2000);
-const rowClick = await b.ev(`(()=>{const tr=document.querySelector('.tbl tbody tr');if(!tr)return {ok:false};tr.click();return {ok:true};})()`);
+const rowClick = await b.ev(`(()=>{const tr=document.querySelector('[data-testid="traces-card"]')||document.querySelector('.tbl tbody tr');if(!tr)return {ok:false};tr.click();return {ok:true};})()`);
 await sleep(1500);
 const afterRow = await b.ev(`(()=>({hash: location.hash, has: !!document.querySelector('.drawer, .wf')}))()`);
 check('LLM 链路点行有反应', rowClick.ok && (afterRow.has || afterRow.hash.includes('/trace')), JSON.stringify(afterRow));

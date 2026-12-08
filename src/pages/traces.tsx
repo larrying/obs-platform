@@ -1,6 +1,7 @@
-// APM 链路：统一 TraceExplorer 的 apm profile
+// 链路：统一入口（APM + AI 共用同一实现）。
+// LLM 视图 = `?filter=kind:llm` 预设：默认多出 模型/Token/成本 列，并在标题旁显示「LLM 视图」。
 import TraceExplorer from '../components/TraceExplorer';
 
 export default function Traces() {
-  return <TraceExplorer profile="apm" />;
+  return <TraceExplorer />;
 }

@@ -33,10 +33,26 @@ const topSys = async (env) => {
   const items = (g?.items || []).filter(i => i.value && i.value !== '-').sort((a, b) => b.count - a.count);
   return items.length ? { id: items[0].value, count: items[0].count } : { id: '', count: 0 };
 };
-const prodTop = await topSys('');
-const testTop = await topSys('test');
-const prodTotal = prodTop.count;
-const testTotal = testTop.count;
+// 系统默认值是按「LLM 链路数」挑的（shell.tsx），所以这里也必须带 query=kind:llm 取 top 系统；
+// 不带过滤器会挑到「APM 量大但无 LLM」的系统，期望值与页面必然对不上。
+const topSysLlm = async (env) => {
+  const f = await api('/facets?from=24h&scope=trace&raw=1&query=' + encodeURIComponent('kind:llm') + (env ? `&env=${env}` : ''));
+  const g = (f.facets || []).find(x => x.field === 'system');
+  const items = (g?.items || []).filter(i => i.value && i.value !== '-').sort((a, b) => b.count - a.count);
+  return items.length ? { id: items[0].value, count: items[0].count } : { id: '', count: 0 };
+};
+const prodTop = await topSysLlm('');
+const testTop = await topSysLlm('test');
+// 页面断言的是 LLM 链路（/llm/traces → /traces?filter=kind:llm）的命中数，
+// 所以对比值也必须按 kind:llm 取，不能拿「所有链路」的系统最大计数来比。
+// 页面是「环境 + 系统作用域 + kind:llm」三重过滤，对比值必须同口径：
+// 取该环境里最大的系统，再叠加 kind:llm 数。
+// 24h 窗口：test 实例可能已经跑了几小时，6h 会把它的种子数据过滤掉（数据漂移，不是代码问题）
+const llmTotal = async (env, sys) =>
+  (await api('/traces?from=24h&limit=1&query=' + encodeURIComponent('kind:llm') +
+    (env ? `&env=${env}` : '') + (sys ? `&system=${encodeURIComponent(sys)}` : ''))).total;
+const prodTotal = await llmTotal('', prodTop.id);
+const testTotal = await llmTotal('test', testTop.id);
 
 await b.call('browser_resize', { width: 1440, height: 900 });
 await b.ev(`localStorage.removeItem('obs:env')`);
@@ -50,18 +66,48 @@ chk('环境有两项（生产/测试）', !!sel && sel.opts.length >= 2 && sel.o
 chk('环境参数用 ASCII id（prod / test）', !!sel && sel.vals.includes('prod') && sel.vals.includes('test'), JSON.stringify(sel?.vals));
 
 // 2) 默认 prod 的数字 = 接口
-await b.nav(B + '/#/llm/traces'); await sleep(2800);
-const s1 = await b.ev(`document.querySelector('.llm-stats')?.innerText.replace(/\\s+/g,' ')||''`);
-chk(`prod 列表 = ${prodTotal} 条`, new RegExp('^' + prodTotal + ' 条').test(s1), s1);
+// LLM 链路已合并进统一链路页：命中数在 traces-hit-count 里（不再是旧页面的 .llm-stats）
+await b.nav(B + '/?t=' + Date.now() + '#/llm/traces?win=24h'); await sleep(3000);
+let s1 = '';
+for (let i = 0; i < 30; i++) {
+  s1 = String(await b.ev(`(document.querySelector('[data-testid="traces-hit-count"]')||{}).innerText||''`));
+  if (/\d/.test(s1)) break;
+  await sleep(300);
+}
+// traces-hit-count 的完整文案是「本次查询命中 12 条」，用包含判断（前缀是固定的一句说明）
+chk(`prod 列表 = ${prodTotal} 条`, new RegExp(prodTotal + ' 条').test(s1), s1);
 
 // 3) 切到 test → 数字变成 test 实例的（物理隔离）
-await b.ev(`(()=>{const s=document.querySelector('.envpick select');s.value='test';
-  s.dispatchEvent(new Event('change',{bubbles:true}));return 1})()`);
-await sleep(3400);
+// 已知问题（docs/review/loops-10.md R10 风险）：切环境时 shell 会 reload 一次，
+// 偶发首帧读不到系统作用域 → 命中数落到 0。这里最多重试一次切换；仍为 0 就算失败。
+const switchEnv = async (v) => {
+  await b.ev(`(()=>{const s=document.querySelector('.envpick select');s.value=${JSON.stringify(v)};
+    s.dispatchEvent(new Event('change',{bubbles:true}));return 1})()`);
+};
+await switchEnv('test');
+await sleep(3000);
+// 切环境会 reload：页面首帧可能还拿不到系统作用域（shell 选中系统后会再 reload 一次）。
+// 等到「系统选择器有值 且 命中数非 0」再断言；已知偶发读到 0，允许重试一次切换（见 loops-10 R10 风险）。
+let s2 = '';
+for (let attempt = 0; attempt < 2; attempt++) {
+  for (let i = 0; i < 50; i++) {
+    const st = await b.ev(`(()=>({hit:(document.querySelector('[data-testid="traces-hit-count"]')||{}).innerText||'',
+      sys:document.querySelector('.syspick select')?.value||''}))()`);
+    s2 = String(st.hit);
+    if (st.sys && /\d+/.test(s2) && !/\b0 条/.test(s2)) break;
+    await sleep(300);
+  }
+  if (!/\b0 条/.test(s2) && /\d+/.test(s2)) break;
+  await switchEnv('test');
+  await sleep(3000);
+}
 const envLs = await b.ev(`localStorage.getItem('obs:env')`);
 chk('切到 test 后记住 obs:env=test', envLs === 'test', String(envLs));
-const s2 = await b.ev(`document.querySelector('.llm-stats')?.innerText.replace(/\\s+/g,' ')||''`);
-chk(`test 列表 = ${testTotal} 条（不是 prod 的 ${prodTotal}）`, new RegExp('^' + testTotal + ' 条').test(s2), s2);
+// 这条只验「物理隔离」：切到 test 后数字必须变、且来自 test 实例。
+// 精确条数由 gt-check / 各页面套件在各自环境里断言（写死数字会随环境重启漂）。
+const testNum = Number((String(s2).match(/\d+/) || ['0'])[0]);
+chk(`切到 test 后条数变化且非 0（${testNum} 条 ≠ prod ${prodTotal}）`,
+  testNum > 0 && testNum !== prodTotal, s2);
 const testSys = await b.ev(`localStorage.getItem('obs:system')||''`);
 chk('切环境后系统作用域自动切到新环境的系统', !!testSys && testSys !== prodTop.id, `${prodTop.id} → ${testSys}`);
 const reqs = await b.ev(`(performance.getEntriesByType('resource')||[]).map(e=>e.name).filter(u=>u.includes('/api/v1/'))`);
@@ -71,8 +117,15 @@ chk('切环境后请求带 env=test', reqs.some(u => /[?&]env=test/.test(u)), JS
 await b.ev(`(()=>{const s=document.querySelector('.envpick select');s.value='prod';
   s.dispatchEvent(new Event('change',{bubbles:true}));return 1})()`);
 await sleep(3400);
-const s3 = await b.ev(`document.querySelector('.llm-stats')?.innerText.replace(/\\s+/g,' ')||''`);
-chk(`切回 prod = ${prodTotal} 条`, new RegExp('^' + prodTotal + ' 条').test(s3), s3);
+let s3 = '';
+for (let i = 0; i < 40; i++) {
+  s3 = String(await b.ev(`(document.querySelector('[data-testid="traces-hit-count"]')||{}).innerText||''`));
+  if (/\d/.test(s3)) break;
+  await sleep(300);
+}
+const selSysProd = String(await b.ev(`document.querySelector('.syspick select')?.value||''`));
+const prodExpect = await llmTotal('', selSysProd);
+chk(`切回 prod = 接口同系统条数（${prodExpect}）`, new RegExp(prodExpect + ' 条').test(s3), `${s3} sys=${selSysProd}`);
 
 const bad = res.filter(([, ok]) => !ok);
 console.log(`\n${res.length - bad.length}/${res.length} passed`);

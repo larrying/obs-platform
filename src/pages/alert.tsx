@@ -136,7 +136,7 @@ export default function AlertPage() {
                     <div className="row" style={{ gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
                       {full.root_cause.drills!.map(d => (
                         <button key={d.label} className="linkbtn" style={{ height: 24, fontSize: 11.5 }}
-                          onClick={() => nav('/traces?query=' + encodeURIComponent(d.query))}>{d.label} · <span className="mono">{d.query}</span></button>
+                          onClick={() => nav('/traces?filter=' + encodeURIComponent(d.query))}>{d.label} · <span className="mono">{d.query}</span></button>
                       ))}
                     </div>
                   )}

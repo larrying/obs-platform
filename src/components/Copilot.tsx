@@ -62,7 +62,7 @@ function useContextPack() {
 const PAGE_META: Record<string, { title: string; actions: [string, string][] }> = {
   overview: { title: '概览', actions: [['看活跃问题', '/problems'], ['看服务地图', '/topology']] },
   apps: { title: '服务', actions: [['看链路', '/traces'], ['看错误追踪', '/problems']] },
-  traces: { title: '链路探索', actions: [['按服务分组', '/traces?group=service'], ['看错误链路', '/traces?query=status%3Aerror']] },
+  traces: { title: '链路探索', actions: [['按服务分组', '/traces?group=service'], ['看错误链路', '/traces?filter=status%3Aerror']] },
   trace: { title: '链路详情', actions: [['看服务页', '/apps'], ['看同窗口错误', '/problems']] },
   problems: { title: '错误追踪', actions: [['看服务地图', '/topology'], ['看链路', '/traces']] },
   problem: { title: '问题详情', actions: [['看受影响服务', '/apps'], ['看窗口对比', '/problems/compare']] },
@@ -225,7 +225,7 @@ export default function Copilot() {
           : '24 小时内没有未恢复的问题。';
         refs = open_.slice(0, 4).map(p => 'problem:' + p.id);
         followups = ['哪些问题影响面最大？', '现在错误率是多少？'];
-        actions = [{ label: '看错误链路', to: '/traces?query=' + encodeURIComponent('status:error') }, { label: '看服务地图', to: '/topology' }];
+        actions = [{ label: '看错误链路', to: '/traces?filter=' + encodeURIComponent('status:error') }, { label: '看服务地图', to: '/topology' }];
       } else if (kind === 'alert' || kind === 'alertctx') {
         steps.push({ index: 1, tool: 'GET /alerts', summary: '活跃告警' });
         const r = await agentApi.alerts('24h');
@@ -365,7 +365,7 @@ export default function Copilot() {
         followups: ['和健康基线差多少？', '这条链路的日志在哪看？'],
         actions: [
           { label: '打开这条链路', to: '/trace/' + tid },
-          { label: '看同窗口错误', to: '/traces?query=' + encodeURIComponent('status:error') },
+          { label: '看同窗口错误', to: '/traces?filter=' + encodeURIComponent('status:error') },
         ],
       }));
       return true;

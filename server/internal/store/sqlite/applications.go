@@ -46,7 +46,9 @@ func (d *DB) Applications(ctx context.Context, f store.Filter) ([]store.AppStat,
 	}
 
 	// 精确 p95（按应用）
-	pw, pargs := whereTraces(clampRaw(f, 24*3600_000))
+	// p95 必须和同屏的「请求数/错误数」用同一个时间窗：早先这里 clamp 到 24h，
+	// 选 7 天时 p95 只代表最近一天（与计数口径不一致，数字对不上接口）。
+	pw, pargs := whereTraces(f)
 	pq := `WITH x AS (
 		SELECT COALESCE(NULLIF(system,''),'')||char(31)||COALESCE(NULLIF(app,''), service) k, duration_ms v,
 		       ROW_NUMBER() OVER (PARTITION BY COALESCE(NULLIF(system,''),'')||char(31)||COALESCE(NULLIF(app,''), service) ORDER BY duration_ms) rn,

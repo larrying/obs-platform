@@ -13,7 +13,6 @@ import { errText, useAutoRefresh, useGlobalWin, useUrlState } from '../hooks';
 import { agentApi, type AMap, type Row } from '../data/agentApi';
 import { Empty, ErrorState, Input, Select, SkeletonRows, TitleRow, nf } from '../ui';
 import { ServiceTable, type ServiceSort } from '../components/services/ServiceTable';
-import { ServiceDrawer, type ServiceQuickTarget } from '../components/services/ServiceDrawer';
 import { buildServiceRows, collectLlmCalls, type ServiceRowView } from '../components/services/serviceRows';
 import { useServiceLastSeen } from '../components/services/useServiceLastSeen';
 
@@ -94,17 +93,8 @@ export default function Apps() {
   const q = u.q.trim().toLowerCase();
   const views = allViews.filter(v => (type === 'all' || (type === 'llm' ? v.isLlm : !v.isLlm)) && (!q || v.name.toLowerCase().includes(q)));
 
-  const open = (v: ServiceRowView) => setU({ activeId: v.name });
   const openDetail = (v: ServiceRowView) => nav('/apps/' + encodeURIComponent(v.name) + (v.isLlm ? '?type=llm' : '?type=standard'));
   const openLlmApps = (v: ServiceRowView) => nav('/llm/apps?service=' + encodeURIComponent(v.name));
-  const quick = (target: ServiceQuickTarget) => {
-    const name = u.activeId;
-    setU({ activeId: '' });
-    if (target === 'deps') nav('/topology');
-    else nav('/apps/' + encodeURIComponent(name) + '?tab=' + target);
-  };
-  // 深链 ?activeId= 直接开抽屉：抽屉里的行取自全部服务，不受当前搜索/类型过滤影响
-  const active = u.activeId ? allViews.find(v => v.name === u.activeId) ?? null : null;
 
   const setSort = (s: ServiceSort) => setU({ sort: s.key, dir: s.dir });
 
@@ -173,7 +163,9 @@ export default function Apps() {
                 rows={views}
                 sort={sort}
                 onSort={setSort}
-                onOpen={open}
+                // 整行点击 = 进服务详情页。SigNoz 的服务表里服务名本身就是链接（AppLink → /services/:name），
+                // 行上没有第二层"抽屉"；这里原先"行→抽屉、名字→详情"的两段式交互已去掉。
+                onOpen={openDetail}
                 onOpenDetail={openDetail}
                 onOpenLlmApps={openLlmApps}
                 win={win}
@@ -182,7 +174,6 @@ export default function Apps() {
         </div>
       </div>
 
-      {active && <ServiceDrawer view={active} win={win} onClose={() => setU({ activeId: '' })} onQuick={quick} />}
 
 
     </div>

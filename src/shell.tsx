@@ -19,16 +19,18 @@ const GROUPS: { title: string; icon: 'grid' | 'layers' | 'search' | 'gear'; item
   { title: '概览', icon: 'grid', items: [['/', '概览']] },
   { title: 'AI 可观测', icon: 'layers', items: [
     ['/llm/apps', 'LLM 应用'],
-    ['/llm/traces', 'LLM 链路'],
+    ['/traces?filter=kind%3Allm', 'LLM 链路'],
     ['/sessions', '会话'],
-    ['/patterns', '话题聚类'],
     ['/quality?tab=evals', '评估'],
     ['/score-analytics', '评分分析'],
     ['/quality?tab=prompts', 'Prompt 管理'],
     ['/llm/playground', 'Playground'],
     ['/quality?tab=experiments', '实验'],
     ['/annotations', '标注队列'],
+    // 语义三件套必须相邻：属性归一到字段 → 关键词归类（含 PII 脱敏）→ 看聚类结果
+    ['/patterns', '话题聚类'],
     ['/llm/topic-rules', '话题规则'],
+    ['/attr-mapping', '属性映射'],
   ] },
   { title: 'APM', icon: 'layers', items: [
     // 「服务」= 全部服务（页内可切 LLM/普通）；LLM 专属视图在 AI 可观测下
@@ -154,7 +156,11 @@ export default function Shell() {
     // 选项来自系统注册表（id + 中文名）；默认选中量最大的系统，
     // 不允许“全部系统”，否则跨系统求和会算不准。
     // 落地页是 LLM 相关时按 kind:llm 计数选默认，避免选中“APM 量大但无 LLM 调用”的系统导致首屏空页。
-    const llmLand = /^#\/(llm|sessions|cost)/.test(location.hash || '');
+    // 「LLM 落地页」也包括合并后的统一链路页：/#/traces?filter=kind:llm（LLM 链路入口）。
+    // 否则切环境后会按「总链路数」挑系统，挑中一个没有 LLM 调用的系统 → 首屏 0 条。
+    const h = location.hash || '';
+    const llmLand = /^#\/(llm|sessions|cost)/.test(h) ||
+      (/^#\/traces/.test(h) && /kind(%3A|:)\s*llm/i.test(decodeURIComponent(h).replace(/%3A/gi, ':')));
     const llmQ = llmLand ? '&query=kind:llm' : '';
     const envQ = currentEnv() ? `&env=${encodeURIComponent(currentEnv())}` : '';
     fetch(`/api/v1/facets?from=24h&scope=trace&raw=1${llmQ}${envQ}`, { cache: 'no-store' })
@@ -162,7 +168,10 @@ export default function Shell() {
       .then(j => {
         if (!alive) return;
         const g = (j.facets ?? []).find((f: { field: string }) => f.field === 'system');
-        const items = (g?.items ?? []) as { value: string; count: number }[];
+        // 必须按计数降序：facets 返回的顺序不是稳定的，直接取 items[0] 可能选中
+        // 一个 0 条的系统（切到 test 环境后实测首屏 0 条）。
+        const items = ((g?.items ?? []) as { value: string; count: number }[])
+          .slice().sort((a, b) => b.count - a.count);
         setSysUnknown(items.some(i => i.value === '-' || i.value === ''));
         // 系统作用域的真源顺序：URL 的 ?system= → localStorage 的当前系统 → 第一个系统。
         // 顶栏 select 与页面查询读的是同一个顺序，所以不会"顶栏 A、数据全量"。

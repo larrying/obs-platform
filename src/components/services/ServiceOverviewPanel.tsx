@@ -53,7 +53,7 @@ function NoTraces({ name, win }: { name: string; win: string }) {
       main="当前窗口没有这个服务的链路"
       why={`${name} 在 ${win} 内没有任何 trace。换一个时间范围，或去链路探索按服务过滤。`}
       action={<div className="row" style={{ gap: 8 }}>
-        <button className="btn btn-primary" onClick={() => nav('/traces?query=' + encodeURIComponent(`service:${name}`))}>去链路探索</button>
+        <button className="btn btn-primary" onClick={() => nav('/traces?filter=' + encodeURIComponent(`service:${name}`))}>去链路探索</button>
         <button className="btn" onClick={() => nav('/topology')}>看服务地图</button>
       </div>}
     />

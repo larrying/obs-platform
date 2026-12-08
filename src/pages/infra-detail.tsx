@@ -189,7 +189,7 @@ export default function InfraPage({ kind }: { kind: InfraKind }) {
           winText={winLabel(win)}
           onClose={closeDetail}
           onOpenLogs={() => nav('/logs?q=' + encodeURIComponent(activeName))}
-          onOpenTraces={() => nav('/traces?query=' + encodeURIComponent(activeName))}
+          onOpenTraces={() => nav('/traces?filter=' + encodeURIComponent(activeName))}
         />
       ) : null}
     </div>

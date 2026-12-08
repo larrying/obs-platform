@@ -3,6 +3,7 @@ import { errText, useUrlState } from '../hooks';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agentApi, type APattern } from '../data/agentApi';
+import { SemanticFlow } from '../components/SemanticFlow';
 import { Card, Drawer, Empty, ErrorState, Kpi, NextSteps, PageWrap, SkeletonRows, Table, TimeRange, TitleRow, ms, nf, pct, usd } from '../ui';
 
 
@@ -63,7 +64,8 @@ export default function Patterns() {
 
   return (
     <PageWrap>
-      <TitleRow title="话题" actions={<span className="dim" style={{ fontSize: 12 }}>{tree.length} 个话题 · {nf(total)} 个 span</span>} />
+      <TitleRow title="话题聚类" actions={<span className="dim" style={{ fontSize: 12 }}>{tree.length} 个话题 · {nf(total)} 个 span</span>} />
+      <SemanticFlow current="topics" />
       <div className="kpis">
         <Kpi label="话题数" value={String(tree.length)} foot={`${nf(total)} 个 span`} />
         <Kpi label="未分类占比" value={total ? pct(((other?.count ?? 0) / total) * 100) : '—'} tone={(other?.count ?? 0) / Math.max(1, total) > 0.3 ? 'warn' : 'neutral'} foot="其他 / 未分类 占比越高，分类规则越该补" />
