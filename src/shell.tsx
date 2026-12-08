@@ -170,7 +170,11 @@ export default function Shell() {
             const q = new URLSearchParams(hq || '');
             q.set('system', pick);
             history.replaceState(null, '', `${location.pathname}${location.search}${hp}?${q.toString()}`);
+            // react-router 的 hash 路由监听的是 popstate（history 包），
+            // 只发 hashchange 的话 URL 变了但路由与页面不会重取 —— 会看到"顶栏是 A 系统、
+            // 列表却是全量"。两个事件都发，覆盖两种监听方式。
             window.dispatchEvent(new HashChangeEvent('hashchange'));
+            window.dispatchEvent(new PopStateEvent('popstate'));
           }
         }
       }).catch(() => {});
