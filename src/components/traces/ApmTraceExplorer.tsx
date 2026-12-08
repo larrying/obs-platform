@@ -469,6 +469,9 @@ export default function ApmTraceExplorer() {
             setFacetsPref(next);
             setU({ facets: next ? '0' : '1' });
           }}
+          // 链路页的 facets 尚未实现（501）：自动收起只写 URL，不落 localStorage，
+          // 否则会把日志页的偏好一起改掉。
+          onAutoCollapse={() => setU({ facets: '0' })}
           signal="traces"
           fields={TRACE_FACET_FIELDS}
           fieldLabel={name => (TRACE_FACET_LABEL as Record<string, string>)[name] ?? name}

@@ -100,6 +100,12 @@ export interface FacetsSidePanelProps<F extends string = FacetField> {
   onEmptyAction: () => void;
   collapsed: boolean;
   onToggleCollapsed: () => void;
+  /**
+   * 该信号不支持分类统计时的自动收起（404/405/501）。
+   * 与"用户主动收起"分开：自动收起**不能**写 localStorage，
+   * 否则链路页（不支持 facets）会把全局偏好写成"收起"，进日志页也变成收起。
+   */
+  onAutoCollapse?: () => void;
   /** 信号：默认 logs（日志页行为不变）；链路页传 traces。 */
   signal?: FacetsSignal;
   /** 字段白名单与顺序，默认日志的 5 个字段。 */
@@ -120,7 +126,7 @@ export function FacetsSidePanel<F extends string = FacetField>(p: FacetsSidePane
   // 比"没有这个功能"更难看，也更占用本就不够宽的横向空间。
   const unavailable = !!q.error && isFacetsUnavailable(q.error.status);
   useEffect(() => {
-    if (unavailable && !p.collapsed) p.onToggleCollapsed();
+    if (unavailable && !p.collapsed) (p.onAutoCollapse ?? p.onToggleCollapsed)();
     // 只在状态从可用变为不可用时触发一次；依赖里不放 onToggleCollapsed，避免父组件每次渲染都重跑。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [unavailable, p.collapsed]);

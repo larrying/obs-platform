@@ -459,6 +459,7 @@ export default function Logs() {
           onEmptyAction={clearEmpty}
           collapsed={facetsCollapsed}
           onToggleCollapsed={() => setFacetsCollapsed(!facetsCollapsed)}
+          onAutoCollapse={() => setU({ facets: '0' })}
         />
 
         {/* 这里不套 .sg-panel：它是 overflow:hidden，会把「列」弹层裁掉（弹层是本列的绝对定位子元素）。 */}
