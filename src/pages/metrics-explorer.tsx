@@ -6,6 +6,8 @@
 //   P2 结果区：折线/面积/柱状三种画法切换不重置查询；图例给出每条序列的 avg/min/max/last
 //   P3 详情抽屉：点图例项 / 点指标名 → 右侧抽屉显示 metadata，Esc 关闭，不跳页
 //   P5 四态：骨架屏（>800ms 才出现）/ 原地错误块（含 503 中文原因 + 重试）/ 空态（一个可执行动作）/ 正常
+//   P6 跨信号下钻：图例行尾的两个图标按序列标签跳到链路/日志（映射与置灰规则见
+//      components/metrics/drilldown.ts）；顶部「告警」是占位入口，点开说明规划 + 出口到现有告警页。
 //
 // 两条自研能力保留（都只吃真实序列，不再有任何 mock 序列）：
 //   - 公式 formulas：对本次查询返回的序列做四则运算（#n = 第 n 条序列），结果是派生序列；
@@ -14,8 +16,9 @@
 // 数字口径：metrics-series-count 的 N 恒等于接口返回的 series.length；
 // 图例统计由 points 现算（纯函数在 src/data/metrics.ts，脚本可用同一份 JSON 复算）。
 import { useEffect, useMemo, useState } from 'react';
-import { Badge } from '@obs/ui';
-import { CircleAlert } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Badge, Button, Popover, PopoverContent, PopoverTrigger } from '@obs/ui';
+import { Bell, CircleAlert } from 'lucide-react';
 import { Chart, toast, winLabel, winToRange } from '../ui';
 import { useGlobalWin, useUrlState } from '../hooks';
 import { AnomalyBanner, detectSpikes, evalFormula, type Spike } from '../components/MetricFormula';
@@ -141,6 +144,8 @@ export default function Metrics() {
       color: PALETTE[i % PALETTE.length],
       values: s.points.map(([, v]) => v),
       points: s.points.map(([ts, value]) => ({ ts, value })),
+      // 下钻用的标签维度：接口序列的原始 labels（后端已去掉 __name__）
+      labels: s.labels,
       // 后端把 __name__ 从 labels 里去掉了，指标名只能来自「当前选中的目录指标」
       metricName: u.metric,
     }));
@@ -156,6 +161,8 @@ export default function Metrics() {
       points: r.points,
       metricName: u.metric,
       formula: true,
+      // 公式是客户端算出来的派生序列，没有标签可映射：两个下钻按钮都会置灰
+      labels: {},
     });
     return rows;
   }, [series, u.formula, u.metric]);
@@ -214,6 +221,22 @@ export default function Metrics() {
         >
           {catalog.error && catalog.error.status === 503 ? '未配置数据源' : (catalog.data?.source ?? 'prometheus')}
         </Badge>
+        {/* 告警入口占位：点开必须能说清「为什么没有」并给出口，不能是死按钮（P5 四态的同一条原则） */}
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button variant="outline" size="sm" className="gap-1" data-testid="metrics-alert-entry" title="指标告警入口">
+              <Bell className="h-3.5 w-3.5" />
+              告警
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent align="start" className="flex w-80 flex-col gap-2">
+            <div className="text-note font-medium text-t1">指标告警</div>
+            <p className="m-0 text-note text-t2">指标告警暂未开放：规划中会通过 webhook 发往内部告警平台。</p>
+            <Link to="/alerts" className="text-note text-primary hover:underline">
+              先看现有告警规则（#/alerts）→
+            </Link>
+          </PopoverContent>
+        </Popover>
         <span className="sg-sub ml-auto text-note text-t3">
           时间窗跟随顶栏（{gwin}）；指标/表达式/聚合写进 URL，可复制分享
         </span>
@@ -374,7 +397,13 @@ export default function Metrics() {
             {dataReady && plotRows.length > 0 ? (
               // flex 容器 + max-h：图例超过 220px 时在面板内部滚动，而不是把页面顶出一条二级滚动条。
               <div className="flex max-h-[220px] shrink-0 flex-col">
-                <MetricsLegend rows={plotRows} showStats={showStats} onOpen={row => openDetail(row.metricName)} />
+                <MetricsLegend
+                  rows={plotRows}
+                  showStats={showStats}
+                  // 图上缩放过 = 本页有固定 from/to，下钻时一并带到目标页；没缩放就跟随全局 ?win=
+                  drillRange={zoom}
+                  onOpen={row => openDetail(row.metricName)}
+                />
               </div>
             ) : null}
           </div>

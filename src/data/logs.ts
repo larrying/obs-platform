@@ -166,12 +166,17 @@ export function chipValueError(value: string): string | null {
   return null;
 }
 
-function quote(value: string): string {
+/**
+ * 把取值包成 DSL 里的字符串字面量（后端不支持转义）：
+ * 含单引号时改用双引号，一种引号能表达全部取值。
+ * chips、补全插入、URL 写回都用这一个函数，表达式只有一种引号风格。
+ */
+export function quoteDslValue(value: string): string {
   return value.includes("'") ? `"${value}"` : `'${value}'`;
 }
 
 export function chipToDsl(chip: FilterChip): string {
-  return `${chip.field}${chip.op === '=' ? '=' : ' CONTAINS '}${quote(chip.value)}`;
+  return `${chip.field}${chip.op === '=' ? '=' : ' CONTAINS '}${quoteDslValue(chip.value)}`;
 }
 
 export function chipsToDsl(chips: FilterChip[]): string {
@@ -331,4 +336,275 @@ export function suggestValues(field: ChipField, rows: LogRecord[]): string[] {
     }
   }
   return [...seen].sort();
+}
+
+// ---------------------------------------------------------------------------
+// 查询条补全：字段名 / 取值
+// ---------------------------------------------------------------------------
+//
+// 补全的「输入」是光标处的半截表达式，所以判定与插入都做成纯函数：
+//   logCompletionToken(text, caret) → 当前正在写的 token（字段名 / 某字段的取值）
+//   insertLogCompletion(text, token, pick) → 替换后的表达式与新的光标位置
+// QueryBar 只负责取数与键盘，判定逻辑可以被单独核对。
+//
+// 只用后端真正解释的字段与同一套引号规则（FIELD_OPS / quoteDslValue / CHIP_FIELDS），
+// 补全插进去的表达式必须能被 parseFilterDsl 接受——否则补全就成了「教你写一个报错的查询」。
+
+/** 字段字典缓存时长：5 分钟内复用上一次 GET /logs/fields 的结果。 */
+export const LOG_FIELDS_CACHE_TTL_MS = 5 * 60_000;
+/** 取值建议的防抖：进入取值位置 300ms 后才发 facets 请求（打字期间不发）。 */
+export const LOG_VALUE_SUGGEST_DEBOUNCE_MS = 300;
+/** 取值建议条数上限（按 count 降序取前 N）。 */
+export const LOG_VALUE_SUGGEST_LIMIT = 12;
+
+/** 补全开关的 localStorage 键（'1' 开 / '0' 关，缺省为开）。 */
+const LOG_COMPLETE_KEY = 'obs:logComplete';
+
+export function readLogComplete(): boolean {
+  try {
+    return localStorage.getItem(LOG_COMPLETE_KEY) !== '0';
+  } catch {
+    // 隐私模式：读不到就按「开」处理，补全默认可用。
+    return true;
+  }
+}
+
+export function persistLogComplete(on: boolean): void {
+  try {
+    localStorage.setItem(LOG_COMPLETE_KEY, on ? '1' : '0');
+  } catch {
+    // 同上：写不进去只影响下次进入的默认值。
+  }
+}
+
+let logFieldCache: { at: number; fields: LogField[] } | null = null;
+let logFieldInFlight: Promise<LogField[]> | null = null;
+
+/**
+ * 补全用的字段字典：5 分钟 TTL + 并发去重。
+ * 查询条优先直接用页面已经取到的字段（那次请求已经发生过），只有拿不到时才走这里。
+ * 失败不写缓存（下次展开面板会重试），调用方静默降级。
+ */
+export async function loadLogFieldDictionary(): Promise<LogField[]> {
+  if (logFieldCache && Date.now() - logFieldCache.at < LOG_FIELDS_CACHE_TTL_MS) return logFieldCache.fields;
+  if (logFieldInFlight) return logFieldInFlight;
+  const pending = fetchLogFields().then(fields => {
+    logFieldCache = { at: Date.now(), fields };
+    return fields;
+  });
+  logFieldInFlight = pending;
+  try {
+    return await pending;
+  } finally {
+    if (logFieldInFlight === pending) logFieldInFlight = null;
+  }
+}
+
+export interface LogValueSuggestion {
+  value: string;
+  count: number;
+}
+
+interface RawFacetValuesResponse {
+  fields?: { name?: unknown; values?: { value?: unknown; count?: unknown }[] | null }[] | null;
+}
+
+/**
+ * POST /api/v1/facets 取单个字段的 Top N 取值（count 降序）。
+ * facets 侧栏的封顶是 5（data/facets.ts），补全要 12，所以这里按契约直接请求；
+ * 归一化口径与侧栏一致：空值、0 行不进建议（它们排序靠前会挤掉真正有数据的取值）。
+ */
+export async function fetchLogValueSuggestions(
+  p: { field: string; from: number; to: number; filter: string; limit?: number },
+  signal?: AbortSignal,
+): Promise<LogValueSuggestion[]> {
+  const limit = p.limit ?? LOG_VALUE_SUGGEST_LIMIT;
+  const raw = await apiFetch<RawFacetValuesResponse>('/api/v1/facets', {
+    method: 'POST',
+    body: { signal: 'logs', from: p.from, to: p.to, filter: p.filter, fields: [p.field], limit },
+    signal,
+    timeoutMs: 10_000,
+  });
+  const entry = (raw.fields ?? []).find(f => f.name === p.field);
+  const out: LogValueSuggestion[] = [];
+  for (const item of entry?.values ?? []) {
+    const value = typeof item?.value === 'string' ? item.value : '';
+    const count = Number(item?.count);
+    if (!value.trim() || !Number.isFinite(count) || count <= 0) continue;
+    out.push({ value, count: Math.round(count) });
+  }
+  out.sort((a, b) => b.count - a.count || (a.value < b.value ? -1 : a.value > b.value ? 1 : 0));
+  return out.slice(0, limit);
+}
+
+export type LogCompletionToken =
+  | {
+      kind: 'field';
+      /** 替换区间（左闭右开）：光标处正在写的字段名。 */
+      start: number;
+      end: number;
+      /** 已输入的前缀，用于过滤建议。 */
+      query: string;
+      /** 表达式里其它子句已经用到的字段（同一字段只能有一个条件，不重复建议）。 */
+      used: string[];
+    }
+  | {
+      kind: 'value';
+      start: number;
+      end: number;
+      field: string;
+      query: string;
+      /** 取值建议的查询上下文：其它子句拼成的 filter，让条数与结果区更接近。 */
+      context: string;
+    };
+
+/** 顶层 AND 切子句（与 splitClauses 同一套引号规则），保留每个子句在原文中的位置。 */
+function clauseBounds(text: string): { start: number; end: number }[] {
+  const out: { start: number; end: number }[] = [];
+  let start = 0;
+  let quote: string | null = null;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      continue;
+    }
+    const wordStart = i === 0 || /\s/.test(text[i - 1]);
+    if (
+      wordStart &&
+      text.slice(i, i + 3).toUpperCase() === 'AND' &&
+      (i + 3 === text.length || /\s/.test(text[i + 3]))
+    ) {
+      out.push({ start, end: i });
+      start = i + 3;
+      i += 2;
+    }
+  }
+  out.push({ start, end: text.length });
+  return out;
+}
+
+/** 子句开头的字段名（子句还没写到运算符时返回 null）。 */
+function clauseFieldName(clause: string): string | null {
+  const m = /^\s*([A-Za-z_][A-Za-z0-9_.]*)\s*(?:=|CONTAINS\b)/i.exec(clause);
+  return m ? m[1] : null;
+}
+
+/** 其它子句拼成的 filter：有一条解析不了就退回空（不带上下文的建议，而不是报错）。 */
+function completionContext(text: string, bounds: { start: number; end: number }[], skip: number): string {
+  const dsls: string[] = [];
+  for (let i = 0; i < bounds.length; i++) {
+    if (i === skip) continue;
+    const raw = text.slice(bounds[i].start, bounds[i].end).trim();
+    if (!raw) continue;
+    const parsed = parseFilterDsl(raw);
+    if (!parsed.ok) return '';
+    dsls.push(parsed.dsl);
+  }
+  return dsls.join(' AND ');
+}
+
+/**
+ * 光标处的补全 token，三种位置之外的都返回 null（此时不弹面板、不接管按键）：
+ *   · 行首 / `AND ` 之后只写了半个字段名 → 字段名建议；
+ *   · `field='…` 引号内（光标在未闭合的引号里）→ 该字段的取值建议；
+ *   · `field=…` 运算符之后、还没加引号的裸值 → 同样算取值建议（插入时补引号）。
+ * 已经写完一个子句（引号闭合）就不再猜，避免把 Enter 从「运行」手里抢走。
+ */
+export function logCompletionToken(text: string, caret: number): LogCompletionToken | null {
+  const at = Math.max(0, Math.min(caret, text.length));
+  const bounds = clauseBounds(text);
+  const idx = bounds.findIndex(b => at >= b.start && at <= b.end);
+  if (idx < 0) return null;
+  const cur = bounds[idx];
+  const clause = text.slice(cur.start, at);
+
+  // 光标是否在未闭合的引号里，以及那个引号的位置
+  let openQuote = -1;
+  let quote: string | null = null;
+  for (let i = cur.start; i < at; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      openQuote = i;
+    }
+  }
+
+  if (quote && openQuote >= 0) {
+    const head = /^\s*([A-Za-z_][A-Za-z0-9_.]*)\s*(?:=|CONTAINS\b)\s*$/i.exec(text.slice(cur.start, openQuote));
+    if (!head) return null;
+    // 连同引号一起替换：插入的取值自带引号，不会出现 ''ERROR''
+    let end = at;
+    if (text[end] === quote) end += 1;
+    return {
+      kind: 'value',
+      start: openQuote,
+      end,
+      field: head[1],
+      query: text.slice(openQuote + 1, at),
+      context: completionContext(text, bounds, idx),
+    };
+  }
+
+  const head = /^\s*([A-Za-z_][A-Za-z0-9_.]*)\s*(?:=|CONTAINS\b)\s*/i.exec(clause);
+  if (head) {
+    const valueStart = cur.start + head[0].length;
+    const rest = clause.slice(head[0].length);
+    if (!/^[^\s'"]*$/.test(rest)) return null;
+    return {
+      kind: 'value',
+      start: valueStart,
+      end: at,
+      field: head[1],
+      query: rest,
+      context: completionContext(text, bounds, idx),
+    };
+  }
+
+  // 还没写运算符：只有「空白 + 半个字段名」才是字段名位置
+  if (!/^\s*[A-Za-z_][A-Za-z0-9_.]*$|^\s*$/.test(clause)) return null;
+  const word = /([A-Za-z_][A-Za-z0-9_.]*)\s*$/.exec(clause);
+  let end = at;
+  // 光标落在字段名中间时把整个词换掉，而不是只换光标左边那半截
+  while (end < cur.end && /[A-Za-z0-9_.]/.test(text[end])) end += 1;
+  const used: string[] = [];
+  for (let i = 0; i < bounds.length; i++) {
+    if (i === idx) continue;
+    const name = clauseFieldName(text.slice(bounds[i].start, bounds[i].end));
+    if (name) used.push(name);
+  }
+  return {
+    kind: 'field',
+    start: word ? cur.start + word.index : at,
+    end,
+    query: word ? word[1] : '',
+    used,
+  };
+}
+
+/** 字段名插入后自动补运算符：只支持包含匹配的字段（body）补 ` CONTAINS `。 */
+function fieldInsertText(field: string): string {
+  if (!isChipField(field)) return `${field}=`;
+  return FIELD_OPS[field][0] === 'CONTAINS' ? `${field} CONTAINS ` : `${field}=`;
+}
+
+/** 把一条建议插到 token 的位置上；取值一律带引号（规则同 chipToDsl）。 */
+export function insertLogCompletion(
+  text: string,
+  token: LogCompletionToken,
+  pick: string,
+): { text: string; caret: number } {
+  const insert = token.kind === 'field' ? fieldInsertText(pick) : quoteDslValue(pick);
+  return {
+    text: text.slice(0, token.start) + insert + text.slice(token.end),
+    caret: token.start + insert.length,
+  };
 }

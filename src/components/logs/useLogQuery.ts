@@ -4,7 +4,7 @@
 // 这里用「AbortController + 递增 runTick」做最小可用的取数原语，
 // 语义与 P5 对齐：错误原样暴露（不伪装成空数据）、骨架屏延迟 800ms 才出现。
 import { useEffect, useRef, useState } from 'react';
-import { isApiError } from '@obs/data';
+import { ApiError, apiFetch, isApiError } from '@obs/data';
 import {
   fetchLogContext,
   fetchLogFields,
@@ -12,6 +12,7 @@ import {
   type LogField,
   type LogQueryParams,
   type LogQueryResult,
+  type LogQueryStats,
   type LogRecord,
 } from '../../data/logs';
 
@@ -83,6 +84,224 @@ export function useLogQuery(params: LogQueryParams | null, runTick: number): Log
   }, [key, runTick]);
 
   return state;
+}
+
+/** 一页 logs rows（游标分页的单位）。nextCursor 为空串 = 已经到底。 */
+interface RowsPage {
+  rows: LogRecord[];
+  nextCursor: string;
+  stats: LogQueryStats;
+}
+
+/**
+ * 取一页日志。
+ *
+ * 这里直接打 POST /api/v1/query，而不是复用 queryLogs：data/logs.queryLogs 既不接收
+ * cursor 也不透传 nextCursor（本车道不改那个文件），用它就翻不了页。请求体与 rows
+ * 分支逐字段一致（signal=logs、limit 原样传），所以两边的结果口径不会漂移。
+ */
+async function fetchRowsPage(p: LogQueryParams, cursor: string, signal?: AbortSignal): Promise<RowsPage> {
+  const raw = await apiFetch<{
+    type?: string;
+    rows?: LogRecord[] | null;
+    nextCursor?: string;
+    stats?: Partial<LogQueryStats>;
+  }>('/api/v1/query', {
+    method: 'POST',
+    body: {
+      signal: 'logs',
+      from: p.from,
+      to: p.to,
+      filter: p.filter,
+      groupBy: p.groupBy,
+      step: p.step,
+      limit: p.limit ?? 0,
+      requestType: 'rows',
+      // 空串 = 第一页（后端 queryRequest.Cursor 的约定）。
+      cursor,
+    },
+    signal,
+    timeoutMs: 20_000,
+  });
+  if (raw.type !== 'rows') {
+    // 与 queryLogs 一致：类型不对就显式失败，不把「查询成功但没数据」装成空结果。
+    throw new ApiError(0, `rows 请求返回了未知的响应类型：${String(raw.type)}`);
+  }
+  return {
+    rows: raw.rows ?? [],
+    nextCursor: raw.nextCursor ?? '',
+    stats: {
+      rowsScanned: raw.stats?.rowsScanned ?? 0,
+      durationMs: raw.stats?.durationMs ?? 0,
+      stepMs: raw.stats?.stepMs,
+    },
+  };
+}
+
+export interface LogRowsState {
+  /** 第一页的响应：命中数（rows.length）与耗时/扫描三处口径固定取它，分页不改写。 */
+  data: LogQueryResult | null;
+  /** 已加载的全部行（第一页 + 追加页），按 id 去重，顺序即后端返回顺序。 */
+  rows: LogRecord[];
+  loading: boolean;
+  /** 第一页加载超过 800ms（只有这时才渲染骨架屏）。 */
+  slow: boolean;
+  error: ApiFailure | null;
+  /** 还有下一页（后端 nextCursor 非空）；到底时为 false。 */
+  hasMore: boolean;
+  loadingMore: boolean;
+  /** 追加页失败：已加载的行不动，错误只出现在底部那一行，按钮可再点（游标没前进）。 */
+  loadMoreError: ApiFailure | null;
+  loadMore: () => void;
+}
+
+/**
+ * 日志列表（list / table / Live 首屏）的取数：第一页 + 游标翻页。
+ *
+ * 分页只影响「已加载哪些行」，不影响命中数：命中数、耗时、扫描行数仍然只取第一页响应，
+ * 所以加了「加载更多」之后 `data` 的语义与改造前完全一致。
+ *
+ * resetKey 是视图标识（list/table/chart/live）：它变化时只把已加载列表截回第一页并复位
+ * 游标，不重新取数——切视图不该改动查询条件，也不该多发一个请求。
+ */
+export function useLogRows(params: LogQueryParams | null, runTick: number, resetKey: string): LogRowsState {
+  const [state, setState] = useState<Omit<LogRowsState, 'loadMore'>>(() => ({
+    data: null,
+    rows: [],
+    loading: params !== null,
+    slow: false,
+    error: null,
+    hasMore: false,
+    loadingMore: false,
+    loadMoreError: null,
+  }));
+  // 查询身份只含决定第一页的字段（视图不在内，视图切换见 resetKey）。
+  const key = params
+    ? [params.from, params.to, params.limit ?? 0, params.groupBy.join(','), params.step, params.filter].join('|')
+    : '';
+  // 游标 / 第一页 / 已见 id 放 ref：翻页是「读游标 → 请求 → 写回游标」，不参与渲染；
+  // 渲染只关心 rows / hasMore / loadingMore。
+  const cursor = useRef('');
+  /** 第一页（行 + 游标）：视图切换时把列表截回它。 */
+  const firstPage = useRef<{ rows: LogRecord[]; cursor: string }>({ rows: [], cursor: '' });
+  const seen = useRef<Set<string>>(new Set());
+  /** 换查询 +1：晚到的旧响应据此丢弃，上一份结果不会拼到新列表里。 */
+  const runId = useRef(0);
+  const moreCtrl = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (!params) return;
+    const myRun = ++runId.current;
+    const ctrl = new AbortController();
+    moreCtrl.current?.abort();
+    moreCtrl.current = null;
+    // 换 filter / 时间窗 / 刷新：游标立刻作废。屏幕上的旧行先留着，等第一页到了再整份替换
+    // （与「非法表达式不清空结果」同一个取向），但旧游标绝不能再用来翻页。
+    cursor.current = '';
+    firstPage.current = { rows: [], cursor: '' };
+    seen.current = new Set();
+    setState(s => ({
+      ...s,
+      loading: true,
+      slow: false,
+      error: null,
+      hasMore: false,
+      loadingMore: false,
+      loadMoreError: null,
+    }));
+    const slowTimer = setTimeout(() => {
+      if (runId.current === myRun) setState(s => ({ ...s, slow: true }));
+    }, SKELETON_DELAY_MS);
+    fetchRowsPage(params, '', ctrl.signal)
+      .then(page => {
+        if (runId.current !== myRun) return;
+        cursor.current = page.nextCursor;
+        firstPage.current = { rows: page.rows, cursor: page.nextCursor };
+        seen.current = new Set(page.rows.map(r => r.id));
+        setState({
+          data: { type: 'rows', rows: page.rows, stats: page.stats },
+          rows: page.rows,
+          loading: false,
+          slow: false,
+          error: null,
+          hasMore: page.nextCursor !== '',
+          loadingMore: false,
+          loadMoreError: null,
+        });
+      })
+      .catch(err => {
+        if (runId.current !== myRun || isAbort(err)) return;
+        setState(s => ({ ...s, loading: false, slow: false, error: toApiFailure(err) }));
+      });
+    return () => {
+      clearTimeout(slowTimer);
+      ctrl.abort();
+    };
+    // key 已编码 params 的全部字段；runTick 用于「重试 / 刷新」强制重取。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, runTick]);
+
+  // 视图切换（list ⇄ table）：已加载列表回到第一页、游标复位。第一页的行与游标都还在手上，
+  // 所以这里不重新取数；第一页正在重取时（loading）跳过，那一份本来就是第一页。
+  useEffect(() => {
+    moreCtrl.current?.abort();
+    moreCtrl.current = null;
+    const first = firstPage.current;
+    cursor.current = first.cursor;
+    seen.current = new Set(first.rows.map(r => r.id));
+    setState(s =>
+      s.loading || !s.data
+        ? s
+        : {
+            ...s,
+            rows: first.rows,
+            hasMore: first.cursor !== '',
+            loadingMore: false,
+            loadMoreError: null,
+          },
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resetKey]);
+
+  // 卸载时取消还在飞的追加请求（第一页由上面那个 effect 自己的 cleanup 负责）。
+  useEffect(() => () => moreCtrl.current?.abort(), []);
+
+  /**
+   * 拉下一页并追加。
+   * 并发保护：同一时刻只允许一个追加请求（重复点击直接忽略）；追加失败不动已加载的行，
+   * 只把错误放在底部行里，按钮仍可再点（游标没前进，再点就是重试）。
+   */
+  const loadMore = () => {
+    if (!params || !cursor.current || moreCtrl.current) return;
+    const ctrl = new AbortController();
+    moreCtrl.current = ctrl;
+    setState(s => ({ ...s, loadingMore: true, loadMoreError: null }));
+    fetchRowsPage(params, cursor.current, ctrl.signal)
+      .then(page => {
+        // moreCtrl 被清空 = 期间换了查询或切了视图：晚到的这一页不能拼进新列表。
+        if (moreCtrl.current !== ctrl) return;
+        cursor.current = page.nextCursor;
+        // 已加载集合按 row.id 去重：页边界若有重叠，同一行绝不渲染第二遍。
+        const fresh = page.rows.filter(r => !seen.current.has(r.id));
+        for (const r of fresh) seen.current.add(r.id);
+        setState(s => ({
+          ...s,
+          rows: fresh.length ? [...s.rows, ...fresh] : s.rows,
+          hasMore: page.nextCursor !== '',
+          loadingMore: false,
+          loadMoreError: null,
+        }));
+      })
+      .catch(err => {
+        if (moreCtrl.current !== ctrl || isAbort(err)) return;
+        setState(s => ({ ...s, loadingMore: false, loadMoreError: toApiFailure(err) }));
+      })
+      .finally(() => {
+        if (moreCtrl.current === ctrl) moreCtrl.current = null;
+      });
+  };
+
+  return { ...state, loadMore };
 }
 
 /** 字段字典：查询条 chips 的字段下拉来源；失败时页面退化为内置的 severity/service/body。 */

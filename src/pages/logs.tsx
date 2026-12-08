@@ -22,7 +22,7 @@ import { SeverityChart } from '../components/logs/SeverityChart';
 import { LogDetailDrawer } from '../components/logs/LogDetailDrawer';
 import { EmptyBlock, ErrorBanner, ErrorBlock, HitCount, LOG_ROW_H, RESULT_HEAD_H, ResultSkeleton } from '../components/logs/ResultStates';
 import { LogResultActions } from '../components/logs/LogResultActions';
-import { useLiveTail, useLogFields, useLogQuery } from '../components/logs/useLogQuery';
+import { useLiveTail, useLogFields, useLogQuery, useLogRows, type ApiFailure } from '../components/logs/useLogQuery';
 import { persistFacetsCollapsed, readFacetsCollapsed, type FacetField } from '../data/facets';
 import {
   FIELD_OPS,
@@ -40,6 +40,9 @@ import {
 
 /** 单次 rows 查询上限（后端固定 limit；到顶时页面明确提示，不静默截断）。 */
 const ROW_LIMIT = 500;
+
+/** 列表底部「加载更多」行高：固定 36px，按钮文案在「加载更多 / 加载中… / 已经到底了」之间切换时不改布局。 */
+const LOAD_MORE_H = 36;
 
 /** facets 侧栏宽度：R4 按 SigNoz 日志页的 240（链路页仍用 data/facets 的 260，不在本车道）。 */
 const FACET_PANEL_W = 240;
@@ -182,11 +185,12 @@ export default function Logs() {
       ? { from: range.from, to: range.to, filter, groupBy: [], step: '', requestType: 'scalar' }
       : null;
 
-  const rowsQ = useLogQuery(rowsParams, runTick);
+  const rowsQ = useLogRows(rowsParams, runTick, panel);
   const seriesQ = useLogQuery(seriesParams, runTick);
   const scalarQ = useLogQuery(scalarParams, runTick);
   const fieldsQ = useLogFields();
 
+  // 第一页（命中数 / 耗时 / 扫描 的口径）：分页不会改写它。
   const rows = useMemo(() => (rowsQ.data?.type === 'rows' ? rowsQ.data.rows : []), [rowsQ.data]);
   const series = useMemo(() => (seriesQ.data?.type === 'series' ? seriesQ.data.series : []), [seriesQ.data]);
   const scalar = scalarQ.data?.type === 'scalar' ? scalarQ.data.value : null;
@@ -197,9 +201,12 @@ export default function Logs() {
     seed: rows,
     seedKey: `${range.from}|${range.to}|${filter}|${runTick}`,
   });
-  const displayRows = panel === 'live' ? live.rows : rows;
+  // 列表/表格渲染「已加载的全部行」（第一页 + 追加页）；Live 用自己的轮询结果。
+  const displayRows = panel === 'live' ? live.rows : rowsQ.rows;
 
   const chartMode = panel === 'chart';
+  // 只有 List / Table 分页：Live 自己轮询追加（不分页），图表视图没有行可分页。
+  const pagedView = !chartMode && panel !== 'live';
   const dataReady = chartMode ? seriesQ.data !== null : rowsQ.data !== null;
   const loading = chartMode ? seriesQ.loading || scalarQ.loading : rowsQ.loading;
   const slow = chartMode ? seriesQ.slow || scalarQ.slow : rowsQ.slow;
@@ -478,7 +485,7 @@ export default function Logs() {
                   source={
                     chartMode
                       ? '取自接口 scalar.value'
-                      : `取自接口 rows.length · limit ${ROW_LIMIT}${panel === 'live' ? '（初始查询）' : ''}`
+                      : `取自接口 rows.length（第一页）· limit ${ROW_LIMIT}${panel === 'live' ? '（初始查询）' : ''}`
                   }
                 />
               )}
@@ -488,8 +495,8 @@ export default function Logs() {
                   实时追加 {live.appended} 条 · 当前展示 {live.rows.length} 条（上限 1000）
                 </span>
               ) : null}
-              {!chartMode && rows.length >= ROW_LIMIT ? (
-                <span className="truncate text-note text-warn">已达 limit {ROW_LIMIT}，结果可能被截断（后端暂未提供游标）</span>
+              {pagedView && rows.length >= ROW_LIMIT && rowsQ.hasMore ? (
+                <span className="truncate text-note text-warn">首屏已到 limit {ROW_LIMIT}，下方「加载更多」继续取</span>
               ) : null}
             </div>
 
@@ -515,6 +522,17 @@ export default function Logs() {
           </div>
 
           {body}
+
+          {/* 列表底部的游标分页行：追加只在尾部加行，resetKey 没变 → 滚动位置不动。 */}
+          {pagedView && displayRows.length > 0 ? (
+            <LoadMoreBar
+              loaded={displayRows.length}
+              hasMore={rowsQ.hasMore}
+              loading={rowsQ.loading || rowsQ.loadingMore}
+              error={rowsQ.loadMoreError}
+              onLoadMore={rowsQ.loadMore}
+            />
+          ) : null}
         </div>
       </div>
 
@@ -529,6 +547,53 @@ export default function Logs() {
       ) : null}
 
       {helpOpen ? <HelpOverlay onClose={() => setHelpOpen(false)} /> : null}
+    </div>
+  );
+}
+
+/**
+ * 列表底部的游标分页行（高 36 固定）：左边「加载更多」按钮，右边「已加载 N 条」。
+ *
+ * 到底后按钮换成不可点的「已经到底了 · 共 N 条」——高度与加载中一致，切换文案不会让结果区跳动。
+ * 追加失败时错误也只出现在这一行里：已有行不动，按钮仍是「加载更多」（再点 = 重试）。
+ */
+function LoadMoreBar({
+  loaded,
+  hasMore,
+  loading,
+  error,
+  onLoadMore,
+}: {
+  loaded: number;
+  hasMore: boolean;
+  /** 首屏重取或追加页在飞：按钮显示「加载中…」并禁用，高度不变。 */
+  loading: boolean;
+  error: ApiFailure | null;
+  onLoadMore: () => void;
+}) {
+  return (
+    <div
+      className="flex shrink-0 items-center gap-3 border-t border-line bg-surface px-4 text-note"
+      style={{ height: LOAD_MORE_H }}
+    >
+      <button
+        type="button"
+        data-testid="logs-load-more"
+        className="rounded-ctl border border-line-2 px-2 py-[1px] text-note text-t1 hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-60"
+        disabled={!hasMore || loading}
+        title={loading ? '加载中：底部行高固定 36px，追加后滚动位置不变' : undefined}
+        onClick={onLoadMore}
+      >
+        {loading ? '加载中…' : hasMore ? '加载更多' : `已经到底了 · 共 ${loaded.toLocaleString('zh-CN')} 条`}
+      </button>
+      <span data-testid="logs-load-state" className="sg-num truncate text-t3">
+        已加载 {loaded.toLocaleString('zh-CN')} 条{hasMore ? '' : ' · 已经到底了'}
+      </span>
+      {error ? (
+        <span className="truncate text-bad" role="alert" title={error.message}>
+          加载下一页失败（{error.status || '网络'}）
+        </span>
+      ) : null}
     </div>
   );
 }
