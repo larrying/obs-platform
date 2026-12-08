@@ -595,6 +595,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/breakdown", s.handleBreakdown)
 	s.mux.HandleFunc("GET /api/v1/facets", s.handleFacets)
 	s.mux.HandleFunc("GET /api/v1/traces/distribution", s.handleTraceDistribution)
+	s.mux.HandleFunc("GET /api/v1/traces/funnel", s.handleTraceFunnel)
 	s.mux.HandleFunc("GET /api/v1/analytics", s.handleAnalytics)
 	s.mux.HandleFunc("GET /api/v1/analyze", s.handleAnalyze)
 	s.mux.HandleFunc("GET /api/v1/errors/top", s.handleTopErrors)

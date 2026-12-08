@@ -4,10 +4,14 @@ import { AskAI } from '../components/AskAI';
 import { IOPreview } from '../components/IOPreview';
 import { agentApi, apiMissing, type AEvalConfig, type ASpan, type ATraceDetail } from '../data/agentApi';
 import { errText } from '../hooks';
-import { Card, Empty, exportCsv, JsonTree, KIND_COLOR, ms, nf, PageWrap, Pill, serviceColor, SkeletonRows, Table, TabRow, TagChip, TitleRow, toast, ts, tsFull, usd, Waterfall } from '../ui';
+import { Card, Empty, exportCsv, KIND_COLOR, ms, nf, PageWrap, Pill, serviceColor, SkeletonRows, Table, TabRow, TagChip, TitleRow, toast, ts, tsFull, usd, Waterfall } from '../ui';
 import type { Span } from '../types';
 import { FlameView, TraceStatsView } from '../components/TraceStats';
 import { EntityChip } from '../components/EntityChip';
+import { SpanAttributes } from '../components/traces/span/SpanAttributes';
+import { SpanEvents, spanEventsOf } from '../components/traces/span/SpanEvents';
+import { SpanLinks } from '../components/traces/span/SpanLinks';
+import { parseSpanTab, SpanTabRow, type SpanTabKey } from '../components/traces/span/SpanPanelTabs';
 
 const KIND_OK = ['llm', 'tool', 'agent', 'chain', 'db', 'cache', 'mq', 'rpc', 'entry'];
 
@@ -194,7 +198,14 @@ export default function TracePage() {
   const [d, setD] = useState<ATraceDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
-  const [spanTab, setSpanTab] = useState<'ov' | 'io' | 'sc' | 'ev' | 'attr'>('ov');
+  // span 侧栏的 tab 跟着 URL 走（?spanTab=overview|attributes|events|links|io|sc）：刷新和分享都停在
+  // 同一个 tab。默认 tab（概览）不写进 URL，链接保持干净。
+  const spanTab = parseSpanTab(sp.get('spanTab'));
+  const setSpanTab = (k: SpanTabKey) => {
+    const next = new URLSearchParams(sp);
+    if (k === 'overview') next.delete('spanTab'); else next.set('spanTab', k);
+    setSp(next, { replace: true });
+  };
   const [view, setView] = useState('waterfall');
   const [evals, setEvals] = useState<SpanEval[]>([]);
   const [sel, setSel] = useState<Span | null>(null);
@@ -386,6 +397,37 @@ export default function TracePage() {
     return () => window.removeEventListener('keydown', onKey);
   }, [spans, shown, sel]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // 属性/事件/关联 span 三块读的是明细接口的原始 span（ASpan），不是上面给瀑布用的视图模型：
+  // events / raw attributes 只在 ASpan 上有，视图模型里只有拼装过的 attrs。
+  const selRaw = useMemo(() => (d?.spans ?? []).find(x => x.span_id === sel?.spanId), [d, sel]);
+  const spanTabCounts: Partial<Record<SpanTabKey, number>> = {
+    // 事件条数只在 >0 时出现（SigNoz 的做法）：绝大多数 span 没有事件，挂个 0 只是噪音。
+    events: selRaw ? spanEventsOf(selRaw).length || undefined : undefined,
+    sc: sel ? (sel.parentSpanId ? evals.filter(e => e.span_id === sel.spanId) : evals).length : 0,
+  };
+
+  /** 关联 span 里点一条只切选中（改 ?span=）：不动 tab/聚焦/时间窗，也不跳页。 */
+  const pickSpan = (spanId: string) => {
+    const target = spans.find(x => x.spanId === spanId);
+    if (!target) return;
+    setSel(target);
+    const next = new URLSearchParams(sp); next.set('span', spanId); setSp(next, { replace: true });
+  };
+
+  /** 属性值点击的既有语义：默认复制；Alt+点击把它变成一次链路查询（属性用 @ 前缀，与 Datadog 一致）。 */
+  const attrValueClick = (k: string, value: unknown, ev: { altKey: boolean }) => {
+    if (!k) return;
+    const text = typeof value === 'string' ? value : JSON.stringify(value);
+    if (ev.altKey) {
+      const expr = `${k.includes('.') ? '@' + k : k}:${/^[\w.\-]+$/.test(text) ? text : `"${text}"`}`;
+      nav('/traces?query=' + encodeURIComponent(expr) + '&win=6h');
+      toast('已按该属性查询');
+      return;
+    }
+    navigator.clipboard?.writeText(text);
+    toast(`已复制 ${k}`);
+  };
+
   const sm = d?.summary;
 
   return (
@@ -506,8 +548,8 @@ export default function TracePage() {
                 {sel && (
                   <div className="pad" style={{ borderTop: '1px solid var(--line)' }}>
                     <Card title={`span · ${sel.name}`} sub={`${sel.kind} · ${ms(sel.duration)}`} right={<button className="lnk" onClick={() => setSel(null)}>收起</button>}>
-                      <TabRow tabs={[['ov', '概览'], ['io', '输入/输出'], ['sc', '评分', (sel.parentSpanId ? evals.filter(e => e.span_id === sel.spanId) : evals).length], ['ev', '事件'], ['attr', '属性']]} value={spanTab} onChange={v => setSpanTab(v as 'ov')} />
-                      {spanTab === 'ov' && (
+                      <SpanTabRow value={spanTab} counts={spanTabCounts} onChange={setSpanTab} />
+                      {spanTab === 'overview' && (
                         <dl className="kv">
                           <dt>span_id</dt><dd className="mono">{sel.spanId}</dd>
                           <dt>父 span</dt><dd className="mono">{sel.parentSpanId || '—'}</dd>
@@ -580,45 +622,19 @@ export default function TracePage() {
                           </>
                         );
                       })()}
-                      {spanTab === 'ev' && (() => {
-                        const evs = ((d?.spans ?? []).find(x => x.span_id === sel.spanId) as unknown as { events?: { name: string; ts_ms: number; attrs?: Record<string, unknown> }[] } | undefined)?.events ?? [];
-                        if (!evs.length) return <Empty main="这段 span 没有事件" why="事件通常来自 OTLP 的 span events（重试、缓存命中、异常）" />;
-                        return (
-                          <table className="tbl dense">
-                            <thead><tr><th>时间</th><th>事件</th><th>属性</th></tr></thead>
-                            <tbody>{evs.map((e, i) => (
-                              <tr key={i}><td className="mono">{ts(e.ts_ms)}</td><td>{e.name}</td><td className="mono">{(() => { const a = (e as unknown as { attributes?: Record<string, unknown> }).attributes; return a && Object.keys(a).length ? JSON.stringify(a) : '—'; })()}</td></tr>
-                            ))}</tbody>
-                          </table>
-                        );
+                      {spanTab === 'events' && (selRaw
+                        ? <SpanEvents span={selRaw} />
+                        : <div data-testid="span-events" className="dim" style={{ fontSize: 12 }}>这段 span 不在明细接口的返回里，读不到事件。</div>)}
+                      {spanTab === 'attributes' && (() => {
+                        // span 没上报 attributes 时，沿用核心字段拼出的等价视图（改造前就是这个兜底），
+                        // 但要明说来源，避免把拼装视图当成原始属性。
+                        const supplied = selRaw?.attributes && Object.keys(selRaw.attributes).length > 0 ? selRaw.attributes : undefined;
+                        const attrs = supplied ?? { ...sel.attrs, span_id: sel.spanId, parent: sel.parentSpanId, service: sel.service, kind: sel.kind, duration_ms: sel.duration, status: sel.status };
+                        return <SpanAttributes attrs={attrs} synthesized={!supplied} onValueClick={attrValueClick} />;
                       })()}
-                      {spanTab === 'attr' && (
-                        <div style={{ maxHeight: 240, overflow: 'auto' }}>
-                          <JsonTree onValueClick={(k, value, ev) => {
-                            if (!k) return;
-                            const text = typeof value === 'string' ? value : JSON.stringify(value);
-                            if (ev.altKey) {
-                              // Alt+点击：把这条属性变成查询（属性用 @ 前缀，与 Datadog 语义一致）
-                              const expr = `${k.includes('.') ? '@' + k : k}:${/^[\w.\-]+$/.test(text) ? text : `"${text}"`}`;
-                              nav('/traces?query=' + encodeURIComponent(expr) + '&win=6h');
-                              toast('已按该属性查询');
-                              return;
-                            }
-                            navigator.clipboard?.writeText(text);
-                            toast(`已复制 ${k}`);
-                          }} data={(() => {
-                            const raw = (d?.spans ?? []).find(x => x.span_id === sel.spanId) as unknown as { attributes?: Record<string, unknown> } | undefined;
-                            return raw?.attributes && Object.keys(raw.attributes).length
-                              ? raw.attributes
-                              : { ...sel.attrs, span_id: sel.spanId, parent: sel.parentSpanId, service: sel.service, kind: sel.kind, duration_ms: sel.duration, status: sel.status };
-                          })()} />
-                          <button className="btn btn-ghost" style={{ height: 24, marginTop: 6 }} onClick={() => {
-                            const raw = (d?.spans ?? []).find(x => x.span_id === sel.spanId) as unknown as { attributes?: Record<string, unknown> } | undefined;
-                            navigator.clipboard?.writeText(JSON.stringify(raw?.attributes ?? sel.attrs, null, 2));
-                            toast('已复制属性 JSON');
-                          }}>复制 JSON</button>
-                        </div>
-                      )}
+                      {spanTab === 'links' && (selRaw
+                        ? <SpanLinks span={selRaw} spans={d?.spans ?? []} onSelect={pickSpan} />
+                        : <div data-testid="span-links" className="dim" style={{ fontSize: 12 }}>这段 span 不在明细接口的返回里，读不到关联 span。</div>)}
                     </Card>
                   </div>
                 )}

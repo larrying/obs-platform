@@ -33,6 +33,7 @@ const GROUPS: { title: string; icon: 'grid' | 'layers' | 'search' | 'gear'; item
     // 「服务」= 全部服务（页内可切 LLM/普通）；LLM 专属视图在 AI 可观测下
     ['/apps', '服务'],
     ['/traces', '链路'],
+    ['/traces/funnel', '漏斗'],
     ['/topology', '服务地图'],
     ['/problems', '异常'],
   ] },
@@ -269,6 +270,7 @@ export default function Shell() {
     { group: '页面', label: '成本与用量', hint: '/cost', run: () => nav('/cost') },
     { group: '页面', label: '链路', hint: '/traces', run: () => nav('/traces') },
     { group: '页面', label: '服务', hint: '/apps', run: () => nav('/apps') },
+    { group: '页面', label: '漏斗', hint: '/traces/funnel', run: () => nav('/traces/funnel') },
     { group: '页面', label: '服务地图', hint: '/topology', run: () => nav('/topology') },
     { group: '页面', label: '错误追踪', hint: '/problems', run: () => nav('/problems') },
     { group: '页面', label: '日志探索', hint: '/logs', run: () => nav('/logs') },

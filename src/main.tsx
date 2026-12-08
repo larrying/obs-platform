@@ -13,6 +13,7 @@ import TracePage from './pages/trace';
 import Sessions from './pages/sessions';
 import SessionPage from './pages/session';
 import Traces from './pages/traces';
+import TraceFunnel from './pages/traces-funnel';
 import LlmTopics from './pages/llm-topics';
 import Logs from './pages/logs';
 import InfraDetail from './pages/infra-detail';
@@ -62,6 +63,8 @@ const router = createHashRouter([
       { path: 'sessions', element: <Sessions /> },
       { path: 'sessions/:id', element: <SessionPage /> },
       { path: 'traces', element: <Traces /> },
+      // Trace Funnel（对齐 SigNoz）：多步漏斗，跳失率与转化率
+      { path: 'traces/funnel', element: <TraceFunnel /> },
       { path: 'llm/traces', element: <LLMTraces /> },
       { path: 'llm/onboarding', element: <LLMOnboarding /> },
       { path: 'llm/topic-rules', element: <TopicRules /> },
