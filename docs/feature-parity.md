@@ -301,6 +301,6 @@ fresh review（不信旧清单，逐文件对旧版）指出 9 缺 + 7 浅 + 2 �
 
 - 左栏从「观测/领域/AI/排查/平台」改为 **概览 / LLM 可观测 / APM / 日志 / 指标 / 基础设施 / 告警 / 事件管理 / 看板 / 管理**（10 组 30 项），命名对齐 Datadog（Monitors、Issues/Error Tracking、Service Map、Annotation Queues、Pipelines、On-Call）。
 - 新增页面（UI 完整、数据为示例）：标注队列 `/annotations`、事件 `/events`、容器 `/containers`、用量 `/usage`、日志模式 `/logs/patterns`、日志管道 `/logs/pipelines`、数据源 `/datasources`。
-- 数据源页明确「内部系统只用 5 类」：Prometheus / SkyWalking / OTel / Doris / Elasticsearch，并标出各自覆盖率与待接入状态。
+- 数据源页明确「内部系统只用 3 类」：Prometheus（指标）/ OTel（链路）/ 日志 HTTP（obs-v1 契约），并标出各自覆盖率与待接入状态；SkyWalking / Doris / Elasticsearch 已下线并删除代码。
 - 页面标题与菜单统一：告警→监控器、应用→服务、质量→评估中心；`?tab=` 支持从导航直达子页。
 - 修：存储页按表体积在 dbstat 不可信时显示「—」而不是假的 `<0.1 MB`（总和与文件大小相差一倍即判定不可信）。

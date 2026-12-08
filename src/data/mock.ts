@@ -1,6 +1,6 @@
 // ============================================================================
 // 领域 UI 的临时数据源（日志 / 中间件 / 数据库 / 主机 / 看板）。
-// 这些领域的数据接入（Prometheus / Doris / ES）尚未建设，页面先按最终形态
+// 指标走 Prometheus、日志走 HTTP（obs-v1）之后，这里只剩少量页面仍在用的演示数据。
 // 做出交互与信息架构；接入 adapter 后把这里换成真实查询即可。
 //
 // 关键约束：同一页的 KPI 与图表必须来自同一份序列/同一批行，避免"数字对不上"。
@@ -70,7 +70,6 @@ export const CTRS: Ctr[] = [
   { name: 'dev-assistant-2b1c', image: 'obs/dev-assistant:v0.9', node: 'node-prod-02', cpu: 38, mem: 55, restarts: 2, status: 'running' },
   { name: 'sales-copilot-88ae', image: 'obs/sales-copilot:v2.0', node: 'node-prod-01', cpu: 84, mem: 78, restarts: 0, status: 'running' },
   { name: 'judge-worker-4f0d', image: 'obs/judge:v1.1', node: 'node-prod-02', cpu: 12, mem: 34, restarts: 5, status: 'crash' },
-  { name: 'doris-fe-0', image: 'apache/doris:2.1', node: 'node-prod-03', cpu: 55, mem: 66, restarts: 1, status: 'running' },
 ];
 
 export const DOMAINS: Record<string, DomainSpec> = {
@@ -162,7 +161,7 @@ export const DOMAINS: Record<string, DomainSpec> = {
   },
 };
 
-export interface LogRow { id: string; ts: number; level: 'INFO' | 'WARN' | 'ERROR'; service: string; pod: string; traceId: string; body: string; source: 'doris' | 'es' }
+export interface LogRow { id: string; ts: number; level: 'INFO' | 'WARN' | 'ERROR'; service: string; pod: string; traceId: string; body: string; source: 'obs' }
 
 const TPL: [LogRow['level'], string][] = [
   ['INFO', 'handled GET /api/v1/orders in {ms}ms status=200'],
@@ -194,7 +193,7 @@ export function logs(win: string, n?: number): LogRow[] {
       service: ['cs-agent', 'dev-assistant', 'sales-copilot'][Math.floor(hash('sv' + i) * 3)],
       pod: 'pod-' + Math.floor(hash('p' + i) * 12),
       traceId: hash('tr' + i) > 0.35 ? Array.from({ length: 32 }, (_, k) => '0123456789abcdef'[Math.floor(hash('x' + i + k) * 16)]).join('') : '',
-      body, source: hash('src' + i) > 0.5 ? 'doris' : 'es',
+      body, source: 'obs',
     });
   }
   return out.sort((a, b) => b.ts - a.ts);

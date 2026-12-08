@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"sort"
@@ -66,25 +65,12 @@ func (s *Server) catalog() []dataSource {
 			Note:    "中间件/数据库/主机三页的指标来源",
 		},
 		{
-			ID: "skywalking", Name: "SkyWalking", Kind: "链路",
-			Proto: "OAP GraphQL / OTLP 兼容", Endpoint: src.SkyWalkingURL, Configured: src.SkyWalkingURL != "",
-			EnvHint: "OBS_SKYWALKING_URL",
-			Signals: []string{"traces", "service map"},
-			Note:    "存量 Java 服务走 SkyWalking，接入后合并进服务地图",
-		},
-		{
-			ID: "doris", Name: "Doris", Kind: "日志",
-			Proto: "MySQL 协议", Endpoint: src.DorisAddr, Configured: src.DorisAddr != "",
-			EnvHint: "OBS_DORIS_ADDR",
-			Signals: []string{"app logs", "access logs"},
-			Note:    "高吞吐日志主库，按天分区",
-		},
-		{
-			ID: "elasticsearch", Name: "Elasticsearch", Kind: "日志",
-			Proto: "HTTP / _search", Endpoint: src.ElasticsearchURL, Configured: src.ElasticsearchURL != "",
-			EnvHint: "OBS_ES_URL",
-			Signals: []string{"app logs"},
-			Note:    "存量索引，只读查询",
+			// 日志不走本平台存储：内部日志系统提供 HTTP（obs-v1 契约），这里只查询。
+			ID: "logs", Name: "日志 HTTP", Kind: "日志",
+			Proto: "HTTP / obs-v1", Endpoint: s.cfg.LogStore.API, Configured: s.cfg.LogStore.API != "",
+			EnvHint: "OBS_LOG_API",
+			Signals: []string{"rows", "facets", "context"},
+			Note:    "内部日志系统接口；契约见 api/logstore.openapi.yaml，本平台不存日志",
 		},
 	}
 	for i := range out {
@@ -192,12 +178,8 @@ func exampleEndpoint(id string) string {
 	switch id {
 	case "prometheus":
 		return "OBS_PROM_URL=http://prometheus.monitoring:9090"
-	case "skywalking":
-		return "OBS_SKYWALKING_URL=http://skywalking-oap:12800"
-	case "doris":
-		return "OBS_DORIS_ADDR=doris-fe:9030"
-	case "elasticsearch":
-		return "OBS_ES_URL=http://es:9200"
+	case "logs":
+		return "OBS_LOGSTORE=internal OBS_LOG_API=http://log.internal:8080"
 	}
 	return ""
 }
@@ -209,30 +191,16 @@ func endpointHost(raw string) string {
 	return raw
 }
 
-// probe 是“真的连一下”：Prometheus/ES 走各自的健康端点，SkyWalking/Doris 至少确认端口可连。
+// probe 是“真的连一下”：Prometheus 走 /-/ready；未知数据源直接报错，不再假装探测。
 func probe(ctx context.Context, id, endpoint string) error {
 	switch id {
 	case "prometheus":
 		return httpProbe(ctx, strings.TrimRight(endpoint, "/")+"/-/ready")
-	case "elasticsearch":
-		return httpProbe(ctx, strings.TrimRight(endpoint, "/")+"/_cluster/health")
-	case "skywalking":
-		u := strings.TrimRight(endpoint, "/") + "/graphql"
-		return httpProbe(ctx, u)
+	case "logs":
+		// obs-v1 契约要求实现方提供 /health
+		return httpProbe(ctx, strings.TrimRight(endpoint, "/")+"/health")
 	default:
-		addr := endpoint
-		if u, err := url.Parse(endpoint); err == nil && u.Host != "" {
-			addr = u.Host
-		}
-		if !strings.Contains(addr, ":") {
-			addr += ":9030"
-		}
-		d := net.Dialer{Timeout: 3 * time.Second}
-		c, err := d.DialContext(ctx, "tcp", addr)
-		if err != nil {
-			return err
-		}
-		return c.Close()
+		return fmt.Errorf("数据源 %q 不支持探测（当前仅 Prometheus 与 OTel 内建）", id)
 	}
 }
 

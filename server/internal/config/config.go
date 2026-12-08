@@ -74,10 +74,7 @@ type LogStoreConfig struct {
 // means "not configured": the data source page reports it honestly instead of
 // pretending the integration is live.
 type SourcesConfig struct {
-	PrometheusURL    string `yaml:"prometheus_url"`
-	SkyWalkingURL    string `yaml:"skywalking_url"`
-	DorisAddr        string `yaml:"doris_addr"`
-	ElasticsearchURL string `yaml:"elasticsearch_url"`
+	PrometheusURL string `yaml:"prometheus_url"`
 }
 
 // AIConfig configures the LLM assistant (explain / investigate / copilot).
@@ -109,7 +106,7 @@ type EvalConfig struct {
 	SlowThresholdMs int64         `yaml:"slow_threshold_ms"`
 	// SamplePercent 评估采样率（1–100）：只对哈希落在此范围的链路打分，0/100 表示不采样。
 	SamplePercent int `yaml:"sample_percent"`
-	Judge           struct {
+	Judge         struct {
 		BaseURL   string        `yaml:"base_url"`
 		Model     string        `yaml:"model"`
 		APIKey    string        `yaml:"api_key"`
@@ -454,15 +451,6 @@ func (c *Config) applyEnv() {
 	}
 	if v := os.Getenv("OBS_PROM_URL"); v != "" {
 		c.Sources.PrometheusURL = v
-	}
-	if v := os.Getenv("OBS_SKYWALKING_URL"); v != "" {
-		c.Sources.SkyWalkingURL = v
-	}
-	if v := os.Getenv("OBS_DORIS_ADDR"); v != "" {
-		c.Sources.DorisAddr = v
-	}
-	if v := os.Getenv("OBS_ES_URL"); v != "" {
-		c.Sources.ElasticsearchURL = v
 	}
 	if v := os.Getenv("OBS_LOG_API"); v != "" {
 		c.LogStore.API = v

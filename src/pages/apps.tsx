@@ -158,7 +158,7 @@ export default function Apps() {
                 why={q
                   ? '清空搜索条件，或换个时间范围再看。'
                   : type === 'standard'
-                    ? '本环境目前接入的都是 LLM 应用（OTel gen_ai）。标准服务接入 SkyWalking 或普通 OTel 后会自动出现在这里。'
+                    ? '本环境目前接入的都是 LLM 应用（OTel gen_ai）。标准服务接入普通 OTel / OpenTelemetry SDK 后会自动出现在这里。'
                     : '自检流量（selftest-*）不计入服务列表；换一个时间范围，或先确认服务是否在上报。'}
                 action={
                   <span className="row" style={{ gap: 8 }}>

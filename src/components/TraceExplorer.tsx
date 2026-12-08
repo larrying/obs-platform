@@ -78,7 +78,7 @@ function LlmTraceExplorer({ profile = 'llm' }: { profile?: 'apm' | 'llm' }) {
   const [total, setTotal] = useState(0);
   const [pts, setPts] = useState<SeriesPoint[]>([]);
   const [facets, setFacets] = useState<FacetGroup[]>([]);
-  // 没有任何 LLM 调用的窗口（纯 SkyWalking / 普通 OTel）：Agent / 模型 / 成本列全空，
+  // 没有任何 LLM 调用的窗口（纯普通 OTel，没有 gen_ai 语义）：Agent / 模型 / 成本列全空，
   // 显示出来只会让人以为"数据丢了"，直接按数据裁剪列与分面。
   const [hasLlm, setHasLlm] = useState(true);
   const worst = (id: string) => {

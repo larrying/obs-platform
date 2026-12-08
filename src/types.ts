@@ -2,10 +2,10 @@
 // 真实后端接入时，改的是 data.ts 的实现，不是页面。
 
 // 链路来源：外部 APM、外部 OTel、本平台自采（local）
-export type TraceSource = 'skywalking' | 'otel' | 'obs';
+export type TraceSource = 'otel' | 'obs';
 // 数据来源分两类：remote = 联邦查询外部系统，local = 本平台自己的存储
 export type Origin = 'remote' | 'local';
-export type LogIndex = 'doris' | 'es';
+export type LogIndex = 'obs';
 export type SpanKind = 'entry' | 'db' | 'cache' | 'mq' | 'rpc' | 'internal' | 'llm' | 'tool' | 'agent' | 'chain';
 
 export interface MetricPoint { ts: number; value: number }

@@ -24,10 +24,10 @@
 
 ## 数据源约束（故意比 Datadog 少）
 
-内部系统只接 5 类，不再扩：
+内部系统只接 3 类，不再扩：
 - 指标：**Prometheus**（PromQL）
-- 链路：**SkyWalking**（存量 Java）+ **OTel**（LLM/新服务，OTLP/HTTP+gRPC）
-- 日志：**Doris**（主库）+ **Elasticsearch**（存量只读）
+- 链路：**OTel**（LLM/新服务，OTLP/HTTP+gRPC）；SkyWalking 已下线（2026-12-08 删除相关代码）
+- 日志：**HTTP（obs-v1 契约）**，内部日志系统提供，本平台只查询不存储（Doris/ES 已下线）
 
 ## 真实 vs 示例
 
@@ -79,7 +79,7 @@
 - 同一张服务表用 `?type=` 切换三种视图（全部 / LLM 应用 / 普通应用），行内带类型徽标；
 - 默认隐藏 `selftest-*` 一次性服务，可勾「含自检流量」；
 - **分类判定暂用启发式**（是否存在模型调用），后端 `service.type` 字段留到下一轮再做；
-- 当前环境只接入了 LLM 应用，「普通应用」会显示明确空态（说明要接 SkyWalking / 普通 OTel），不假装有数据。
+- 当前环境只接入了 LLM 应用，「普通应用」会显示明确空态（说明要接普通 OTel / OpenTelemetry SDK），不假装有数据。
 
 ## 2026-11-18 · 指标与基础设施拆分（按 Datadog 的两条轴）
 
@@ -91,7 +91,7 @@
 - `Database Monitoring` 是**独立产品线**（query samples/plans/schemas，且能和链路对上）
 - 中间件（Kafka/Redis/Nginx）**没有独立页面**，靠集成仪表盘 + 指标维度（Kafka 另有 Data Streams Monitoring）
 
-我们的落地（保持 5 类数据源约束，不引入 DBM 采样）：
+我们的落地（保持 3 类数据源约束，不引入 DBM 采样）：
 
 ```
 指标
@@ -155,7 +155,7 @@ APM
 ### 平台
 ```
 平台
-├ 接入与数据源  /datasources        5 类数据源 + 采集管道 + 接入自检（3 个 tab，进 URL）
+├ 接入与数据源  /datasources        3 类数据源 + 采集管道 + 接入自检（tab 进 URL）
 ├ 成本与用量    /cost              真数据 + 时间范围 + Agent/模型/服务 维度（不再嵌套 tab）
 ├ 存储与保留    /platform/storage  保留口径合并为一行；校验聚合有二次确认 + 审计提示
 └ 访问与审计    /platform/access   密钥（状态/权限）+ 审计（操作者/角色/IP/详情，可搜索）

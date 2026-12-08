@@ -1717,47 +1717,6 @@ paths:
                   coverage: 0
                   last_sync_ms: 0
                   note: 中间件/数据库/主机三页的指标来源
-                - id: skywalking
-                  name: SkyWalking
-                  kind: 链路
-                  proto: OAP GraphQL / OTLP 兼容
-                  endpoint: ''
-                  configured: false
-                  builtin: false
-                  env_hint: OBS_SKYWALKING_URL
-                  signals:
-                  - traces
-                  - service map
-                  coverage: 0
-                  last_sync_ms: 0
-                  note: 存量 Java 服务走 SkyWalking，接入后合并进服务地图
-                - id: doris
-                  name: Doris
-                  kind: 日志
-                  proto: MySQL 协议
-                  endpoint: ''
-                  configured: false
-                  builtin: false
-                  env_hint: OBS_DORIS_ADDR
-                  signals:
-                  - app logs
-                  - access logs
-                  coverage: 0
-                  last_sync_ms: 0
-                  note: 高吞吐日志主库，按天分区
-                - id: elasticsearch
-                  name: Elasticsearch
-                  kind: 日志
-                  proto: HTTP / _search
-                  endpoint: ''
-                  configured: false
-                  builtin: false
-                  env_hint: OBS_ES_URL
-                  signals:
-                  - app logs
-                  coverage: 0
-                  last_sync_ms: 0
-                  note: 存量索引，只读查询
   /api/v1/datasources/{id}/raw:
     get:
       tags:

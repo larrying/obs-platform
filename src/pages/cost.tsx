@@ -12,8 +12,8 @@ type Dim = 'Agent' | '模型' | '服务' | '应用' | '系统';
 
 // 数据源用量：Postem 接入计量后才能填真值，现在明确标注「未接入」
 const SOURCE_USAGE = [
-  { key: '链路 Span（OTel/SkyWalking）', unit: '条', note: '按明细表计数' },
-  { key: '日志（Doris / ES）', unit: 'GB', note: '未接入计量' },
+  { key: '链路 Span（OTel）', unit: '条', note: '按明细表计数' },
+  { key: '日志存储', unit: 'GB', note: '由内部日志系统计量' },
   { key: '指标（Prometheus）', unit: '点', note: '未接入计量' },
 ];
 

@@ -1,4 +1,4 @@
-// 数据源：内部系统只对接 5 类（指标 Prometheus / 链路 OTel+SkyWalking / 日志 Doris+ES）。
+// 数据源：只对接 3 类 —— 链路 OTel（内建摄入）、指标 Prometheus、日志 HTTP（obs-v1 契约）。
 // 每个数据源一个 tab，tab 里的两个动作都是真的：
 // · 测试连接 = 后端真发一次请求（未配置就直说“未配置”，不给假绿灯）
 // · 看原始数据 = 后端真读一次明细（未接入就说明没有数据，而不是弹个“示例”）
@@ -17,8 +17,7 @@ function stateOf(s: ADataSource): { label: string; state: 'ok' | 'warn' | 'bad' 
 }
 
 const TAB_LABEL: Record<string, string> = {
-  overview: '总览', otel: 'OpenTelemetry', prometheus: 'Prometheus',
-  skywalking: 'SkyWalking', doris: 'Doris', elasticsearch: 'Elasticsearch',
+  overview: '总览', otel: 'OpenTelemetry', prometheus: 'Prometheus', logs: '日志 HTTP',
 };
 
 const TABS_EXTRA: [string, string][] = [['pipeline', '采集管道'], ['onboard', '接入自检']];
@@ -77,7 +76,7 @@ export default function DataSources() {
   return (
     <PageWrap>
       <TitleRow title="数据源" actions={
-        <span className="dim" style={{ fontSize: 12 }}>内部系统只用 5 类，不追求 Datadog 的集成数量</span>
+        <span className="dim" style={{ fontSize: 12 }}>只保留 3 类：OTel 链路、Prometheus 指标、HTTP 日志；不追求 Datadog 的集成数量</span>
       } />
       <TabRow
         tabs={[['overview', TAB_LABEL.overview], ...srcs.map(s => [s.id, s.name] as [string, string]), ...TABS_EXTRA]}
