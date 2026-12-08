@@ -114,3 +114,35 @@
 
 ### R4 起待办
 见上方 10 轮计划（日志页行高 26 / 条件栏 40 / 指标页左栏 240 / 基础设施行高 28 / 四态统一 / 深色 / 交互 / 回归）。
+
+
+---
+
+## R4–R10 结果（2026-12-08）
+
+| 轮 | 状态 | 验收证据 |
+|---|---|---|
+| R4 日志 | ✅ | `review/z1-logs.png`：条件栏 40、表头 32、行 26、固定列宽、命中/统计/列/导出同行，首屏 20 行 |
+| R5 指标 | ✅ | `review/z2-metrics.png`：左目录 240 单行 24px、查询区 64px 两行、图例 24px |
+| R6 基础设施 | ✅ | `review/z5-hosts.png`：表头 32/行 28/固定列宽、抽屉头 44、503 单行条；数据 CPU 32% / 内存 52–59% / 磁盘 55–60% |
+| R7 四态 | ✅ | `StateLine/FailureLine/EmptyBlock` 统一，错态 56px 两行、未配置 40px 单行、空态无外框 |
+| R8 深色 | ✅ | `review/r8-dark-apps.png`：三级 surface 递进（亮度差 4.1/3.9/4.9%）、边框 CR 1.63 |
+| R9 交互 | ✅ | 面包屑（APM / 服务）、⌘K、`/`、`?`、`r`、`g` 前缀跳转 |
+| R10 回归 | ⚠️ 3 套红 | 见下方"遗留" |
+
+### R10 遗留（3 套 / 7 条）
+
+| 套件 | 条数 | 根因 | 下一步 |
+|---|---|---|---|
+| `ui-system` | 1 | 首次进入链路页时 shell 写默认系统发生在首次查询之后，页面已按"无 system"取了全量（20 行），随后不重取 | 让 `ApmTraceExplorer` 在 `systemScope` 变化时强制重取（依赖里加 systemScope），或页面在 shell 未就绪前不发起查询 |
+| `ui-env` | 4 | 多环境门户（:18790/:18791）代理相关；本次改动涉及 URL/popstate，需单独排查是否代理请求把 system 写进了上游 URL | 单独跑 env-check + ui-env 抓请求 |
+| 数据污染 | — | 手动跑套件前没 `--fresh`，shared-app 等写入会让"20 条"变 23/30 | 一律 `run-all.sh --fresh` 或先 `. scripts/_fresh.sh; fresh_reset` |
+
+### 已知假数字修复（R4–R6 期间）
+- mock Prometheus 不支持 `rate()`/除法 → 主机 CPU 显示 1243307634%：已实现最小 PromQL 求值（`rate` / `A/B` / `100*(1-x)`），现在 CPU 32%；
+- mock 的 `kube_pod_container_status_restarts_total` 引用未定义变量 → 容器页 502 EOF：已修，容器页 6 行真实数据。
+
+### 环境问题（本次最耗时）
+- Playwright MCP 崩溃后会留下 chromium（每个 170–250MB），我手动跑套件不走 `run-all` 的 `reap()` → 累积 22 个 / 1.7GB → OOM 杀 obs；
+- 新增 `scripts/dev-clean.sh` 一键回收（保留 :18700/:18792）；
+- 结论：**跑回归只用 `run-all`**，不要并行手动跑套件。
