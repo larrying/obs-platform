@@ -220,3 +220,17 @@ SigNoz 的 Dashboard 6 种 widget + 变量 + 布局。当前 `/dashboards` 是�
 指标侧继续用 `OBS_PROM_URL` + `OBS_PROM_TOKEN/USER/PASS`。
 
 验收：`ui-sources-swap.mjs` —— 同一二进制，只改环境变量指向另一个 mock（数据集 B），页面数字随之变化且无 console 错误。
+
+
+---
+
+## 波次进度（2026-12-08）
+
+| 波次 | 内容 | 状态 |
+|---|---|---|
+| W1 APM 收口 | Span 详情四块（概览/属性/事件/关联）、服务地图重构（边指标+缩放+详情）、Trace Funnel（后端+页面） | ✅ `aaa3a6e` |
+| W2 日志/指标收口 | 查询字段与取值补全、游标分页 UI、指标图例下钻（链路/日志）+ 告警入口占位 | 🚧 |
+| W2 延后 | **日志保存视图服务端化**（用户决定先不做；现在仍是 localStorage） | ⏸ |
+| W3 AI 吸收第一批 | 模型定义 pricingTiers、Score Analytics、API Key 页、观察级评论、Sessions 保存视图 | ⬜ |
+| W4 AI 吸收第二批 | Playground 多窗口、Saved Views 全站、Prompt 依赖/label、Tag/批量 | ⬜ |
+| 可选 | Automations、Dataset 版本化、Trace Graph、看板 | ⬜ |
