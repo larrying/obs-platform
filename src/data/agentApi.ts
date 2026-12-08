@@ -87,6 +87,11 @@ export interface APrompt {
 }
 export interface AStorage { driver: string; rollup_lag_ms?: number; ungrouped_minutes?: number; retention_keep?: string; warnings?: string[]; total_bytes?: number; retention: { content_days: number; metadata_days: number; archive: boolean }; tables: { name: string; rows: number; bytes: number; oldest_ms: number; newest_ms: number }[] }
 export interface AAudit { id?: number; ts_ms?: number; user?: string; role?: string; action?: string; target?: string; ip?: string; detail?: string }
+// API Key（/api-keys）：明文只在创建响应里出现一次，列表只有前 8 位前缀 + sha256 前 16 位。
+export interface AApiKey {
+  id: string; name: string; prefix: string; hash_prefix: string;
+  created_ms: number; created_by: string; last_used_ms: number; status: string;
+}
 export interface AMapNode { id: string; kind: string; name: string; requests: number; errors: number; error_rate: number; p95_ms: number; cost_usd: number; tier: number; upstream: number; downstream: number }
 export interface AMapEdge { from: string; to: string; kind: string; count: number; errors: number; error_rate: number }
 export interface AMap { from_ms: number; to_ms: number; nodes: AMapNode[]; edges: AMapEdge[]; note?: string }
@@ -129,8 +134,9 @@ export interface ASession {
   traces: number; error_count: number; input_tokens: number; output_tokens: number; cost_usd: number; satisfaction: number;
 }
 // 会话筛选（服务端过滤，作用在会话聚合行上）。空字段不上送 = 不筛。
+// offset 是分页游标：/sessions 没有 nextCursor，用 total + offset 翻页。
 export interface ASessionQuery {
-  from: string; limit?: number; user?: string; q?: string;
+  from: string; limit?: number; offset?: number; user?: string; q?: string;
   min_turns?: string; min_cost?: string; has_error?: '1' | ''; min_duration_ms?: string;
 }
 // 实验对比（/experiments/compare）：一行一个实验，summary 是指标表的一列。
@@ -377,6 +383,10 @@ export const agentApi = {
   pipeline: () => get<APipeline>('/platform/pipeline'),
   catalog: () => get<{ agent: Row[]; model: Row[]; prompt: Row[]; service: Row[]; tool: Row[] }>('/platform/catalog'),
   keys: () => get<{ mode: string; note: string }>('/keys'),
+  // API Key 管理：列表永不含明文；新建返回 {key, secret}，secret 只在这一次响应里
+  apiKeys: () => get<{ keys: AApiKey[]; total: number }>('/api-keys'),
+  createApiKey: (name: string) => post<{ key: AApiKey; secret: string }>('/api-keys', { name }),
+  deleteApiKey: (id: string) => del<{ deleted: string }>(`/api-keys/${encodeURIComponent(id)}`),
   // 平台 › AI 模型设置：base_url/model/api_key/enabled + 连通性测试
   aiConfig: () => get<AAiConfig>('/ai/config'),
   // api_key 只在填了新值时才下发：空值表示“保持已配置的密钥不变”
@@ -395,6 +405,7 @@ export const agentApi = {
   // 会话筛选：与 sessions() 同一响应结构（sessions + total），多几个可选过滤
   sessionsFiltered: (params: ASessionQuery) => {
     const p: Record<string, string | number> = { from: params.from, limit: params.limit ?? 100 };
+    if (params.offset) p.offset = params.offset;
     if (params.user) p.user = params.user;
     if (params.q) p.q = params.q;
     if (params.min_turns) p.min_turns = params.min_turns;

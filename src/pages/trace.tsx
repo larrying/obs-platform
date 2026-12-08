@@ -11,6 +11,7 @@ import { EntityChip } from '../components/EntityChip';
 import { SpanAttributes } from '../components/traces/span/SpanAttributes';
 import { SpanEvents, spanEventsOf } from '../components/traces/span/SpanEvents';
 import { SpanLinks } from '../components/traces/span/SpanLinks';
+import { SpanComments } from '../components/comments/SpanComments';
 import { parseSpanTab, SpanTabRow, type SpanTabKey } from '../components/traces/span/SpanPanelTabs';
 
 const KIND_OK = ['llm', 'tool', 'agent', 'chain', 'db', 'cache', 'mq', 'rpc', 'entry'];
@@ -635,6 +636,8 @@ export default function TracePage() {
                       {spanTab === 'links' && (selRaw
                         ? <SpanLinks span={selRaw} spans={d?.spans ?? []} onSelect={pickSpan} />
                         : <div data-testid="span-links" className="dim" style={{ fontSize: 12 }}>这段 span 不在明细接口的返回里，读不到关联 span。</div>)}
+                      {/* Langfuse 的观察级评论：objectType=observation，targetId=span_id */}
+                      {spanTab === 'comments' && <SpanComments spanId={sel.spanId} />}
                     </Card>
                   </div>
                 )}

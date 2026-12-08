@@ -9,6 +9,7 @@ import (
 
 	"github.com/obsplatform/obs/server/internal/ai"
 	"github.com/obsplatform/obs/server/internal/control"
+	"github.com/obsplatform/obs/server/internal/cost"
 )
 
 // AI 配置页：GET 显示运行中的配置，POST 保存并立刻切换。
@@ -144,11 +145,13 @@ func (s *Server) applyPersistedRuntimeConfig(ctx context.Context) {
 		return rules, true
 	})
 
-	var prices map[string][2]float64
+	// 价目表存的是模型定义文档；cost.Model 的 UnmarshalJSON 同时吃旧的
+	// [输入,输出] 元组，所以老控制面数据不需要迁移。
+	var prices map[string]cost.Model
 	if ok, err := ctl.GetJSONSetting(ctx, control.SettingPrices, &prices); err != nil {
 		log.Printf("restore prices: %v", err)
 	} else if ok && len(prices) > 0 {
-		s.costs.SetAll(prices)
+		s.costs.SetModels(prices)
 	}
 
 	var aiDoc aiConfigDoc

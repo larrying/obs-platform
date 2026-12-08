@@ -15,7 +15,15 @@ const PAGES=[
 ];
 
 for (const [name, path] of PAGES) {
-  await b.nav(B+'/?'+Date.now()+'#'+path); await sleep(2100);
+  await b.nav(B+'/?'+Date.now()+'#'+path);
+  // 部分页面首屏要并发拉多个接口（日志要 facets+query，2.1s 偶尔只画出骨架）。
+  // 等到正文有实际内容（>800 字）或最多 7s，避免把加载时序误判成"页面没内容"。
+  for (let i = 0; i < 20; i++) {
+    const len = await b.ev('document.body.innerText.length');
+    if (len > 800) break;
+    await sleep(350);
+  }
+  await sleep(400);
   const s = await b.ev(`(()=>{
     const txt=document.body.innerText;
     const disabled=[...document.querySelectorAll('button[disabled]')];

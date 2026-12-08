@@ -18,6 +18,8 @@ import LlmTopics from './pages/llm-topics';
 import Logs from './pages/logs';
 import InfraDetail from './pages/infra-detail';
 import MetricsExplorer from './pages/metrics-explorer';
+import ScoreAnalytics from './pages/score-analytics';
+import ModelsPage from './pages/models';
 import Problems from './pages/problems';
 import Alerts from './pages/alerts';
 import Quality from './pages/quality';
@@ -77,6 +79,10 @@ const router = createHashRouter([
       { path: 'containers', element: <Containers /> },
       { path: 'containers/:name', element: <Containers /> },
       { path: 'metrics', element: <MetricsExplorer /> },
+      // 评分分析（对齐 Langfuse Score Analytics）：分布 / 相关 / 混淆矩阵
+      { path: 'score-analytics', element: <ScoreAnalytics /> },
+      // 模型定义（对齐 Langfuse Models）：matchPattern / 阶梯价 / unit
+      { path: 'models', element: <ModelsPage /> },
       { path: 'metric', element: <MetricsExplorer /> },
       { path: 'hosts', element: <InfraDetail kind="host" /> },
       { path: 'hosts/:name', element: <InfraDetail kind="host" /> },

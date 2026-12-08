@@ -4,7 +4,7 @@
 //
 // tab 的 key 同时是 URL ?spanTab= 的取值（刷新后停在同一个 tab，链接可分享）。
 // 默认 tab（概览）不写进 URL，保持链接干净。
-export type SpanTabKey = 'overview' | 'attributes' | 'events' | 'links' | 'io' | 'sc';
+export type SpanTabKey = 'overview' | 'attributes' | 'events' | 'links' | 'io' | 'sc' | 'comments';
 
 const SPAN_TABS: [SpanTabKey, string][] = [
   ['overview', '概览'],
@@ -13,6 +13,7 @@ const SPAN_TABS: [SpanTabKey, string][] = [
   ['links', '关联 span'],
   ['io', '输入/输出'],
   ['sc', '评分'],
+  ['comments', '评论'],
 ];
 
 const SPAN_TAB_KEYS: SpanTabKey[] = SPAN_TABS.map(([k]) => k);

@@ -23,6 +23,7 @@ const GROUPS: { title: string; icon: 'grid' | 'layers' | 'search' | 'gear'; item
     ['/sessions', '会话'],
     ['/patterns', '话题聚类'],
     ['/quality?tab=evals', '评估'],
+    ['/score-analytics', '评分分析'],
     ['/quality?tab=prompts', 'Prompt 管理'],
     ['/llm/playground', 'Playground'],
     ['/quality?tab=experiments', '实验'],
@@ -61,6 +62,7 @@ const GROUPS: { title: string; icon: 'grid' | 'layers' | 'search' | 'gear'; item
     ['/cost', '成本与用量'],
     ['/platform/storage', '存储与保留'],
     ['/platform/access', '访问与审计'],
+    ['/models', '模型定义'],
     ['/settings/ai', 'AI 模型设置'],
   ] },
 ];

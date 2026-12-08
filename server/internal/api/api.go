@@ -650,6 +650,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/login", s.handleLogin)
 	s.mux.HandleFunc("POST /api/v1/logout", s.handleLogout)
 	s.mux.HandleFunc("GET /api/v1/keys", s.handleKeyInfo)
+	// API Key 管理：列表 / 新建（明文只回一次）/ 删除
+	s.mux.HandleFunc("GET /api/v1/api-keys", s.handleAPIKeys)
+	s.mux.HandleFunc("POST /api/v1/api-keys", s.handleAPIKeys)
+	s.mux.HandleFunc("DELETE /api/v1/api-keys/{id}", s.handleAPIKeys)
 
 	// evaluation / prompt / experiment (read-only in this milestone)
 	s.mux.HandleFunc("GET /api/v1/evaluators", s.handleEvaluators)

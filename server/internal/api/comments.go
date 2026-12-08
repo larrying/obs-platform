@@ -9,7 +9,8 @@ import (
 	"github.com/obsplatform/obs/server/internal/control"
 )
 
-// 评论（Langfuse comments 的等价物）：挂在 trace 或 score 上的人工讨论。
+// 评论（Langfuse comments 的等价物）：挂在 trace / score / observation 上的人工讨论。
+// observation 的 id 就是 span_id（Langfuse 的 objectType=OBSERVATION 同样是 span 级）。
 // 存储走控制面 JSON setting（不建表、不改 schema），按实体键聚合：
 //
 //	obs_comments = { "<entity>:<id>": [ {id,body,author,created_ms}, ... ] }
@@ -25,6 +26,16 @@ type comment struct {
 }
 
 func commentKey(entity, id string) string { return entity + ":" + id }
+
+// commentEntityAllowed 是评论对象的白名单。observation 的 id 是 span_id：
+// 同一把实体键既是“这条链路”也是“这段 span”，所以 GET/DELETE 不需要另加参数。
+func commentEntityAllowed(entity string) bool {
+	switch entity {
+	case "trace", "score", "observation":
+		return true
+	}
+	return false
+}
 
 func (s *Server) loadComments(r *http.Request) map[string][]comment {
 	out := map[string][]comment{}
@@ -75,8 +86,8 @@ func (s *Server) handleComments(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 400, "评论最多 2000 字")
 			return
 		}
-		if body.Entity != "trace" && body.Entity != "score" {
-			writeErr(w, 400, "entity 只支持 trace / score")
+		if !commentEntityAllowed(body.Entity) {
+			writeErr(w, 400, "entity 只支持 trace / score / observation")
 			return
 		}
 		all := s.loadComments(r)

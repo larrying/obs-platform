@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { agentApi, type ACost, type Row, type SeriesPoint } from '../data/agentApi';
 import { errText, useGlobalWin } from '../hooks';
 import { sysName, useSystems } from '../data/systems';
+import { modelApi, type ModelDocument } from '../components/models/modelApi';
 import { Card, Chart, Empty, ErrorState, Kpi, NextSteps, PageWrap, pct, Pill, SkeletonRows, Table, TimeRange, TitleRow, nf, ts, usd, winToRange, winLabel, toast } from '../ui';
 
 type Dim = 'Agent' | '模型' | '服务' | '应用' | '系统';
@@ -20,9 +21,13 @@ export default function Cost() {
   useSystems(); // 订阅系统注册表：加载完成后把 id 渲染成中文名
   const nav = useNavigate();
   const [win, setWin] = useGlobalWin('6h');
-  // 价目表编辑（A9）：接口已有 POST /prices，页面此前只读
+  // 价目表编辑（A9）：接口已有 POST /prices，页面此前只读。
+  // 价格表已经是模型定义文档（可能带 unit / cache_read / 分档），所以这里编辑
+  // 的是定义里的 input/output 两个数，其余字段原样带回 —— 否则在这里保存一次
+  // 就会把 /models 配好的分档和缓存价默默冲掉。
   const [priceEdit, setPriceEdit] = useState(false);
   const [draft, setDraft] = useState<Record<string, { in: number; out: number }>>({});
+  const [priceDefs, setPriceDefs] = useState<ModelDocument | null>(null);
   const [dim, setDim] = useState<Dim>('Agent');
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
@@ -32,6 +37,10 @@ export default function Cost() {
   useEffect(() => {
     let alive = true;
     setLoading(true); setErr('');
+    // 完整定义单独取：失败只影响“在成本页调价”，不影响成本展示（所以 catch 成 null）
+    modelApi.load()
+      .then(r => { if (alive) setPriceDefs(r.models ?? {}); })
+      .catch(() => { if (alive) setPriceDefs(null); });
     Promise.all([agentApi.cost(win), agentApi.series(win)])
       .then(([c, sv]) => { if (!alive) return; setFull(c); setTrend(sv.series ?? []); })
       .catch(e => alive && setErr(errText(e)))
@@ -115,8 +124,16 @@ export default function Cost() {
         )}
 
         <div className="grid2">
-          <Card title="价目表" sub="每百万 Token（输入 / 输出）· 可直接编辑保存"
-            right={<button className="btn" onClick={() => setPriceEdit(v => !v)}>{priceEdit ? '完成' : '编辑'}</button>}>
+          <Card title="价目表" sub="每百万 Token（输入 / 输出）· 分档与缓存价在「模型定义」页编辑"
+            right={<>
+              <button className="btn btn-ghost" onClick={() => nav('/models')}>模型定义</button>
+              <button className="btn" onClick={() => {
+                if (priceEdit) { setPriceEdit(false); setDraft({}); return; }
+                // 没有完整定义就开不了编辑：这时保存会把分档/缓存价冲掉
+                if (!priceDefs) { toast('模型定义未加载，请稍后重试或到「模型定义」页编辑'); return; }
+                setPriceEdit(true);
+              }}>{priceEdit ? '完成' : '编辑'}</button>
+            </>}>
             {loading ? <SkeletonRows n={4} /> : (<>
               <Table<{ model: string; in: number; out: number }> dense
                 cols={[
@@ -136,14 +153,19 @@ export default function Cost() {
                   <span className="dim" style={{ fontSize: 11.5 }}>保存后立即影响成本计算（按 token × 单价）</span>
                   <button className="btn" onClick={() => { setPriceEdit(false); setDraft({}); }}>取消</button>
                   <button className="btn btn-primary" onClick={async () => {
-                    const next: Record<string, [number, number]> = { ...(full?.price_table ?? {}) };
-                    for (const [m, v] of Object.entries(draft)) next[m] = [v.in, v.out];
+                    // 以完整定义为底，只覆盖改过的 input/output：这里保存一次
+                    // 不能把 /models 配的分档、cache_read、unit 一起抹了。
+                    const next: ModelDocument = { ...(priceDefs ?? {}) };
+                    for (const [m, v] of Object.entries(draft)) {
+                      next[m] = { ...(next[m] ?? { input: v.in, output: v.out }), input: v.in, output: v.out };
+                    }
                     try {
-                      await agentApi.savePrices(next);
+                      const res = await modelApi.save(next);
+                      setPriceDefs(res.models ?? next);
                       toast('价目表已保存');
                       setPriceEdit(false); setDraft({});
                       setWin(win); // 触发重取，成本与价目表同步
-                    } catch (e) { toast('保存失败：' + String((e as Error).message ?? e)); }
+                    } catch (e) { toast('保存失败：' + errText(e)); }
                   }}>保存价目表</button>
                 </div>
               )}
