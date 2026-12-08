@@ -1,7 +1,7 @@
 // 结构化筛选器：把「字段 ▾ 运算符 ▾ 值」翻译成链路页已有的查询 DSL。
 // 不引入新的查询语义：生成的字符串与手输的完全等价
 // （field:value / -field:value / (… OR …) / 引号短语），
-// 所以查询解析、保存视图、导出 CSV 这三条路径都不用改。
+// 所以查询解析与导出 CSV 这两条路径都不用改。
 import { useId, useMemo, useState } from 'react';
 import { Select } from '../ui';
 
