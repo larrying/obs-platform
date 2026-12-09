@@ -452,17 +452,21 @@ export default function ApmTraceExplorer() {
 
   return (
     <div className="sg-page flex h-full min-h-0 flex-col bg-page text-t1">
-      <header className="sg-toolbar flex h-12 shrink-0 items-center gap-2 border-b border-line bg-surface px-4">
-        <h1 className="sg-title m-0 font-sans text-[20px] font-semibold tracking-tight text-t1">链路</h1>
-        <Badge variant="muted">真实数据 · POST /api/v1/query</Badge>
+      {/* 标题行：所有元素 nowrap + shrink-0，右侧说明在窄屏隐藏。
+          不加这些时 1100px 宽会把「链路」两个字挤成竖排（每个字一行）。 */}
+      <header className="sg-toolbar flex h-12 shrink-0 items-center gap-2 overflow-hidden border-b border-line bg-surface px-4">
+        <h1 className="sg-title m-0 shrink-0 whitespace-nowrap font-sans text-[20px] font-semibold tracking-tight text-t1">链路</h1>
+        <Badge variant="muted" className="shrink-0 whitespace-nowrap">真实数据 · POST /api/v1/query</Badge>
         {llmView ? (
           <>
-            <Badge variant="muted" data-testid="traces-llm-view">LLM 视图</Badge>
-            <Link to="/llm/apps" className="sg-link text-note" data-testid="traces-back-llm">← 回 LLM 应用</Link>
+            <Badge variant="muted" className="shrink-0 whitespace-nowrap" data-testid="traces-llm-view">LLM 视图</Badge>
+            <Link to="/llm/apps" className="sg-link shrink-0 whitespace-nowrap text-note" data-testid="traces-back-llm">← 回 LLM 应用</Link>
           </>
         ) : null}
-        {systemScope ? <Badge variant="muted">系统 {systemScope}</Badge> : null}
-        <span className="sg-sub ml-auto text-note text-t3">顶栏是时间窗默认值；下钻/固定区间会写进 URL（from/to）</span>
+        {systemScope ? <Badge variant="muted" className="shrink-0 whitespace-nowrap">系统 {systemScope}</Badge> : null}
+        <span className="sg-sub ml-auto hidden truncate text-note text-t3 xl:inline">
+          顶栏是时间窗默认值；下钻/固定区间会写进 URL（from/to）
+        </span>
       </header>
 
       <TraceQueryBar

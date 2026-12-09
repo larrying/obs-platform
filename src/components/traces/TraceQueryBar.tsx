@@ -17,7 +17,7 @@ import {
   SelectValue,
   Textarea,
 } from '@obs/ui';
-import { Play, Plus, RefreshCw, X } from 'lucide-react';
+import { Play, Plus, RefreshCw, Search, X } from 'lucide-react';
 import {
   TRACE_CHIP_FIELDS,
   TRACE_CHIP_FIELD_LABEL,
@@ -137,16 +137,20 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
   };
 
   // 根容器不挂 .sg-toolbar：它是横向 display:flex + align-items:center，会把下面两行变成
-  // 「按内容宽度居中」；查询条是纵向两行，行宽必须撑满。皮肤只挂在按钮/tab/chip/链接上。
+  // 两行结构（对齐 SigNoz/日志页的密度）：
+  //   行 1：时间范围 · 搜索框（36px，带放大镜与清空）· 运行 · 刷新 · 视图切换
+  //   行 2：快捷筛选 · 已生效 chips · 添加筛选 · 清除 · 全文提示
+  // 之前的写法把输入框和视图/刷新/快捷混在同一个 flex-wrap 里，输入框被挤成 32px 高，
+  // 而且「+ 筛选」会单独掉到第三行（1280 宽下实测）。
   return (
-    <div className="flex shrink-0 flex-col gap-2 border-b border-line bg-surface px-4 py-2">
-      <div className="flex flex-wrap items-center gap-2">
+    <div className="flex shrink-0 flex-col gap-1.5 border-b border-line bg-surface px-4 py-2">
+      <div className="flex items-center gap-2">
         <span
-          className="inline-flex h-ctl items-center gap-1.5 rounded-ctl border border-line-2 bg-surface px-2.5 text-note text-t2"
+          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-ctl border border-line-2 bg-surface px-2.5 text-note text-t2"
           title={p.rangeDetail}
         >
           <span className="text-t3">时间范围</span>
-          <span className="max-w-[280px] truncate font-medium text-t1">{p.rangeLabel}</span>
+          <span className="max-w-[220px] truncate font-medium text-t1">{p.rangeLabel}</span>
           {p.pinned ? (
             <button
               type="button"
@@ -159,49 +163,57 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
           ) : null}
         </span>
 
-        <div className="relative flex min-w-[280px] flex-1 flex-col gap-1">
-          <div className="flex items-center gap-1">
-            <Textarea
-              ref={p.inputRef}
-              rows={1}
-              value={p.draft}
-              onChange={e => p.onDraftChange(e.target.value)}
-              onKeyDown={e => {
-                if (sugOpen && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
-                  e.preventDefault();
-                  const n = suggestions.length;
-                  setSugIdx(i => (e.key === 'ArrowDown' ? (i + 1) % n : (i - 1 + n) % n));
-                  return;
-                }
-                if (sugOpen && e.key === 'Tab') {
-                  // Tab 补全；Enter 永远是「运行查询」（Langfuse/SigNoz 都是回车执行，
-                  // 让 Enter 先补全会让用户按习惯回车却只补了个半截条件，看起来像没反应）。
-                  e.preventDefault();
-                  applySuggestion(suggestions[Math.min(sugIdx, suggestions.length - 1)]);
-                  return;
-                }
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  p.onCommit();
-                } else if (e.key === 'Escape') {
-                  if (sugOpen) { setSugIdx(0); e.preventDefault(); e.stopPropagation(); return; }
-                  e.currentTarget.blur();
-                }
-              }}
-              spellCheck={false}
-              aria-label="过滤表达式"
-              aria-invalid={!!p.parseError}
-              data-testid="traces-filter-input"
-              placeholder="service:api-gateway status:error duration:>2000（回车运行，Shift+回车换行）"
-              className="h-ctl min-h-0 resize-none py-1.5 font-mono text-note"
-            />
-            <Button onClick={p.onCommit} data-testid="traces-run" title="运行查询（Enter）" className="sg-btn h-ctl gap-1 px-3">
-              <Play className="h-3.5 w-3.5" />
-              运行
-            </Button>
-          </div>
+        <div className="relative flex min-w-0 flex-1 items-center">
+          <Search className="pointer-events-none absolute left-2.5 h-4 w-4 text-t3" aria-hidden />
+          <Textarea
+            ref={p.inputRef}
+            rows={1}
+            value={p.draft}
+            onChange={e => p.onDraftChange(e.target.value)}
+            onKeyDown={e => {
+              if (sugOpen && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+                e.preventDefault();
+                const n = suggestions.length;
+                setSugIdx(i => (e.key === 'ArrowDown' ? (i + 1) % n : (i - 1 + n) % n));
+                return;
+              }
+              if (sugOpen && e.key === 'Tab') {
+                // Tab 补全；Enter 永远是「运行查询」（Langfuse/SigNoz 都是回车执行，
+                // 让 Enter 先补全会让用户按习惯回车却只补了个半截条件，看起来像没反应）。
+                e.preventDefault();
+                applySuggestion(suggestions[Math.min(sugIdx, suggestions.length - 1)]);
+                return;
+              }
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                p.onCommit();
+              } else if (e.key === 'Escape') {
+                if (sugOpen) { setSugIdx(0); e.preventDefault(); e.stopPropagation(); return; }
+                e.currentTarget.blur();
+              }
+            }}
+            spellCheck={false}
+            aria-label="过滤表达式"
+            aria-invalid={!!p.parseError}
+            data-testid="traces-filter-input"
+            placeholder="service:pay-agent duration:>2000 或直接输入关键词"
+            title="字段:值 用空格组合；比较符写 >1000 / <2s；* 表示包含；回车运行，Shift+回车换行"
+            className="h-9 min-h-0 w-full resize-none overflow-hidden rounded-ctl border border-line-2 bg-surface py-2 pl-8 pr-8 font-mono text-[13px] leading-5"
+          />
+          {p.draft ? (
+            <button
+              type="button"
+              aria-label="清空输入"
+              title="清空输入（不改变已生效的查询）"
+              data-testid="traces-input-clear"
+              className="absolute right-1.5 flex h-6 w-6 appearance-none items-center justify-center rounded-full border-0 bg-transparent p-0 text-t3 hover:bg-surface-2 hover:text-t1"
+              onClick={() => p.onDraftChange('')}
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          ) : null}
           {sugOpen ? (
-            <ul className="sg-suggest" role="listbox" data-testid="traces-suggest">
+            <ul className="sg-suggest absolute left-0 right-0 top-full z-30" role="listbox" data-testid="traces-suggest">
               {suggestions.map((s, i) => (
                 <li key={s.insert}>
                   <button type="button" role="option" aria-selected={i === sugIdx}
@@ -215,19 +227,27 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
               ))}
             </ul>
           ) : null}
-          {p.parseError || p.serverError ? (
-            <div className="flex items-center gap-2 text-note text-bad" role="alert" data-testid="traces-filter-error">
-              <span>{p.parseError ? `表达式无法使用：${p.parseError}` : `查询未执行：${p.serverError}`}</span>
-              <span className="text-t3">（结果仍为上一次成功的查询）</span>
-            </div>
-          ) : null}
         </div>
 
-        <div
-          role="tablist"
-          aria-label="链路视图"
-          className="inline-flex items-center gap-1"
+        <Button onClick={p.onCommit} data-testid="traces-run" title="运行查询（Enter）"
+          className="sg-btn h-9 shrink-0 gap-1 px-3">
+          <Play className="h-3.5 w-3.5" />
+          运行
+        </Button>
+
+        <Button
+          variant="outline"
+          size="icon"
+          className="sg-btn h-9 w-9 shrink-0"
+          onClick={p.onRefresh}
+          title="重新查询（视图与时间范围不变）"
+          aria-label="刷新"
+          data-testid="traces-refresh"
         >
+          <RefreshCw className={'h-4 w-4 ' + (p.loading ? 'animate-spin' : '')} />
+        </Button>
+
+        <div role="tablist" aria-label="链路视图" className="ml-1 flex shrink-0 items-center gap-1">
           {TRACE_PANELS.map(item => (
             <button
               key={item.id}
@@ -243,40 +263,24 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
             </button>
           ))}
         </div>
-        <div className="flex flex-wrap items-center gap-1.5 text-note" data-testid="traces-quick">
-          <span className="text-t3">快捷</span>
-          {QUICK_FILTERS.map(q => {
-            const on = p.draft.includes(q.clause);
-            return (
-              <button key={q.id} type="button" title={q.title}
-                data-testid={`traces-quick-${q.id}`}
-                aria-pressed={on}
-                onClick={() => p.onQuickFilter(q.clause)}
-                className={'sg-chip-btn' + (on ? ' on' : '')}>
-                {q.label}
-              </button>
-            );
-          })}
-          <span className="ml-2 text-t3">
-            全文搜索直接输入关键词（例如 <span className="font-mono">退款</span>，会搜链路名与输入/输出）
-          </span>
-        </div>
-
-
-        <Button
-          variant="outline"
-          size="icon"
-          className="sg-btn"
-          onClick={p.onRefresh}
-          title="重新查询（视图与时间范围不变）"
-          aria-label="刷新"
-          data-testid="traces-refresh"
-        >
-          <RefreshCw className={'h-4 w-4 ' + (p.loading ? 'animate-spin' : '')} />
-        </Button>
       </div>
 
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-note" data-testid="traces-quick">
+        <span className="text-t3">快捷</span>
+        {QUICK_FILTERS.map(q => {
+          const on = p.draft.includes(q.clause);
+          return (
+            <button key={q.id} type="button" title={q.title}
+              data-testid={`traces-quick-${q.id}`}
+              aria-pressed={on}
+              onClick={() => p.onQuickFilter(q.clause)}
+              className={'sg-chip-btn' + (on ? ' on' : '')}>
+              {q.label}
+            </button>
+          );
+        })}
+
+        {p.chips.length ? <span className="mx-1 h-4 w-px bg-line" aria-hidden /> : null}
         {p.chips.map(c => (
           <span
             key={c.field}
@@ -293,7 +297,7 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
               aria-label={`移除筛选 ${c.field}`}
               disabled={!p.chipsEditable}
               title={p.chipsEditable ? '移除该条件' : '表达式含 chips 表示不了的部分，改表达式后再用 chips'}
-              className="flex h-4 w-4 items-center justify-center rounded-full text-t3 hover:bg-line hover:text-t1 disabled:cursor-not-allowed disabled:opacity-40"
+              className="flex h-4 w-4 appearance-none items-center justify-center rounded-full border-0 bg-transparent p-0 text-t3 hover:bg-line hover:text-t1 disabled:cursor-not-allowed disabled:opacity-40"
               onClick={() => p.onChipsChange(p.chips.filter(x => x.field !== c.field))}
             >
               <X className="h-3 w-3" />
@@ -374,14 +378,25 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
         {p.chips.length ? (
           <button
             type="button"
-            className="sg-link ml-1 text-note text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-40"
+            className="sg-link text-note text-primary hover:underline disabled:cursor-not-allowed disabled:opacity-40"
             disabled={!p.chipsEditable}
             onClick={() => p.onChipsChange([])}
           >
             清除全部筛选
           </button>
         ) : null}
+
+        <span className="ml-auto hidden text-t3 xl:inline">
+          全文搜索直接输入关键词（例如 <span className="font-mono">退款</span>，会搜链路名与输入/输出）
+        </span>
       </div>
+
+      {p.parseError || p.serverError ? (
+        <div className="flex items-center gap-2 text-note text-bad" role="alert" data-testid="traces-filter-error">
+          <span>{p.parseError ? `表达式无法使用：${p.parseError}` : `查询未执行：${p.serverError}`}</span>
+          <span className="text-t3">（结果仍为上一次成功的查询）</span>
+        </div>
+      ) : null}
     </div>
   );
 }
