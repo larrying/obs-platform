@@ -294,6 +294,7 @@ func (s *Server) handleBreakdown(w http.ResponseWriter, r *http.Request) {
 	if field == "" {
 		field = "model"
 	}
+	var breakdownErr error
 	body := s.cachedResponse("breakdown|"+r.URL.RequestURI(), 5*time.Second, func() any {
 		var rows []model.BreakdownRow
 		var err error
@@ -303,11 +304,18 @@ func (s *Server) handleBreakdown(w http.ResponseWriter, r *http.Request) {
 			rows, err = s.st.Breakdown(r.Context(), f, field)
 		}
 		if err != nil {
+			// 把真实原因带出去：之前统一返回 "breakdown failed"，
+			// 「trace 维度不支持 model」这种可修的错误看起来像服务端挂了。
+			breakdownErr = err
 			return nil
 		}
 		return rows
 	})
 	if body == nil {
+		if breakdownErr != nil {
+			writeErr(w, 400, "分类统计不支持该维度："+breakdownErr.Error())
+			return
+		}
 		writeErr(w, 400, "breakdown failed")
 		return
 	}

@@ -369,6 +369,16 @@ func (d *DB) InsertSpans(ctx context.Context, spans []*model.Span) error {
 		if a.app == "" && s.App != "" {
 			a.app = s.App
 		}
+		// 会话/用户常常只挂在子 span 上（gen_ai.conversation.id 在 agent.run，
+		// 根 span 是 HTTP server span 什么都没有）。只在 is_root 时取，会让
+		// 链路行的「会话」列永远是空、`session:` 过滤失效，而会话页却能看到数据 ——
+		// 同一个事实两处不一致。这里补一个「任意 span 都能提供」的兜底，根 span 优先覆盖。
+		if a.sessionID == "" && s.SessionID != "" {
+			a.sessionID = s.SessionID
+		}
+		if a.userID == "" && s.UserID != "" {
+			a.userID = s.UserID
+		}
 		if a.system == "" && s.System != "" {
 			a.system = s.System
 		}
@@ -697,6 +707,18 @@ func whereTraces(f store.Filter) (string, []any) {
 	}
 	if f.Model != "" {
 		add("instr(models, ?) > 0", f.Model)
+	}
+	// kind / tool 是 span 级字段，traces 表没有这两列。
+	// 之前只在 whereSpans 里处理，whereTraces 完全忽略 —— `kind:llm` 这种
+	// 最常见的过滤会被静默丢掉（数据里只有 LLM 链路时看不出来，一旦混入标准
+	// 服务链路，"LLM 视图"就会把全部链路都列出来）。这里补 EXISTS 子查询。
+	if f.Kind != "" {
+		c = append(c, "EXISTS (SELECT 1 FROM spans s WHERE s.trace_id = traces.trace_id AND s.kind = ?)")
+		a = append(a, f.Kind)
+	}
+	if f.Tool != "" {
+		c = append(c, "EXISTS (SELECT 1 FROM spans s WHERE s.trace_id = traces.trace_id AND s.tool_name = ?)")
+		a = append(a, f.Tool)
 	}
 	if f.MinDurationMs > 0 {
 		add("duration_ms >= ?", f.MinDurationMs)

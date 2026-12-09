@@ -175,12 +175,12 @@ GROUP BY 2,3,4,5,6`
 	}
 	edgeSQL := `
 INSERT INTO edge_1m (bucket_ms, tenant, service, kind, target, cnt, errors, cost)
-SELECT ?, tenant, service, CASE WHEN kind='llm' THEN 'model' ELSE 'tool' END,
-  CASE WHEN kind='llm' THEN model ELSE tool_name END,
+SELECT ?, tenant, service, CASE WHEN model <> '' THEN 'model' ELSE 'tool' END,
+  CASE WHEN model <> '' THEN model ELSE tool_name END,
   COUNT(*), SUM(CASE WHEN status='error' THEN 1 ELSE 0 END), SUM(cost_usd)
 FROM spans
 WHERE start_ms >= ? AND start_ms < ?
-  AND ((kind='tool' AND tool_name <> '') OR (kind='llm' AND model <> ''))
+  AND ((kind='tool' AND tool_name <> '') OR model <> '')
 GROUP BY 2,3,4,5`
 	if _, err := tx.ExecContext(ctx, edgeSQL, from, from, to); err != nil {
 		return fmt.Errorf("rollup edges %d: %w", from, err)
@@ -239,11 +239,11 @@ func (d *DB) BackfillErrors(ctx context.Context) {
 				if _, err := d.w.ExecContext(ctx, `
 INSERT OR REPLACE INTO edge_1m (bucket_ms, tenant, service, kind, target, cnt, errors, cost)
 SELECT (start_ms/60000)*60000, tenant, service,
-  CASE WHEN kind='llm' THEN 'model' ELSE 'tool' END,
-  CASE WHEN kind='llm' THEN model ELSE tool_name END,
+  CASE WHEN model <> '' THEN 'model' ELSE 'tool' END,
+  CASE WHEN model <> '' THEN model ELSE tool_name END,
   COUNT(*), SUM(CASE WHEN status='error' THEN 1 ELSE 0 END), SUM(cost_usd)
 FROM spans WHERE start_ms >= ? AND start_ms < ?
-  AND ((kind='tool' AND tool_name <> '') OR (kind='llm' AND model <> ''))
+  AND ((kind='tool' AND tool_name <> '') OR model <> '')
 GROUP BY 1,2,3,4,5`, cur, cur+3600_000); err != nil {
 					log.Printf("backfill edges at %d: %v", cur, err)
 					return
@@ -1506,7 +1506,9 @@ func (d *DB) appendRollupTail(ctx context.Context, o *model.Overview, f store.Fi
 // tool/agent 同理。维度是属性时，统计口径应当是“承载该属性的 span”。
 func kindForField(field string) string {
 	switch field {
-	case "model", "prompt", "provider":
+	// model 不能按 kind='llm' 过滤：embedding / rerank 也带模型且同样产生 token 与成本，
+	// 过滤掉它们会让「模型分布」的 token 合计小于「应用」的 token 合计（实测差 8%）。
+	case "prompt", "provider":
 		return "llm"
 	case "tool":
 		return "tool"

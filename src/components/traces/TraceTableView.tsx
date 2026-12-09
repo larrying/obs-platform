@@ -88,6 +88,9 @@ export function TraceTableView({
   dir,
   onSortChange,
   onOpen,
+  selected,
+  onToggleSelect,
+  onToggleSelectAll,
 }: {
   rows: TraceRow[];
   visible: Set<string>;
@@ -96,6 +99,10 @@ export function TraceTableView({
   dir: 'asc' | 'desc';
   onSortChange: (key: TraceSortKey) => void;
   onOpen: (row: TraceRow) => void;
+  /** 多选（对齐 Langfuse 的 row selection）：用于批量加入标注队列。 */
+  selected: Set<string>;
+  onToggleSelect: (id: string) => void;
+  onToggleSelectAll: (all: boolean) => void;
 }) {
   const cols = TRACE_COLUMNS.filter(c => visible.has(c.key));
   const hidden = new Set(TRACE_COL_KEYS.filter(k => !visible.has(k)));
@@ -119,6 +126,11 @@ export function TraceTableView({
           style={{ minWidth: cols.reduce((n, c) => n + (COL_W[c.key] ?? 110), 0) }}>
           <thead>
             <tr>
+              <th className="sg-th" style={{ width: 34 }} title="选择全部">
+                <input type="checkbox" aria-label="选择全部链路" data-testid="traces-select-all"
+                  checked={rows.length > 0 && rows.every(r => selected.has(r.trace_id))}
+                  onChange={e => onToggleSelectAll(e.target.checked)} />
+              </th>
               {cols.map(c => {
                 const on = c.sort === sort;
                 return (
@@ -149,6 +161,12 @@ export function TraceTableView({
                 onClick={() => onOpen(r)}
                 title={`${r.trace_id} · 点击打开链路详情`}
               >
+                <td className="sg-td" onClick={e => e.stopPropagation()}>
+                  <input type="checkbox" aria-label={`选择链路 ${r.trace_id}`}
+                    data-testid="traces-row-select"
+                    checked={selected.has(r.trace_id)}
+                    onChange={() => onToggleSelect(r.trace_id)} />
+                </td>
                 {cols.map(c => (
                   <td key={c.key} className={'sg-td' + (c.right ? ' sg-num' : '')}>
                     {c.render(r)}

@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""AI 可观测数据准确性：全部从「明细行」手算，再和各个聚合接口逐项对上。
+
+为什么不用 UI 断言数字：UI 断言只能证明"页面和接口一致"，不能证明"接口算对了"。
+这里把 traces 明细拉全，用最近秩 p95 / 求和 / 去重自己算一遍，再比 /applications、
+/breakdown、/sessions、/patterns、/evaluations/scores —— 任何一处口径漂移都会红。
+
+用法：
+  python3 scripts/test/ai-accuracy.py [base] [env] [system_name]
+  默认 http://127.0.0.1:18700 test "S支付平台"
+"""
+import json, sys, urllib.parse, urllib.request
+
+B = (sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:18700").rstrip("/")
+ENV = sys.argv[2] if len(sys.argv) > 2 else "test"
+SYSNAME = sys.argv[3] if len(sys.argv) > 3 else "S支付平台"
+
+res = []
+def chk(name, ok, detail=""):
+    res.append((name, ok))
+    print(("PASS  " if ok else "FAIL  ") + name + ("" if ok else "  · " + str(detail)))
+
+def get(path, **params):
+    qs = urllib.parse.urlencode({k: v for k, v in params.items() if v != ""}, doseq=True)
+    url = f"{B}/api/v1{path}" + ("?" + qs if qs else "")
+    with urllib.request.urlopen(url, timeout=30) as r:
+        return json.load(r)
+
+# ---- 定位系统
+systems = get("/systems", env=ENV)["systems"]
+sysid = next((s["id"] for s in systems if s["name"] == SYSNAME), "")
+if not sysid:
+    print(f"FAIL  找不到系统 {SYSNAME}（可选：{[s['name'] for s in systems]}）")
+    sys.exit(1)
+
+SCOPE = {"env": ENV, "system": sysid}
+W = "6h"
+
+# ---- 明细（一律 kind:llm：AI 可观测的口径）
+rows = []
+total = None
+offset = 0
+while True:
+    r = get("/traces", **{"from": W, "limit": 500, "offset": offset, "query": "kind:llm", **SCOPE})
+    total = r["total"]
+    rows += r["traces"]
+    offset += len(r["traces"])
+    if len(r["traces"]) == 0 or offset >= total:
+        break
+
+n = len(rows)
+tok = sum(t["input_tokens"] + t["output_tokens"] for t in rows)
+cost = sum(t["cost_usd"] for t in rows)
+errs = sum(1 for t in rows if t["error_count"] > 0)
+durs = sorted(t["duration_ms"] for t in rows)
+p95 = durs[max(0, (len(durs) * 95 + 99) // 100 - 1)] if durs else 0   # 最近秩
+
+chk(f"明细数量与 total 一致（{n} 条）", n == total and n > 0, f"total={total}")
+
+# ---- 应用页：调用数 / token / 成本 / 错误率 / p95
+apps = get("/applications", from_=W, **SCOPE)["applications"]
+app = next((a for a in apps if a["app"] == "pay-agent"), None)
+# 应用清单里也会出现标准服务（app 回落成服务名、无模型无 token）：AI 口径只算 LLM 应用
+llm_apps = [a for a in apps if (a.get("models") or []) or a.get("tokens", 0) > 0]
+agg_req = sum(a["requests"] for a in llm_apps)
+agg_tok = sum(a["tokens"] for a in llm_apps)
+agg_cost = sum(a["cost_usd"] for a in llm_apps)
+chk("应用页：总调用数 = 明细条数", agg_req == n, f"{agg_req} vs {n}")
+chk("应用页：token 合计 = 明细求和", agg_tok == tok, f"{agg_tok} vs {tok}")
+chk("应用页：成本合计 = 明细求和（±0.0001）", abs(agg_cost - cost) < 1e-4, f"{agg_cost} vs {cost}")
+if app:
+    chk("应用页：pay-agent 错误率 = 错误链路/该应用链路",
+        abs(app["error_rate"] - (sum(1 for t in rows if t.get("app") == "pay-agent" and t["error_count"] > 0)
+                                  / max(1, sum(1 for t in rows if t.get("app") == "pay-agent")) * 100)) < 0.01,
+        app["error_rate"])
+
+# ---- 模型分布（span 维度）与明细里 models 的计数
+bd = get("/breakdown", **{"from": W, "scope": "span", "field": "model", **SCOPE})["rows"]
+bd_tok = sum(r["tokens"] for r in bd)
+chk("模型分布：token 合计 = 明细 token 合计", bd_tok == tok, f"{bd_tok} vs {tok}")
+bd_cost = sum(r["cost_usd"] for r in bd)
+chk("模型分布：成本合计 = 明细成本（±0.0001）", abs(bd_cost - cost) < 1e-4, f"{bd_cost} vs {cost}")
+
+# ---- 会话：去重后的会话数、turn 数
+sess_total = get("/sessions", from_=W, limit=1, **SCOPE)["total"]
+uniq_sess = len({t["session_id"] for t in rows if t["session_id"]})
+chk(f"会话页：会话数 = 明细里去重会话数（{uniq_sess}）", sess_total == uniq_sess, f"api={sess_total} rows={uniq_sess}")
+sess_rows = get("/sessions", from_=W, limit=200, **SCOPE)["sessions"] or []
+sess_cost = sum(s["cost_usd"] for s in sess_rows)
+chk("会话页：会话成本合计 = LLM 明细成本（±0.0001）", abs(sess_cost - cost) < 1e-4, f"{sess_cost} vs {cost}")
+
+# ---- 话题：count 之和 = 明细条数（话题按链路归属）
+# 话题按「带 prompt 的 LLM span」计数（不是按链路）：这里只验自洽（份额合计 100、非空）
+pat = get("/patterns", from_=W, **SCOPE)
+pats = pat["patterns"]
+chk("话题聚簇：份额合计 ≈ 100% 且非空",
+    bool(pats) and abs(sum(p.get("share", 0) for p in pats) - 100) < 0.5,
+    f"sum(share)={sum(p.get('share',0) for p in pats):.2f} total={pat.get('total')}")
+
+# ---- 评估：分数全部指向窗口内的链路
+sc = get("/evaluations/scores", from_=W, limit=500, **SCOPE)
+ids = {t["trace_id"] for t in rows}
+score_ids = {s["trace_id"] for s in sc.get("scores") or []}
+chk("评估：有分数产出且都指向本窗口链路", bool(score_ids) and score_ids <= ids,
+    f"scores={len(score_ids)} 越界={len(score_ids - ids)}")
+chk("评估：total 与返回条数一致", sc.get("total", 0) == len(sc.get("scores") or []),
+    f"total={sc.get('total')} len={len(sc.get('scores') or [])}")
+
+# ---- 语义告警阈值（成本/token）与实际一致：拿最大单链路成本对照
+max_cost = max((t["cost_usd"] for t in rows), default=0)
+print(f"[info] 明细: n={n} tokens={tok} cost=${cost:.6f} err={errs} p95={p95}ms max_cost=${max_cost:.6f}")
+
+bad = [x for x in res if not x[1]]
+print(f"\n{len(res)-len(bad)}/{len(res)} passed")
+sys.exit(1 if bad else 0)

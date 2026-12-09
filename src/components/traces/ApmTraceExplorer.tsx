@@ -18,7 +18,9 @@ import { absLabel, winLabel, winToRange } from '../../ui';
 import { FacetsSidePanel } from '../logs/FacetsSidePanel';
 import { Link } from 'react-router-dom';
 import { persistFacetsCollapsed, readFacetsCollapsed } from '../../data/facets';
-import { currentSystem } from '../../data/agentApi';
+import { agentApi, currentSystem } from '../../data/agentApi';
+import { errText } from '../../hooks';
+import { toast } from '../../ui';
 import { TraceQueryBar, type TracePanel } from './TraceQueryBar';
 import { TraceAggPanel, TRACE_AGG_GROUP } from './TraceAggregate';
 import { TraceListView } from './TraceListView';
@@ -199,6 +201,25 @@ export default function ApmTraceExplorer() {
   const aggAllQ = useTraceQuery(aggAllParams, runTick);
 
   const rows = useMemo<TraceRow[]>(() => (rowsQ.data?.type === 'rows' ? rowsQ.data.rows : []), [rowsQ.data]);
+  // 多选：只对「当前这一页的行」有效，条件一变就清空（否则会偷偷把上一次筛选的行也入队）
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  useEffect(() => { setSelected(new Set()); }, [u.filter, u.from, u.to, panel]);
+  const toggleSelect = (id: string) => setSelected(prev => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+  const toggleSelectAll = (all: boolean) =>
+    setSelected(all ? new Set(rows.map(r => r.trace_id)) : new Set());
+  const enqueueSelected = async () => {
+    const ids = [...selected];
+    if (!ids.length) return;
+    try {
+      const r = await agentApi.enqueueAnnotationsBatch({ trace_ids: ids, queue: 'default', reason: '批量挑选' });
+      toast(`已加入标注队列：${r.enqueued ?? ids.length} 条${r.skipped ? `（跳过 ${r.skipped} 条已在队列）` : ''}`);
+      setSelected(new Set());
+    } catch (e) { toast('加入失败：' + errText(e)); }
+  };
   const rowsTotal = rowsQ.data?.type === 'rows' ? rowsQ.data.total : 0;
   // chips 的取值建议只来自当前结果（不额外发接口）：同屏里能看到的值才是真能选的值。
   const suggestions = useMemo<Partial<Record<TraceChipField, string[]>>>(() => {
@@ -433,6 +454,14 @@ export default function ApmTraceExplorer() {
           loading={aggQ.loading}
           error={aggReady ? aggQ.error : null}
         />
+        {selected.size > 0 ? (
+          <div className="flex items-center gap-2 border-b border-line bg-surface-2 px-4 py-1.5 text-note" data-testid="traces-bulk">
+            <span>已选 <strong>{selected.size}</strong> 条</span>
+            <button className="btn btn-primary h-6 px-2" data-testid="traces-bulk-enqueue" onClick={enqueueSelected}>加入标注队列</button>
+            <button className="btn btn-ghost h-6 px-2" onClick={() => setSelected(new Set())}>取消选择</button>
+            <span className="ml-auto text-t3">只对当前页勾选生效；条件变化会清空选择</span>
+          </div>
+        ) : null}
         <TraceTableView
           rows={rows}
           visible={visibleCols}
@@ -441,6 +470,9 @@ export default function ApmTraceExplorer() {
           dir={dir}
           onSortChange={key => setU({ sort: key, dir: key === sortKey && dir === 'desc' ? 'asc' : 'desc' })}
           onOpen={openTrace}
+          selected={selected}
+          onToggleSelect={toggleSelect}
+          onToggleSelectAll={toggleSelectAll}
         />
       </div>
     );
