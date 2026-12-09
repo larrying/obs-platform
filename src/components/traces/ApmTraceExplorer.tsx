@@ -209,6 +209,9 @@ export default function ApmTraceExplorer() {
       agent: pick(r => r.agent),
       app: pick(r => r.app),
       status: pick(r => r.status),
+      // 模型/工具来自行数据（一条链路可能有多个模型），去重后给补全用
+      model: [...new Set(rows.flatMap(r => r.models ?? []))].slice(0, 20),
+      tool: [...new Set(rows.flatMap(r => r.tools ?? []))].slice(0, 20),
     };
   }, [rows]);
   const countSeries = useMemo(() => (countQ.data?.type === 'series' ? countQ.data.series : []), [countQ.data]);
@@ -273,6 +276,24 @@ export default function ApmTraceExplorer() {
   const applyChips = (chips: TraceChip[]) => {
     setCommitError(null);
     setU({ filter: chipsToTraceDsl(chips) });
+    setRunTick(t => t + 1);
+  };
+
+  /**
+   * 快捷筛选：点一次追加条件并立即查询，再点一次移除。
+   * 与输入框共用同一份 DSL 真源（URL ?filter=），所以快捷条件也会出现在 chips 里、可手改。
+   */
+  const quickToggle = (clause: string) => {
+    // 基于「输入框里看到的文本」而不是上次提交的 filter：否则用户打了半句再点快捷筛选，
+    // 半句会被静默丢掉（看起来像按钮把输入清空了）。
+    const cur = (draft || filterText).trim();
+    const esc = clause.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const next = new RegExp(`(^|\\s)${esc}(?=\\s|$)`).test(cur)
+      ? cur.replace(new RegExp(`(^|\\s)${esc}(?=\\s|$)`), ' ').replace(/\s+/g, ' ').trim()
+      : (cur ? `${cur} ${clause}` : clause);
+    setDraft(next);
+    setCommitError(null);
+    setU({ filter: next });
     setRunTick(t => t + 1);
   };
 
@@ -456,6 +477,7 @@ export default function ApmTraceExplorer() {
         chips={chips}
         chipsEditable={chipsEditable}
         onChipsChange={applyChips}
+        onQuickFilter={quickToggle}
         valueSuggestions={suggestions}
         panel={panel}
         onPanelChange={next => setU({ panel: next })}

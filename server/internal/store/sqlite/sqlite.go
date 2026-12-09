@@ -711,7 +711,12 @@ func whereTraces(f store.Filter) (string, []any) {
 		add("(input_tokens+output_tokens) >= ?", f.MinTokens)
 	}
 	if f.Text != "" {
-		add("lower(name) LIKE ?", "%"+strings.ToLower(f.Text)+"%")
+		// 全文搜索必须覆盖输入/输出：用户搜「退款」命中的是 prompt/completion，
+		// 不是 "agent.run" 这种 span 名。只搜 name 时这类查询恒为 0 条，看起来像搜索坏了。
+		t := "%" + strings.ToLower(f.Text) + "%"
+		c = append(c, "(lower(name) LIKE ? OR lower(service) LIKE ? OR EXISTS (SELECT 1 FROM spans s "+
+			"WHERE s.trace_id = traces.trace_id AND (lower(s.input_preview) LIKE ? OR lower(s.output_preview) LIKE ?)))")
+		a = append(a, t, t, t, t)
 	}
 	for _, ex := range f.ExcludeText {
 		add("lower(name) NOT LIKE ?", "%"+strings.ToLower(ex)+"%")

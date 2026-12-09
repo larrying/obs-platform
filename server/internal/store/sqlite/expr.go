@@ -201,7 +201,15 @@ func renderLeafTrace(l *store.Leaf) (string, []any) {
 		return col + " " + op + " ?", []any{l.Num}
 	}
 	if l.Field == "text" {
-		return "lower(name) LIKE ?", []any{pattern(l)}
+		// 全文（Langfuse 的 "content" 搜索范围在 trace 层的等价物）：
+		// 链路名 + 服务名 + 任一 span 的输入/输出预览。
+		// 这一层不能只搜 name —— 用户搜「退款」时，命中的永远是 prompt/completion，
+		// 而不是 "agent.run" 这种名字（实测旧实现搜 退款 = 0 条，看起来像搜索坏了）。
+		pat := pattern(l)
+		return "(lower(name) LIKE ? OR lower(service) LIKE ? OR EXISTS (" +
+				"SELECT 1 FROM spans s WHERE s.trace_id = traces.trace_id AND " +
+				"(lower(s.input_preview) LIKE ? OR lower(s.output_preview) LIKE ?)))",
+			[]any{pat, pat, pat, pat}
 	}
 	// span 属性（@field）：走 span 的 EXISTS 子查询（不静默退化成全文）
 	if strings.HasPrefix(l.Field, "attr.") {

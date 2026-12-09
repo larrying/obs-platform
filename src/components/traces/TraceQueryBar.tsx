@@ -57,14 +57,71 @@ export interface TraceQueryBarProps {
   onClearPin: () => void;
   loading: boolean;
   onRefresh: () => void;
+  /** 快捷筛选（SigNoz QuickFilters 的等价物）：追加/移除一个条件并立即查询。 */
+  onQuickFilter: (clause: string) => void;
   inputRef: RefObject<HTMLTextAreaElement | null>;
 }
 
+// 快捷筛选：每个都是一个完整 DSL 子句，点一下加、再点去掉（父组件按「已存在则删」实现）。
+const QUICK_FILTERS: { id: string; label: string; clause: string; title: string }[] = [
+  { id: 'error', label: '只看错误', clause: 'status:error', title: '只看有错误的链路（status:error）' },
+  { id: 'slow', label: '慢于 1s', clause: 'duration:>1000', title: '耗时 > 1000ms（duration:>1000）' },
+  { id: 'llm', label: 'LLM 调用', clause: 'kind:llm', title: '只看 LLM 调用（kind:llm）' },
+  { id: 'tool', label: '有工具调用', clause: 'tool:*', title: '任一 span 是工具调用（tool:*）' },
+  { id: 'ext', label: '有外部调用', clause: '@peer.service:*', title: '任一 span 带 peer.service（外部调用）' },
+];
+
+// 输入时补全的字段：`字段:` + 常用操作符示例。对齐 SigNoz 的 QueryBuilder 提示，
+// 但保持单行 DSL —— 用户也可以完全不用它，直接手打。
+const FIELD_HINTS: { insert: string; hint: string }[] = [
+  { insert: 'service:', hint: '服务名' },
+  { insert: 'status:error', hint: '错误链路' },
+  { insert: 'status:ok', hint: '正常链路' },
+  { insert: 'name:', hint: '入口/操作名（支持 * 通配）' },
+  { insert: 'model:', hint: '模型（支持 * 通配）' },
+  { insert: 'agent:', hint: 'Agent' },
+  { insert: 'app:', hint: 'LLM 应用' },
+  { insert: 'session:', hint: '会话 ID' },
+  { insert: 'kind:llm', hint: '只看 LLM span 所在链路' },
+  { insert: 'tool:*', hint: '有工具调用' },
+  { insert: 'duration:>1000', hint: '耗时大于（毫秒）' },
+  { insert: 'cost:>0.01', hint: '成本大于（美元）' },
+  { insert: 'tokens:>1000', hint: 'token 总数大于' },
+  { insert: '@db.system:', hint: 'span 属性：数据库类型' },
+  { insert: '@peer.service:', hint: 'span 属性：外部调用目标' },
+  { insert: '@http.status_code:500', hint: 'span 属性：HTTP 状态码' },
+];
+
 export function TraceQueryBar(p: TraceQueryBarProps) {
+  const [sugIdx, setSugIdx] = useState(0);
   const [adding, setAdding] = useState(false);
   const [field, setField] = useState<TraceChipField>('service');
   const [value, setValue] = useState('');
   const [addError, setAddError] = useState<string | null>(null);
+
+  // 当前正在输入的「最后一个 token」→ 补全候选。空输入不弹（会挡住 chips 区）。
+  const lastToken = (p.draft.split(/[\s(]/).pop() ?? '');
+  const suggestions = (() => {
+    if (!lastToken || lastToken.length < 1) return [] as { insert: string; hint: string }[];
+    const colon = lastToken.indexOf(':');
+    if (colon < 0) {
+      const q = lastToken.toLowerCase();
+      return FIELD_HINTS.filter(h => h.insert.toLowerCase().startsWith(q)).slice(0, 8);
+    }
+    const field = lastToken.slice(0, colon);
+    const val = lastToken.slice(colon + 1).replace(/^\*|\*$/g, '');
+    if (!isTraceChipField(field)) return [];
+    const vals = (p.valueSuggestions[field] ?? [])
+      .filter(v => v.toLowerCase().includes(val.toLowerCase()))
+      .slice(0, 8);
+    return vals.map(v => ({ insert: `${field}:${v}`, hint: '已有取值' }));
+  })();
+  const sugOpen = suggestions.length > 0;
+  const applySuggestion = (s: { insert: string }) => {
+    const head = p.draft.slice(0, p.draft.length - lastToken.length);
+    p.onDraftChange(head + s.insert);
+    setSugIdx(0);
+  };
 
   const applyChip = () => {
     const err = traceChipValueError(value);
@@ -102,7 +159,7 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
           ) : null}
         </span>
 
-        <div className="flex min-w-[280px] flex-1 flex-col gap-1">
+        <div className="relative flex min-w-[280px] flex-1 flex-col gap-1">
           <div className="flex items-center gap-1">
             <Textarea
               ref={p.inputRef}
@@ -110,10 +167,24 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
               value={p.draft}
               onChange={e => p.onDraftChange(e.target.value)}
               onKeyDown={e => {
+                if (sugOpen && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+                  e.preventDefault();
+                  const n = suggestions.length;
+                  setSugIdx(i => (e.key === 'ArrowDown' ? (i + 1) % n : (i - 1 + n) % n));
+                  return;
+                }
+                if (sugOpen && e.key === 'Tab') {
+                  // Tab 补全；Enter 永远是「运行查询」（Langfuse/SigNoz 都是回车执行，
+                  // 让 Enter 先补全会让用户按习惯回车却只补了个半截条件，看起来像没反应）。
+                  e.preventDefault();
+                  applySuggestion(suggestions[Math.min(sugIdx, suggestions.length - 1)]);
+                  return;
+                }
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
                   p.onCommit();
                 } else if (e.key === 'Escape') {
+                  if (sugOpen) { setSugIdx(0); e.preventDefault(); e.stopPropagation(); return; }
                   e.currentTarget.blur();
                 }
               }}
@@ -129,6 +200,21 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
               运行
             </Button>
           </div>
+          {sugOpen ? (
+            <ul className="sg-suggest" role="listbox" data-testid="traces-suggest">
+              {suggestions.map((s, i) => (
+                <li key={s.insert}>
+                  <button type="button" role="option" aria-selected={i === sugIdx}
+                    data-testid="traces-suggest-item"
+                    className={'sg-suggest-item' + (i === sugIdx ? ' on' : '')}
+                    onMouseDown={ev => { ev.preventDefault(); applySuggestion(s); }}>
+                    <span className="font-mono">{s.insert}</span>
+                    <span className="sg-suggest-hint">{s.hint}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
           {p.parseError || p.serverError ? (
             <div className="flex items-center gap-2 text-note text-bad" role="alert" data-testid="traces-filter-error">
               <span>{p.parseError ? `表达式无法使用：${p.parseError}` : `查询未执行：${p.serverError}`}</span>
@@ -157,6 +243,25 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
             </button>
           ))}
         </div>
+        <div className="flex flex-wrap items-center gap-1.5 text-note" data-testid="traces-quick">
+          <span className="text-t3">快捷</span>
+          {QUICK_FILTERS.map(q => {
+            const on = p.draft.includes(q.clause);
+            return (
+              <button key={q.id} type="button" title={q.title}
+                data-testid={`traces-quick-${q.id}`}
+                aria-pressed={on}
+                onClick={() => p.onQuickFilter(q.clause)}
+                className={'sg-chip-btn' + (on ? ' on' : '')}>
+                {q.label}
+              </button>
+            );
+          })}
+          <span className="ml-2 text-t3">
+            全文搜索直接输入关键词（例如 <span className="font-mono">退款</span>，会搜链路名与输入/输出）
+          </span>
+        </div>
+
 
         <Button
           variant="outline"

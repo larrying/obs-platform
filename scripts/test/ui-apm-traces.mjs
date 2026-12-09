@@ -390,6 +390,62 @@ chk('LLM 视图与 APM 同一实现（四视图 + LLM 视图芯片）',
   JSON.stringify(llm));
 
 // ---------------------------------------------------------------------------
+// 10b · 搜索吸收（对标 Langfuse 全文搜索 + SigNoz QueryBuilder/QuickFilters）
+// ---------------------------------------------------------------------------
+// (a) 输入补全：字段提示（对齐 SigNoz QueryBuilder 的 key 建议）+ 已有取值
+await open(`/traces?panel=table&${baseQs}`);
+await sleep(1200);
+await b.ev(`(()=>{const el=document.querySelector('[data-testid="traces-filter-input"]');
+  const set=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set;
+  set.call(el,' dur'); el.dispatchEvent(new Event('input',{bubbles:true})); return 1})()`);
+await sleep(400);
+const sugs = await b.ev(`[...document.querySelectorAll('[data-testid="traces-suggest-item"]')].map(x=>x.innerText.replace(/\\n/g,' '))`);
+chk('补全：输入 "dur" 给出 duration:>1000 提示',
+  (sugs||[]).some(x => /duration:>1000/.test(x)), JSON.stringify(sugs).slice(0, 200));
+// 取值候选来自当前页的行数据：先用表格里的真实服务名取前缀，再断言补全能给出该服务。
+// （直接写死 "service:pa" 会依赖数据集恰好有 pay-* 服务，换数据集就假失败。）
+await poll(async () => (await b.ev(`document.querySelectorAll('.sg-table tbody tr').length`)) > 0, 15000);
+const svcCell = String(await b.ev(`(()=>{const tr=document.querySelector('.sg-table tbody tr');
+  if(!tr)return '';const idx=[...document.querySelectorAll('.sg-th')].findIndex(th=>th.innerText.trim().startsWith('服务'));
+  return idx>=0 ? tr.children[idx]?.innerText.trim() : ''})()`));
+chk('表格里能读到服务名（补全测试的前置）', !!svcCell, svcCell);
+await b.call('browser_type', { element: '过滤表达式', target: '[data-testid="traces-filter-input"]', text: 'service:' + svcCell.slice(0, 3) });
+await poll(async () => (await b.ev(`document.querySelectorAll('[data-testid="traces-suggest-item"]').length`)) > 0, 8000);
+const vsugs = await b.ev(`[...document.querySelectorAll('[data-testid="traces-suggest-item"]')].map(x=>x.innerText.replace(/\\n/g,' '))`);
+chk('补全：输入 "service:<前缀>" 给出当前结果里的服务取值',
+  (vsugs||[]).some(x => new RegExp('^service:' + svcCell.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(x)),
+  JSON.stringify({ svcCell, vsugs }).slice(0, 220));
+
+// (b) 全文搜索：关键词命中输入/输出（Langfuse 的 content 搜索范围），不是只看 span 名
+await b.ev(`(()=>{const el=document.querySelector('[data-testid="traces-filter-input"]');
+  const set=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set;
+  set.call(el,'退款'); el.dispatchEvent(new Event('input',{bubbles:true}));
+  el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})); return 1})()`);
+await sleep(1600);
+const fullText = await b.ev(`(()=>({hash:decodeURIComponent(location.hash), hit:(document.querySelector('[data-testid="traces-hit-count"]')||{}).innerText||'', rows:document.querySelectorAll('.sg-table tbody tr').length}))()`);
+const fullTextApi = await apiQuery({ signal: 'traces', from, to, filter: scoped('退款'), requestType: 'rows', limit: 200 });
+chk('全文搜索：关键词命中输入/输出，条数 = 接口值',
+  fullText.rows > 0 && fullText.rows === Math.min(fullTextApi.total, 500),
+  JSON.stringify({ ui: fullText.rows, api: fullTextApi.total, hash: fullText.hash }));
+
+// (c) 快捷筛选：一次点击把条件写进 URL 并立即出结果；再点移除（SigNoz QuickFilters 的开关语义）
+await open(`/traces?panel=table&${baseQs}`);
+await sleep(1500);
+await poll(async () => (await b.ev(`!!document.querySelector('[data-testid="traces-quick-error"]')`)) === true, 10000);
+await b.call('browser_click', { element: '只看错误', target: '[data-testid="traces-quick-error"]' });
+await sleep(1500);
+const quickOn = await b.ev(`(()=>({hash:decodeURIComponent(location.hash), rows:document.querySelectorAll('.sg-table tbody tr').length, pressed:document.querySelector('[data-testid="traces-quick-error"]')?.getAttribute('aria-pressed')}))()`);
+const quickApi = await apiQuery({ signal: 'traces', from, to, filter: scoped('status:error'), requestType: 'rows', limit: 200 });
+chk('快捷筛选：点「只看错误」写进 URL 且条数 = 接口值',
+  /status:error/.test(quickOn.hash) && quickOn.pressed === 'true' && quickOn.rows === Math.min(quickApi.total, 500),
+  JSON.stringify({ quickOn, api: quickApi.total }));
+await b.call('browser_click', { element: '只看错误（取消）', target: '[data-testid="traces-quick-error"]' });
+await sleep(1500);
+const quickOff = await b.ev(`(()=>({hash:decodeURIComponent(location.hash), pressed:document.querySelector('[data-testid="traces-quick-error"]')?.getAttribute('aria-pressed')}))()`);
+chk('快捷筛选：再点一次移除条件（URL 里不再有 status:error）',
+  !/status:error/.test(quickOff.hash) && quickOff.pressed === 'false', JSON.stringify(quickOff));
+
+// ---------------------------------------------------------------------------
 // 11 · 全程无 console error（facets 的 501 是「接口未就绪」的既定降级路径，单列放行）
 // ---------------------------------------------------------------------------
 const consoleRes = await b.call('browser_console_messages', { level: 'error' });

@@ -1149,3 +1149,14 @@ html[data-switching]::before {
 .sg-io-in, .sg-io-out { font-family: var(--mono); font-size: 11px; line-height: 1.35; color: var(--t2);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sg-io-out { color: var(--t3); }
+
+/* 链路查询条：输入补全（SigNoz QueryBuilder 的轻量替身） */
+.sg-suggest { position: absolute; z-index: 30; margin-top: 2px; min-width: 260px; max-height: 260px; overflow: auto;
+  border: 1px solid var(--line-2); border-radius: var(--r-ctl); background: var(--surface); box-shadow: var(--shadow-pop, 0 8px 24px rgba(0,0,0,.18)); padding: 3px; }
+.sg-suggest-item { display: flex; width: 100%; align-items: center; gap: 10px; padding: 4px 8px; border-radius: 4px; text-align: left; font-size: 12px; color: var(--t1); }
+.sg-suggest-item:hover, .sg-suggest-item.on { background: var(--sel-bg); }
+.sg-suggest-hint { margin-left: auto; color: var(--t3); font-size: 11px; }
+/* 快捷筛选 chip：点一下加条件、再点去掉 */
+.sg-chip-btn { height: 22px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: 11px; font-size: 11px; color: var(--t2); background: var(--surface); }
+.sg-chip-btn:hover { color: var(--t1); border-color: var(--accent); }
+.sg-chip-btn.on { color: var(--accent); border-color: var(--accent); background: var(--sel-bg); font-weight: 600; }
