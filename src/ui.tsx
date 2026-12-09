@@ -763,9 +763,15 @@ export function Histogram({ points, errors, height = 128, onSelect, range }: { p
 }
 
 // ---------- 瀑布：上瀑布下详情，行高 26 ----------
+// 列只有 44px：长 kind 名会溢出到 span 名字上（RETRIEVER/EMBEDDING 实测被截断），
+// 用短标签 + title 保留全名。
+export const KIND_SHORT: Partial<Record<Span['kind'], string>> = {
+  retriever: 'RET', embedding: 'EMB', internal: 'INT', chain: 'CHAIN',
+};
 export const KIND_COLOR: Record<Span['kind'], string> = {
   entry: '#632ca6', db: '#006cc2', cache: '#40c565', mq: '#f99d00', rpc: '#8b5cf6', internal: '#8a949e',
   llm: '#632ca6', tool: '#006cc2', agent: '#7c3aed', chain: '#0ea5a4',
+  retriever: '#0b7285', embedding: '#5c7cfa',
 };
 
 // JsonTree 折叠 JSON：Datadog 的 span 属性就是这样逐层展开的，纯 pre 读不动。
@@ -986,7 +992,7 @@ export function Waterfall({ spans, onSelect, bare, collapsed, onToggle, zoom, on
                   </span>
                 )}
                 <i className="dot" style={{ background: colorBy === 'service' ? serviceColor(s.service, serviceList) : (KIND_COLOR[s.kind] ?? '#8a949e') }} />
-                <span className="wf-kind">{s.kind}</span>
+                <span className="wf-kind" title={s.kind}>{KIND_SHORT[s.kind] ?? s.kind}</span>
                 <span className="wf-text">{s.name}</span>
                 <span className="wf-svc mono">{s.service}</span>
               {(s as unknown as { crossService?: boolean }).crossService && <span className="wf-cross" title="跨服务调用">⇢</span>}

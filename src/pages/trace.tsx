@@ -14,7 +14,26 @@ import { SpanLinks } from '../components/traces/span/SpanLinks';
 import { SpanComments } from '../components/comments/SpanComments';
 import { parseSpanTab, SpanTabRow, type SpanTabKey } from '../components/traces/span/SpanPanelTabs';
 
-const KIND_OK = ['llm', 'tool', 'agent', 'chain', 'db', 'cache', 'mq', 'rpc', 'entry'];
+const KIND_OK = ['llm', 'tool', 'agent', 'chain', 'db', 'cache', 'mq', 'rpc', 'entry', 'retriever', 'embedding'];
+
+/**
+ * 瀑布行首的 kind 标签：优先用后端的语义 kind（llm/tool/retriever…），
+ * 语义只到 "other" 时再看 OTel span_kind + 属性：
+ *   client + db.system=redis → cache；client + db.system → db；client + peer.service → rpc。
+ * 否则「数据库调用 / 外部调用」在瀑布里都显示成 INTERNAL，看不出这是一次出站 IO。
+ */
+function displayKind(s: ASpan): Span['kind'] {
+  if (KIND_OK.includes(s.kind)) return s.kind as Span['kind'];
+  const sk = String(s.span_kind ?? '').toLowerCase();
+  const attrs = (s.attributes ?? {}) as Record<string, unknown>;
+  if (sk === 'client') {
+    const db = String(attrs['db.system'] ?? '').toLowerCase();
+    if (db === 'redis') return 'cache';
+    if (db) return 'db';
+    if (attrs['peer.service'] || attrs['net.peer.name']) return 'rpc';
+  }
+  return 'internal';
+}
 
 function Ruler({ total }: { total: number }) {
   const nice = (v: number) => {
@@ -296,7 +315,7 @@ export default function TracePage() {
     spanId: s.span_id, parentSpanId: s.parent_span_id,
     name: s.tool_name ? `${s.name} · ${s.tool_name}` : s.name,
     service: s.service,
-    kind: (KIND_OK.includes(s.kind) ? s.kind : 'internal') as Span['kind'],
+    kind: displayKind(s),
     start: s.start_ms, duration: s.duration_ms, status: (s.status === 'error' ? 'error' : 'ok') as Span['status'], source: 'obs' as Span['source'],
     attrs: { model: s.model ?? '', tool: s.tool_name ?? '', tokens: `${s.input_tokens ?? 0}/${s.output_tokens ?? 0}`, cost: s.cost_usd ?? 0, ...(s.error_msg ? { error: s.error_msg } : {}) },
   })).map(sp => ({

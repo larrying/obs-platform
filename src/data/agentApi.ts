@@ -16,6 +16,8 @@ export interface ATrace {
 }
 export interface ASpan {
   span_id: string; parent_span_id: string; name: string; service: string; agent: string; kind: string;
+  /** OTel span kind（server/internal/client/…）：区分「数据库/外部调用」比语义 kind 更准 */
+  span_kind?: string;
   start_ms: number; duration_ms: number; status: string; model?: string; tool_name?: string;
   input_tokens?: number; output_tokens?: number; cost_usd?: number; error_msg?: string; attributes?: Record<string, unknown>;
 }

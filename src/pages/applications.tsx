@@ -24,7 +24,13 @@ export default function Applications() {
     let alive = true;
     setLoading(true); setErr('');
     agentApi.applications(win, sysParam || undefined)
-      .then(r => { if (!alive) return; setRows(r.applications ?? []); })
+      // 这是「LLM 应用」清单：没有模型、也没有 token 的应用只是普通服务（app 回落成服务名），
+      // 放在这里会让人以为「标准服务也是 LLM 应用」。标准服务在 APM › 服务里看。
+      .then(r => {
+        if (!alive) return;
+        const onlyLlm = (r.applications ?? []).filter(a => (a.models?.length ?? 0) > 0 || (a.tokens ?? 0) > 0);
+        setRows(onlyLlm);
+      })
       .catch(e => alive && setErr(errText(e)))
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };

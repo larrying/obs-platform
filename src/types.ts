@@ -6,7 +6,7 @@ export type TraceSource = 'otel' | 'obs';
 // 数据来源分两类：remote = 联邦查询外部系统，local = 本平台自己的存储
 export type Origin = 'remote' | 'local';
 export type LogIndex = 'obs';
-export type SpanKind = 'entry' | 'db' | 'cache' | 'mq' | 'rpc' | 'internal' | 'llm' | 'tool' | 'agent' | 'chain';
+export type SpanKind = 'entry' | 'db' | 'cache' | 'mq' | 'rpc' | 'internal' | 'llm' | 'tool' | 'agent' | 'chain' | 'retriever' | 'embedding';
 
 export interface MetricPoint { ts: number; value: number }
 export interface MetricSeries { name: string; points: MetricPoint[]; color?: string; axis?: 'left' | 'right'; dashed?: boolean; chart?: 'line' | 'bar' | 'area' }

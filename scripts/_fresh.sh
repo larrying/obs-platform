@@ -61,7 +61,13 @@ fresh_test_env() {
       sleep 0.4
     done
   done
-  timeout 60 python3 scripts/demo/demo-dataset.py http://127.0.0.1:14350 --systems 5 --per-sys 5 >/dev/null 2>&1 || true
+  # 多系统演示数据（LLM 应用 + 标准应用）：每个系统 2 个服务后缀 × (8 条 LLM + 8 条标准)，
+  # 链路 9–14 个 span，含数据库调用与外部调用，够撑满服务/链路/瀑布/依赖面板。
+  # 240 条链路 × 9-14 span，实测 ~100s；给足超时并先等 OTLP 端口就绪（否则会静默全失败）。
+  for _ in $(seq 1 30); do curl -sf --max-time 1 -o /dev/null -X POST http://127.0.0.1:14350/v1/traces \
+    -H 'Content-Type: application/json' -d '{"resourceSpans":[]}' && break; sleep 0.5; done
+  DEMO_SERVICES_PER_SYS=2 timeout 300 python3 scripts/demo/demo-dataset.py http://127.0.0.1:14350 \
+    --systems 6 --per-sys 10 --std-per-sys 10 >/dev/null 2>&1 || true
   sleep 3
 }
 

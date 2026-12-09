@@ -46,8 +46,37 @@ function queryString(query: ApiRequest['query']): string {
   return qs.toString();
 }
 
+/**
+ * 多环境门户的作用域参数。
+ *
+ * 后端按 `?env=` 把请求路由到对应环境实例（prod/test 是独立进程、独立库），
+ * 按 `?system=` 做业务系统过滤。这两个值只存在 localStorage 里（顶栏选择器写），
+ * 所以任何「直接 fetch」的页面都必须自己补上 —— 漏掉的表现是：切到测试环境后
+ * 页面永远是 0 条（请求一直打到 prod）。这里统一补，页面不用各自记。
+ */
+function scopeParams(): Record<string, string> {
+  const out: Record<string, string> = {};
+  try {
+    const env = localStorage.getItem('obs:env');
+    if (env) out.env = env;
+    const sys = localStorage.getItem('obs:system');
+    if (sys) out.system = sys;
+  } catch {
+    /* 非浏览器环境（测试/SSR）：不加作用域 */
+  }
+  return out;
+}
+
 function buildURL(path: string, query: ApiRequest['query']): string {
-  const qs = queryString(query);
+  let qs: string;
+  if (query instanceof URLSearchParams) {
+    // URLSearchParams 不能直接展开成对象（会变成空对象），单独合并
+    const merged = new URLSearchParams(query.toString());
+    for (const [k, v] of Object.entries(scopeParams())) if (!merged.has(k)) merged.set(k, v);
+    qs = merged.toString();
+  } else {
+    qs = queryString({ ...scopeParams(), ...(query ?? {}) });
+  }
   const base = path.startsWith('http://') || path.startsWith('https://') ? path : `${API_BASE}${path}`;
   if (!qs) return base;
   return `${base}${base.includes('?') ? '&' : '?'}${qs}`;
