@@ -515,7 +515,9 @@ export default function Shell() {
                 {!single && open && (
                   <div className="rail-l2">
                     {g.items.map(([to, label, soon]) => (
-                      <NavLink key={to} to={to} end={to === '/'}
+                      // /traces 必须用 end：不加的话 /traces/funnel（漏斗）也算「前缀匹配」，
+                      // 点漏斗会同时把「链路」点亮。查询参数不影响 pathname，所以 ?filter= 仍然高亮。
+                      <NavLink key={to} to={to} end={to === '/' || to === '/traces'}
                         className={({ isActive }) => {
                           if (!isActive) return 'rail-item';
                           // 同一 path 的多个入口（评估/Prompt/实验、LLM 应用/普通应用、成本/存储）

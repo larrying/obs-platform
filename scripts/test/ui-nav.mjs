@@ -46,13 +46,32 @@ for (const [name, want] of pages) {
 check(`${name} 页面无错误`, !s.err && (s.bodyLen > 300 || s.empty), `err=${s.err} len=${s.bodyLen} empty=${s.empty}`);
 }
 
-// 详情跳转：LLM 链路行 → /traces/:id
+// 详情跳转：LLM 链路行 → 预览（peek）→ /traces/:id
 await b.ev(`(()=>{const el=[...document.querySelectorAll('.rail-item')].find(x=>x.textContent.trim().startsWith('LLM 链路'));el.click();})()`);
-await sleep(2000);
-const rowClick = await b.ev(`(()=>{const tr=document.querySelector('[data-testid="traces-card"]')||document.querySelector('.tbl tbody tr');if(!tr)return {ok:false};tr.click();return {ok:true};})()`);
-await sleep(1500);
-const afterRow = await b.ev(`(()=>({hash: location.hash, has: !!document.querySelector('.drawer, .wf')}))()`);
-check('LLM 链路点行有反应', rowClick.ok && (afterRow.has || afterRow.hash.includes('/trace')), JSON.stringify(afterRow));
+{
+  let rows = 0;
+  for (let i = 0; i < 40; i++) {
+    rows = await b.ev(`document.querySelectorAll('[data-testid="traces-table-row"], [data-testid="traces-card"]').length`);
+    if (rows > 0) break;
+    await sleep(300);
+  }
+  const rowClick = await b.ev(`(()=>{const tr=document.querySelector('[data-testid="traces-table-row"]')||document.querySelector('[data-testid="traces-card"]');if(!tr)return {ok:false};tr.click();return {ok:true};})()`);
+  let peek = false;
+  for (let i = 0; i < 20; i++) {
+    peek = await b.ev(`!!document.querySelector('[data-testid="trace-peek"]')`);
+    if (peek) break;
+    await sleep(200);
+  }
+  if (peek) await b.ev(`(()=>{document.querySelector('[data-testid="trace-peek-open"]')?.click(); return 1})()`);
+  let hash = '';
+  for (let i = 0; i < 20; i++) {
+    hash = String(await b.ev('location.hash'));
+    if (hash.includes('/trace/')) break;
+    await sleep(200);
+  }
+  check('LLM 链路点行先出预览，再进详情', rows > 0 && rowClick.ok && peek && hash.includes('/trace/'),
+    JSON.stringify({ rows, rowClick, peek, hash }));
+}
 
 // 会话链接 → /sessions/:id（CH 后端灌数后聚合就绪慢，轮询到有行再点）
 await b.nav(B+'/#/sessions'); 
@@ -87,6 +106,14 @@ if (hasTopic) {
 } else {
   check('话题页空态/单组树可渲染（抽屉由 ui-flows 覆盖）', true, 'no-topic');
 }
+
+// APM 下 /traces 与 /traces/funnel 是父子路径：点「漏斗」不能把「链路」也点亮
+await b.nav(B+'/?t='+Date.now()+'#/traces/funnel'); await sleep(1800);
+const funnelOn = await b.ev(`[...document.querySelectorAll('.rail-item.on')].map(x=>x.textContent.trim())`);
+check('漏斗页只有「漏斗」高亮（链路不跟着亮）', funnelOn.length===1 && funnelOn[0].startsWith('漏斗'), JSON.stringify(funnelOn));
+await b.nav(B+'/?t='+Date.now()+'#/traces?panel=table'); await sleep(1800);
+const tracesOn = await b.ev(`[...document.querySelectorAll('.rail-item.on')].map(x=>x.textContent.trim())`);
+check('链路页仍高亮「链路」（带 ?filter= 也算）', tracesOn.length===1 && tracesOn[0].startsWith('链路'), JSON.stringify(tracesOn));
 
 const bad=out.filter(([,ok])=>!ok);
 console.log(`\n${out.length-bad.length}/${out.length} passed`);
