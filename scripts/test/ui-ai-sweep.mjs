@@ -109,22 +109,19 @@ await sleep(1800);
 const conv = await b.ev(`(()=>{const t=document.body.innerText;return {q:(t.match(/问 /g)||[]).length,a:(t.match(/答 /g)||[]).length}})()`);
 chk('会话：详情里有问答 transcript', conv.q >= 1 && conv.a >= 1, JSON.stringify(conv));
 
-// ── 5. 话题聚类 / 话题规则 ───────────────────────────────────
-await open('/patterns');
-const pats = await api(`/patterns?from=6h&${scope}`);
-const patTxt = await text();
-chk('话题聚类：有话题且份额合计 100%', pats.patterns.length > 0 && Math.abs(pats.patterns.reduce((n, p) => n + p.share, 0) - 100) < 0.5, String(pats.patterns.length));
-chk('话题聚类：页面显示「未分类」占比', /未分类/.test(patTxt), '');
-await open('/llm/topic-rules');
-const rulesRows = await b.ev(`document.querySelectorAll('.tbl tbody tr').length`);
-chk('话题规则：规则表有数据', rulesRows > 0, String(rulesRows));
-const rulesBtn = await b.ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>/保存/.test(x.textContent));return b?'ok':'no'})()`);
-chk('话题规则：有保存按钮', rulesBtn === 'ok', rulesBtn);
+// ── 5. 数据源 › 数据脱敏（PII 规则从话题搬到接入页）───────────
+await open('/datasources?tab=pii');
+const piiOk = await b.ev(`(()=>({card: document.body.innerText.includes('数据脱敏'), add: !!document.querySelector('[data-testid="pii-add"]'), save: !!document.querySelector('[data-testid="pii-save"]'), enabled: !!document.querySelector('[data-testid="pii-enabled"]')}))()`);
+chk('数据脱敏：在「数据源」页可配置（PII 规则有家）', piiOk.card && piiOk.add && piiOk.save && piiOk.enabled, JSON.stringify(piiOk));
+const piiApi = await api('/pii-rules');
+chk('数据脱敏：接口可读且与页面一致', typeof piiApi.enabled === 'boolean' && Array.isArray(piiApi.patterns), JSON.stringify(piiApi).slice(0, 120));
 
-// ── 6. 属性映射（保存 + 测试）────────────────────────────────
-await open('/attr-mapping');
-const amOk = await b.ev(`!!document.querySelector('[data-testid="am-page"]') && !!document.querySelector('[data-testid="am-groups"]')`);
-chk('属性映射：页面结构与分组列表可用', amOk === true, String(amOk));
+// 三个旧菜单必须真的消失（不是隐藏）
+const gone = await b.ev(`(()=>{
+  const items=[...document.querySelectorAll('.rail-item')].map(x=>x.textContent.trim());
+  return { topics: items.some(x=>x.includes('话题')), attr: items.some(x=>x.includes('属性映射')) };
+})()`);
+chk('菜单已移除：话题聚类 / 话题规则 / 属性映射', gone.topics === false && gone.attr === false, JSON.stringify(gone));
 
 // ── 7. 评估 / 评分分析 ──────────────────────────────────────
 await open('/quality?tab=evals', 2600);

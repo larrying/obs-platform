@@ -11,7 +11,6 @@ const pages=[
   ['LLM 应用','#/llm/apps'],
   ['LLM 链路','#/traces'],
   ['会话','#/sessions'],
-  ['话题聚类','#/patterns'],
   ['评估','#/quality?tab=evals'],
   ['Prompt 管理','#/quality?tab=prompts'],
   ['实验','#/quality?tab=experiments'],
@@ -91,20 +90,6 @@ if (sessClick === 'ok') {
   check('会话行打开会话详情', sessAfter.startsWith('#/sessions/'), `${sessBefore} → ${sessAfter}`);
 } else {
   check('会话页空态可渲染（无行可点，详情由 ui-flows 覆盖）', true, 'empty');
-}
-
-// 话题 → 抽屉 → 点 trace 进详情（当前系统无话题数据时是空态，由 ui-flows 覆盖）
-await b.nav(B+'/#/patterns'); await sleep(2600);
-const hasTopic = await b.ev(`(()=>{const r=document.querySelector('.tree-row.parent');if(!r)return 0;r.click();return 1})()`);
-if (hasTopic) {
-  await sleep(1200);
-  const patLinks = await b.ev(`document.querySelectorAll('.drawer a.link').length`);
-  await b.ev(`(()=>{const a=document.querySelector('.drawer a.link');a&&a.click();return 1})()`);
-  await sleep(1600);
-  const patHash = await b.ev('location.hash');
-  check('话题抽屉里的链路可直达详情', patLinks>0 && patHash.startsWith('#/trace/'), `links=${patLinks} hash=${patHash}`);
-} else {
-  check('话题页空态/单组树可渲染（抽屉由 ui-flows 覆盖）', true, 'no-topic');
 }
 
 // APM 下 /traces 与 /traces/funnel 是父子路径：点「漏斗」不能把「链路」也点亮

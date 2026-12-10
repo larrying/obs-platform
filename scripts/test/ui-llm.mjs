@@ -88,12 +88,6 @@ chk('会话表 轮次列全为 4', (turns||[]).length===3 && turns.every(v=>v===
 const sessCost = await b.ev(`[...document.querySelectorAll('.tbl tbody tr')].map(tr=>tr.children[6]?.textContent.trim())`);
 chk('会话表 成本非 0', (sessCost||[]).every(v=>v && v!=='$0.0000'), JSON.stringify(sessCost));
 
-// 5) 话题
-await b.nav(B+'/#/patterns'); await sleep(2200);
-const patTxt=await text();
-chk('话题 1 个 · 12 个 span（当前系统）', patTxt.includes('1 个话题') && /1[0-9] 个 span|12 个 span/.test(patTxt), patTxt.slice(0,120));
-chk('话题未分类 0%', patTxt.includes('0.0%'), '');
-
 // 6) 评估
 await b.nav(B+'/#/quality?tab=evals'); await sleep(2500);
 const qTxt=await text();

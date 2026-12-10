@@ -414,23 +414,6 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
     check('实验详情页可打开', expPage === true);
   } else { check('实验详情（无法创建实验）', true, 'skip'); }
 
-  // 30) 话题意图树：KPI + 两层树 + 排序
-  await nav(p, '#/patterns', 2500);
-  const treeOk = await waitFor(p, `document.querySelectorAll('.tree-row.parent').length > 0`, 6000);
-  check('话题页显示意图树（父行可展开）', treeOk === true);
-  const treeKpi = await waitFor(p, `document.body.innerText.includes('未分类占比')`, 4000);
-  check('话题页有未分类占比 KPI', treeKpi === true);
-  await p.ev(`(()=>{const b=[...document.querySelectorAll('.seg button')].find(x=>x.textContent==='成本');b&&b.click();return 1})()`);
-  await new Promise(r => setTimeout(r, 500));
-  // 真断言：按成本排序后，第一行的成本应是所有父行里最大的
-  const sortedByCost = await p.ev(`(()=>{
-    const rows=[...document.querySelectorAll('.tree-row.parent')];
-    const cost=(r)=>parseFloat(String(r.querySelectorAll('.tree-num')[2]?.textContent||'0').replace(/[^0-9.]/g,''));
-    const vals=rows.map(cost);
-    return rows.length>1 && vals[0]===Math.max(...vals);
-  })()`);
-  check('话题树支持按成本排序（首行为最大成本）', sortedByCost === true);
-
   // 30b) 数据源：每个 tab 的“测试连接/看原始数据”必须真的出结果（不是 toast“示例”）
   await nav(p, '#/datasources', 2200);
   const dsTabs = await p.ev(`[...document.querySelectorAll('button.tab')].map(b=>b.textContent)`);

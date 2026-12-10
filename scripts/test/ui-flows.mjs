@@ -57,16 +57,6 @@ const back2 = await click('返回列表');
 await sleep(1200);
 chk('会话详情「返回列表」', (await b.ev('location.hash')).startsWith('#/sessions'), await b.ev('location.hash'));
 
-// A4 话题 → 展开 → 抽屉 → 链路
-await b.nav(B+'/#/patterns'); await sleep(2400);
-await b.ev(`(()=>{const r=document.querySelector('.tree-row.parent');r&&r.click();return 1})()`);
-await sleep(900);
-const nlink = await b.ev(`document.querySelectorAll('.drawer a.link').length`);
-chk('话题抽屉列出可点链路', nlink>0, nlink);
-await b.ev(`(()=>{const a=document.querySelector('.drawer a.link');a&&a.click();return 1})()`);
-await sleep(1600);
-chk('话题 → 链路详情', (await b.ev('location.hash')).startsWith('#/trace/'), await b.ev('location.hash'));
-
 // A5 评估 → 评分记录 → 抽屉（理由/阈值/归因）
 await b.nav(B+'/#/quality?tab=scores'); await sleep(2600);
 r = await b.ev(`(()=>{const tr=document.querySelector('.tbl tbody tr');if(!tr)return 'no';tr.click();return 'ok'})()`);

@@ -13,9 +13,7 @@ import TracePage from './pages/trace';
 import Sessions from './pages/sessions';
 import SessionPage from './pages/session';
 import Traces from './pages/traces';
-import AttrMapping from './pages/attr-mapping';
 import TraceFunnel from './pages/traces-funnel';
-import LlmTopics from './pages/llm-topics';
 import Logs from './pages/logs';
 import InfraDetail from './pages/infra-detail';
 import MetricsExplorer from './pages/metrics-explorer';
@@ -35,7 +33,6 @@ import ProblemPage from './pages/problem';
 import Compare from './pages/compare';
 import AlertPage from './pages/alert';
 import LLMOnboarding from './pages/llmonboarding';
-import TopicRules from './pages/topicrules';
 import Annotations from './pages/annotations';
 import DataSources from './pages/datasources';
 import Events from './pages/events';
@@ -69,10 +66,7 @@ const router = createHashRouter([
       { path: 'traces/funnel', element: <TraceFunnel /> },
       // LLM 链路已合并进「链路」：同一页面 + filter=kind:llm 预设（保留旧深链可用）
       { path: 'llm/traces', element: <LlmTracesRedirect /> },
-      { path: 'attr-mapping', element: <AttrMapping /> },
       { path: 'llm/onboarding', element: <LLMOnboarding /> },
-      { path: 'llm/topic-rules', element: <TopicRules /> },
-      { path: 'patterns', element: <LlmTopics /> },
       { path: 'logs', element: <Logs /> },
       { path: 'logs/patterns', element: <LogPatterns /> },
       { path: 'annotations', element: <Annotations /> },

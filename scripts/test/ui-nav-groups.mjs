@@ -3,7 +3,7 @@ const b=await start(); const B='http://127.0.0.1:18700';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const routes=[
   ['/','概览'], ['/llm/apps','AI 可观测'], ['/apps?type=standard','APM'],
-  ['/llm/traces','AI 可观测'], ['/sessions','AI 可观测'], ['/patterns','AI 可观测'],
+  ['/llm/traces','AI 可观测'], ['/sessions','AI 可观测'],
   ['/quality?tab=evals','AI 可观测'], ['/quality?tab=prompts','AI 可观测'], ['/quality?tab=experiments','AI 可观测'],
   ['/annotations','AI 可观测'],
   ['/traces','APM'], ['/problems','APM'], ['/topology','APM'],

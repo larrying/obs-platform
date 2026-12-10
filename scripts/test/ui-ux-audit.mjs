@@ -5,7 +5,7 @@ const b=await start(); const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const res=[]; const chk=(n,ok,d='')=>{res.push([n,ok]);console.log((ok?'PASS  ':'FAIL  ')+n+(ok?'':'  · '+d));};
 
 const PAGES=[
- ['概览','/'],['LLM 应用','/apps?type=llm'],['LLM 链路','/llm/traces'],['会话','/sessions'],['话题聚类','/patterns'],
+ ['概览','/'],['LLM 应用','/apps?type=llm'],['LLM 链路','/llm/traces'],['会话','/sessions'],
  ['评估','/quality?tab=evals'],['Prompt 管理','/quality?tab=prompts'],['实验','/quality?tab=experiments'],['标注队列','/annotations'],
  ['服务','/apps'],['链路','/traces'],['服务地图','/topology'],['错误追踪','/problems'],
  ['日志探索','/logs'],['日志模式','/logs/patterns'],

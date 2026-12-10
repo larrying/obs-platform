@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { agentApi, type ADataSource, type APipeline, type ASourceRawRow, type ASourceTest } from '../data/agentApi';
 import { Card, Drawer, Empty, ErrorState, Kpi, PageWrap, Pill, SkeletonRows, Table, TabRow, TitleRow, nf, toast, ts } from '../ui';
+import { PiiRulesCard } from '../components/settings/PiiRulesCard';
 import { errText, useHashTab } from '../hooks';
 
 /** 状态只有四档，且都由事实推出：有数据 > 测通了 > 配了没测 > 没配。 */
@@ -20,7 +21,7 @@ const TAB_LABEL: Record<string, string> = {
   overview: '总览', otel: 'OpenTelemetry', prometheus: 'Prometheus', logs: '日志 HTTP',
 };
 
-const TABS_EXTRA: [string, string][] = [['pipeline', '采集管道'], ['onboard', '接入自检']];
+const TABS_EXTRA: [string, string][] = [['pipeline', '采集管道'], ['onboard', '接入自检'], ['pii', '数据脱敏']];
 
 export default function DataSources() {
   // tab 进 URL：可深链、刷新不丢
@@ -153,6 +154,12 @@ export default function DataSources() {
               ]}
               rows={srcs} />
           </Card>
+        </div>
+      )}
+
+      {tab === 'pii' && (
+        <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
+          <PiiRulesCard />
         </div>
       )}
 

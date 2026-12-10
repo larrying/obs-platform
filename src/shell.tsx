@@ -28,9 +28,6 @@ const GROUPS: { title: string; icon: 'grid' | 'layers' | 'search' | 'gear'; item
     ['/quality?tab=experiments', '实验'],
     ['/annotations', '标注队列'],
     // 语义三件套必须相邻：属性归一到字段 → 关键词归类（含 PII 脱敏）→ 看聚类结果
-    ['/patterns', '话题聚类'],
-    ['/llm/topic-rules', '话题规则'],
-    ['/attr-mapping', '属性映射'],
   ] },
   { title: 'APM', icon: 'layers', items: [
     // 「服务」= 全部服务（页内可切 LLM/普通）；LLM 专属视图在 AI 可观测下
@@ -101,7 +98,18 @@ function findNavHit(path: string, q: URLSearchParams): { group: (typeof GROUPS)[
       if (!pathHit) continue;
       const want = new URLSearchParams(qs ?? '');
       let ok = true;
-      for (const [k, v] of want.entries()) if ((q.get(k) ?? '') !== v) ok = false;
+      for (const [k, v] of want.entries()) {
+        const have = q.get(k) ?? '';
+        // filter 用「包含」匹配：AI 区的 LLM 链路入口是 ?filter=kind:llm，
+        // 从应用页下钻时 URL 会变成 ?filter=kind:llm app:xxx，严格相等就认不出来，
+        // 面包屑会从「AI 可观测」掉到「APM」。
+        if (k === 'filter') {
+          const toks = v.split(/\s+/).filter(Boolean);
+          if (!toks.every(t => have.includes(t))) ok = false;
+        } else if (have !== v) {
+          ok = false;
+        }
+      }
       if (!ok) continue;
       // 不带参数的入口（如 /apps）也能命中它的子集：?type=standard 仍属「服务」，
       // 只有 ?type=llm 归 AI 可观测（那一条自己带参数，会先命中）。
@@ -272,7 +280,7 @@ export default function Shell() {
     { group: '页面', label: '概览', hint: '/', run: () => nav('/') },
     { group: '页面', label: 'LLM 链路', hint: '/llm/traces', run: () => nav('/llm/traces') },
     { group: '页面', label: '会话', hint: '/sessions', run: () => nav('/sessions') },
-    { group: '页面', label: '话题聚类', hint: '/patterns', run: () => nav('/patterns') },
+
     { group: '页面', label: '评估', hint: '/quality?tab=evals', run: () => nav('/quality?tab=evals') },
     { group: '页面', label: 'Prompt 管理', hint: '/quality?tab=prompts', run: () => nav('/quality?tab=prompts') },
     { group: '页面', label: 'Playground 试跑', hint: '/llm/playground', run: () => nav('/llm/playground') },
@@ -295,7 +303,7 @@ export default function Shell() {
     { group: '页面', label: 'SLO', hint: '/slo', run: () => nav('/slo') },
     { group: '页面', label: '数据源', hint: '/datasources', run: () => nav('/datasources') },
     { group: '页面', label: 'AI 接入指南', hint: '/llm/onboarding', run: () => nav('/llm/onboarding') },
-    { group: '页面', label: '话题规则', hint: '/llm/topic-rules', run: () => nav('/llm/topic-rules') },
+
     { group: '页面', label: 'AI 模型设置', hint: '/settings/ai', run: () => nav('/settings/ai') },
     { group: '页面', label: '平台', hint: '/platform', run: () => nav('/platform') },
   ];

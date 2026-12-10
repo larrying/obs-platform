@@ -64,7 +64,7 @@ const aOn = await b.ev(`[...document.querySelectorAll('button.tab.on')].map(x=>x
 chk('访问与审计：密钥/审计可切换', (atabs||[]).length>=2 && /密钥/.test(String(aOn)), `tabs=${JSON.stringify(atabs)} on=${aOn}`);
 
 // B5 空态：绝对窄窗口（无数据）
-const emptyPages=[['/#/llm/traces','LLM 链路'],['/#/sessions','会话'],['/#/patterns','话题'],['/#/quality?tab=scores','评分记录']];
+const emptyPages=[['/#/llm/traces','LLM 链路'],['/#/sessions','会话'],['/#/quality?tab=scores','评分记录']];
 const from=Date.now()-3*86400_000, to=from+600_000;
 for (const [p,name] of emptyPages) {
   const sep = p.includes('?') ? '&' : '?';
