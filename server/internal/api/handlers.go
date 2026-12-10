@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"runtime"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -495,109 +494,6 @@ func traceIDs(traces []model.TraceSummary, limit int) []string {
 	return out
 }
 
-// Pattern is a clustered group of interactions (Datadog "Patterns").
-type Pattern struct {
-	// TraceIDs is a capped sample of the cluster, used for exact drill-down.
-	// The traces page filters by id list instead of an OR chain (200 terms took
-	// 4.5s through the query parser).
-	TraceIDs []string `json:"trace_ids"`
-	Topic    string   `json:"topic"`
-	SubTopic string   `json:"subtopic"`
-	Count    int64    `json:"count"`
-	Share    float64  `json:"share"`
-	Errors   int64    `json:"errors"`
-	CostUSD  float64  `json:"cost_usd"`
-	AvgMs    float64  `json:"avg_ms"`
-	Sample   string   `json:"sample"`
-}
-
-// handlePatterns performs lightweight, explainable topic clustering over the
-// user-visible input text. Production deployments can swap the classifier for
-// an embedding-based one without changing the response shape.
-func (s *Server) handlePatterns(w http.ResponseWriter, r *http.Request) {
-	f, err := s.filter(r)
-	if err != nil {
-		writeErr(w, 400, err.Error())
-		return
-	}
-	f.Kind = ""
-	f.Limit = 2000
-	spans, _, err := s.st.ListSpans(r.Context(), f)
-	if err != nil {
-		writeErr(w, 500, err.Error())
-		return
-	}
-	type agg struct {
-		count, errors int64
-		cost, durSum  float64
-		sample        string
-		traceIDs      []string
-		seen          map[string]bool
-	}
-	groups := map[[2]string]*agg{}
-	var total int64
-	for _, sp := range spans {
-		// 只聚 LLM 调用：根 span 没有 prompt，混进来会凭空多出
-		// 一个 50% 的“其他/未分类”话题（一次调用还被算两遍）。
-		if sp.Kind != model.KindLLM {
-			continue
-		}
-		text := sp.InputPreview
-		if text == "" {
-			continue
-		}
-		topic, sub := classify(text)
-		k := [2]string{topic, sub}
-		a := groups[k]
-		if a == nil {
-			a = &agg{seen: map[string]bool{}}
-			groups[k] = a
-		}
-		a.count++
-		total++
-		if sp.Status == model.StatusError {
-			a.errors++
-		}
-		a.cost += sp.CostUSD
-		a.durSum += float64(sp.DurationMs)
-		if a.sample == "" {
-			a.sample = truncate(text, 160)
-		}
-		// One entry per trace: a trace shows up via its agent span *and* its LLM
-		// spans, which made "打开这 N 条链路" count roughly 3x too high.
-		if len(a.traceIDs) < 200 && sp.TraceID != "" && !a.seen[sp.TraceID] {
-			a.seen[sp.TraceID] = true
-			a.traceIDs = append(a.traceIDs, sp.TraceID)
-		}
-	}
-	out := make([]Pattern, 0, len(groups))
-	for k, a := range groups {
-		out = append(out, Pattern{
-			TraceIDs: a.traceIDs,
-			Topic:    k[0], SubTopic: k[1], Count: a.count,
-			Share:  pct(a.count, total),
-			Errors: a.errors, CostUSD: a.cost,
-			AvgMs:  a.durSum / float64(max64(a.count, 1)),
-			Sample: a.sample,
-		})
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Count > out[j].Count })
-	writeJSON(w, 200, map[string]any{"patterns": out, "total": total})
-}
-
-// classify returns (topic, subtopic). Rules are ordered by specificity.
-// 规则来自控制面（topic_rules.go，10s 缓存），默认值与历史硬编码清单一致。
-func classify(text string) (string, string) {
-	t := strings.ToLower(text)
-	for _, r := range activeTopicRules() {
-		for _, w := range r.Words {
-			if strings.Contains(t, w) {
-				return r.Topic, r.Sub
-			}
-		}
-	}
-	return "其他", "未分类"
-}
 
 func (s *Server) handleProblems(w http.ResponseWriter, r *http.Request) {
 	f, _ := s.filter(r)

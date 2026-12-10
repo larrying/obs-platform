@@ -33,7 +33,7 @@
 |---|---|---|---|---|
 | C1 | 概览 8 卡 | overview | 概览 6 KPI + 2 图 + 问题 | ✅ |
 | C2 | 会话 / 会话详情 | sessions/session | sessions/session | ✅ |
-| C3 | 话题 | patterns | patterns | ✅ |
+| C3 | 话题 | patterns | —（已下线，等 AI 自动发现） | ⛔ |
 | C4 | 问题 / 详情 / 对比 | problems/problem/compare | problems/problem/compare | ✅ |
 | C5 | 告警（规则/静默/渠道） | alerts | 记录/规则/静默 + 新建/删除 | ✅ |
 | C6 | 拓扑 | topology | topology（真图 + 箭头 + 图例） | ✅ 超过旧版 |

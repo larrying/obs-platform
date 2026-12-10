@@ -127,7 +127,7 @@ func (s *Server) handleAITest(w http.ResponseWriter, r *http.Request) {
 }
 
 // applyPersistedRuntimeConfig restores the runtime-editable documents (prices,
-// AI config, topic rules, PII rules) after the control plane opens, for the same
+// AI config, PII rules) after the control plane opens, for the same
 // reason alert_webhook and the evaluator configs are restored in New(): a
 // restart must not silently revert what the UI saved to YAML/defaults.
 // Every step logs and continues — a corrupt document must never block startup.
@@ -135,16 +135,7 @@ func (s *Server) applyPersistedRuntimeConfig(ctx context.Context) {
 	if s.ctl == nil {
 		return
 	}
-	// classify() 的规则来源：注册加载器即可，10s 缓存由 topic_rules.go 负责。
 	ctl := s.ctl
-	setTopicRulesSource(func(ctx context.Context) ([]TopicRule, bool) {
-		var rules []TopicRule
-		if ok, err := ctl.GetJSONSetting(ctx, control.SettingTopicRules, &rules); err != nil || !ok || len(rules) == 0 {
-			return nil, false
-		}
-		return rules, true
-	})
-
 	// 价目表存的是模型定义文档；cost.Model 的 UnmarshalJSON 同时吃旧的
 	// [输入,输出] 元组，所以老控制面数据不需要迁移。
 	var prices map[string]cost.Model

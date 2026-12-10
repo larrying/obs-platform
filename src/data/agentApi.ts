@@ -115,7 +115,6 @@ export interface ACost {
   price_table: Record<string, [number, number]>;
   ungrouped_minutes?: number;
 }
-export interface APattern { topic: string; subtopic?: string; count: number; share: number; errors: number; cost_usd: number; avg_ms: number; sample?: string; trace_ids: string[] }
 export interface APipeline { config: Record<string, string | number>; pipeline: { accepted_spans: number; rejected_spans: number; queue_depth: number; dropped_spans: number; flush_latency_ms: number; ingest_qps: number; rate_limited: number; spool_bytes: number; uptime_seconds: number } }
 export interface AAlertRule { id: string; name: string; metric: string; comparator: string; threshold: number; window_s: number; for_s?: number; severity: string; enabled: boolean; scope?: Record<string, string>; channels?: string[] | null; group_by?: string; no_data?: string }
 export interface ADelivery {
@@ -156,7 +155,6 @@ export interface AExperimentCompareRun {
 export interface AAiConfig { enabled: boolean; base_url: string; model: string; api_key_set: boolean }
 /** /ai/test 的结果：测试会真发一次请求，失败时必须给出原因而不是只说“失败”。 */
 export interface AAiTest { ok: boolean; latency_ms: number; error?: string; model?: string; reply?: string }
-export interface ATopicRule { topic: string; sub: string; words: string[] }
 export interface APiiPattern { name: string; regex: string }
 export interface APiiRules { patterns: APiiPattern[]; enabled: boolean }
 
@@ -375,7 +373,6 @@ export const agentApi = {
   rollupVerify: () => post<{ repaired: number }>('/platform/rollup/verify', {}),
   storage: () => get<AStorage>('/platform/storage'),
   audit: (from: string) => get<{ audit: AAudit[] }>('/platform/audit', { from }),
-  patterns: (from: string) => get<{ patterns: APattern[] }>('/patterns', { from }),
   serviceMap: (from: string) => get<AMap>('/servicemap', { from }),
   tracesDistribution: (from: string) => get<{ buckets: { from_ms: number; to_ms: number; count: number; errors: number }[] }>('/traces/distribution', { from }),
   experiment: (id: string) => get<{ experiment: Record<string, unknown> }>(`/experiments/${id}`),
@@ -398,8 +395,6 @@ export const agentApi = {
     post<AAiConfig>('/ai/config', x),
   testAi: () => post<AAiTest>('/ai/test', {}),
   // AI 可观测 › 话题规则 / PII 规则（话题聚类与脱敏共用这份配置）
-  topicRules: () => get<{ rules: ATopicRule[] }>('/topic-rules'),
-  saveTopicRules: (rules: ATopicRule[]) => post<{ rules: ATopicRule[] }>('/topic-rules', { rules }),
   piiRules: () => get<APiiRules>('/pii-rules'),
   savePiiRules: (x: { patterns: APiiPattern[]; enabled: boolean }) => post<APiiRules>('/pii-rules', x),
   experiments: () => get<{ experiments: AExperiment[] | null }>('/experiments'),

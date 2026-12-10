@@ -824,7 +824,6 @@ func (s *Store) GetSetting(ctx context.Context, key string) (string, bool) {
 const (
 	SettingPrices     = "prices"
 	SettingAIConfig   = "ai_config"
-	SettingTopicRules = "topic_rules"
 	SettingPIIRules   = "pii_rules"
 	// SettingEvaluatorScales 存评估器的评分类型（numeric / categorical / boolean）。
 	// evaluator_configs 表没有 scale 列，加列要迁移，不值得。

@@ -25,7 +25,7 @@ function seed(): Ev[] {
     ['issue', '工具 run_linter 失败率 12%', 'tool_failure', 'dev-assistant'],
     ['deploy', 'support-refund prompt v3 上线', 'prompt', 'cs-agent'],
     ['alert', '单服务错误率 · [service=sales-copilot]', 'rule_svc_err', 'sales-copilot'],
-    ['issue', '话题「退款/售后」失败率上升', 'patterns', 'cs-agent'],
+    ['issue', '退款/售后链路失败率上升', 'patterns', 'cs-agent'],
     ['deploy', 'sales-copilot 换模型 gpt-4o → qwen-max', 'model', 'sales-copilot'],
   ];
   return base.map(([kind, title, source, service], i) => ({

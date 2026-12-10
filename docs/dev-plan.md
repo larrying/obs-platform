@@ -18,7 +18,7 @@
 | 链路列表/详情 | ✅ traces/facets/breakdown/analytics/series | ✅ | 瀑布（虚拟滚动）、Span 列表、**统计**、**火焰图**、评估、健康基线；键盘快捷键；服务过滤 |
 | 应用（ml_app） | ✅ applications/cost | ✅ | (system, app) 复合键 |
 | 会话 | ✅ sessions/sessions/{id}（含 previews） | ✅ | 列表 + 详情 + **对话视图**（已修活） |
-| 话题聚类 | ✅ patterns + topic-rules | ✅ | 18 条默认规则可编辑 |
+| 话题聚类 | ⛔ 已下线（前端三菜单 + 后端 patterns/topic-rules 一并删除；待「AI 自动话题发现」重做） | — | 关键词表由人维护，口径是 span 不是链路 |
 | 评估 | ✅ evaluations/scores/evaluator-configs/run | ✅ | 6 个内置规则评估器（threshold 可调） |
 | 标注队列 | ✅ annotations（入队/判定） | ✅ | pass/fail + 备注 |
 | Prompt / 数据集 / 实验 | ✅ 控制面 CRUD | ✅ | 版本对比（并排）、实验详情 |
