@@ -476,7 +476,7 @@ export interface AMonitor {
   last_run_ms?: number; last_result?: AMonitorResult | string;
   /** eval_schedule（评估计划，默认）| metric（指标监控） */
   kind?: AMonitorKind;
-  view?: AMonitorView; metric?: AMonitorMetric; window_minutes?: number;
+  view?: AMonitorView; metric?: AMonitorMetric; window_minutes?: number; evaluator?: string;
   alert_threshold?: number; warning_threshold?: number; comparator?: '>' | '<';
   last_value?: number; last_severity?: 'ok' | 'warning' | 'alert'; alert_started_ms?: number;
 }
@@ -515,11 +515,12 @@ export interface AAnnotationNext { item: AAnnotationItem | null }
 export interface AAnnotationPage { items: AAnnotationItem[]; cursor?: string }
 export type AMonitorKind = 'eval_schedule' | 'metric';
 export type AMonitorView = 'traces' | 'spans';
-export type AMonitorMetric = 'count' | 'error_rate' | 'p95_ms' | 'cost_usd';
+// score_avg / score_pass_rate：评分类指标（按评估器汇总窗口内的 eval_scores）
+export type AMonitorMetric = 'count' | 'error_rate' | 'p95_ms' | 'cost_usd' | 'score_avg' | 'score_pass_rate';
 /** POST /monitors（kind=metric）：阈值必填，filter 与 query 同义 */
 export interface AMetricMonitorInput {
   id?: string; kind: 'metric'; name: string; view: AMonitorView; filter?: string;
-  metric: AMonitorMetric; window_minutes: number;
+  metric: AMonitorMetric; window_minutes: number; evaluator?: string;
   alert_threshold: number; warning_threshold?: number; comparator: '>' | '<'; enabled: boolean;
 }
 /** POST /monitors/{id}/run（kind=metric）：本轮的指标值、判定线与严重度 */

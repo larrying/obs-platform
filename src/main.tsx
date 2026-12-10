@@ -21,6 +21,7 @@ import ScoreAnalytics from './pages/score-analytics';
 import ModelsPage from './pages/models';
 import Problems from './pages/problems';
 import Alerts from './pages/alerts';
+import ScoreConfigs from './pages/score-configs';
 import Quality from './pages/quality';
 import Cost from './pages/cost';
 import StoragePage from './pages/storage';
@@ -79,6 +80,7 @@ const router = createHashRouter([
       { path: 'score-analytics', element: <ScoreAnalytics /> },
       // 模型定义（对齐 Langfuse Models）：matchPattern / 阶梯价 / unit
       { path: 'models', element: <ModelsPage /> },
+      { path: 'score-configs', element: <ScoreConfigs /> },
       { path: 'metric', element: <MetricsExplorer /> },
       { path: 'hosts', element: <InfraDetail kind="host" /> },
       { path: 'hosts/:name', element: <InfraDetail kind="host" /> },

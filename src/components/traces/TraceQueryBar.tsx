@@ -91,6 +91,7 @@ const FIELD_HINTS: { insert: string; hint: string }[] = [
   { insert: 'duration:>1000', hint: '耗时大于（毫秒）' },
   { insert: 'cost:>0.01', hint: '成本大于（美元）' },
   { insert: 'tokens:>1000', hint: 'token 总数大于' },
+  { insert: 'score:>=0.8', hint: '按评分筛链路（可写评估器名）' },
   { insert: '@db.system:', hint: 'span 属性：数据库类型' },
   { insert: '@peer.service:', hint: 'span 属性：外部调用目标' },
   { insert: '@http.status_code:500', hint: 'span 属性：HTTP 状态码' },

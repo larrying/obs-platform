@@ -61,6 +61,15 @@ type Filter struct {
 	MinCost       float64
 	MinTokens     int64
 
+	// Score filters traces by an eval score: a trace matches when any of its
+	// eval_scores rows falls in the range ("any score >= 0.8"). ScoreName
+	// restricts that to one evaluator; empty means any evaluator. The bounds are
+	// pointers because "not set" and 0 are different filters (an NPS or
+	// similarity score can legitimately be 0).
+	ScoreName string
+	ScoreMin  *float64
+	ScoreMax  *float64
+
 	// Session-scoped refinements. They are read by ListSessions only, and they
 	// are applied to the same aggregate the list returns (turns/cost/errors are
 	// session totals), so a filtered list and its total can never disagree.
@@ -131,9 +140,9 @@ type Expr struct {
 
 // Leaf is a single predicate.
 type Leaf struct {
-	Field  string // service|status|model|... |duration|cost|tokens|text
+	Field  string // service|status|model|... |duration|cost|tokens|score|text
 	Cmp    string // eq|like|gt|gte|lt|lte|text
-	Value  string
+	Value  string // score 叶子：评估器名（空 = 不限评估器）
 	Num    float64
 	HasNum bool
 }

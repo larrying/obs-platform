@@ -7,7 +7,7 @@
 // 依然能提交（后端会把它当全文搜），但 chips 区会明确说「chips 表示不了」，不做静默改写。
 //
 // 字段白名单 = 后端 traceFilterFields 里「单值、无比较符」的那些（query_traces.go）。
-// duration/cost/tokens 这类支持 >、< 比较的字段不进 chips：chips 只能表达等值，
+// duration/cost/tokens/score 这类支持 >、< 比较的字段不进 chips：chips 只能表达等值，
 // 把 `duration:>2000` 拆成 chip 会变成一个含义不同的条件。
 export const TRACE_CHIP_FIELDS = [
   'service',
@@ -52,6 +52,20 @@ export function isTraceChipField(name: string): name is TraceChipField {
 export function traceChipValueError(value: string): string | null {
   if (!value.trim()) return '取值不能为空';
   if (value.includes('"')) return '取值不能包含双引号（后端 DSL 不支持转义）';
+  return null;
+}
+
+/**
+ * 评分过滤 `score:[评估器名:]操作符值`：后端用 eval_scores 的 EXISTS 消费它，
+ * 支持 `>=`/`>`/`<=`/`<`/缺省等值，以及 pass/fail（当作 1/0）。
+ * 它进不了 chips（比较符表示不了），但仍要当作已知字段校验取值，
+ * 别让 `score:abc` 落成一条「后端会 400」的表达式。
+ */
+export function traceScoreValueError(rawValue: string): string | null {
+  const lit = rawValue.slice(rawValue.lastIndexOf(':') + 1).replace(/^(>=|<=|>|<)/, '').trim();
+  if (!lit) return 'score 缺少取值（例如 score:>=0.8）';
+  if (lit === 'pass' || lit === 'fail') return null;
+  if (!/^-?\d+(\.\d+)?$/.test(lit)) return `score 的值必须是数字，收到 "${lit}"`;
   return null;
 }
 
@@ -111,6 +125,12 @@ export function parseTraceDsl(expr: string): ParsedTraceFilter {
     if (!m) return { ok: true, chips: [], dsl: text, represented: false };
     const [, neg, field, rawValue] = m;
     if (neg) return { ok: true, chips: [], dsl: text, represented: false };
+    // score: 是已知字段，但比较符一步就超出 chips 的表达能力：只展示不接管编辑。
+    if (field.toLowerCase() === 'score') {
+      const err = traceScoreValueError(rawValue);
+      if (err) return { ok: false, error: err };
+      return { ok: true, chips: [], dsl: text, represented: false };
+    }
     if (!isTraceChipField(field)) return { ok: true, chips: [], dsl: text, represented: false };
     let value = rawValue;
     if (value.startsWith('"')) {

@@ -110,6 +110,7 @@ var traceFilterFields = []string{
 	"user", "user.id", "enduser.id", "session", "session.id", "trace", "trace_id",
 	"name", "prompt", "prompt.name", "provider", "gen_ai.system", "finish_reason",
 	"duration", "duration_ms", "cost", "cost_usd", "tokens", "total_tokens",
+	"score",
 }
 
 // queryTracesResponse 是 signal=traces 的响应信封。

@@ -720,6 +720,14 @@ func whereTraces(f store.Filter) (string, []any) {
 		c = append(c, "EXISTS (SELECT 1 FROM spans s WHERE s.trace_id = traces.trace_id AND s.tool_name = ?)")
 		a = append(a, f.Tool)
 	}
+	// 评分过滤：一条链路可以有多条 eval_scores 行，所以用 EXISTS 而不是 JOIN
+	// （JOIN 会把一条链路放大成多行，COUNT/分页会跟着变）。
+	// ix_scores_trace 能直接把 EXISTS 落到 trace_id 上。
+	if f.ScoreMin != nil || f.ScoreMax != nil {
+		sql, sargs := scoreExists(f.ScoreName, f.ScoreMin, f.ScoreMax)
+		c = append(c, sql)
+		a = append(a, sargs...)
+	}
 	if f.MinDurationMs > 0 {
 		add("duration_ms >= ?", f.MinDurationMs)
 	}
@@ -767,6 +775,30 @@ func whereTraces(f store.Filter) (string, []any) {
 	}
 	c, a = applyExclude(c, a, f, traceExcludeCols)
 	return strings.Join(c, " AND "), a
+}
+
+// scoreExists builds the eval_scores EXISTS clause used by both the flat score
+// filter (whereTraces) and score leaves kept in a predicate tree (OR/NOT).
+// name 为空表示不限评估器：该链路任意一条评分落在区间内即可。
+func scoreExists(name string, min, max *float64) (string, []any) {
+	q := "EXISTS (SELECT 1 FROM eval_scores es WHERE es.trace_id = traces.trace_id"
+	var a []any
+	if name != "" {
+		q += " AND es.evaluator = ?"
+		a = append(a, name)
+	}
+	switch {
+	case min != nil && max != nil:
+		q += " AND es.score BETWEEN ? AND ?"
+		a = append(a, *min, *max)
+	case min != nil:
+		q += " AND es.score >= ?"
+		a = append(a, *min)
+	case max != nil:
+		q += " AND es.score <= ?"
+		a = append(a, *max)
+	}
+	return q + ")", a
 }
 
 func (d *DB) ListTraces(ctx context.Context, f store.Filter) ([]model.TraceSummary, int64, error) {

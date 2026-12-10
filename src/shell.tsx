@@ -23,6 +23,7 @@ const GROUPS: { title: string; icon: 'grid' | 'layers' | 'search' | 'gear'; item
     ['/sessions', '会话'],
     ['/quality?tab=evals', '评估'],
     ['/score-analytics', '评分分析'],
+    ['/score-configs', '评分维度'],
     ['/quality?tab=prompts', 'Prompt 管理'],
     ['/llm/playground', 'Playground'],
     ['/quality?tab=experiments', '实验'],

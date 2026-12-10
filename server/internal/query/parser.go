@@ -246,6 +246,12 @@ func termExpr(field, val string) (*store.Expr, error) {
 		}
 		return &store.Expr{Op: store.OpAnd, Kids: []*store.Expr{loE, hiE}}, nil
 	}
+	// 评分过滤：score:[评估器名:]操作符值（score:>=0.8 / score:accuracy:>0.5 / score:accuracy:pass）。
+	// 两段只写比较符 = 该链路任意一条评分满足即可；三段再多限一个评估器。
+	// 放在区间语法之后，score:[0.5 TO 0.8] 递归回来时才能落到这里。
+	if f := canonical(field); f == "score" {
+		return scoreExpr(val)
+	}
 	f := canonical(field)
 	leaf := &store.Leaf{Field: f, Value: val}
 	switch {
@@ -289,6 +295,43 @@ func isNumericField(f string) bool {
 		return true
 	}
 	return false
+}
+
+// scoreExpr 解析 `score:[评估器名:]操作符值`。评估器名保留在 Leaf.Value 上，
+// 阈值放 Leaf.Num；比较符缺省为等值。pass/fail 按 label 语义映射成 1/0。
+func scoreExpr(val string) (*store.Expr, error) {
+	name, rest := "", val
+	if i := strings.LastIndex(val, ":"); i >= 0 {
+		name, rest = strings.TrimSpace(val[:i]), val[i+1:]
+	}
+	cmp := "eq"
+	switch {
+	case strings.HasPrefix(rest, ">="):
+		cmp, rest = "gte", strings.TrimPrefix(rest, ">=")
+	case strings.HasPrefix(rest, "<="):
+		cmp, rest = "lte", strings.TrimPrefix(rest, "<=")
+	case strings.HasPrefix(rest, ">"):
+		cmp, rest = "gt", strings.TrimPrefix(rest, ">")
+	case strings.HasPrefix(rest, "<"):
+		cmp, rest = "lt", strings.TrimPrefix(rest, "<")
+	}
+	raw := strings.TrimSpace(rest)
+	num := 0.0
+	switch strings.ToLower(raw) {
+	case "pass":
+		num = 1
+	case "fail":
+		num = 0
+	default:
+		n, err := strconv.ParseFloat(raw, 64)
+		if err != nil {
+			return nil, fmt.Errorf("score 的值必须是数字，收到 %q", raw)
+		}
+		num = n
+	}
+	return &store.Expr{Op: store.OpLeaf, Leaf: &store.Leaf{
+		Field: "score", Cmp: cmp, Value: name, Num: num, HasNum: true,
+	}}, nil
 }
 
 // canonical maps query synonyms onto canonical field names.
@@ -350,6 +393,8 @@ func canonical(f string) string {
 		return "cost"
 	case "tokens", "total_tokens", "@tokens":
 		return "tokens"
+	case "score":
+		return "score"
 	}
 	return "text"
 }
@@ -409,8 +454,18 @@ func projectFlat(f *store.Filter) {
 		kids = append(kids, n)
 	}
 	split(f.Expr)
+	// score 叶子拍平到 ScoreMin/ScoreMax/ScoreName（whereTraces 用 eval_scores 的
+	// EXISTS 子查询消费它们）。拍平之后必须真的落到 Filter 上，否则
+	// `score:>=0.8` 会被静默忽略（kind 就是在 whereTraces 里被丢掉过）。
+	score, hasScore, scoreOK := scoreRange(kids)
+	if hasScore && !scoreOK {
+		return // 多个评估器 / 拍不平的约束：交给表达式树
+	}
 	var orGroups []*store.Expr
 	for _, k := range kids {
+		if k.Op == store.OpLeaf && k.Leaf != nil && k.Leaf.Field == "score" {
+			continue
+		}
 		if k.Op == store.OpLeaf && (k.Leaf.Cmp == "eq" || k.Leaf.Cmp == "text") {
 			continue
 		}
@@ -432,7 +487,7 @@ func projectFlat(f *store.Filter) {
 		f.In[field] = append(f.In[field], vals...)
 	}
 	for _, k := range kids {
-		if k.Op != store.OpLeaf || k.Leaf == nil {
+		if k.Op != store.OpLeaf || k.Leaf == nil || k.Leaf.Field == "score" {
 			continue
 		}
 		l := k.Leaf
@@ -475,7 +530,59 @@ func projectFlat(f *store.Filter) {
 			return // has a field the flat filter cannot express
 		}
 	}
+	if hasScore {
+		f.ScoreName, f.ScoreMin, f.ScoreMax = score.name, score.min, score.max
+	}
 	f.Expr = nil
+}
+
+// scoreRange folds the score leaves of one conjunction into a single range:
+// two bounds on the same side tighten to the stricter one, and `=` becomes
+// min=max. ok is false when the leaves cannot share one range (two different
+// evaluators, e.g. `score:>=0.8 score:accuracy:>0.9`), so the caller keeps the
+// predicate tree instead of silently dropping a condition.
+func scoreRange(kids []*store.Expr) (r scoreBounds, found, ok bool) {
+	ok = true
+	var named bool
+	for _, k := range kids {
+		if k.Op != store.OpLeaf || k.Leaf == nil || k.Leaf.Field != "score" {
+			continue
+		}
+		l := k.Leaf
+		if !named {
+			r.name, named = l.Value, true
+		} else if l.Value != r.name {
+			return r, true, false
+		}
+		n := l.Num
+		switch l.Cmp {
+		case "gt", "gte":
+			if r.min == nil || n > *r.min {
+				r.min = &n
+			}
+		case "lt", "lte":
+			if r.max == nil || n < *r.max {
+				r.max = &n
+			}
+		case "eq":
+			if r.min == nil || n > *r.min {
+				r.min = &n
+			}
+			if r.max == nil || n < *r.max {
+				r.max = &n
+			}
+		default:
+			return r, true, false
+		}
+		found = true
+	}
+	return r, found, ok
+}
+
+type scoreBounds struct {
+	name string
+	min  *float64
+	max  *float64
 }
 
 // sameFieldEq returns the values of an OR where every branch is an equality

@@ -132,6 +132,20 @@ func renderLeafSpan(l *store.Leaf) (string, []any) {
 	return likeClause(col, l), likeArgs(l)
 }
 
+// scoreBoundsOf turns a leaf comparison into the inclusive [min,max] pair that
+// scoreExists consumes. > and < are treated as >= / <= on purpose: a score
+// threshold in the UI is "at least / at most" and eval scores are dense floats.
+func scoreBoundsOf(cmp string, num float64) (*float64, *float64) {
+	n := num
+	switch cmp {
+	case "gt", "gte":
+		return &n, nil
+	case "lt", "lte":
+		return nil, &n
+	}
+	return &n, &n
+}
+
 func likeClause(col string, l *store.Leaf) string {
 	if l.Cmp == "like" {
 		return "lower(" + col + ") LIKE ?"
@@ -199,6 +213,12 @@ func renderLeafTrace(l *store.Leaf) (string, []any) {
 			op = "="
 		}
 		return col + " " + op + " ?", []any{l.Num}
+	}
+	// 评分叶子（score:>=0.8 OR score:accuracy:0.5 这类保留在表达式树里的情况）：
+	// 与 whereTraces 的拍平路径共用同一段 EXISTS，不能退化成全文匹配。
+	if l.Field == "score" {
+		min, max := scoreBoundsOf(l.Cmp, l.Num)
+		return scoreExists(l.Value, min, max)
 	}
 	if l.Field == "text" {
 		// 全文（Langfuse 的 "content" 搜索范围在 trace 层的等价物）：

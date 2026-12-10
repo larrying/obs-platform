@@ -12,7 +12,9 @@ import { Card, Drawer, Empty, Field, Input, Kpi, Modal, PageWrap, Pill, Select, 
 // 分类档位带显式分值（0..1）；旧数据的纯字符串数组由后端按旧顺序折算成 1…0。
 type ScaleKind = AScoreScale['kind'];
 type EvalScale = AScoreScale;
-type XEvaluator = AEvaluator & { scale?: EvalScale; archived?: boolean };
+// 作业配置：GET /evaluations 的每个评估器带回 options（后端已存；time_scope 目前只存不用）
+type JobOptions = { template_id?: string; filter?: string; sampling?: number; delay_ms?: number; time_scope?: string; score_name?: string };
+type XEvaluator = AEvaluator & { scale?: EvalScale; archived?: boolean; options?: JobOptions };
 
 const SCALE_KINDS: [ScaleKind, string][] = [
   ['numeric', '数值'], ['categorical', '分类'], ['boolean', '布尔'], ['text', '文本'],
@@ -45,8 +47,12 @@ function normScale(s?: EvalScale): EvalScale {
   return { kind: 'numeric', min: s?.min ?? 0, max: s?.max ?? 1, ...shared };
 }
 
-// 阈值 / 开关 / 评分类型都走同一个接口；每次都带全字段，避免后端把 scale 覆盖成默认值。
-async function saveEvaluatorConfig(body: { name: string; enabled: boolean; threshold: number; scale?: EvalScale }): Promise<AEvaluator[]> {
+// 阈值 / 开关 / 评分类型 / 作业配置都走同一个接口；每次带全 name+enabled+threshold，
+// 避免后端把已存的配置重置成零值（可选字段用指针：不传 = 保留，传空串 = 清除）。
+async function saveEvaluatorConfig(body: {
+  name: string; enabled: boolean; threshold: number; scale?: EvalScale;
+  sampling?: number; delay_ms?: number; filter?: string;
+}): Promise<AEvaluator[]> {
   const res = await fetch('/api/v1/evaluator-configs', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
@@ -151,6 +157,101 @@ function EnabledSwitch({ ev, onSaved }: { ev: XEvaluator; onSaved: (list: AEvalu
   );
 }
 
+/**
+ * 「立即评估」：agentApi.evalRun 只发 {evaluator, from}（limit 由后端默认 10 条），
+ * 这里要明确的 limit=50；agentApi 不在本次改动范围，所以沿用同文件里 /evaluator-configs
+ * 那样的本地 fetch。
+ */
+async function runEvaluationsNow(limit = 50): Promise<{ scored?: number; errors?: string[] }> {
+  const res = await fetch('/api/v1/evaluations/run', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ limit }),
+  });
+  if (!res.ok) throw new Error((await res.text()).trim().slice(0, 200) || `HTTP ${res.status}`);
+  const j = await res.json() as { sum?: { scored?: number; errors?: string[] } };
+  return j.sum ?? {};
+}
+
+// ---------- 作业配置（A14）：评多少（sampling）/ 评多晚（delay_ms）/ 评哪些（filter） ----------
+// 抽屉而不是行内展开：dense 表格的行高不能因为配置项而跳动。
+
+/** 行尾齿轮：只负责开关抽屉，表格里永远只有一个 24px 按钮的位置 */
+function JobConfigEditor({ ev, onSaved }: { ev: XEvaluator; onSaved: (list: AEvaluator[]) => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button className="btn btn-ghost" style={{ height: 24, fontSize: 12 }} data-testid="ev-job-open"
+        title="作业配置：评多少 / 评多晚 / 评哪些" onClick={() => setOpen(true)}>⚙</button>
+      {open && <JobConfigDrawer ev={ev} onClose={() => setOpen(false)} onSaved={onSaved} />}
+    </>
+  );
+}
+
+/**
+ * 作业配置抽屉。字段单位在边界上转换一次：延迟按分钟输入，提交时 ×60000 转毫秒。
+ * `saved` 是上一次成功保存的基线：只提交改动过的字段（后端用指针区分「没传」与「显式清空」）。
+ */
+function JobConfigDrawer({ ev, onClose, onSaved }: { ev: XEvaluator; onClose: () => void; onSaved: (list: AEvaluator[]) => void }) {
+  const [saved, setSaved] = useState<JobOptions>(ev.options ?? {});
+  const [sampling, setSampling] = useState(ev.options?.sampling ? String(ev.options.sampling) : '');
+  const [delayMin, setDelayMin] = useState(ev.options?.delay_ms ? String(ev.options.delay_ms / 60_000) : '');
+  const [filter, setFilter] = useState(ev.options?.filter ?? '');
+  const [busy, setBusy] = useState(false);
+
+  const save = async () => {
+    const s = sampling.trim();
+    // 空 = 用全局默认（后端 sampling=0 就是这个意思），不是「0%」也不是非法值
+    if (s && !/^\d+$/.test(s)) { toast('采样填 0–100 的整数，留空用全局默认'); return; }
+    const samplingN = s ? Number(s) : 0;
+    if (samplingN > 100) { toast('采样填 0–100 的整数，留空用全局默认'); return; }
+    const d = delayMin.trim();
+    const delayN = d ? Number(d) : 0;
+    if (!isFinite(delayN) || delayN < 0) { toast('延迟填 ≥0 的分钟数，留空表示不延迟'); return; }
+    const delayMs = Math.round(delayN * 60_000);
+    const f = filter.trim();
+    const body: Parameters<typeof saveEvaluatorConfig>[0] = { name: ev.name, enabled: ev.enabled, threshold: ev.threshold };
+    if (samplingN !== (saved.sampling ?? 0)) body.sampling = samplingN;
+    if (delayMs !== (saved.delay_ms ?? 0)) body.delay_ms = delayMs;
+    if (f !== (saved.filter ?? '')) body.filter = f;
+    setBusy(true);
+    try {
+      onSaved(await saveEvaluatorConfig(body));
+      setSaved({ sampling: samplingN, delay_ms: delayMs, filter: f });
+      toast(`${ev.name} 作业配置已保存`);
+    } catch (e) { toast('保存失败：' + errText(e)); } finally { setBusy(false); }
+  };
+
+  return (
+    <Drawer title={`作业配置 · ${ev.name}`} onClose={onClose} width={460}>
+      <div style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div className="dim" style={{ fontSize: 11.5 }}>这三个开关影响「评多少、评多晚、评哪些」；留空 = 用全局默认。</div>
+        <Field label="采样 sampling（%）" hint="只评这个百分比的链路">
+          <input className="input" data-testid="ev-job-sampling" inputMode="numeric" placeholder="100（全局默认）"
+            style={{ height: 28, width: 140 }} value={sampling} onChange={e => setSampling(e.target.value)} />
+        </Field>
+        <Field label="延迟 delay（分钟）" hint="只评已落地 N 分钟的链路，等上游写完">
+          <input className="input" data-testid="ev-job-delay" inputMode="decimal" placeholder="0（不延迟）"
+            style={{ height: 28, width: 140 }} value={delayMin} onChange={e => setDelayMin(e.target.value)} />
+        </Field>
+        <Field label="过滤 filter" hint="与搜索框同一个 DSL">
+          <input className="input mono" data-testid="ev-job-filter" placeholder="service:pay-agent status:error"
+            style={{ height: 28 }} value={filter} onChange={e => setFilter(e.target.value)} />
+        </Field>
+        <Field label="时间范围 time_scope" hint="回填未启用">
+          {/* 后端目前只存不用 time_scope：禁用 + 单选项，不给「回填」这种假选项 */}
+          <select className="input" data-testid="ev-job-time-scope" disabled defaultValue=""
+            title="当前版本只做实时评估，回填未启用" style={{ height: 28 }}>
+            <option value="">实时（默认）</option>
+          </select>
+        </Field>
+        <div className="row" style={{ gap: 8, paddingTop: 4 }}>
+          <button className="btn btn-primary" data-testid="ev-job-save" disabled={busy} onClick={() => void save()}>{busy ? '保存中…' : '保存作业配置'}</button>
+          <span className="dim" style={{ fontSize: 11 }}>只提交改动过的字段</span>
+        </div>
+      </div>
+    </Drawer>
+  );
+}
+
 // ---------- 评估趋势（A2）：GET /evaluations/series?group_by=evaluator ----------
 interface EvalSeriesPoint { ts_ms: number; groups: { key: string; count: number; passed: number; avg: number }[] }
 
@@ -223,6 +324,7 @@ export default function Quality() {
   const [recent, setRecent] = useState<{ trace_id: string; service?: string; preview_in?: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
+  const [runBusy, setRunBusy] = useState(false);
 
   useEffect(() => {
     let alive = true; setLoading(true);
@@ -341,6 +443,16 @@ export default function Quality() {
     finally { setImpBusy(false); }
   };
 
+  // 「立即评估」：限 50 条未评分链路（后端把 >50 的 limit 当默认 10，所以这里写死 50）
+  const runNow = async () => {
+    setRunBusy(true);
+    try {
+      const sum = await runEvaluationsNow(50);
+      toast(`已跑一次：${sum.scored ?? 0} 条评分${sum.errors?.length ? ' · ' + sum.errors[0] : ''}`);
+      setScores((await agentApi.scores(win)).scores ?? []);
+    } catch (e) { toast('评估失败：' + errText(e)); } finally { setRunBusy(false); }
+  };
+
   return (
     <PageWrap>
       <TitleRow title={mergedTab ? 'Prompt 与实验' : '评估中心'} actions={<>
@@ -401,6 +513,15 @@ export default function Quality() {
                 catch (e) { toast('失败：' + String(e)); }
               }}>对当前窗口跑一次</button>
             }>
+            <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, marginBottom: 8 }}>
+              <span className="dim" style={{ fontSize: 11.5 }}>
+                行尾 ⚙ 是每个评估器的作业配置：这三个开关影响「评多少、评多晚、评哪些」（采样 / 延迟 / 过滤）；留空 = 用全局默认。
+              </span>
+              <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2, flex: '0 0 auto' }}>
+                <button className="btn btn-ghost" data-testid="ev-job-run" disabled={runBusy} onClick={() => void runNow()}>{runBusy ? '评估中…' : '立即评估'}</button>
+                <span className="dim" style={{ fontSize: 10.5 }}>最多 50 条未评分链路；回填需后端支持</span>
+              </span>
+            </div>
             {err ? <ErrorState msg={err} onRetry={() => setWin(win)} /> : loading ? <SkeletonRows n={6} /> : evs.length === 0 ? <Empty main="没有评估器" why="检查 worker 是否启用" /> : (
               <Table<XEvaluator>
                 dense
@@ -432,6 +553,8 @@ export default function Quality() {
                   { key: 'enabled', label: '状态', render: r => (r.scale?.archived
                     ? <span title="已归档：不参与 worker 评估，历史评分保留"><Pill state="plain">已归档</Pill></span>
                     : <EnabledSwitch ev={r} onSaved={setEvs} />) },
+                  // 齿轮列固定为 24px 按钮，配置项在 fixed 抽屉里——dense 表格的行高不会因为作业配置而跳动
+                  { key: 'job', label: '作业', render: r => <JobConfigEditor ev={r} onSaved={setEvs} /> },
                 ]}
                 rows={evs}
               />

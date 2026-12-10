@@ -24,8 +24,8 @@ function resultText(r: AMonitorResult | string | undefined): { text: string; ton
   };
 }
 
-const METRIC_LABEL: Record<AMonitorMetric, string> = { count: '链数', error_rate: '错误率', p95_ms: 'P95 延迟', cost_usd: '成本' };
-const METRIC_UNIT: Record<AMonitorMetric, string> = { count: '条', error_rate: '%', p95_ms: 'ms', cost_usd: ' USD' };
+const METRIC_LABEL: Record<AMonitorMetric, string> = { count: '链数', error_rate: '错误率', p95_ms: 'P95 延迟', cost_usd: '成本', score_avg: '平均分', score_pass_rate: '评分通过率' };
+const METRIC_UNIT: Record<AMonitorMetric, string> = { count: '条', error_rate: '%', p95_ms: 'ms', cost_usd: ' USD', score_avg: ' 分', score_pass_rate: '%' };
 const SEVERITY_TONE = { ok: 'ok', warning: 'warn', alert: 'bad' } as const;
 const SEVERITY_TEXT = { ok: '正常', warning: '预警', alert: '告警' } as const;
 
@@ -41,6 +41,8 @@ const emptyForm = {
   name: '', query: '', every_minutes: '15', evaluators: [] as string[], enabled: true,
   view: 'traces' as AMonitorView, filter: '', metric: 'error_rate' as AMonitorMetric,
   window_minutes: '15', alert_threshold: '5', warning_threshold: '', comparator: '>' as '>' | '<',
+  // 评分类指标（平均分/通过率）只看这个评估器；空=所有评估器
+  evaluator: '',
 };
 type Form = typeof emptyForm;
 type Kind = 'eval_schedule' | 'metric';
@@ -155,15 +157,20 @@ export default function Monitors() {
         const warn = form.warning_threshold.trim() === '' ? undefined : Number(form.warning_threshold);
         if (!isFinite(window) || window < 1 || window > 1440) { setFormErr('窗口必须是 1~1440 分钟的整数'); return; }
         if (!isFinite(alert)) { setFormErr('告警阈值必须是数字（0 也是合法值）'); return; }
+        if ((form.metric === 'score_avg' || form.metric === 'score_pass_rate') && form.view !== 'traces') {
+          setFormErr('评分类指标按链路归属，视图请用「链路」'); return;
+        }
         if (warn !== undefined && !isFinite(warn)) { setFormErr('预警阈值必须是数字，或留空'); return; }
         // 预警必须比告警先跨过，后端也会再验一次（这里挡住能省一次 400）
         if (warn !== undefined && ((form.comparator === '>' && warn >= alert) || (form.comparator === '<' && warn <= alert))) {
           setFormErr(form.comparator === '>' ? '预警阈值必须小于告警阈值' : '预警阈值必须大于告警阈值');
           return;
         }
+        const isScoreMetric = form.metric === 'score_avg' || form.metric === 'score_pass_rate';
         const body: AMetricMonitorInput = {
           kind: 'metric', name, view: form.view, filter: form.filter.trim(), metric: form.metric,
           window_minutes: window, alert_threshold: alert, comparator: form.comparator, enabled: form.enabled,
+          ...(isScoreMetric && form.evaluator.trim() ? { evaluator: form.evaluator.trim() } : {}),
           ...(warn !== undefined ? { warning_threshold: warn } : {}),
         };
         await agentApi.saveMonitor(body);
@@ -320,9 +327,18 @@ export default function Monitors() {
                   <option value="error_rate">错误率 %</option>
                   <option value="p95_ms" disabled={form.view === 'spans'}>P95 延迟 ms</option>
                   <option value="cost_usd">成本 USD</option>
+                  <option value="score_avg">评分 · 平均分</option>
+                  <option value="score_pass_rate">评分 · 通过率 %</option>
                 </select>
               </Field>
             </div>
+            {(form.metric === 'score_avg' || form.metric === 'score_pass_rate') ? (
+              <Field label="评估器（可选）" hint="留空 = 汇总所有评估器的分；填了就只看这一个">
+                <input className="input mono" data-testid="mon-evaluator" value={form.evaluator}
+                  placeholder="accuracy / pii_leak / 留空"
+                  onChange={e => setForm({ ...form, evaluator: e.target.value })} />
+              </Field>
+            ) : null}
             <div className="grid2">
               <Field label="窗口（分钟）" hint="每次 /run 统计最近这么长的数据">
                 <input className="input" value={form.window_minutes} onChange={e => setForm({ ...form, window_minutes: e.target.value })} />

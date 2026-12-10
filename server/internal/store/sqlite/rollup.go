@@ -602,6 +602,11 @@ func canRollup(f store.Filter) bool {
 	if f.Team != "" {
 		return false
 	}
+	// rollup 表也没有 eval_scores：评分过滤拍平到 ScoreMin/ScoreMax 后 Expr 为 nil，
+	// 不在这里挡一下，曲线/分面会按全量算，而同一个 query 的表格是按评分过滤的。
+	if f.ScoreMin != nil || f.ScoreMax != nil {
+		return false
+	}
 	if f.Expr != nil && !rollupExprSafe(f) {
 		return false
 	}

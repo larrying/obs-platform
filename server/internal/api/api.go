@@ -735,6 +735,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/pii-rules", s.handlePIIRules)
 	s.mux.HandleFunc("POST /api/v1/pii-rules", s.handlePIIRules)
 	// 属性映射：用户自定义「属性 → 平台统一字段」，并支持拿一条 span 的属性试映射。
+	// 评分维度（Score Config）：评估器与人工评分复用的评分定义
+	s.mux.HandleFunc("GET /api/v1/score-configs", s.handleScoreConfigs)
+	s.mux.HandleFunc("POST /api/v1/score-configs", s.handleScoreConfigs)
 	s.mux.HandleFunc("GET /api/v1/attr-mapping", s.handleAttrMapping)
 	s.mux.HandleFunc("POST /api/v1/attr-mapping", s.handleAttrMapping)
 	s.mux.HandleFunc("POST /api/v1/attr-mapping/test", s.handleAttrMappingTest)

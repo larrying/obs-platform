@@ -66,6 +66,8 @@ type monitor struct {
 
 	// 指标监控（kind=metric）
 	View             string   `json:"view,omitempty"` // traces | spans
+	// 评分类指标（metric=score_avg / score_pass_rate）只看这个评估器的分；空=所有评估器
+	Evaluator        string   `json:"evaluator,omitempty"`
 	Metric           string   `json:"metric,omitempty"`
 	WindowMinutes    int      `json:"window_minutes,omitempty"`
 	AlertThreshold   *float64 `json:"alert_threshold,omitempty"`
@@ -111,6 +113,7 @@ func (s *Server) handleMonitors(w http.ResponseWriter, r *http.Request) {
 
 			View             string   `json:"view"`
 			Metric           string   `json:"metric"`
+			Evaluator        string   `json:"evaluator"`
 			WindowMinutes    int      `json:"window_minutes"`
 			AlertThreshold   *float64 `json:"alert_threshold"`
 			WarningThreshold *float64 `json:"warning_threshold"`
@@ -175,6 +178,7 @@ func (s *Server) handleMonitors(w http.ResponseWriter, r *http.Request) {
 			m.Enabled = *body.Enabled
 		}
 		if kind == monitorKindMetric {
+			m.Evaluator = strings.TrimSpace(body.Evaluator)
 			if err := normalizeMetricMonitor(&m, body.View, body.Metric, body.WindowMinutes,
 				body.AlertThreshold, body.WarningThreshold, body.Comparator); err != nil {
 				writeErr(w, http.StatusBadRequest, err.Error())
@@ -598,9 +602,12 @@ func normalizeMetricMonitor(m *monitor, view, metric string, windowMinutes int, 
 	}
 	m.Metric = strings.TrimSpace(metric)
 	switch m.Metric {
-	case "count", "error_rate", "p95_ms", "cost_usd":
+	case "count", "error_rate", "p95_ms", "cost_usd", "score_avg", "score_pass_rate":
 	default:
-		return fmt.Errorf("metric 只能是 count / error_rate / p95_ms / cost_usd")
+		return fmt.Errorf("metric 只能是 count / error_rate / p95_ms / cost_usd / score_avg / score_pass_rate")
+	}
+	if (m.Metric == "score_avg" || m.Metric == "score_pass_rate") && m.View != "traces" {
+		return fmt.Errorf("评分类指标请用 view=traces（评分按链路归属，不按 span）")
 	}
 	if m.View == "spans" && m.Metric == "p95_ms" {
 		// span 级 P95 没有现成聚合（Breakdown 只给每个分组自己的 P95，合成一个是错的），
@@ -744,11 +751,43 @@ func (s *Server) monitorMetricValue(ctx context.Context, m monitor) (float64, bo
 	if window <= 0 {
 		window = 15
 	}
+	now := nowMs()
+	fromMs := now - int64(window)*60_000
+	toMs := now
 	f, err := s.filter(monitorRequest(ctx, monitor{Query: m.Query}, window))
 	if err != nil {
 		return 0, false, err
 	}
 	f.Preview = false
+	// 评分类指标：不查 traces，直接汇总 eval_scores（口径见 store.ScoreAggregate）
+	if m.Metric == "score_avg" || m.Metric == "score_pass_rate" {
+		o, err := s.st.Overview(ctx, f)
+		if err != nil {
+			return 0, false, err
+		}
+		if o.Traces == 0 {
+			return 0, false, nil
+		}
+		// 用类型断言拿聚合能力：store.Store 是公共接口，别的车道正在改它，
+		// 这里不新增接口方法（避免跨车道冲突），SQLite 实现了就直接用。
+		agg, ok := s.st.(interface {
+			ScoreAggregate(context.Context, string, int64, int64, []string) (int64, float64, int64, error)
+		})
+		if !ok {
+			return 0, false, fmt.Errorf("当前存储不支持评分聚合")
+		}
+		n, avg, passed, err := agg.ScoreAggregate(ctx, m.Evaluator, fromMs, toMs, nil)
+		if err != nil {
+			return 0, false, err
+		}
+		if n == 0 {
+			return 0, false, nil
+		}
+		if m.Metric == "score_avg" {
+			return avg, true, nil
+		}
+		return float64(passed) / float64(n) * 100, true, nil
+	}
 	if m.View == "spans" {
 		rows, err := s.st.Breakdown(ctx, f, "service")
 		if err != nil {
