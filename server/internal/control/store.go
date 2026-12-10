@@ -1451,3 +1451,274 @@ func (s *Store) DeleteServiceApp(ctx context.Context, service string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM service_apps WHERE service = ?`, service)
 	return err
 }
+
+// ---------------------------------------------------------------------------
+// 文件夹（Prompt / 数据集，两层树）
+//
+// 归属不落在 prompts / datasets 表上（表结构冻结），而是分成两份 settings 文档：
+// 文件夹本身（obs_folders）与「条目 → 文件夹」的映射（obs_folder_items）。
+// 两份文档都是整份替换：树是小对象，局部 patch 只会让前后端各自记半边状态。
+// ---------------------------------------------------------------------------
+
+// Folder 是 Prompt / 数据集窄栏里的一级或二级文件夹。ParentID 为空即一级。
+type Folder struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	ParentID string `json:"parent_id,omitempty"`
+}
+
+const (
+	FolderKindPrompts  = "prompts"
+	FolderKindDatasets = "datasets"
+	// FolderMaxPerKind 是一类文件夹的上限：两层树 + 100 个已经够整理，
+	// 再多就是又一个没有搜索的列表了。
+	FolderMaxPerKind = 100
+)
+
+// SettingFolders 存两类文件夹的树：{"prompts":[Folder…],"datasets":[Folder…]}。
+const SettingFolders = "obs_folders"
+
+// SettingFolderItems 存条目归属：{"prompts":{promptName:folderID},
+// "datasets":{datasetID:folderID}}。prompt 用名称做键（同一 prompt 的所有版本同属
+// 一个文件夹），dataset 用 id 做键（名称允许重名）。
+const SettingFolderItems = "obs_folder_items"
+
+type folderDoc struct {
+	Prompts  []Folder `json:"prompts"`
+	Datasets []Folder `json:"datasets"`
+}
+
+func (d *folderDoc) list(kind string) []Folder {
+	if kind == FolderKindDatasets {
+		return d.Datasets
+	}
+	return d.Prompts
+}
+
+func (d *folderDoc) set(kind string, list []Folder) {
+	if kind == FolderKindDatasets {
+		d.Datasets = list
+		return
+	}
+	d.Prompts = list
+}
+
+type folderItemDoc struct {
+	Prompts  map[string]string `json:"prompts"`
+	Datasets map[string]string `json:"datasets"`
+}
+
+func (d *folderItemDoc) get(kind string) map[string]string {
+	if kind == FolderKindDatasets {
+		if d.Datasets == nil {
+			d.Datasets = map[string]string{}
+		}
+		return d.Datasets
+	}
+	if d.Prompts == nil {
+		d.Prompts = map[string]string{}
+	}
+	return d.Prompts
+}
+
+func (d *folderItemDoc) set(kind string, m map[string]string) {
+	if m == nil {
+		m = map[string]string{}
+	}
+	if kind == FolderKindDatasets {
+		d.Datasets = m
+		return
+	}
+	d.Prompts = m
+}
+
+func validFolderKind(kind string) bool {
+	return kind == FolderKindPrompts || kind == FolderKindDatasets
+}
+
+func (s *Store) foldersDoc(ctx context.Context) (folderDoc, error) {
+	doc := folderDoc{Prompts: []Folder{}, Datasets: []Folder{}}
+	_, err := s.GetJSONSetting(ctx, SettingFolders, &doc)
+	if doc.Prompts == nil {
+		doc.Prompts = []Folder{}
+	}
+	if doc.Datasets == nil {
+		doc.Datasets = []Folder{}
+	}
+	return doc, err
+}
+
+func (s *Store) folderItemsDoc(ctx context.Context) folderItemDoc {
+	doc := folderItemDoc{}
+	_, _ = s.GetJSONSetting(ctx, SettingFolderItems, &doc)
+	return doc
+}
+
+// ListFolders 返回某一类文件夹（顺序就是保存时的顺序：一级后面紧跟它的二级）。
+func (s *Store) ListFolders(ctx context.Context, kind string) ([]Folder, error) {
+	if !validFolderKind(kind) {
+		return nil, fmt.Errorf("kind 只能是 %s 或 %s", FolderKindPrompts, FolderKindDatasets)
+	}
+	doc, err := s.foldersDoc(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return doc.list(kind), nil
+}
+
+// SaveFolders 整份替换某一类文件夹，并把已经不在树里的归属清掉：
+// 删掉文件夹后条目要回到「未归类」，而不是指向一个不存在的 id（那种条目在任何
+// 节点下都不显示，等于凭空消失）。
+func (s *Store) SaveFolders(ctx context.Context, kind string, in []Folder) ([]Folder, error) {
+	if !validFolderKind(kind) {
+		return nil, fmt.Errorf("kind 只能是 %s 或 %s", FolderKindPrompts, FolderKindDatasets)
+	}
+	list, err := normalizeFolders(in)
+	if err != nil {
+		return nil, err
+	}
+	doc, err := s.foldersDoc(ctx)
+	if err != nil {
+		return nil, err
+	}
+	doc.set(kind, list)
+	if err := s.SetJSONSetting(ctx, SettingFolders, doc); err != nil {
+		return nil, err
+	}
+	items := s.folderItemsDoc(ctx)
+	assign := items.get(kind)
+	kept := make(map[string]string, len(assign))
+	for key, folderID := range assign {
+		if folderKnown(list, folderID) {
+			kept[key] = folderID
+		}
+	}
+	items.set(kind, kept)
+	if err := s.SetJSONSetting(ctx, SettingFolderItems, items); err != nil {
+		return nil, err
+	}
+	return list, nil
+}
+
+// normalizeFolders 补 id、修空白、查重，并强制两层：父文件夹必须是一级文件夹。
+// 报错文案直接给用户看（API 把它们当 400）。
+func normalizeFolders(in []Folder) ([]Folder, error) {
+	if len(in) > FolderMaxPerKind {
+		return nil, fmt.Errorf("每类最多 %d 个文件夹", FolderMaxPerKind)
+	}
+	out := make([]Folder, len(in))
+	used := make(map[string]bool, len(in))
+	now := time.Now().UnixMilli()
+	seq := 0
+	for i, f := range in {
+		f.Name = strings.TrimSpace(f.Name)
+		f.ParentID = strings.TrimSpace(f.ParentID)
+		if f.Name == "" {
+			return nil, fmt.Errorf("文件夹名不能为空")
+		}
+		if f.ID == "" {
+			for {
+				seq++
+				f.ID = fmt.Sprintf("fd_%d_%d", now, seq)
+				if !used[f.ID] {
+					break
+				}
+			}
+		}
+		if used[f.ID] {
+			return nil, fmt.Errorf("文件夹 id 重复：%s", f.ID)
+		}
+		used[f.ID] = true
+		out[i] = f
+	}
+	top := make(map[string]bool, len(out))
+	for _, f := range out {
+		if f.ParentID == "" {
+			top[f.ID] = true
+		}
+	}
+	byID := make(map[string]Folder, len(out))
+	for _, f := range out {
+		byID[f.ID] = f
+	}
+	for _, f := range out {
+		if f.ParentID != "" {
+			parent, ok := byID[f.ParentID]
+			if !ok {
+				return nil, fmt.Errorf("父文件夹不存在：%s", f.ParentID)
+			}
+			if !top[parent.ID] {
+				return nil, fmt.Errorf("只支持两层文件夹：%s 的父文件夹已是二级", f.Name)
+			}
+		}
+	}
+	seen := make(map[string]bool, len(out))
+	for _, f := range out {
+		key := f.ParentID + "\x00" + f.Name
+		if seen[key] {
+			return nil, fmt.Errorf("同级已有同名文件夹：%s", f.Name)
+		}
+		seen[key] = true
+	}
+	return out, nil
+}
+
+func folderKnown(list []Folder, id string) bool {
+	for _, f := range list {
+		if f.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// FolderAssignments 返回某一类的条目归属（键：prompts=名称，datasets=数据集 id）。
+func (s *Store) FolderAssignments(ctx context.Context, kind string) (map[string]string, error) {
+	if !validFolderKind(kind) {
+		return nil, fmt.Errorf("kind 只能是 %s 或 %s", FolderKindPrompts, FolderKindDatasets)
+	}
+	list, err := s.ListFolders(ctx, kind)
+	if err != nil {
+		return nil, err
+	}
+	items := s.folderItemsDoc(ctx)
+	out := map[string]string{}
+	for key, folderID := range items.get(kind) {
+		// 指向已删除文件夹的旧归属按「未归类」输出，前端就不用再判一次。
+		if folderKnown(list, folderID) {
+			out[key] = folderID
+		}
+	}
+	return out, nil
+}
+
+// SaveFolderAssignments 整份替换某一类的归属。空值（或不存在/已删除的文件夹）
+// 等于「未归类」，所以直接不落盘。
+func (s *Store) SaveFolderAssignments(ctx context.Context, kind string, in map[string]string) (map[string]string, error) {
+	if !validFolderKind(kind) {
+		return nil, fmt.Errorf("kind 只能是 %s 或 %s", FolderKindPrompts, FolderKindDatasets)
+	}
+	list, err := s.ListFolders(ctx, kind)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(in))
+	for key, folderID := range in {
+		if strings.TrimSpace(key) == "" {
+			continue
+		}
+		if folderID == "" {
+			continue
+		}
+		if !folderKnown(list, folderID) {
+			return nil, fmt.Errorf("文件夹不存在：%s", folderID)
+		}
+		out[key] = folderID
+	}
+	doc := s.folderItemsDoc(ctx)
+	doc.set(kind, out)
+	if err := s.SetJSONSetting(ctx, SettingFolderItems, doc); err != nil {
+		return nil, err
+	}
+	return out, nil
+}

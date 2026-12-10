@@ -4,10 +4,14 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AskAI } from '../components/AskAI';
 import { DatasetCsvButtons } from '../components/datasets/DatasetCsvButtons';
 import { ExperimentCompareBoard } from '../components/experiments/ExperimentCompareBoard';
+import { FolderLayout, FolderPane } from '../components/folders/FolderPane';
+import { folderOptions, folderParam, matchFolder, parseFolderParam, type FolderSel } from '../components/folders/folders';
+import { useFolders } from '../components/folders/useFolders';
 import { LabelChip } from '../components/prompts/LabelChip';
 import { LabelEvidence } from '../components/prompts/LabelEvidence';
 import { LabelFilterBar } from '../components/prompts/LabelFilter';
 import { LabelMenu } from '../components/prompts/LabelMenu';
+import { PromptDepsBadge, PromptDepsDrawer } from '../components/prompts/PromptDeps';
 import { countByLabel, matchLabelFilter, sortVersionsDesc, type LabelFilter } from '../components/prompts/labels';
 import { agentApi, type AEvaluator, type AExperiment, type ADatasetItem, type APrompt, type APromptVersion, type APromptVersionRelease, type APromptSaveBody, type AScore, type AScoreCategory, type AScoreScale } from '../data/agentApi';
 import type { MetricPoint } from '../types';
@@ -30,6 +34,8 @@ const SCALE_KINDS: [ScaleKind, string][] = [
 // Prompt 版本 tab 的 label 筛选写进 URL（?label=production）：刷新不丢、复制链接能还原。
 // 提成模块常量是因为 useUrlState 的 setter 依赖 defaults 的身份，行内字面量每次渲染都换。
 const PROMPT_LABEL_URL = { label: '' };
+// 文件夹筛选同理写进 URL（?folder=prompts:fd_1）：值里带 kind，两棵树共用一个参数。
+const FOLDER_URL = { folder: '' };
 
 /** 分类档位输入框的语法：`好=1, 一般=0.6, 差=0`；只写名字则按顺序补分值（首 1 末 0） */
 const splitCats = (s: string): AScoreCategory[] => {
@@ -303,6 +309,15 @@ export default function Quality() {
   const [plUrl, setPlUrl] = useUrlState(PROMPT_LABEL_URL);
   const labelFilter: LabelFilter = plUrl.label === 'production' || plUrl.label === 'latest' ? plUrl.label : 'all';
   const setLabelFilter = (v: LabelFilter) => setPlUrl({ label: v === 'all' ? '' : v });
+  // B3：Prompt / 数据集 两棵文件夹树。选中的节点进 URL（?folder=），右侧列表按它过滤；
+  // 点数据集节点顺带切到「实验与数据集」，不然点了没反应。
+  const fds = useFolders();
+  const [fdUrl, setFdUrl] = useUrlState(FOLDER_URL);
+  const folderSel = parseFolderParam(fdUrl.folder);
+  const pickFolder = (sel: FolderSel) => {
+    setFdUrl({ folder: folderParam(sel) });
+    setTab(sel.kind === 'prompts' ? 'prompts' : 'experiments');
+  };
   const [evs, setEvs] = useState<XEvaluator[]>([]);
   const [scores, setScores] = useState<AScore[]>([]);
   const [scoresTotal, setScoresTotal] = useState(0);
@@ -315,6 +330,8 @@ export default function Quality() {
   // 用户一旦手选就以他的手选为准）。
   const [cmpIds, setCmpIds] = useState<string[]>([]);
   const [dlg, setDlg] = useState<'' | 'prompt' | 'dataset' | 'exp'>('');
+  // C2：依赖抽屉。只存 name+version，依赖内容由抽屉自己去读（读的是当下的真相）。
+  const [depsOf, setDepsOf] = useState<{ name: string; version: string } | null>(null);
   const [ef, setEf] = useState({ name: '', dataset: '', prompt: '', version: '', model: '' });
   const [diffA, setDiffA] = useState('');
   const [fail, setFail] = useState<AScore | null>(null);
@@ -354,6 +371,22 @@ export default function Quality() {
   const promptNames = prompts.map(p => p.name);
   const promptVersions = (name: string) =>
     prompts.filter(p => p.name === name).flatMap(p => (p.versions ?? []).map(v => v.version));
+
+  // B3：左侧窄栏（两个 tab 共用同一个节点）+ 数据集按文件夹过滤后的行。
+  const folderPane = (
+    <FolderPane
+      state={fds.state}
+      sel={folderSel}
+      items={{ prompts: promptNames, datasets: datasets.map(d => d.id) }}
+      busy={fds.busy}
+      err={fds.err}
+      onSelect={pickFolder}
+      onSave={(kind, list) => void fds.saveFolders(kind, list)}
+      onReload={() => void fds.reload()}
+    />
+  );
+  const shownDatasets = datasets.filter(d =>
+    matchFolder(fds.state.datasets.assign, fds.state.datasets.folders, folderSel?.kind === 'datasets' ? folderSel : null, d.id));
 
   useEffect(() => {
     let alive = true; setLoading(true);
@@ -625,9 +658,13 @@ export default function Quality() {
           </Card>
         )}
         {subTab === 'experiments' && mergedTab && (<>
-          <Card title="数据集" sub={`${datasets.length} 个 · 点名称看条目 · 新建时按当前窗口快照（每条链路落一条样本）`}>
-            {datasets.length === 0 ? <Empty main="还没有数据集"
-              why="数据集是回归测试的固定样本：按当前时间窗采样一次，之后改 Prompt 也能用同一批样本对比"
+          <FolderLayout pane={folderPane}>
+          <Card title="数据集" sub={`${shownDatasets.length} 个${folderSel?.kind === 'datasets' ? `（已按文件夹过滤，共 ${datasets.length} 个）` : ''} · 点名称看条目 · 新建时按当前窗口快照（每条链路落一条样本）`}>
+            {shownDatasets.length === 0 ? <Empty
+              main={folderSel?.kind === 'datasets' ? '这个文件夹下还没有数据集' : '还没有数据集'}
+              why={folderSel?.kind === 'datasets'
+                ? '换一个文件夹节点（或「未归类」），或先采样一个数据集再用行尾的「归属」下拉归类'
+                : '数据集是回归测试的固定样本：按当前时间窗采样一次，之后改 Prompt 也能用同一批样本对比'}
               action={<button className="btn btn-primary" onClick={() => { setFormErr(''); setDlg('dataset'); }}>+ 新建数据集</button>} /> : (
               <Table dense
                 cols={[
@@ -642,9 +679,16 @@ export default function Quality() {
                   { key: 'query', label: '查询', render: r => String(r.query ?? '全部') },
                   { key: 'window', label: '窗口', render: r => (Number(r.from_ms) ? `${new Date(Number(r.from_ms)).toLocaleTimeString('zh-CN', { hour12: false })}` : '—') },
                 ]}
-                rows={datasets as unknown as Record<string, unknown>[]}
+                rows={shownDatasets as unknown as Record<string, unknown>[]}
                 rowActions={r => (
                   <span className="row" style={{ gap: 4 }}>
+                    {/* B3：数据集归属（键是数据集 id：名称允许重名） */}
+                    <select className="btn" data-testid="fd-assign" data-kind="datasets" data-key={String(r.id)}
+                      title="归到文件夹" style={{ height: 22, fontSize: 11.5 }}
+                      value={fds.state.datasets.assign[String(r.id)] ?? ''}
+                      onChange={e => void fds.assignItem('datasets', String(r.id), e.target.value)}>
+                      {folderOptions(fds.state.datasets.folders).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                    </select>
                     <button className="btn btn-ghost" style={{ height: 22 }}
                       onClick={() => openItems({ id: String(r.id), name: String(r.name ?? r.id) })}>
                       条目
@@ -706,6 +750,7 @@ export default function Quality() {
               ? <Empty main="还没有可对比的实验" why="同一批题上跑两个变体（比如两个 Prompt 版本）才谈得上对比" />
               : <ExperimentCompareBoard ids={cmpIds.length ? cmpIds : exps.slice(0, 2).map(e => e.id)} />}
           </Card>
+          </FolderLayout>
         </>)}
         {subTab === 'prompts' && mergedTab && (() => {
           // 发布字段（labels / tags / config / commit_message）是 P1-7 加的；APrompt.versions
@@ -715,8 +760,14 @@ export default function Quality() {
           const pick = (k: string) => allVersions.find(v => keyOf(v) === k);
           const isProd = (v: APromptVersionRelease) => (v.labels ?? []).includes('production');
           const labelCounts = countByLabel(allVersions);
-          // 默认 version 降序（v10 在 v9 前）+ label 筛选；筛选值是 URL 里的 ?label= 的投影
-          const shownVersions = sortVersionsDesc(allVersions.filter(v => matchLabelFilter(v.labels, labelFilter)));
+          // 默认 version 降序（v10 在 v9 前）+ label 筛选 + B3 的文件夹筛选；
+          // 筛选值是 URL 里的 ?label= / ?folder= 的投影
+          const shownVersions = sortVersionsDesc(allVersions.filter(v =>
+            matchLabelFilter(v.labels, labelFilter)
+            && matchFolder(fds.state.prompts.assign, fds.state.prompts.folders, folderSel?.kind === 'prompts' ? folderSel : null, v.name)));
+          // 「按名称汇总」表与版本明细用同一条筛选，否则上面 0 行下面还有数据
+          const shownPrompts = prompts.filter(p =>
+            matchFolder(fds.state.prompts.assign, fds.state.prompts.folders, folderSel?.kind === 'prompts' ? folderSel : null, p.name));
           // 只移动 label 指针（POST set_label），不新建版本；后端会把它从同名 prompt 的其它
           // 版本上摘掉，所以成功后必须重拉列表，否则旧版本那一行还挂着同一个 label。
           const setLabel = async (v: APromptVersionRelease, label: string): Promise<boolean> => {
@@ -728,6 +779,7 @@ export default function Quality() {
             } catch (e) { toast(`设置 ${label} 失败：${errText(e)}`); return false; }
           };
           return (
+            <FolderLayout pane={folderPane}>
             <Card title="Prompt 版本" sub="按名称聚合 · 版本正文可对比 · 附带真实使用量（调用/错误/成本）"
               right={<button className="lnk" onClick={() => { setFormErr(''); setDlg('prompt'); }}>+ 新建版本</button>}>
               {loading ? <SkeletonRows n={4} /> : allVersions.length === 0 ? <Empty main="还没有保存的 Prompt" why="可从一个链路详情里把输入模板另存为版本" /> : (
@@ -771,9 +823,17 @@ export default function Quality() {
                     label 是环境指针：SDK 按 label 取版本（production 指向的版本就是线上在跑的那版）
                   </div>
                   {shownVersions.length === 0 ? (
-                    <Empty main={labelFilter === 'all' ? '没有版本' : `没有带 ${labelFilter} label 的版本`}
-                      why="换一个筛选，或用行尾「label」菜单把指针指向某个版本"
-                      action={labelFilter === 'all' ? undefined : <button className="btn" onClick={() => setLabelFilter('all')}>看全部版本</button>} />
+                    <Empty
+                      main={folderSel?.kind === 'prompts' && labelFilter === 'all'
+                        ? '这个文件夹下没有版本'
+                        : labelFilter === 'all' ? '没有版本' : `没有带 ${labelFilter} label 的版本`}
+                      why={folderSel?.kind === 'prompts'
+                        ? '换一个节点（或「未归类」），或用行尾的「归属」下拉把 prompt 归到这个文件夹'
+                        : '换一个筛选，或用行尾「label」菜单把指针指向某个版本'}
+                      action={folderSel?.kind === 'prompts'
+                        ? <button className="btn" onClick={() => setFdUrl({ folder: '' })}>看全部文件夹</button>
+                        : labelFilter === 'all' ? undefined
+                          : <button className="btn" onClick={() => setLabelFilter('all')}>看全部版本</button>} />
                   ) : (
                   <Table<APromptVersionRelease> dense
                     rowTone={r => (linkedVersion && r.name === linkedPrompt && r.version === linkedVersion ? 'ok' : undefined)}
@@ -799,6 +859,16 @@ export default function Quality() {
                           <LabelMenu name={r.name} version={r.version} labels={r.labels ?? []} registered={false} onSet={label => setLabel(r, label)} />
                         </>
                       : <>
+                          {/* C2：这一版引用了几个别的版本。数字由正文现算，点开才问 /deps。 */}
+                          <PromptDepsBadge name={r.name} version={r.version} body={r.body}
+                            onOpen={() => setDepsOf({ name: r.name, version: r.version })} />
+                          {/* B3：归属按 prompt 名称（同名多个版本共用一个文件夹） */}
+                          <select className="btn" data-testid="fd-assign" data-kind="prompts" data-key={r.name}
+                            title="把整个 prompt（所有版本）归到文件夹" style={{ height: 24, fontSize: 11.5 }}
+                            value={fds.state.prompts.assign[r.name] ?? ''}
+                            onChange={e => void fds.assignItem('prompts', r.name, e.target.value)}>
+                            {folderOptions(fds.state.prompts.folders).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                          </select>
                           {/* 行内保留一键发布（既有回归脚本 ui-plan5 按「设为生产」文案断言）；完整 label 操作在右侧菜单里 */}
                           <button className="btn btn-ghost" style={{ height: 24 }} disabled={isProd(r)}
                             title={isProd(r) ? '已经是线上生效版本' : '把 production 指向这一版'}
@@ -808,7 +878,7 @@ export default function Quality() {
                   )}
                   <div className="row" style={{ gap: 6, margin: '12px 0 4px' }}>
                     <b style={{ fontSize: 12 }}>按名称汇总的使用量</b>
-                    <span className="dim" style={{ fontSize: 11 }}>调用/错误/成本来自真实链路</span>
+                    <span className="dim" style={{ fontSize: 11 }}>调用/错误/成本来自真实链路 · {shownPrompts.length}/{prompts.length} 个 prompt</span>
                   </div>
                   <Table<APrompt> dense
                     cols={[
@@ -819,10 +889,11 @@ export default function Quality() {
                       { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => `${usd(Number(r.cost_usd ?? 0))}` },
                       { key: 'unused', label: '状态', render: r => (r.unused ? <Pill state="warn">未注册</Pill> : <Pill state="ok">使用中</Pill>) },
                     ]}
-                    rows={prompts} />
+                    rows={shownPrompts} />
                 </>
               )}
             </Card>
+            </FolderLayout>
           );
         })()}
       </div>
@@ -847,6 +918,18 @@ export default function Quality() {
             </dl>
           </div>
         </Drawer>
+      )}
+
+      {depsOf && (
+        <PromptDepsDrawer name={depsOf.name} version={depsOf.version} onClose={() => setDepsOf(null)}
+          onCreate={(n, v) => {
+            // 「去创建」：跳回 Prompt 管理，用新建版本弹窗预填缺失的名称与版本
+            setDepsOf(null);
+            setTab('prompts');
+            setFormErr('');
+            setPf({ ...pf, name: n, version: v });
+            setDlg('prompt');
+          }} />
       )}
 
       {itemsDs && (

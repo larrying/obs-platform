@@ -27,6 +27,7 @@ import {
   type TraceChipField,
 } from './traceFilter';
 import { TRACE_SEARCH_SCOPES, scopePlaceholder, type TraceSearchScope } from './traceSearchScope';
+import { LIVE_TAIL_MS } from './useLiveTail';
 
 export type TracePanel = 'list' | 'table' | 'timeseries' | 'flame';
 
@@ -58,6 +59,11 @@ export interface TraceQueryBarProps {
   onClearPin: () => void;
   loading: boolean;
   onRefresh: () => void;
+  /** 实时跟随开关（J1）：是否正在每 3s 重跑当前查询。状态本身归页面（在 URL 上）。 */
+  live: boolean;
+  /** 固定区间（URL from/to）下不能跟随：开关禁用并说明原因，页面同时不起定时器。 */
+  liveDisabled: boolean;
+  onLiveChange: (on: boolean) => void;
   /** 快捷筛选（SigNoz QuickFilters 的等价物）：追加/移除一个条件并立即查询。 */
   onQuickFilter: (clause: string) => void;
   inputRef: RefObject<HTMLTextAreaElement | null>;
@@ -278,6 +284,35 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
         >
           <RefreshCw className={'h-4 w-4 ' + (p.loading ? 'animate-spin' : '')} />
         </Button>
+
+        {/* 实时跟随（J1）：走的是同一条 runTick 路径，只是由页面每 3s 推一次。
+            固定区间不滚动，重跑同一段已过去的时间窗没意义 —— 那种情况下开关禁用（页面也不起定时器）。 */}
+        <span className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            data-testid="traces-live"
+            aria-pressed={p.live}
+            disabled={p.liveDisabled}
+            onClick={() => p.onLiveChange(!p.live)}
+            title={
+              p.liveDisabled
+                ? '固定区间不能实时跟随（绝对区间不滚动）；点时间范围旁的「跟随顶栏」后可用'
+                : p.live
+                  ? `正在每 ${LIVE_TAIL_MS / 1000}s 重跑当前查询；切到后台标签页或正在输入时自动暂停`
+                  : `每 ${LIVE_TAIL_MS / 1000}s 自动重跑当前查询，窗口跟着「最近 N 分钟」滚动`
+            }
+            className={
+              'inline-flex shrink-0 items-center rounded-ctl border px-2 py-[3px] text-note ' +
+              (p.live ? 'border-primary bg-surface-2 font-semibold text-primary' : 'border-line-2 text-t1 hover:bg-surface-2') +
+              ' disabled:cursor-not-allowed disabled:opacity-50'
+            }
+          >
+            实时跟随
+          </button>
+          <span className="text-[11px] text-t3" data-testid="traces-live-hint">
+            每 {LIVE_TAIL_MS / 1000}s
+          </span>
+        </span>
 
         <div role="tablist" aria-label="链路视图" className="ml-1 flex shrink-0 items-center gap-1">
           {TRACE_PANELS.map(item => (

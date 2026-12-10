@@ -28,6 +28,7 @@ import { TraceTableView, DEFAULT_TRACE_COLS, TRACE_COL_KEYS } from './TraceTable
 import { TraceTimeseriesView, type TraceGroup, TRACE_GROUPS } from './TraceTimeseriesView';
 import { TraceFlameView } from './TraceFlameView';
 import { TracePeek } from './TracePeek';
+import { useLiveTail } from './useLiveTail';
 import { TraceEmpty, TraceErrorBanner, TraceErrorBlock, TraceHitCount, TraceSkeleton } from './TraceStates';
 import { BatchTools } from '../batch/BatchTools';
 import { chipsToTraceDsl, isTraceChipField, parseTraceDsl, type TraceChip, type TraceChipField } from './traceFilter';
@@ -112,6 +113,8 @@ export default function ApmTraceExplorer() {
     // 聚合栏（Table 视图）：聚合函数与 having 都在 URL 上，可分享「按 p99 看、只留 >3 的组」。
     agg: '',
     having: '',
+    // J1 实时跟随：?live=1 进 URL（可分享），页面据此每 3s 重跑当前查询
+    live: '',
   });
 
   const panel = asPanel(u.panel);
@@ -138,11 +141,22 @@ export default function ApmTraceExplorer() {
 
   // 时间范围：URL 的 from/to（图表下钻、深链）优先，否则跟随顶栏全局时间窗。
   const pinned = useMemo(() => readPinned(u.from, u.to), [u.from, u.to]);
+
+  // J1 实时跟随：「固定区间不能实时跟随」的判断就写在这里 —— 绝对区间不会滚动，把同一段
+  // 已经过去的时间窗每 3s 重跑一遍拿不到新数据，所以这时直接禁用（不起定时器、开关也置灰）。
+  // URL 上的 ?live=1 保留不清：用户点「跟随顶栏」清掉 from/to 后，跟随自动恢复。
+  const liveAllowed = pinned === null;
+  const live = liveAllowed && u.live === '1';
+  // 定时器只负责推一格 tick；重跑走的是「刷新/重试」同一条 runTick 路径（useTraceQuery 未改）。
+  const liveTick = useLiveTail(live);
+  const refreshTick = runTick + liveTick;
+
   const range = useMemo(
     () => pinned ?? winToRange(gwin),
-    // runTick 参与：点刷新时重新取「现在」，否则 6h 窗口会一直停在首次渲染的时刻。
+    // refreshTick 参与：点刷新、或实时跟随时重新取「现在」，否则 6h 窗口会一直停在首次渲染的时刻
+    // ——实时跟随要的正是「最近 N 分钟」跟着时钟往前滚。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [pinned?.from, pinned?.to, gwin, runTick],
+    [pinned?.from, pinned?.to, gwin, refreshTick],
   );
 
   // 顶栏换时间窗 = 用户要换范围：清掉页面里固定的 from/to，避免两套时间入口打架。
@@ -202,12 +216,12 @@ export default function ApmTraceExplorer() {
   // 没有任何 having 时这条查询是多余的（聚合后就是同一份结果）。
   const aggAllParams: TraceQueryParams | null = aggReady && havingApplied ? aggCommon : null;
 
-  const rowsQ = useTraceQuery(rowsParams, runTick);
-  const countQ = useTraceQuery(countParams, runTick);
-  const p95Q = useTraceQuery(p95Params, runTick);
-  const scalarQ = useTraceQuery(scalarParams, runTick);
-  const aggQ = useTraceQuery(aggParams, runTick);
-  const aggAllQ = useTraceQuery(aggAllParams, runTick);
+  const rowsQ = useTraceQuery(rowsParams, refreshTick);
+  const countQ = useTraceQuery(countParams, refreshTick);
+  const p95Q = useTraceQuery(p95Params, refreshTick);
+  const scalarQ = useTraceQuery(scalarParams, refreshTick);
+  const aggQ = useTraceQuery(aggParams, refreshTick);
+  const aggAllQ = useTraceQuery(aggAllParams, refreshTick);
 
   const rows = useMemo<TraceRow[]>(() => (rowsQ.data?.type === 'rows' ? rowsQ.data.rows : []), [rowsQ.data]);
   // 多选：只对「当前这一页的行」有效，条件一变就清空（否则会偷偷把上一次筛选的行也入队）
@@ -249,10 +263,15 @@ export default function ApmTraceExplorer() {
   const countSum = traceSeriesSum(countSeries);
   const scalar = scalarQ.data?.type === 'scalar' ? scalarQ.data.value : null;
   // 重算期间不展示上一轮的数：聚合表的值与函数名是一体的（换了 fn 还挂着上一轮的值就是错的）。
-  const aggSeries = useMemo<TraceSeries[]>(
-    () => (aggQ.data?.type === 'series' && !aggQ.loading ? aggQ.data.series : []),
-    [aggQ.data, aggQ.loading],
-  );
+  // 但实时跟随（J1）每 3s 重算的是同一份聚合，若也按「loading 就让位」处理，表格每 3s 空一帧
+  // 就是闪烁 —— 所以改成按「聚合身份」缓存：同一身份重算时留着上一份已结算的结果，
+  // 换了 fn/having 时 id 对不上，立刻让位（原来那条反闪烁的规矩不变）。
+  const aggId = `${u.agg}|${havingApplied ? `${havingApplied.op}${havingApplied.value}` : ''}`;
+  const [aggShown, setAggShown] = useState<{ id: string; series: TraceSeries[] }>({ id: '', series: [] });
+  useEffect(() => {
+    if (aggQ.data?.type === 'series' && !aggQ.loading) setAggShown({ id: aggId, series: aggQ.data.series });
+  }, [aggQ.data, aggQ.loading, aggId]);
+  const aggSeries = aggShown.id === aggId ? aggShown.series : [];
   /** 未加 having 的分组数：只在有 having 时才另发一条查询，用来算「过滤掉几组」。 */
   const aggAllGroups =
     aggAllQ.data?.type === 'series' && !aggAllQ.loading
@@ -585,6 +604,9 @@ export default function ApmTraceExplorer() {
         onClearPin={() => setU({ from: '', to: '' })}
         loading={loading}
         onRefresh={() => setRunTick(t => t + 1)}
+        live={live}
+        liveDisabled={!liveAllowed}
+        onLiveChange={next => setU({ live: next ? '1' : '' })}
         inputRef={inputRef}
       />
 
@@ -605,7 +627,7 @@ export default function ApmTraceExplorer() {
           from={range.from}
           to={range.to}
           filter={effectiveFilter}
-          runTick={runTick}
+          runTick={refreshTick}
           interactive={chipsEditable}
           chips={chips}
           onToggleValue={toggleFacetValue}

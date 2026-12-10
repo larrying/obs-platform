@@ -3,8 +3,10 @@
 // 「保存配置」把模板 + 变量 + 模型行存成预设，下次一键回填。
 // 输出区只显示这一次真实返回（耗时/Token/成本/warnings 都来自后端），不伪造样例。
 // 没配模型时后端返 503：这里给中文引导（去哪里配），不把堆栈甩给用户。
-import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+// 入口除了侧栏，还有链路详情头部的「在 Playground 试跑」（C5）：走 URL 传 prompt/model/fromTrace，
+// 所以刷新/分享都不丢；预填只做一次，用户改过之后不再覆盖。
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { agentApi, apiMissing, type APlaygroundResult, type APrompt, type APromptVersion } from '../data/agentApi';
 import { CompareRuns, MAX_COMPARE_ROWS, blankCompareRow, type CompareRow } from '../components/playground/CompareRuns';
 import { CompareResults } from '../components/playground/CompareResults';
@@ -24,6 +26,10 @@ function varsIn(body: string): string[] {
 
 export default function Playground() {
   const nav = useNavigate();
+  const [sp] = useSearchParams();
+  // 从链路带过来的来源标记（C5）：只用来渲染顶部提示条与「回链路」链接，不参与运行。
+  const fromTrace = sp.get('fromTrace') ?? '';
+  const seedModel = sp.get('model') ?? '';
   const [prompts, setPrompts] = useState<APrompt[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadErr, setLoadErr] = useState('');
@@ -57,6 +63,18 @@ export default function Playground() {
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, []);
+
+  // C5 预填：URL 带 prompt 就填模板正文（不是变量——链路那边拿到的是完整输入文本），
+  // 带 model 就填默认模型。只做一次：用户改过之后，重渲染/URL 变化都不允许把它换掉。
+  const prefilled = useRef(false);
+  useEffect(() => {
+    if (prefilled.current) return;
+    prefilled.current = true;
+    const prompt = sp.get('prompt') ?? '';
+    if (prompt) setBody(prompt);
+    const model0 = sp.get('model') ?? '';
+    if (model0) setModel(model0);
+  }, [sp]);
 
   const versions: (APromptVersion & { key: string })[] = prompts.flatMap(p =>
     (p.versions ?? []).map(v => ({ ...v, key: `${v.name}@${v.version}` })));
@@ -155,6 +173,17 @@ export default function Playground() {
         <span className="dim" style={{ fontSize: 12 }}>真跑一次模型 · 不写入评估</span>
         <button className="btn" onClick={() => nav('/quality?tab=prompts')}>Prompt 管理</button>
       </>} />
+      {fromTrace ? (
+        <div data-testid="pg-from-trace"
+          className="flex items-center gap-2 border-b border-line bg-surface-2 px-4 py-1.5 text-note text-t2">
+          <span>
+            来自链路 <span className="font-mono">{fromTrace}</span>：已把这条链路 LLM span 的输入填进模板
+            {seedModel ? `（模型 ${seedModel}）` : ''}。只预填这一次，改过就按你改的跑。
+          </span>
+          <button type="button" className="sg-link ml-auto shrink-0 text-primary hover:underline"
+            onClick={() => nav('/trace/' + fromTrace)}>回链路</button>
+        </div>
+      ) : null}
       <PresetBar draft={{ prompt: body, vars, runs: runsOf() }} onApply={applyPreset} />
       <div className="split" style={{ flex: 1, minHeight: 0, gap: 10, padding: '10px 12px 12px', alignItems: 'stretch' }}>
         <div style={{ flex: '1 1 48%', minWidth: 0, overflow: 'auto' }}>

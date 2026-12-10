@@ -726,6 +726,11 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/tags", s.handleTags)
 	s.mux.HandleFunc("DELETE /api/v1/tags", s.handleTags)
 	s.mux.HandleFunc("GET /api/v1/tags/top", s.handleTagsTop)
+	// 文件夹（B3）与 Prompt 依赖（C2）
+	s.mux.HandleFunc("GET /api/v1/folders", s.handleFolders)
+	s.mux.HandleFunc("POST /api/v1/folders", s.handleFolders)
+	s.mux.HandleFunc("POST /api/v1/folders/assign", s.handleFolderAssign)
+	s.mux.HandleFunc("GET /api/v1/prompts/{name}/{version}/deps", s.handlePromptDeps)
 	s.mux.HandleFunc("GET /api/v1/datasets/{id}/export", s.handleDatasetExport)
 	s.mux.HandleFunc("POST /api/v1/datasets/{id}/import", s.handleDatasetImport)
 	s.mux.HandleFunc("POST /api/v1/playground/compare", s.handlePlaygroundCompare)

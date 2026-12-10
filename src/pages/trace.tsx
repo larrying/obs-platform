@@ -13,6 +13,8 @@ import { SpanEvents, spanEventsOf } from '../components/traces/span/SpanEvents';
 import { SpanLinks } from '../components/traces/span/SpanLinks';
 import { SpanComments } from '../components/comments/SpanComments';
 import { parseSpanTab, SpanTabRow, type SpanTabKey } from '../components/traces/span/SpanPanelTabs';
+import { TraceGraphView } from '../components/traces/graph/TraceGraphView';
+import type { GraphSpan } from '../components/traces/graph/layout';
 
 const KIND_OK = ['llm', 'tool', 'agent', 'chain', 'db', 'cache', 'mq', 'rpc', 'entry', 'retriever', 'embedding'];
 
@@ -55,6 +57,38 @@ function Ruler({ total }: { total: number }) {
 }
 
 function nf404(err: string): boolean { return /not found|404/i.test(err); }
+
+/**
+ * 从 span 属性里把 prompt 取成纯文本：gen_ai.prompt 可能是字符串、消息数组或 {role,content}。
+ * 只认识 content/text/value/parts 这几个装正文的字段，认不出来就原样 JSON 化（不漏信息）。
+ */
+function attrText(v: unknown): string {
+  if (v == null) return '';
+  if (typeof v === 'string') return v;
+  if (Array.isArray(v)) return v.map(attrText).filter(Boolean).join('\n');
+  if (typeof v === 'object') {
+    const o = v as Record<string, unknown>;
+    const inner = o.content ?? o.text ?? o.value ?? o.parts;
+    if (inner !== undefined) return attrText(inner);
+    try { return JSON.stringify(v); } catch { return String(v); }
+  }
+  return String(v);
+}
+
+/**
+ * 这条链路拿去 Playground 试跑的 prompt 与模型（C5）。
+ * 「最相关 LLM span」= 时间上第一个带输入的 llm span：用户真实提问在它上面，
+ * 后面那些 llm span 的输入往往是工具结果/多轮上下文，拿它们复现不了这次调用。
+ */
+function playgroundSeed(spans: ASpan[]): { prompt: string; model: string } {
+  const llm = spans.filter(s => s.kind === 'llm').sort((a, b) => a.start_ms - b.start_ms);
+  for (const s of llm) {
+    const attrs = (s.attributes ?? {}) as Record<string, unknown>;
+    const text = (s.input_preview ?? '').trim() || attrText(attrs['gen_ai.prompt']).trim();
+    if (text) return { prompt: text, model: s.model || attrText(attrs['gen_ai.request.model']) };
+  }
+  return { prompt: '', model: '' };
+}
 
 // ---------- A13 人工评分（Span 级） ----------
 // 量表跟着评估器配置走（A1 的 scale）：数值=滑块+数字框、分类=下拉、布尔=是/否。
@@ -327,7 +361,13 @@ export default function TracePage() {
     })(),
   })), [d]);
 
-
+  // 拓扑图（J3）直接吃链路详情里已有的 spans（不再发请求）。kind 走同一套 displayKind 归一，
+  // 图上的节点颜色才能和瀑布图例的 KIND_COLOR 对上；自身耗时优先用后端并行归并的结果。
+  const graphSpans: GraphSpan[] = useMemo(() => (d?.spans ?? []).map(s => ({
+    span_id: s.span_id, parent_span_id: s.parent_span_id, name: s.name, service: s.service,
+    kind: displayKind(s), start_ms: s.start_ms, duration_ms: s.duration_ms, status: s.status,
+    error_msg: s.error_msg, attributes: s.attributes, self_ms: d?.self_time_ms?.[s.span_id],
+  })), [d]);
 
   // 自身耗时优先用后端并行归并后的值（前端求和会在子 span 重叠时重复计）
   const selfTimeOf = (x: Span) => {
@@ -449,6 +489,18 @@ export default function TracePage() {
   };
 
   const sm = d?.summary;
+  // C5：把一个 LLM span 的输入原样带进 Playground（prompt 放正文、模型做默认值、
+  // fromTrace 用来在 Playground 顶部标出来源）。一句话都不编：没有输入就禁用按钮并说明原因。
+  const seed = useMemo(() => playgroundSeed(d?.spans ?? []), [d]);
+  const toPlayground = () => {
+    if (!seed.prompt) return;
+    const qs = new URLSearchParams();
+    qs.set('prompt', seed.prompt);
+    const model = seed.model || (sm?.models ?? [])[0] || '';
+    if (model) qs.set('model', model);
+    qs.set('fromTrace', sm?.trace_id || id);
+    nav('/llm/playground?' + qs.toString());
+  };
 
   return (
     <PageWrap>
@@ -460,6 +512,11 @@ export default function TracePage() {
         </span>}
         actions={<><AskAI label="问这条链路" prompt={`这条链路（${sm.service} ${sm.name}，${Math.round(sm.duration_ms)}ms，${sm.error_count} 个错误）卡在哪一步？根因是什么？`}
             facts={{ chips: [`${nf(sm.duration_ms)}ms`, `${sm.span_count} span`, `${sm.error_count} 错误`] }} />
+          <button className="btn" data-testid="trace-to-playground" disabled={!seed.prompt}
+            title={seed.prompt
+              ? '把这条链路里 LLM span 的输入填进 Playground（同一个模型），改完再真跑一次'
+              : '这条链路没有 LLM 输入（没有 input_preview / gen_ai.prompt），没法预填 prompt'}
+            onClick={toPlayground}>在 Playground 试跑</button>
           {/* 标注队列的唯一入口：链路详情头部。批量勾选尚未接（后端 /annotations/batch 已就绪）。 */}
           <button className="btn" data-testid="trace-enqueue"
             title="把这条链路放进标注队列，之后在「标注队列」页做人工复核"
@@ -559,7 +616,7 @@ export default function TracePage() {
           <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => jump(problemIdx + 1)}>↓ 下一处</button>
         </>}
       </div>
-      <TabRow tabs={[['waterfall', '瀑布'], ['span', 'Span 列表', spans.length], ['stats', '统计'], ['flame', '火焰图'], ['evals', '评估', evals.length], ['comments', '评论', comments.length]]} value={view} onChange={setView} />
+      <TabRow tabs={[['waterfall', '瀑布'], ['span', 'Span 列表', spans.length], ['stats', '统计'], ['flame', '火焰图'], ['graph', '拓扑图'], ['evals', '评估', evals.length], ['comments', '评论', comments.length]]} value={view} onChange={setView} />
           {view === 'waterfall' && (
             <div className="trace-split">
               <div className="trace-main">
@@ -711,6 +768,7 @@ export default function TracePage() {
           {view === 'flame' && (
             <div className="pad"><FlameView spans={spans} onPick={op => { setQ(op); setView('waterfall'); }} /></div>
           )}
+          {view === 'graph' && <TraceGraphView spans={graphSpans} />}
           {view === 'comments' && (
             <div className="pad">
               <Card title="评论" sub={`${comments.length} 条 · 团队讨论留痕（挂在链路上，不写回评分）`}>
