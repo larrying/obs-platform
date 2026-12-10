@@ -88,7 +88,7 @@
 
 | Langfuse 特性 | 我们 | 差异细节 |
 |---|---|---|
-| `public-api`（API Key 管理） | ◐ | 有 `/docs`（129 个操作）+ `OBS_TOKEN`；**密钥管理页是 disabled 占位** |
+| `public-api`（API Key 管理） | ◐ | 有 `/api-reference`（Swagger UI，129 个操作）+ `OBS_TOKEN`；**密钥管理页是 disabled 占位** |
 | `rbac`（角色/成员） | ✗ | 单 token 鉴权，无角色 |
 | `auth` / `auth-credentials` | ◐ | `OBS_TOKEN` 服务级鉴权；无 SSO/用户体系 |
 | `sharing`（公开分享链接） | ✗ | 无 |

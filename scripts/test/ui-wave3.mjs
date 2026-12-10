@@ -9,7 +9,9 @@ const api = async p => (await fetch(B + '/api/v1' + p)).json();
 const post = async (p, body) => { const r = await fetch(B + '/api/v1' + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json().catch(() => null) }; };
 await b.call('browser_resize', { width: 1440, height: 900 });
 
-// 1 文件夹 + 依赖徽标
+// 1 文件夹 + 依赖徽标（自带数据，不依赖上一轮留下的 prompt）
+await post('/prompts', { name: 'dep-a', version: 'v1', body: 'hi' });
+await post('/prompts', { name: 'dep-b', version: 'v1', body: 'x {{> dep-a@v1}}' });
 await post('/folders', { kind: 'prompts', folders: [{ id: 'fd_e2e', name: 'E2E 文件夹' }] });
 await post('/folders/assign', { kind: 'prompts', assign: { 'dep-b': 'fd_e2e' } });
 await b.nav(`${B}/?t=${Date.now()}#/quality?tab=prompts`); await sleep(2600);

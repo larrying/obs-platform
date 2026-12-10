@@ -64,14 +64,19 @@ func (s *Server) handleOpenAPISpec(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(body)
 }
 
-// GET /docs —— 单个 HTML 页面，静态资源走 /docs/ 前缀（embed）。
+// GET /api-reference —— API 参考（Swagger UI），静态资源走 /api-reference/ 前缀（embed）。
+// 旧的 /docs 保留 302，避免书签与文档里的旧链接直接 404。
 func (s *Server) handleDocs(w http.ResponseWriter, r *http.Request) {
 	if !s.cfg.HTTP.DocsEnabled {
 		http.NotFound(w, r)
 		return
 	}
-	if r.URL.Path != "/docs" && r.URL.Path != "/docs/" {
-		name := stringsTrimPrefix(r.URL.Path, "/docs/")
+	if r.URL.Path == "/docs" || r.URL.Path == "/docs/" {
+		http.Redirect(w, r, "/api-reference", http.StatusFound)
+		return
+	}
+	if r.URL.Path != "/api-reference" && r.URL.Path != "/api-reference/" {
+		name := stringsTrimPrefix(stringsTrimPrefix(r.URL.Path, "/api-reference/"), "/docs/")
 		if b, err := web.FS.ReadFile("swaggerui/" + name); err == nil {
 			switch {
 			case hasSuffix(name, ".css"):
@@ -106,31 +111,97 @@ const docsHTML = `<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"/>
-<title>Obs Platform API 文档</title>
-<link rel="stylesheet" href="/docs/swagger-ui.css"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Obs Platform · API Reference</title>
+<link rel="stylesheet" href="/api-reference/swagger-ui.css"/>
 <style>
-  body{margin:0;background:#fafafa}
+  :root{
+    --bg:#fbfcfd; --panel:#ffffff; --ink:#16212b; --muted:#5a6b78; --line:#e3e8ee; --accent:#1f6feb;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#0f151c; --panel:#151d26; --ink:#e8eef4; --muted:#93a3b1; --line:#243140; --accent:#6ea8fe; }
+    body{background:var(--bg);color:var(--ink)}
+    .swagger-ui{color:var(--ink)}
+    .swagger-ui .info .title,.swagger-ui .opblock-tag,.swagger-ui .opblock-summary-description{color:var(--ink)}
+    .swagger-ui .scheme-container,.swagger-ui .opblock-tag-section .opblock{background:var(--panel)}
+    .swagger-ui .opblock{background:var(--panel);border-color:var(--line)}
+    .swagger-ui section.models{background:var(--panel);border-color:var(--line)}
+  }
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.6 -apple-system,"Segoe UI","PingFang SC",system-ui,sans-serif}
   .topbar{display:none}
-  .hdr{padding:16px 20px 0;font:600 20px/1.4 system-ui,-apple-system,"PingFang SC",sans-serif;color:#1a2932}
-  .hdr small{display:block;font-weight:400;font-size:12.5px;color:#5a6b78;margin-top:6px}
+  .hdr{position:sticky;top:0;z-index:20;background:var(--panel);border-bottom:1px solid var(--line);
+    padding:12px 24px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+  .hdr h1{margin:0;font-size:18px;font-weight:650;letter-spacing:.2px}
+  .hdr .sub{color:var(--muted);font-size:12.5px}
+  .hdr .links{margin-left:auto;display:flex;gap:10px;align-items:center;font-size:12.5px}
+  .hdr a{color:var(--accent);text-decoration:none}
+  .hdr a:hover{text-decoration:underline}
+  .tok{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:6px;padding:2px 6px}
+  .tok input{border:0;outline:0;background:transparent;color:var(--ink);width:190px;font:12.5px ui-monospace,Menlo,monospace}
+  .tok button{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:4px;font-size:12px;padding:2px 6px;cursor:pointer}
+  .wrap{max-width:1180px;margin:0 auto;padding:8px 24px 64px}
+  .swagger-ui .info{margin:18px 0 6px}
+  .swagger-ui .info .title{font-size:24px}
+  .swagger-ui .opblock-tag{font-size:16px;border-bottom:1px solid var(--line)}
+  .swagger-ui .opblock-tag small{color:var(--muted)}
+  .swagger-ui .opblock .opblock-summary{border-radius:4px}
+  .swagger-ui .btn.try-out__btn{border-color:var(--accent);color:var(--accent)}
+  .swagger-ui .btn.execute{background:var(--accent);border-color:var(--accent)}
 </style>
 </head>
 <body>
-<div class="hdr">Obs Platform API<small>口径约定：/traces 为链路口径；p95 为最近秩 ceil(0.95n)；system 传 sys_xxx；env 是路由不是过滤。</small></div>
-<div id="swagger"></div>
-<script src="/docs/swagger-ui-bundle.js"></script>
-<script src="/docs/swagger-ui-standalone-preset.js"></script>
+<div class="hdr">
+  <div>
+    <h1>Obs Platform · API Reference</h1>
+    <div class="sub">链路口径 / 日志 DSL / PromQL 直通 · p95 为最近秩 · system 传 sys_xxx · env 是路由不是过滤</div>
+  </div>
+  <div class="links">
+    <span class="tok" title="只存在本机浏览器，用于 Try it out 的 X-Obs-Token">
+      <input id="tok" placeholder="X-Obs-Token（可选）" autocomplete="off"/>
+      <button id="tok-save">保存</button>
+    </span>
+    <a href="/api/v1/openapi.yaml" target="_blank" rel="noreferrer">OpenAPI YAML</a>
+    <a href="/api/v1/openapi.json" target="_blank" rel="noreferrer">JSON</a>
+  </div>
+</div>
+<div class="wrap"><div id="swagger"></div></div>
+<script src="/api-reference/swagger-ui-bundle.js"></script>
+<script src="/api-reference/swagger-ui-standalone-preset.js"></script>
 <script>
+  var TOKEN_KEY = 'obs:apiToken';
+  var tokEl = document.getElementById('tok');
+  tokEl.value = localStorage.getItem(TOKEN_KEY) || '';
+  document.getElementById('tok-save').onclick = function () {
+    localStorage.setItem(TOKEN_KEY, tokEl.value.trim());
+    location.reload();
+  };
   window.addEventListener('load', function () {
     window.ui = SwaggerUIBundle({
       url: '/api/v1/openapi.yaml',
       dom_id: '#swagger',
       deepLinking: true,
-      docExpansion: 'list',
+      // 默认收起：接口多时首屏只看到分组（对齐 SigNoz 参考页的分区浏览）
+      docExpansion: 'none',
+      filter: true,
+      displayRequestDuration: true,
       defaultModelsExpandDepth: -1,
+      defaultModelExpandDepth: 1,
+      tryItOutEnabled: true,
+      persistAuthorization: true,
+      syntaxHighlight: { activated: true, theme: 'agate' },
+      // 分组顺序按 spec 里 tags 的书写顺序（不是字母序），与方法顺序：GET → POST → DELETE
+      tagsSorter: function () { return 0; },
+      operationsSorter: function (a, b) {
+        var order = { get: 0, post: 1, put: 2, patch: 3, delete: 4 };
+        return (order[a.get('method')] || 9) - (order[b.get('method')] || 9);
+      },
+      requestInterceptor: function (req) {
+        var t = localStorage.getItem(TOKEN_KEY);
+        if (t) req.headers['X-Obs-Token'] = t;
+        return req;
+      },
       presets: [SwaggerUIBundle.presets.apis, SwaggerUIStandalonePreset],
       layout: 'BaseLayout',
-      tryItOutEnabled: true,
     });
   });
 </script>

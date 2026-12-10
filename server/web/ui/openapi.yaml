@@ -2,35 +2,81 @@ openapi: 3.1.0
 info:
   title: Obs Platform API
   version: 1.0.0
-  description: '统一可观测平台 API。
+  description: |
+    # Obs Platform API
 
-    **口径约定**
+    统一的链路 / 日志 / 指标查询入口。**API 是平台的一部分**：页面所有数字都来自这些接口，
+    同一组参数在页面与脚本里得到同一个结果。
 
-    - 时间窗：`from` 接受 `15m/1h/6h/24h/7d` 或绝对范围 `win=<fromMs>~<toMs>`；显式 `to` 会被向上对齐到整分钟。
+    ## 认证
 
-    - 链路 vs span：`/traces*` 是**链路口径**（一行一条链路）；`/breakdown`、`/analytics` 默认 span 口径。
+    - 设置了 `OBS_TOKEN` 的实例需要带 `X-Obs-Token: <token>`；未设置则只允许本机访问。
+    - Token 会持久化在浏览器里（右上角输入框），`Try it out` 会自动带上。
 
-    - `p95` 为**最近秩** `ceil(0.95n)`，不是插值。
+    ## 作用域：environment 与 system
 
-    - `system` 参数是系统 id（`sys_xxx`），不是中文名；`env` 是**路由**（切换实例），不是过滤条件。
+    | 参数 | 含义 | 说明 |
+    |------|------|------|
+    | `env` | **路由** | `prod` / `test` 是独立实例、独立库；传 `env=test` 会把请求转发到测试实例，**不是过滤条件** |
+    | `system` | 过滤 | 业务系统 id（`sys_xxx`，不是中文名）；页面强制单选，跨系统求和会算不准 |
 
-    '
+    ## 时间窗
+
+    - `from` 接受相对窗（`15m` / `1h` / `6h` / `24h` / `7d` / `30d`）或毫秒时间戳；
+    - `to` 缺省为“现在”；显式 `to` 会向上对齐到整分钟（和 rollup 的 1 分钟桶一致）；
+    - 绝对区间上限 90 天，超限返回 400（不做静默截断）。
+
+    ## 口径
+
+    - `/traces*` 是**链路口径**（一行一条链路）；`/breakdown`、`/analytics` 默认 span 口径；
+    - `p95` 为最近秩 `ceil(0.95n)`；`cost_usd` 按价目表计算，未命中模型按 `default` 兜底；
+    - 空结果不是错误：`total=0` / `value=0` 都是合法返回。
+
+    ## 错误
+
+    统一返回 `{"error":"中文原因"}`，HTTP 状态语义：
+    `400` 参数/表达式错误 · `401/403` 鉴权失败 · `404` 不存在 · `429` 限流 · `501` 未接入 · `503` 依赖未配置。
+
+    ## 示例：查最近 6 小时的错误链路
+
+    ```bash
+    curl -s "http://127.0.0.1:18700/api/v1/traces?from=6h&limit=20&query=status:error" \
+      -H "X-Obs-Token: $OBS_TOKEN"
+    ```
 servers:
+- url: http://127.0.0.1:18700
+  description: 本机
 - url: /
+  description: 同源（页面内调用）
+security:
+- ObsToken: []
 tags:
-- name: 接入
+- name: 查询
+  description: 统一查询入口（`POST /api/v1/query`）：logs / metrics / traces 三类信号，列表、表格、时间序列三种视图共用一套请求体。
 - name: 链路
-- name: 应用
-- name: 评估
-- name: AI 助手
+  description: 链路口径（一行一条链路）：列表、明细、漏斗、链路级聚合。`p95` 是最近秩 `ceil(0.95n)`，不做插值。
+- name: 日志
+  description: 日志查询与分类统计。日志只查询外部日志系统（obs-v1），平台不存储；未知字段返回 400。
+- name: 指标
+  description: Prometheus 只读代理（Instant / Range），`filter` 直接是 PromQL；`groupBy` 由 `by()` 决定。
+- name: 应用与服务
+  description: 应用（LLM 应用 / 标准服务）清单、服务详情、外部调用与数据库调用。
+- name: 基础设施
+  description: 主机、容器、数据库、中间件只读聚合（PromQL 可手算）。
 - name: 告警与规则
-- name: 系统与运维
-- name: 平台
+  description: 告警规则、投递渠道、告警历史、SLO、自动化（仅 webhook）与 PII 规则。
+- name: AI 可观测
+  description: LLM 链路与会话、评估器与评分、Prompt 版本、Playground、数据集与实验。
+- name: 平台与运维
+  description: 系统与环境注册、数据源接入、存储与保留、审计与 API Key、平台自监控。
+- name: 接入
+  description: OTLP（HTTP/gRPC）接入自检、数据源原始数据、摄入管道参数。
+
 paths:
   /api/v1/ai/chat:
     get:
       tags:
-      - AI 助手
+      - AI 可观测
       summary: 对话：查询
       operationId: GET_api_v1_ai_chat
       parameters:
@@ -59,7 +105,7 @@ paths:
   /api/v1/ai/config:
     get:
       tags:
-      - AI 助手
+      - AI 可观测
       summary: 配置：查询
       operationId: GET_api_v1_ai_config
       parameters:
@@ -79,7 +125,7 @@ paths:
                 additionalProperties: true
     post:
       tags:
-      - AI 助手
+      - AI 可观测
       summary: 配置：新增或更新
       operationId: POST_api_v1_ai_config
       requestBody:
@@ -108,7 +154,7 @@ paths:
   /api/v1/ai/investigations:
     get:
       tags:
-      - AI 助手
+      - AI 可观测
       summary: AI 助手：查询
       operationId: GET_api_v1_ai_investigations
       parameters:
@@ -221,7 +267,7 @@ paths:
   /api/v1/ai/investigations/{id}:
     get:
       tags:
-      - AI 助手
+      - AI 可观测
       summary: AI 助手：详情
       operationId: GET_api_v1_ai_investigations_id
       parameters:
@@ -249,7 +295,7 @@ paths:
   /api/v1/ai/meta:
     get:
       tags:
-      - AI 助手
+      - AI 可观测
       summary: 元信息：查询
       operationId: GET_api_v1_ai_meta
       parameters:
@@ -286,7 +332,7 @@ paths:
   /api/v1/ai/status:
     get:
       tags:
-      - AI 助手
+      - AI 可观测
       summary: 状态：查询
       operationId: GET_api_v1_ai_status
       parameters:
@@ -320,7 +366,7 @@ paths:
   /api/v1/ai/test:
     post:
       tags:
-      - AI 助手
+      - AI 可观测
       summary: 连通性测试：连通性测试
       operationId: POST_api_v1_ai_test
       requestBody:
@@ -1239,7 +1285,7 @@ paths:
   /api/v1/annotations:
     get:
       tags:
-      - 评估
+      - AI 可观测
       summary: 标注：查询
       operationId: GET_api_v1_annotations
       parameters:
@@ -1322,7 +1368,7 @@ paths:
                   total: 1
     post:
       tags:
-      - 评估
+      - AI 可观测
       summary: 标注：新增或更新
       operationId: POST_api_v1_annotations
       requestBody:
@@ -1378,7 +1424,7 @@ paths:
   /api/v1/annotations/{id}/decide:
     post:
       tags:
-      - 评估
+      - AI 可观测
       summary: 标注：审定
       operationId: POST_api_v1_annotations_id_decide
       parameters:
@@ -1411,7 +1457,7 @@ paths:
   /api/v1/applications:
     get:
       tags:
-      - 应用
+      - 应用与服务
       summary: LLM 应用清单（主键 = system + app）
       description: 链路口径；评估通过率为窗口内全部评分。
       parameters:
@@ -1483,7 +1529,7 @@ paths:
   /api/v1/datasets:
     get:
       tags:
-      - 应用
+      - 应用与服务
       summary: 数据集：查询
       operationId: GET_api_v1_datasets
       parameters:
@@ -1548,7 +1594,7 @@ paths:
                   created_ms: 1795616538898
     post:
       tags:
-      - 应用
+      - 应用与服务
       summary: 数据集：新增或更新
       operationId: POST_api_v1_datasets
       requestBody:
@@ -1581,7 +1627,7 @@ paths:
   /api/v1/datasets/{id}:
     delete:
       tags:
-      - 应用
+      - 应用与服务
       summary: 数据集：删除
       operationId: DELETE_api_v1_datasets_id
       parameters:
@@ -1608,7 +1654,7 @@ paths:
           $ref: '#/components/responses/NotFound'
     get:
       tags:
-      - 应用
+      - 应用与服务
       summary: 数据集：详情
       operationId: GET_api_v1_datasets_id
       parameters:
@@ -1636,7 +1682,7 @@ paths:
   /api/v1/datasources:
     get:
       tags:
-      - 平台
+      - 平台与运维
       summary: 数据源：查询
       operationId: GET_api_v1_datasources
       parameters:
@@ -1720,7 +1766,7 @@ paths:
   /api/v1/datasources/{id}/raw:
     get:
       tags:
-      - 平台
+      - 平台与运维
       summary: 数据源：详情
       operationId: GET_api_v1_datasources_id_raw
       parameters:
@@ -1752,7 +1798,7 @@ paths:
   /api/v1/datasources/{id}/test:
     post:
       tags:
-      - 平台
+      - 平台与运维
       summary: 数据源：连通性测试
       operationId: POST_api_v1_datasources_id_test
       parameters:
@@ -1781,7 +1827,7 @@ paths:
   /api/v1/envs:
     get:
       tags:
-      - 系统与环境
+      - 平台与运维
       summary: 可选环境清单（含可达性与延迟）
       description: 环境是**数据源路由**：请求带 `?env=xxx` 会被门户转发到对应实例。
       responses:
@@ -1862,7 +1908,7 @@ paths:
   /api/v1/evaluations:
     get:
       tags:
-      - 评估
+      - AI 可观测
       summary: 评估：查询
       operationId: GET_api_v1_evaluations
       parameters:
@@ -2666,7 +2712,7 @@ paths:
   /api/v1/evaluations/run:
     post:
       tags:
-      - 评估
+      - AI 可观测
       summary: 评估：触发运行
       operationId: POST_api_v1_evaluations_run
       requestBody:
@@ -2692,7 +2738,7 @@ paths:
   /api/v1/evaluations/scores:
     get:
       tags:
-      - 评估
+      - AI 可观测
       summary: 评分记录（窗口内，按时间倒序）
       parameters:
       - name: from
@@ -2740,7 +2786,7 @@ paths:
   /api/v1/evaluator-configs:
     get:
       tags:
-      - 评估
+      - AI 可观测
       summary: 评估器配置：查询
       operationId: GET_api_v1_evaluator_configs
       parameters:
@@ -2815,7 +2861,7 @@ paths:
                   enabled: true
     post:
       tags:
-      - 评估
+      - AI 可观测
       summary: 评估器配置：新增或更新
       operationId: POST_api_v1_evaluator_configs
       requestBody:
@@ -2842,7 +2888,7 @@ paths:
   /api/v1/evaluators:
     get:
       tags:
-      - 评估
+      - AI 可观测
       summary: 评估器：查询
       operationId: GET_api_v1_evaluators
       parameters:
@@ -3028,7 +3074,7 @@ paths:
   /api/v1/experiments:
     get:
       tags:
-      - 应用
+      - 应用与服务
       summary: 实验：查询
       operationId: GET_api_v1_experiments
       parameters:
@@ -3051,7 +3097,7 @@ paths:
                 experiments: null
     post:
       tags:
-      - 应用
+      - 应用与服务
       summary: 实验：新增或更新
       operationId: POST_api_v1_experiments
       requestBody:
@@ -3086,7 +3132,7 @@ paths:
   /api/v1/experiments/{id}:
     get:
       tags:
-      - 应用
+      - 应用与服务
       summary: 实验：详情
       operationId: GET_api_v1_experiments_id
       parameters:
@@ -3132,38 +3178,6 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
-  /api/v1/facets:
-    get:
-      tags:
-      - 链路
-      summary: 分面计数
-      description: '`scope=trace` 时按链路去重计数（与列表行数一致）；默认 span 口径。
-
-        '
-      parameters:
-      - name: from
-        in: query
-        schema:
-          type: string
-        example: 6h
-      - name: scope
-        in: query
-        schema:
-          type: string
-          enum:
-          - span
-          - trace
-      - name: query
-        in: query
-        schema:
-          type: string
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/FacetList'
   /api/v1/hotspots:
     get:
       tags:
@@ -3314,7 +3328,7 @@ paths:
   /api/v1/keys:
     get:
       tags:
-      - 平台
+      - 平台与运维
       summary: API Key：查询
       operationId: GET_api_v1_keys
       parameters:
@@ -3342,7 +3356,7 @@ paths:
   /api/v1/login:
     post:
       tags:
-      - 平台
+      - 平台与运维
       summary: 登录：新增或更新
       operationId: POST_api_v1_login
       requestBody:
@@ -3367,7 +3381,7 @@ paths:
   /api/v1/logout:
     post:
       tags:
-      - 平台
+      - 平台与运维
       summary: 登出：新增或更新
       operationId: POST_api_v1_logout
       requestBody:
@@ -3388,7 +3402,7 @@ paths:
   /api/v1/meta:
     get:
       tags:
-      - 平台
+      - 平台与运维
       summary: 版本与运行时信息
       responses:
         '200':
@@ -3396,7 +3410,7 @@ paths:
   /api/v1/overview:
     get:
       tags:
-      - 平台
+      - 平台与运维
       summary: overview：查询
       operationId: GET_api_v1_overview
       parameters:
@@ -3478,7 +3492,7 @@ paths:
   /api/v1/platform/audit:
     get:
       tags:
-      - 平台
+      - 平台与运维
       summary: platform：查询
       operationId: GET_api_v1_platform_audit
       parameters:
@@ -3499,7 +3513,7 @@ paths:
   /api/v1/platform/catalog:
     get:
       tags:
-      - 平台
+      - 平台与运维
       summary: platform：查询
       operationId: GET_api_v1_platform_catalog
       parameters:
@@ -3520,7 +3534,7 @@ paths:
   /api/v1/platform/cost:
     get:
       tags:
-      - 应用
+      - 应用与服务
       summary: 成本与用量（模型/服务/应用/系统维度）
       parameters:
       - name: from
@@ -3900,7 +3914,7 @@ paths:
   /api/v1/platform/pipeline:
     get:
       tags:
-      - 平台
+      - 平台与运维
       summary: platform：查询
       operationId: GET_api_v1_platform_pipeline
       parameters:
@@ -3921,7 +3935,7 @@ paths:
   /api/v1/platform/rollup/verify:
     post:
       tags:
-      - 平台
+      - 平台与运维
       summary: 汇总校验：校验
       operationId: POST_api_v1_platform_rollup_verify
       requestBody:
@@ -4004,7 +4018,7 @@ paths:
   /api/v1/platform/storage:
     get:
       tags:
-      - 平台
+      - 平台与运维
       summary: 存储：查询
       operationId: GET_api_v1_platform_storage
       parameters:
@@ -4252,7 +4266,7 @@ paths:
   /api/v1/problems:
     get:
       tags:
-      - 系统与运维
+      - 平台与运维
       summary: 问题：查询
       operationId: GET_api_v1_problems
       parameters:
@@ -4282,7 +4296,7 @@ paths:
   /api/v1/problems/{id}:
     get:
       tags:
-      - 系统与运维
+      - 平台与运维
       summary: 问题：详情
       operationId: GET_api_v1_problems_id
       parameters:
@@ -4310,7 +4324,7 @@ paths:
   /api/v1/problems/{id}/ack:
     post:
       tags:
-      - 系统与运维
+      - 平台与运维
       summary: 问题：操作
       operationId: POST_api_v1_problems_id_ack
       parameters:
@@ -4339,7 +4353,7 @@ paths:
   /api/v1/problems/{id}/assign:
     post:
       tags:
-      - 系统与运维
+      - 平台与运维
       summary: 问题：操作
       operationId: POST_api_v1_problems_id_assign
       parameters:
@@ -4370,7 +4384,7 @@ paths:
   /api/v1/problems/{id}/close:
     post:
       tags:
-      - 系统与运维
+      - 平台与运维
       summary: 问题：操作
       operationId: POST_api_v1_problems_id_close
       parameters:
@@ -4399,7 +4413,7 @@ paths:
   /api/v1/problems/{id}/comments:
     post:
       tags:
-      - 系统与运维
+      - 平台与运维
       summary: 问题：操作
       operationId: POST_api_v1_problems_id_comments
       parameters:
@@ -4428,7 +4442,7 @@ paths:
   /api/v1/problems/{id}/ignore:
     post:
       tags:
-      - 系统与运维
+      - 平台与运维
       summary: 问题：操作
       operationId: POST_api_v1_problems_id_ignore
       parameters:
@@ -4463,7 +4477,7 @@ paths:
   /api/v1/prompts:
     get:
       tags:
-      - 应用
+      - 应用与服务
       summary: 提示词：查询
       operationId: GET_api_v1_prompts
       parameters:
@@ -4595,7 +4609,7 @@ paths:
                   tokens: 1500
     post:
       tags:
-      - 应用
+      - 应用与服务
       summary: 提示词：新增或更新
       operationId: POST_api_v1_prompts
       requestBody:
@@ -4632,7 +4646,7 @@ paths:
   /api/v1/prompts/{name}/{version}:
     delete:
       tags:
-      - 应用
+      - 应用与服务
       summary: 提示词：删除
       operationId: DELETE_api_v1_prompts_name_version
       parameters:
@@ -4665,7 +4679,7 @@ paths:
   /api/v1/rootcause:
     get:
       tags:
-      - 平台
+      - 平台与运维
       summary: rootcause：查询
       operationId: GET_api_v1_rootcause
       parameters:
@@ -4721,7 +4735,7 @@ paths:
   /api/v1/service-apps:
     get:
       tags:
-      - 系统与运维
+      - 平台与运维
       summary: 服务→应用映射：查询
       operationId: GET_api_v1_service_apps
       parameters:
@@ -4746,7 +4760,7 @@ paths:
                 mappings: []
     post:
       tags:
-      - 系统与运维
+      - 平台与运维
       summary: 服务→应用映射：新增或更新
       operationId: POST_api_v1_service_apps
       requestBody:
@@ -4773,7 +4787,7 @@ paths:
   /api/v1/servicemap:
     get:
       tags:
-      - 平台
+      - 平台与运维
       summary: servicemap：查询
       operationId: GET_api_v1_servicemap
       parameters:
@@ -4794,7 +4808,7 @@ paths:
   /api/v1/service-systems:
     get:
       tags:
-      - 系统与环境
+      - 平台与运维
       summary: service → system 映射
       responses:
         '200':
@@ -4815,7 +4829,7 @@ paths:
           type: string
     post:
       tags:
-      - 系统与环境
+      - 平台与运维
       summary: 新增/删除/批量导入映射
       requestBody:
         required: true
@@ -4843,7 +4857,7 @@ paths:
   /api/v1/service-types:
     get:
       tags:
-      - 系统与运维
+      - 平台与运维
       summary: 服务类型：查询
       operationId: GET_api_v1_service_types
       parameters:
@@ -4863,7 +4877,7 @@ paths:
                 additionalProperties: true
     post:
       tags:
-      - 系统与运维
+      - 平台与运维
       summary: 服务类型：新增或更新
       operationId: POST_api_v1_service_types
       requestBody:
@@ -5046,7 +5060,7 @@ paths:
   /api/v1/silences:
     get:
       tags:
-      - 系统与运维
+      - 平台与运维
       summary: 静默：查询
       operationId: GET_api_v1_silences
       parameters:
@@ -5066,7 +5080,7 @@ paths:
                 additionalProperties: true
     post:
       tags:
-      - 系统与运维
+      - 平台与运维
       summary: 静默：新增或更新
       operationId: POST_api_v1_silences
       requestBody:
@@ -5101,7 +5115,7 @@ paths:
   /api/v1/silences/{id}:
     delete:
       tags:
-      - 系统与运维
+      - 平台与运维
       summary: 静默：删除
       operationId: DELETE_api_v1_silences_id
       parameters:
@@ -5129,7 +5143,7 @@ paths:
   /api/v1/slo:
     get:
       tags:
-      - 平台
+      - 平台与运维
       summary: slo：查询
       operationId: GET_api_v1_slo
       parameters:
@@ -5154,7 +5168,7 @@ paths:
   /api/v1/slos:
     delete:
       tags:
-      - 系统与运维
+      - 平台与运维
       summary: SLO：删除
       operationId: DELETE_api_v1_slos
       parameters:
@@ -5178,7 +5192,7 @@ paths:
                 additionalProperties: true
     get:
       tags:
-      - 系统与运维
+      - 平台与运维
       summary: SLO：查询
       operationId: GET_api_v1_slos
       parameters:
@@ -5202,7 +5216,7 @@ paths:
                 additionalProperties: true
     post:
       tags:
-      - 系统与运维
+      - 平台与运维
       summary: SLO：新增或更新
       operationId: POST_api_v1_slos
       requestBody:
@@ -5250,7 +5264,7 @@ paths:
   /api/v1/spans:
     get:
       tags:
-      - 平台
+      - 平台与运维
       summary: span 写入：查询
       operationId: GET_api_v1_spans
       parameters:
@@ -5271,7 +5285,7 @@ paths:
   /api/v1/systems:
     get:
       tags:
-      - 系统与环境
+      - 平台与运维
       summary: 系统注册表（id ↔ 中文名）
       responses:
         '200':
@@ -5288,7 +5302,7 @@ paths:
   /api/v1/topology:
     get:
       tags:
-      - 系统与运维
+      - 平台与运维
       summary: 拓扑：查询
       operationId: GET_api_v1_topology
       parameters:
@@ -5532,7 +5546,7 @@ paths:
   /metrics:
     get:
       tags:
-      - 平台
+      - 平台与运维
       summary: 指标：查询
       operationId: GET_metrics
       parameters:
@@ -5553,7 +5567,7 @@ paths:
   /readyz:
     get:
       tags:
-      - 平台
+      - 平台与运维
       summary: 健康检查
       operationId: GET_readyz
       parameters:
@@ -5670,7 +5684,7 @@ paths:
   /api/v1/comments:
     get:
       tags:
-      - 应用
+      - 应用与服务
       summary: 读取评论（entity=trace|score，id=实体 id）
       parameters:
       - name: entity
@@ -5689,7 +5703,7 @@ paths:
           description: OK
     post:
       tags:
-      - 应用
+      - 应用与服务
       summary: 发表评论
       description: 存储在控制面 JSON setting（不建表）；body 最多 2000 字。
       requestBody:
@@ -5716,14 +5730,14 @@ paths:
           $ref: '#/components/responses/NotFound'
     delete:
       tags:
-      - 应用
+      - 应用与服务
       summary: 删除评论（comment_id）
       responses:
         '200':
           description: OK
     put:
       tags:
-      - 应用
+      - 应用与服务
       summary: 列出有评论的实体（按条数倒序）
       responses:
         '200':
@@ -5731,7 +5745,7 @@ paths:
   /api/v1/experiments/compare:
     get:
       tags:
-      - 评估
+      - AI 可观测
       summary: 实验对比（最多 4 个 id）
       description: 每个实验返回 summary（条数/通过率 score≥0.7/均分/P95/成本/Token）。不存在的 id 走 `missing[]`。CSV 导入的样本没有 trace_id，实验条数会是 0（页面会明示原因）。
       parameters:
@@ -5750,7 +5764,7 @@ paths:
   /api/v1/scores:
     post:
       tags:
-      - 评估
+      - AI 可观测
       summary: 人工评分（写入 eval_scores，source=human）
       description: 量表跟随评估器配置：numeric 需 0–1；categorical 传 label（按 categories 顺序线性归一为 0–1）；boolean 传 true/false。
       requestBody:
@@ -5779,7 +5793,7 @@ paths:
           description: 校验失败（trace 不存在/未注册评估器/量表不符）
     get:
       tags:
-      - 评估
+      - AI 可观测
       summary: 读取某链路/span 的评分（含人工）
       parameters:
       - name: trace_id
@@ -5796,7 +5810,7 @@ paths:
           description: OK
     delete:
       tags:
-      - 评估
+      - AI 可观测
       summary: 删除人工评分（非 human 返 400）
       parameters:
       - name: id
@@ -5881,7 +5895,7 @@ paths:
   /api/v1/playground/run:
     post:
       tags:
-      - AI 助手
+      - AI 可观测
       summary: Playground：用 prompt 模板真跑一次模型
       description: '`{{var}}` 会用 vars 替换；未提供的变量保留原样并在 warnings 中列出。未配置模型时返回 503 + 可操作中文提示。'
       requestBody:
@@ -5978,6 +5992,30 @@ paths:
                 order: { type: string, description: 'asc/desc（时间序）或列名' }
                 dir: { type: string, enum: [asc, desc] }
                 requestType: { type: string, enum: [scalar, series, rows] }
+            examples:
+              traces_rows:
+                summary: 链路列表（表格/行）
+                value:
+                  signal: traces
+                  from: 1796918400000
+                  to: 1796940000000
+                  filter: 'service:pay-agent status:error'
+                  requestType: rows
+                  limit: 50
+                  order: duration_ms
+                  dir: desc
+              traces_scalar:
+                summary: 链路命中数（KPI）
+                value: { signal: traces, from: 1796918400000, to: 1796940000000, filter: 'kind:llm', requestType: scalar }
+              traces_series:
+                summary: 按模型分组的耗时 p95
+                value: { signal: traces, from: 1796918400000, to: 1796940000000, filter: 'kind:llm', requestType: series, groupBy: [model], aggregations: [{ fn: p95 }], step: 5m }
+              logs_rows:
+                summary: 日志列表（游标分页）
+                value: { signal: logs, from: 1796918400000, to: 1796940000000, filter: "severity='ERROR'", requestType: rows, limit: 100 }
+              metrics_range:
+                summary: Prometheus 区间查询（PromQL 直通）
+                value: { signal: metrics, from: 1796918400000, to: 1796940000000, filter: 'rate(http_requests_total[5m])', requestType: series, step: 60s }
       responses:
         '200':
           description: 查询结果
@@ -6005,12 +6043,53 @@ paths:
                   rows: { type: array, items: { type: object } }
                   total: { type: integer, description: 'traces rows 的命中总数' }
                   nextCursor: { type: string, description: 'logs rows 的游标（无更多时为空串）' }
+                  scores:
+                    type: object
+                    description: '仅 traces rows：每条链路的评分摘要（无评分不出现，不用 0 冒充）'
+                    additionalProperties:
+                      type: object
+                      properties:
+                        n: { type: integer }
+                        avg: { type: number }
+                        passed: { type: integer }
                   stats:
                     type: object
                     properties:
                       rowsScanned: { type: integer }
                       durationMs: { type: integer }
                       stepMs: { type: integer }
+              examples:
+                rows:
+                  summary: rows（链路明细）
+                  value:
+                    type: rows
+                    total: 2
+                    rows:
+                      - trace_id: 0000000000000000000000000000a1b2
+                        service: pay-agent
+                        name: POST /v1/agent/chat
+                        start_ms: 1796939900000
+                        duration_ms: 2100
+                        span_count: 14
+                        error_count: 1
+                        input_tokens: 100
+                        output_tokens: 50
+                        cost_usd: 0.00105
+                        status: error
+                    scores:
+                      0000000000000000000000000000a1b2: { n: 2, avg: 0.5, passed: 1 }
+                    stats: { rowsScanned: 2, durationMs: 6 }
+                scalar:
+                  summary: scalar（命中数）
+                  value: { type: scalar, value: 60, stats: { rowsScanned: 0, durationMs: 2 } }
+                series:
+                  summary: series（时序）
+                  value:
+                    type: series
+                    series:
+                      - labels: { model: gpt-4o }
+                        points: [[1796939600000, 12], [1796939900000, 18]]
+                    stats: { rowsScanned: 0, durationMs: 9, stepMs: 300000 }
         '400': { description: '参数/表达式错误（中文原因，页面就地展示并保留上次结果）' }
         '501': { description: '该 signal 尚未接入' }
       x-obs-accuracy: 数字取自接口，页面不自行计算；同一 filter 下 series 分桶之和 = scalar 总数
@@ -6118,7 +6197,7 @@ paths:
   /api/v1/services/{name}/metrics:
     get:
       tags:
-      - 服务
+      - 应用与服务
       summary: 服务概览指标（Apdex / 分位数 / RPS / 错误率）
       description: |
         Apdex 口径：(satisfied + tolerating/2) / total，其中 satisfied = duration ≤ T，
@@ -6164,7 +6243,7 @@ paths:
   /api/v1/services/{name}/calls:
     get:
       tags:
-      - 服务
+      - 应用与服务
       summary: 外部调用 / 数据库调用聚合
       description: |
         external：target 取 peer.service / rpc.service / net.peer.name 中第一个非空值；
@@ -6332,6 +6411,12 @@ paths:
                   total: { type: integer }
                   rows: { type: array, items: { type: object } }
 components:
+  securitySchemes:
+    ObsToken:
+      type: apiKey
+      in: header
+      name: X-Obs-Token
+      description: 实例设置了 OBS_TOKEN 时需要；浏览器里点右上角「保存」后 Try it out 会自动带上
   responses:
     NotFound:
       description: 不存在

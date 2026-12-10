@@ -182,6 +182,16 @@ const totalCost = llm.traces.reduce((n, t) => n + t.cost_usd, 0);
 const shownCost = num((costTxt.match(/\$([\d,.]+)/) || [])[1]);
 chk('成本页：首屏成本与明细合计一致（±0.01）', Math.abs(shownCost - totalCost) < 0.01, `ui=${shownCost} api=${totalCost.toFixed(4)}`);
 
+// ── API 参考（/api-reference）────────────────────────────────
+await b.nav(B + '/api-reference'); await sleep(2200);
+const ref = await b.ev(`(()=>({title:document.title, tags:[...document.querySelectorAll('.opblock-tag')].map(t=>t.innerText.split('\\n')[0].trim()), search:!!document.querySelector('.filter input')}))()`);
+chk('API 参考页：10 个分组按业务顺序排列', ref.tags.length === 10 && ref.tags[0] === '查询' && ref.tags[3] === '指标', JSON.stringify(ref.tags));
+chk('API 参考页：有搜索框（按路径/关键字过滤）', ref.search === true, String(ref.search));
+const redirect = await fetch(B + '/docs', { redirect: 'manual' });
+chk('旧地址 /docs 302 到 /api-reference', redirect.status === 302, String(redirect.status));
+const spec = await (await fetch(B + '/api/v1/openapi.yaml')).text();
+chk('OpenAPI：带 Token 鉴权与请求示例', /X-Obs-Token/.test(spec) && /traces_rows/.test(spec), spec.length.toString());
+
 // ── console error ──────────────────────────────────────────
 const cons = await b.call('browser_console_messages', { level: 'error', all: true });
 const errs = String(cons.text || '').split('\n').filter(l => /\[ERROR\]/.test(l) && !/favicon/.test(l));

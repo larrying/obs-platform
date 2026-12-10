@@ -580,6 +580,9 @@ func (s *Server) routes() {
 	// query
 	s.mux.HandleFunc("GET /api/v1/openapi.json", s.handleOpenAPISpec)
 	s.mux.HandleFunc("GET /api/v1/openapi.yaml", s.handleOpenAPISpec)
+	// API 参考（Swagger UI）：/api-reference；/docs 302 到新地址
+	s.mux.HandleFunc("GET /api-reference", s.handleDocs)
+	s.mux.HandleFunc("GET /api-reference/", s.handleDocs)
 	s.mux.HandleFunc("GET /docs", s.handleDocs)
 	s.mux.HandleFunc("GET /docs/", s.handleDocs)
 	s.mux.HandleFunc("GET /api/v1/meta", s.handleMeta)
