@@ -19,6 +19,11 @@ var ErrNotFound = errors.New("not found")
 // "not supported here" instead of pretending the score does not exist.
 var ErrEvalScoreNoID = errors.New("eval_scores has no row id on this backend")
 
+// ErrTagLimit 是「单对象标签数已达上限」。上限在存储层的事务里判定，
+// 因为并发的两次打标签都先数一遍再加，只有和写同一个事务才知道算不算超。
+// API 把它映射成 400（不是 500）：这是用户能改的输入，不是后端故障。
+var ErrTagLimit = errors.New("too many tags on one object")
+
 // Filter is the universal query filter. It is produced by the query-language
 // parser (see internal/query) and consumed by every Store implementation.
 type Filter struct {
@@ -628,6 +633,39 @@ type Store interface {
 	Close() error
 }
 
+// 标签（B2）的上限。同一个数字要同时被 API 校验和存储层事务用到，
+// 所以只有一份：单对象最多 20 个标签、单个标签最多 32 个字符。
+const (
+	MaxTagsPerObject = 20
+	MaxTagLen        = 32
+)
+
+// TagCount 是 GET /api/v1/tags/top 的一行：标签 + 用到它的对象数。
+type TagCount struct {
+	Tag   string `json:"tag"`
+	Count int    `json:"count"`
+}
+
+// Tagger 是标签能力（B2）的存储契约。它不从 Store 长出来：object_tags 是
+// 平台自己的元数据表，只有 SQLite 落地，ClickHouse 那边的对象 id 跨库分散
+// （trace 在 spans/traces、prompt 在控制面），硬塞进 Store 会逼另一个后端
+// 写一个永远返回空的实现——那比明确的「不支持」更难查（同 batch_api.go 的
+// batchStore 取舍）。
+//
+// target_type 的取值是 trace / prompt / dataset，校验在 API 层。
+type Tagger interface {
+	// AddTag 幂等：同一个 (target_type, target_id, tag) 重复写不报错，
+	// 也不占新的配额；超过 MaxTagsPerObject 返回 ErrTagLimit。
+	AddTag(ctx context.Context, targetType, targetID, tag, createdBy string, atMs int64) error
+	// RemoveTag 幂等：标签本来就不存在时也返回 nil。
+	RemoveTag(ctx context.Context, targetType, targetID, tag string) error
+	// TagsForObjects 批量取目标对象的标签，返回 id → 标签（按字典序）。
+	// 请求里没有标签的 id 也出现在结果里（空切片），前端不必区分「没有」和「没查」。
+	TagsForObjects(ctx context.Context, targetType string, ids []string) (map[string][]string, error)
+	// TopTags 按使用次数倒序（同数按标签字典序）返回最常用的标签。
+	TopTags(ctx context.Context, targetType string, limit int) ([]TagCount, error)
+}
+
 // Whitelisted group-by columns. Anything outside this map is rejected.
 var BreakdownFields = map[string]string{
 	"service":       "service",
@@ -667,6 +705,38 @@ type PruneReport struct {
 	Vacuumed    bool  `json:"vacuumed"`
 	DryRun      bool  `json:"dry_run"`
 	DurationMs  int64 `json:"duration_ms"`
+}
+
+// AlertHistoryQuery 是告警历史的筛选条件：时间窗按 started_ms 过滤，
+// Severity 支持逗号分隔的多个级别，Limit 由实现封顶（SQLite 上限 500）。
+//
+// 它不在 Store 接口里：alerts 表只有 SQLite 数据面有，handler 用类型断言
+// 取可选能力（见 api 包的 alertHistoryReader），避免强制每个后端都实现。
+type AlertHistoryQuery struct {
+	FromMs   int64
+	ToMs     int64
+	Severity string
+	Status   string
+	Limit    int
+}
+
+// AlertHistoryRow 是一行告警历史。
+//
+// alerts 表存的是「当前态 + 起止时间」，没有 service/system/env 列，也没有
+// 独立的事件表：Service/System/Env 取自命中规则的 scope（可为空），
+// ResolvedMs 就是 ended_ms（未结束为 0，绝不按“现在”推算恢复时间）。
+type AlertHistoryRow struct {
+	ID         string `json:"id"`
+	RuleID     string `json:"rule_id"`
+	RuleName   string `json:"rule_name"`
+	Severity   string `json:"severity"`
+	Status     string `json:"status"`
+	Service    string `json:"service"`
+	System     string `json:"system"`
+	Env        string `json:"env"`
+	StartedMs  int64  `json:"started_ms"`
+	ResolvedMs int64  `json:"resolved_ms"`
+	Message    string `json:"message"`
 }
 
 // WebhookDelivery is one attempt to deliver an alert event to the internal

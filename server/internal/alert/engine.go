@@ -12,10 +12,14 @@ import (
 )
 
 type Engine struct {
-	st         store.Store
-	notifier   *Notifier
-	webhook    *WebhookSender
-	interval   time.Duration
+	st       store.Store
+	notifier *Notifier
+	webhook  *WebhookSender
+	interval time.Duration
+	// OnAlert 在“新建告警”时被异步调用（自动化 E2 的触发点）。只在新行诞生时
+	// 调一次：已存在的告警每轮都会 UPSERT 刷新值，那不是新事件。
+	// nil 表示没接（不改变引擎原有行为）。
+	OnAlert    func(context.Context, *store.Alert)
 	pending    map[string]int64  // ruleID -> breach start (ms)
 	open       map[string]string // ruleID -> alert ID
 	recovering map[string]int64  // ruleID -> first non-breach time (hysteresis)
@@ -202,6 +206,7 @@ func (e *Engine) evaluateOne(ctx context.Context, r *store.AlertRule, now int64,
 					if err := e.st.SaveAlert(ctx, a); err == nil {
 						e.open[key] = alertID
 						e.started[key] = now
+						e.fireOnAlert(ctx, a)
 						if r.NoData == "nodata_notify" {
 							e.notify(ctx, r, a, "nodata")
 						}
@@ -262,7 +267,27 @@ func (e *Engine) evaluateOne(ctx context.Context, r *store.AlertRule, now int64,
 		e.open[key] = alertID
 		e.started[key] = now
 		e.notify(ctx, r, a, "firing")
+		e.fireOnAlert(ctx, a)
 	}
+}
+
+// fireOnAlert 异步触发告警创建回调。
+//
+// 必须异步 + recover：一个打不通的 webhook 不能拖住 30s 一轮的评估循环，
+// 更不能把整个引擎带崩（回调里的 panic 会杀掉 tick goroutine）。
+func (e *Engine) fireOnAlert(ctx context.Context, a *store.Alert) {
+	if e.OnAlert == nil || a == nil {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				log.Printf("alert: OnAlert panic: %v", r)
+			}
+		}()
+		e.OnAlert(ctx, a)
+	}()
 }
 
 func groupSuffix(g string) string {

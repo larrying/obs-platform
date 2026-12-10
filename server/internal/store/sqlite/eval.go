@@ -78,6 +78,48 @@ func (d *DB) SaveEvalScores(ctx context.Context, list []store.EvalScore) error {
 	return tx.Commit()
 }
 
+// TraceScore 是链路级别的评分摘要（avg/n/passed）。
+type TraceScore struct {
+	N      int64   `json:"n"`
+	Avg    float64 `json:"avg"`
+	Passed int64   `json:"passed"`
+}
+
+// ScoreSummaryForTraces 批量取每条链路的评分摘要，给链路表的「评分」列用。
+// 一次 IN 查询（≤500 个 id）；没有评分的链路不出现在 map 里（不要用 0 冒充「评了 0 分」）。
+func (d *DB) ScoreSummaryForTraces(ctx context.Context, traceIDs []string) (map[string]TraceScore, error) {
+	out := map[string]TraceScore{}
+	if len(traceIDs) == 0 {
+		return out, nil
+	}
+	ph := ""
+	args := make([]any, 0, len(traceIDs))
+	for i, id := range traceIDs {
+		if i > 0 {
+			ph += ","
+		}
+		ph += "?"
+		args = append(args, id)
+	}
+	q := `SELECT trace_id, COUNT(*), AVG(score),
+		SUM(CASE WHEN label='pass' OR score >= 0.5 THEN 1 ELSE 0 END)
+		FROM eval_scores WHERE trace_id IN (` + ph + `) GROUP BY trace_id`
+	rows, err := d.r.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var v TraceScore
+		if err := rows.Scan(&id, &v.N, &v.Avg, &v.Passed); err != nil {
+			return nil, err
+		}
+		out[id] = v
+	}
+	return out, rows.Err()
+}
+
 func (d *DB) ScoresForTrace(ctx context.Context, traceID string) ([]store.EvalScore, error) {
 	// 归因列必须一起选：UI 的分数表要显示 service/agent/model/prompt_version。
 	rows, err := d.r.QueryContext(ctx, `SELECT id, run_id, trace_id, span_id, evaluator, score,

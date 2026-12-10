@@ -8,6 +8,8 @@ export interface Comment {
   body: string;
   author: string;
   created_ms: number;
+  /** 空/缺省 = 顶级评论；非空 = 对某条顶级评论的回复（只支持一层） */
+  parent_id?: string;
 }
 
 async function failure(res: Response): Promise<string> {
@@ -27,11 +29,11 @@ export async function listComments(entity: CommentEntity, id: string): Promise<C
   return j.comments ?? [];
 }
 
-export async function addComment(entity: CommentEntity, id: string, body: string): Promise<Comment> {
+export async function addComment(entity: CommentEntity, id: string, body: string, parentId?: string): Promise<Comment> {
   const res = await fetch('/api/v1/comments', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ entity, id, body }),
+    body: JSON.stringify({ entity, id, body, parent_id: parentId ?? '' }),
   });
   if (!res.ok) throw new Error(await failure(res));
   const j = (await res.json().catch(() => ({}))) as { comment?: Comment };

@@ -66,6 +66,27 @@ type Experiment struct {
 	FinishedMs int64           `json:"finished_ms"`
 }
 
+// MarshalJSON 只改一件事：没绑定 prompt 版本时 prompt_name / prompt_version 输出
+// null 而不是空字符串。实验是可选的「绑定到 Prompt 哪一版」，null 是“未绑定”的唯一
+// 写法；空字符串会让调用方以为绑定了一个版本号叫 "" 的版本（页面也会分不清
+// “未绑定”和“绑定名丢了”）。其余字段仍是默认编码，unmarshal 也不受影响。
+func (e Experiment) MarshalJSON() ([]byte, error) {
+	type alias Experiment // 去掉方法，避免递归调用本函数
+	view := struct {
+		alias
+		PromptName *string `json:"prompt_name"`
+		PromptVer  *string `json:"prompt_version"`
+	}{alias: alias(e), PromptName: nullIfEmpty(e.PromptName), PromptVer: nullIfEmpty(e.PromptVer)}
+	return json.Marshal(view)
+}
+
+func nullIfEmpty(v string) *string {
+	if strings.TrimSpace(v) == "" {
+		return nil
+	}
+	return &v
+}
+
 type Store struct{ db *sql.DB }
 
 // Open creates the control DB next to the span DB.

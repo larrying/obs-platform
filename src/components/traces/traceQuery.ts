@@ -34,6 +34,9 @@ export interface TraceRow {
   models?: string[] | null;
   preview_in?: string;
   preview_out?: string;
+  /** 评分摘要（rows 响应顶层的 scores 映射按 trace_id 回填；没有评分就没有该字段） */
+  score_avg?: number | null;
+  score_n?: number | null;
   tools?: string[] | null;
 }
 
@@ -172,7 +175,7 @@ export async function queryTraces(p: TraceQueryParams, signal?: AbortSignal): Pr
     if (p.requestType === 'series' && p.having) body.having = p.having;
   }
 
-  const raw = await apiFetch<RawTracesResponse>('/api/v1/query', {
+  const raw = await apiFetch<RawTracesResponse & { scores?: Record<string, { n: number; avg: number; passed: number }> }>('/api/v1/query', {
     method: 'POST',
     body,
     signal,
@@ -180,8 +183,15 @@ export async function queryTraces(p: TraceQueryParams, signal?: AbortSignal): Pr
   });
   const stats = statsOf(raw);
   switch (raw.type) {
-    case 'rows':
-      return { type: 'rows', rows: raw.rows ?? [], total: raw.total ?? 0, stats };
+    case 'rows': {
+      // 评分摘要按 trace_id 回填到行上：表格列直接读 score_avg/score_n，不再单发请求
+      const scores = raw.scores ?? {};
+      const rows = (raw.rows ?? []).map(r => {
+        const sc = scores[r.trace_id];
+        return sc ? { ...r, score_avg: sc.avg, score_n: sc.n } : { ...r, score_avg: null, score_n: null };
+      });
+      return { type: 'rows', rows, total: raw.total ?? 0, stats };
+    }
     case 'series':
       return { type: 'series', series: raw.series ?? [], stats };
     case 'scalar':

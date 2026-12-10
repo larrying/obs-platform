@@ -2,6 +2,8 @@ import { useUrlState, useHashTab } from '../hooks';
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AskAI } from '../components/AskAI';
+import { DatasetCsvButtons } from '../components/datasets/DatasetCsvButtons';
+import { ExperimentCompareBoard } from '../components/experiments/ExperimentCompareBoard';
 import { LabelChip } from '../components/prompts/LabelChip';
 import { LabelEvidence } from '../components/prompts/LabelEvidence';
 import { LabelFilterBar } from '../components/prompts/LabelFilter';
@@ -292,6 +294,10 @@ export default function Quality() {
   // 所以两条旧 URL 既能直达，侧栏也会高亮到各自那一项。
   const mergedTab = tab === 'prompts' || tab === 'experiments';
   const subTab = tab === 'experiments' ? 'experiments' : 'prompts';
+  // 从实验列表点「prompt 名 @ 版本」跳过来时 URL 带 ?prompt=&version=（页面只拿它高亮那一行，
+  // 其它未知参数一律忽略：带什么参数都不影响本页行为）。
+  const linkedPrompt = spQ.get('prompt') ?? '';
+  const linkedVersion = spQ.get('version') ?? '';
   // label 筛选是 Prompt 版本 tab 的状态，但 hook 必须在组件顶层：URL 里只写 production/latest，
   // 'all' 与非法值都归一到 'all'（不写进 URL，默认值由 useUrlState 自己删参）。
   const [plUrl, setPlUrl] = useUrlState(PROMPT_LABEL_URL);
@@ -305,6 +311,9 @@ export default function Quality() {
   const [appSel, setAppSel] = useState('');
   const [apps, setApps] = useState<string[]>([]);
   const [exps, setExps] = useState<AExperiment[]>([]);
+  // D2：对比选中的实验 id。空数组＝还没选，页面默认对比最近两个（不写回 state，
+  // 用户一旦手选就以他的手选为准）。
+  const [cmpIds, setCmpIds] = useState<string[]>([]);
   const [dlg, setDlg] = useState<'' | 'prompt' | 'dataset' | 'exp'>('');
   const [ef, setEf] = useState({ name: '', dataset: '', prompt: '', version: '', model: '' });
   const [diffA, setDiffA] = useState('');
@@ -339,6 +348,12 @@ export default function Quality() {
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
   const [runBusy, setRunBusy] = useState(false);
+
+  // D1：新建实验时能从已保存的 prompt 版本里选（数据来自 /prompts，和 Prompt 版本 tab 同一份）。
+  // 下拉里避开同名多版本：/prompts 已按名称聚好，每个名称一项；版本下拉展开它自己的 versions。
+  const promptNames = prompts.map(p => p.name);
+  const promptVersions = (name: string) =>
+    prompts.filter(p => p.name === name).flatMap(p => (p.versions ?? []).map(v => v.version));
 
   useEffect(() => {
     let alive = true; setLoading(true);
@@ -656,9 +671,40 @@ export default function Quality() {
                 { key: 'id', label: '实验' },
                 { key: 'name', label: '名称', render: r => r.name || '—' },
                 { key: 'dataset', label: '数据集', render: r => r.dataset || '—' },
+                // D1：实验绑定的 prompt 版本。没绑定时写「未绑定」——不拿“最新版本”冒充，
+                // 也不能显示成空（空看起来像回显丢了）。
+                { key: 'prompt', label: 'Prompt 绑定', render: r => (r.prompt_version
+                  ? <a className="mono" data-testid="exp-prompt-link"
+                      title={`跳到 Prompt 管理里的 ${r.prompt_name || '（未命名）'} ${r.prompt_version}`}
+                      onClick={e => {
+                        // 行本身点开实验详情，这里只跳 Prompt 那一版
+                        e.stopPropagation();
+                        nav(`/quality?tab=prompts&prompt=${encodeURIComponent(r.prompt_name ?? '')}&version=${encodeURIComponent(r.prompt_version ?? '')}`);
+                      }}>
+                      {r.prompt_name || '（未命名）'} @ {r.prompt_version}
+                    </a>
+                  : <span className="dim" data-testid="exp-prompt-unbound">未绑定</span>) },
                 { key: 'status', label: '状态', render: r => <Pill state="plain">{r.status || 'draft'}</Pill> },
               ]} rows={exps} onRow={r => nav('/experiments/' + r.id)} />
             )}
+          </Card>
+          <div style={{ height: 10 }} />
+          {/* D2：对比视图。默认对比最近两个实验（列表是 created_ms 倒序），手选后以手选为准。 */}
+          <Card title="实验对比" sub="同一批题逐条对齐：左侧输入，每个实验一列输出与分数；缺的数值显示 —"
+            right={exps.length > 1 ? (
+              <select className="btn" multiple data-testid="exp-cmp-ids"
+                size={Math.min(6, Math.max(2, exps.length))}
+                title="多选：最多 4 个实验"
+                value={cmpIds.length ? cmpIds : exps.slice(0, 2).map(e => e.id)}
+                onChange={e => setCmpIds(Array.from(e.target.selectedOptions, o => o.value).slice(0, 4))}>
+                {exps.map(e => (
+                  <option key={e.id} value={e.id} disabled={cmpIds.length >= 4 && !cmpIds.includes(e.id)}>{e.name || e.id}</option>
+                ))}
+              </select>
+            ) : undefined}>
+            {exps.length < 2
+              ? <Empty main="还没有可对比的实验" why="同一批题上跑两个变体（比如两个 Prompt 版本）才谈得上对比" />
+              : <ExperimentCompareBoard ids={cmpIds.length ? cmpIds : exps.slice(0, 2).map(e => e.id)} />}
           </Card>
         </>)}
         {subTab === 'prompts' && mergedTab && (() => {
@@ -730,6 +776,7 @@ export default function Quality() {
                       action={labelFilter === 'all' ? undefined : <button className="btn" onClick={() => setLabelFilter('all')}>看全部版本</button>} />
                   ) : (
                   <Table<APromptVersionRelease> dense
+                    rowTone={r => (linkedVersion && r.name === linkedPrompt && r.version === linkedVersion ? 'ok' : undefined)}
                     cols={[
                       { key: 'name', label: '名称', render: r => <span className="mono">{r.name}</span> },
                       { key: 'version', label: '版本', render: r => <Pill state="plain">{r.version}</Pill> },
@@ -810,6 +857,9 @@ export default function Quality() {
                 {dsItems.length} 条 · 来源链路的条目回放真实输出；纯文本条目「跑一次」产出输出并写回评分
               </span>
               <span className="spacer" />
+              {/* D3：导出/导入用同一套三列 CSV，导入成功后重拉条目与数据集（样本数跟着变） */}
+              <DatasetCsvButtons datasetId={itemsDs.id} datasetName={itemsDs.name}
+                onImported={() => { void loadItems(itemsDs.id); void refreshDatasets(); }} />
               <button className="btn btn-ghost" onClick={() => void loadItems(itemsDs.id)}>刷新</button>
               <button className="btn btn-primary" onClick={() => { setAddErr(''); setAddTrace(''); setAddOpen(true); void loadRecent(); }}>
                 + 从链路加入
@@ -947,7 +997,9 @@ export default function Quality() {
             if (!ef.dataset) { setFormErr('请选择数据集'); return; }
             try {
               const res = await fetch('/api/v1/experiments', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ name: ef.name || undefined, dataset_id: ef.dataset, prompt_name: ef.prompt || undefined, prompt_version: ef.version || undefined, model: ef.model || undefined }) });
+                // 版本没选就不发 prompt_name：半绑定的实验在列表里只会显示「未绑定」，不能让人
+                // 以为绑上了。两者要么一起给，要么都不给。
+                body: JSON.stringify({ name: ef.name || undefined, dataset_id: ef.dataset, prompt_name: ef.version ? ef.prompt : undefined, prompt_version: ef.version || undefined, model: ef.model || undefined }) });
               if (!res.ok) throw new Error(await res.text());
               toast('实验已创建');
               setExps((await agentApi.experiments()).experiments ?? []);
@@ -961,8 +1013,28 @@ export default function Quality() {
               options={[['', '请选择'], ...datasets.map(d => [d.id, `${d.name || d.id} (${d.size ?? 0} 样本)`] as [string, string])]} />
           </Field>
           <div className="grid2">
-            <Field label="Prompt 名称"><Input value={ef.prompt} onChange={v => setEf({ ...ef, prompt: v })} placeholder="support-billing" /></Field>
-            <Field label="Prompt 版本"><Input value={ef.version} onChange={v => setEf({ ...ef, version: v })} placeholder="v2" /></Field>
+            {/* D1：名称/版本都是下拉（不再是手敲的自由文本）：绑到一个不存在的版本等于假装绑了。*/}
+            <Field label="Prompt 名称" hint="可留空 = 未绑定">
+              <select className="input" data-testid="exp-create-prompt-name" value={ef.prompt}
+                onChange={e => {
+                  const name = e.target.value;
+                  // 换名称时把版本清掉：上一个 prompt 的 v2 不属于这个 prompt
+                  setEf({ ...ef, prompt: name, version: '' });
+                }}>
+                <option value="">未绑定</option>
+                {promptNames.map(n => <option key={n} value={n}>{n}</option>)}
+              </select>
+            </Field>
+            <Field label="Prompt 版本" hint={ef.prompt ? '不选 = 未绑定' : '先选名称'}> 
+              <select className="input" data-testid="exp-create-prompt-version" value={ef.version} disabled={!ef.prompt}
+                onChange={e => setEf({ ...ef, version: e.target.value })}>
+                <option value="">未绑定</option>
+                {promptVersions(ef.prompt).map(v => <option key={v} value={v}>{v}</option>)}
+              </select>
+            </Field>
+          </div>
+          <div className="dim" style={{ fontSize: 11.5, marginBottom: 8 }}>
+            只选名称不选版本算「未绑定」：不会自动桃最新版——那等于替你做了一次你没做的选择
           </div>
           <Field label="模型" hint="可留空=沿用线上"><Input value={ef.model} onChange={v => setEf({ ...ef, model: v })} placeholder="gpt-4o" /></Field>
           {formErr && <div className="field-error">{formErr}</div>}

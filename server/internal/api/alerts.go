@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -369,4 +371,115 @@ func (s *Server) latestTraceMs(ctx context.Context) (int64, error) {
 		return 0, err
 	}
 	return list[0].StartMs + list[0].DurationMs, nil
+}
+
+// ---------------- 告警历史（E4） ----------------
+
+// alertHistoryReader 是数据面的可选能力：alerts 表只有 SQLite 数据面有，
+// 所以不塞进 store.Store 接口（那会逼每个后端写一份转发或空实现）。
+// handler 用类型断言取，拿不到就 501 + 中文说明，绝不返回看起来成功的空列表。
+type alertHistoryReader interface {
+	AlertHistory(ctx context.Context, q store.AlertHistoryQuery) ([]store.AlertHistoryRow, int, error)
+	AlertHistoryByID(ctx context.Context, id string) (*store.AlertHistoryRow, error)
+}
+
+// historyLimitMax 是单页上限：历史是“翻最近的”，一次 500 行已经够看，
+// 再多只是把浏览器和 JSON 编码拖住（超出的请求归一到 500，不报错）。
+const historyLimitMax = 500
+
+// alertHistoryEvent 是详情抽屉里时间线的一行。
+//
+// 库里没有事件表：只能给出有据可查的事件——created（started_ms）与
+// resolved（ended_ms > 0 时）。没有 ack 的时间戳，所以不编一个 ack 事件出来。
+type alertHistoryEvent struct {
+	TsMs int64  `json:"ts_ms"`
+	Type string `json:"type"`
+	Text string `json:"text"`
+}
+
+// GET /api/v1/alert-history?from=&to=&severity=&status=&limit=
+//
+//	→ {"items":[{id,rule_id,rule_name,severity,status,service,system,env,
+//	             started_ms,resolved_ms,message}], "total":n}
+//
+// from/to 与其它页面同一套口径（支持 3h/绝对毫秒/RFC3339）；total 是同一组
+// 过滤条件下、不受 limit 限制的总条数，页面用它区分“翻完了”和“被截断了”。
+func (s *Server) handleAlertHistory(w http.ResponseWriter, r *http.Request) {
+	rd, ok := s.st.(alertHistoryReader)
+	if !ok {
+		writeErr(w, 501, "当前数据面不支持告警历史（alerts 表只在 SQLite 数据面）")
+		return
+	}
+	from, to, err := parseRange(r)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	limit := 200
+	if v := r.URL.Query().Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n <= 0 {
+			writeErr(w, 400, "limit 必须是正整数")
+			return
+		}
+		limit = n
+		if limit > historyLimitMax {
+			limit = historyLimitMax
+		}
+	}
+	items, total, err := rd.AlertHistory(r.Context(), store.AlertHistoryQuery{
+		FromMs: from, ToMs: to,
+		Severity: r.URL.Query().Get("severity"),
+		Status:   r.URL.Query().Get("status"),
+		Limit:    limit,
+	})
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if items == nil {
+		items = []store.AlertHistoryRow{}
+	}
+	writeJSON(w, 200, map[string]any{"items": items, "total": total})
+}
+
+// GET /api/v1/alert-history/{id} → {"alert":{...},"events":[{ts_ms,type,text}]}
+func (s *Server) handleAlertHistoryByID(w http.ResponseWriter, r *http.Request) {
+	rd, ok := s.st.(alertHistoryReader)
+	if !ok {
+		writeErr(w, 501, "当前数据面不支持告警历史（alerts 表只在 SQLite 数据面）")
+		return
+	}
+	id := r.PathValue("id")
+	row, err := rd.AlertHistoryByID(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, 404, "告警不存在")
+		return
+	}
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	events := []alertHistoryEvent{{TsMs: row.StartedMs, Type: "created",
+		Text: fmt.Sprintf("告警创建（%s）", row.RuleName)}}
+	if row.ResolvedMs > 0 {
+		events = append(events, alertHistoryEvent{TsMs: row.ResolvedMs, Type: "resolved",
+			Text: fmt.Sprintf("已关闭，持续 %s", spanText(row.ResolvedMs-row.StartedMs))})
+	}
+	writeJSON(w, 200, map[string]any{"alert": row, "events": events})
+}
+
+// spanText 把持续时长写成页面上的口径（90s / 12m / 3h）。
+func spanText(ms int64) string {
+	if ms < 0 {
+		return "—"
+	}
+	switch {
+	case ms < 60_000:
+		return strconv.FormatInt(ms/1000, 10) + "s"
+	case ms < 3600_000:
+		return strconv.FormatInt(ms/60_000, 10) + "m"
+	default:
+		return strconv.FormatInt(ms/3600_000, 10) + "h"
+	}
 }

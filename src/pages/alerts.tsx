@@ -2,10 +2,12 @@
 // 不自建告警平台 —— 分组、升级、值班、通知、静默、历史回放都在公司内部告警平台，
 // 所以页面里不提供本地静默入口、也不做历史回放预览，只留只读说明 + 出口链接（DelegatedNotice）。
 //
-// 结构：出口说明 → 被接管能力说明条 → 规则 / 告警记录 / 告警投递三个 tab。
+// 结构：出口说明 → 被接管能力说明条 → 规则 / 告警记录 / 历史 / 告警投递四个 tab。
+// 历史 tab（?tab=history）只读回看本地告警：时间范围、severity/status 筛选、点行看时间线。
 // 四态齐全：alerts-skeleton / alerts-error / alerts-empty / 正常表格。
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { AlertHistory } from '../components/alerts/AlertHistory';
 import { AlertsChannels, type WebhookInfo } from '../components/alerts/AlertsChannels';
 import { DelegatedNotice } from '../components/alerts/DelegatedNotice';
 import { RuleEditor } from '../components/alerts/RuleEditor';
@@ -132,7 +134,7 @@ export default function Alerts() {
         <span className="dim" style={{ fontSize: 11 }}>规则与事件留在本平台；分组/升级/值班/通知由内部告警平台负责</span>
       </div>
 
-      <TabRow tabs={[['alerts', '告警记录', rows.length], ['rules', '规则', rules.length], ['channels', '告警投递']]} value={tab} onChange={setTab} />
+      <TabRow tabs={[['alerts', '告警记录', rows.length], ['rules', '规则', rules.length], ['history', '历史'], ['channels', '告警投递']]} value={tab} onChange={setTab} />
 
       {tab === 'alerts' && (
         <div className="viewsbar">
@@ -153,7 +155,10 @@ export default function Alerts() {
       )}
 
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
-        {err ? (
+        {tab === 'history' ? (
+          // 历史是独立接口（/alert-history）：它的四态归自己管，不被规则/通道加载失败连带
+          <AlertHistory win={win} />
+        ) : err ? (
           <div data-testid="alerts-error">
             <Card title="告警加载失败">
               <ErrorState msg={err} hint="规则、通道与事件接口任一失败都会落到这里；修好后点重试，不会用空列表冒充没有数据" onRetry={() => setTick(t => t + 1)} />

@@ -9,8 +9,15 @@
 import type { ReactNode } from 'react';
 import { Badge } from '@obs/ui';
 import { ColumnChooser, ms, nf, serviceColor, ts, usd } from '../../ui';
+import { TagChips } from '../tags/TagChips';
+import { useTagBatch } from '../tags/useTags';
 import type { TraceRow, TraceSortKey } from './traceQuery';
 import { shortTraceId } from './TraceListView';
+
+/** 渲染一行的上下文：标签是批量查来的（一个请求填满一列），逐行传入。 */
+export interface TraceCellCtx {
+  tags: Record<string, string[]>;
+}
 
 interface TraceColumn {
   key: string;
@@ -18,7 +25,7 @@ interface TraceColumn {
   /** 非空 = 后端支持按这一列排序。 */
   sort?: TraceSortKey;
   right?: boolean;
-  render: (r: TraceRow) => ReactNode;
+  render: (r: TraceRow, ctx: TraceCellCtx) => ReactNode;
 }
 
 const mono = (v: ReactNode) => <span className="sg-mono">{v}</span>;
@@ -28,7 +35,7 @@ const mono = (v: ReactNode) => <span className="sg-mono">{v}</span>;
 const COL_W: Record<string, number> = {
   trace_id: 132, service: 140, name: 160, agent: 90, app: 120, system: 120, env: 72,
   session_id: 100, status: 72, duration_ms: 84, span_count: 68, error_count: 64,
-  models: 140, io: 340, user_id: 92, cost_usd: 84, tokens: 100, start_ms: 116,
+  models: 140, io: 340, user_id: 92, score: 92, cost_usd: 84, tokens: 100, start_ms: 116, tags: 150,
 };
 
 export const TRACE_COLUMNS: TraceColumn[] = [
@@ -43,6 +50,9 @@ export const TRACE_COLUMNS: TraceColumn[] = [
   },
   { key: 'service', label: '服务', render: r => <span style={{ color: serviceColor(r.service) }}>{r.service}</span> },
   { key: 'name', label: '入口 / 操作', render: r => mono(r.name || '—') },
+  // 人工标签：批量 GET /tags?target_type=trace&target_ids=… 一次填满这一列，
+  // 空显示「—」。编辑走 TagEditor；行内不挂输入框（一屏几十行就是几十个）。
+  { key: 'tags', label: '标签', render: (r, ctx) => <TagChips tags={ctx.tags[r.trace_id] ?? []} /> },
   { key: 'agent', label: 'Agent', render: r => mono(r.agent || '—') },
   { key: 'app', label: '应用', render: r => mono(r.app || '—') },
   { key: 'system', label: '系统', render: r => mono(r.system || '—') },
@@ -71,6 +81,17 @@ export const TRACE_COLUMNS: TraceColumn[] = [
     ),
   },
   { key: 'user_id', label: '用户', render: r => mono(r.user_id || '—') },
+  // 评分：显示"平均分 · N 条"；没有评分显示 —（不要显示 0 分，0 分和没评是两件事）
+  {
+    key: 'score',
+    label: '评分',
+    right: true,
+    render: r => (r.score_n
+      ? <span className="sg-num" title={`${r.score_n} 条评分，平均 ${(r.score_avg ?? 0).toFixed(2)}`}>
+          {(r.score_avg ?? 0).toFixed(2)}<span className="text-t3"> · {r.score_n}</span>
+        </span>
+      : <span className="sg-num text-t3">—</span>),
+  },
   { key: 'cost_usd', label: '成本', right: true, sort: 'cost_usd', render: r => <span className="sg-num">{r.cost_usd ? usd(r.cost_usd) : '—'}</span> },
   { key: 'tokens', label: 'Token', right: true, render: r => <span className="sg-num">{r.input_tokens || r.output_tokens ? `${nf(r.input_tokens)} / ${nf(r.output_tokens)}` : '—'}</span> },
   { key: 'start_ms', label: '开始', sort: 'start_ms', render: r => <span className="sg-mono sg-num">{ts(r.start_ms)}</span> },
@@ -109,6 +130,8 @@ export function TraceTableView({
 }) {
   const cols = TRACE_COLUMNS.filter(c => visible.has(c.key));
   const hidden = new Set(TRACE_COL_KEYS.filter(k => !visible.has(k)));
+  // 标签不在链路列表的返回体里（不重写 sqlite 的 ListTraces）：一屏一次批量查。
+  const tags = useTagBatch('trace', rows.map(r => r.trace_id));
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="traces-table">
@@ -173,7 +196,7 @@ export function TraceTableView({
                 </td>
                 {cols.map(c => (
                   <td key={c.key} className={'sg-td' + (c.right ? ' sg-num' : '')}>
-                    {c.render(r)}
+                    {c.render(r, { tags })}
                   </td>
                 ))}
               </tr>

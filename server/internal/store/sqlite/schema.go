@@ -382,6 +382,21 @@ CREATE TABLE IF NOT EXISTS meta (
   k TEXT PRIMARY KEY,
   v TEXT NOT NULL DEFAULT ''
 );
+
+-- 标签（B2）：一条记录可有多个标签，target_type 决定目标表
+-- （trace 对应 traces.trace_id，prompt 对应控制面的 prompt name，
+-- dataset 对应 dataset id）。主键就是「同一对象同一标签只有一行」，
+-- 重复打标签因此是一条 DO NOTHING 的幂等写，不需要先查后写。
+-- 这是新增表，不是 ALTER：老库在下次 Open 时建出来，旧列一字不动。
+CREATE TABLE IF NOT EXISTS object_tags (
+  target_type TEXT NOT NULL,
+  target_id   TEXT NOT NULL,
+  tag         TEXT NOT NULL,
+  created_ms  INTEGER NOT NULL,
+  created_by  TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (target_type, target_id, tag)
+);
+CREATE INDEX IF NOT EXISTS ix_tags_tag ON object_tags(tag, target_type);
 `
 
 // metricsSchema is appended to schemaSQL: it holds the pre-aggregated rollups

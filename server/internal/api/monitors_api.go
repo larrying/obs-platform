@@ -697,7 +697,10 @@ func (s *Server) runMetricMonitor(ctx context.Context, m *monitor, nowMs int64) 
 		}
 		return res, messages
 	}
-	if m.AlertStartedMs == 0 {
+	// opened 区分“这一轮新开了告警”和“同一条告警被刷新值”：监控器的告警 id 是
+	// 固定的一条行，自动化只应在告警诞生时触发一次。
+	opened := m.AlertStartedMs == 0
+	if opened {
 		m.AlertStartedMs = nowMs
 	}
 	severity := "warning"
@@ -714,6 +717,8 @@ func (s *Server) runMetricMonitor(ctx context.Context, m *monitor, nowMs int64) 
 	}
 	if err := s.st.SaveAlert(ctx, a); err != nil {
 		addMsg("写告警失败：" + err.Error())
+	} else if opened {
+		s.dispatchAutomations(ctx, a) // 自动化触发点（非阻塞）：monitor 巡检不走 alert.Engine
 	}
 	return res, messages
 }

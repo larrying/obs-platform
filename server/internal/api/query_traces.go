@@ -12,6 +12,7 @@ import (
 	"github.com/obsplatform/obs/server/internal/model"
 	"github.com/obsplatform/obs/server/internal/query"
 	"github.com/obsplatform/obs/server/internal/store"
+	"github.com/obsplatform/obs/server/internal/store/sqlite"
 )
 
 // ---------------------------------------------------------------------------
@@ -124,7 +125,10 @@ type queryTracesResponse struct {
 	Value  float64              `json:"value"`
 	Series []querySeriesPoint   `json:"series"`
 	Rows   []model.TraceSummary `json:"rows"`
-	Total  int64                `json:"total"`
+	// Scores：rows 视角附带每条链路的评分摘要（avg/n/passed），键是 trace_id。
+	// 只在这一屏的行范围内查（≤500），没有评分的链路不出现（不用 0 冒充）。
+	Scores map[string]any `json:"scores,omitempty"`
+	Total  int64          `json:"total"`
 	Stats  queryStats           `json:"stats"`
 }
 
@@ -258,6 +262,20 @@ func (s *Server) queryTraceRows(w http.ResponseWriter, r *http.Request, req quer
 		Rows:  rows,
 		Total: total,
 		Stats: queryStats{RowsScanned: int64(len(rows)), DurationMs: time.Since(began).Milliseconds()},
+	}
+	// 评分列：批量一次 IN 查询（store 实现了才用；别为它扩公共接口）
+	if agg, ok := s.st.(interface {
+		ScoreSummaryForTraces(context.Context, []string) (map[string]sqlite.TraceScore, error)
+	}); ok && len(rows) > 0 {
+		ids := make([]string, 0, len(rows))
+		for _, r := range rows {
+			ids = append(ids, r.TraceID)
+		}
+		if m, err := agg.ScoreSummaryForTraces(r.Context(), ids); err == nil && len(m) > 0 {
+			out := make(map[string]any, len(m))
+			for k, v := range m { out[k] = v }
+			resp.Scores = out
+		}
 	}
 	resp.normalize()
 	writeJSON(w, 200, resp)

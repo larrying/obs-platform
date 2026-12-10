@@ -154,6 +154,7 @@ func (s *Server) SetEval(w *eval.Worker) { s.eval = w }
 // SetAlerting wires the rule engine and notifier (called from main).
 func (s *Server) SetAlerting(e *alert.Engine, n *alert.Notifier) {
 	s.engine, s.notifier = e, n
+	e.OnAlert = s.dispatchAutomations // 自动化（E2）：新建告警 → webhook
 }
 
 func New(cfg *config.Config, st store.Store, pipe *ingest.Pipeline, costs *cost.Table, version string) *Server {
@@ -714,6 +715,19 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/batch", s.handleBatch)
 	s.mux.HandleFunc("GET /api/v1/batch/{id}", s.handleBatchJob)
 	s.mux.HandleFunc("GET /api/v1/batch/{id}/download", s.handleBatchDownload)
+	// 自动化（E2，仅 webhook）：新建告警 → webhook；告警历史（E4）
+	s.mux.HandleFunc("GET /api/v1/automations", s.handleAutomations)
+	s.mux.HandleFunc("POST /api/v1/automations", s.handleAutomations)
+	s.mux.HandleFunc("POST /api/v1/automations/{id}/test", s.handleAutomationTest)
+	s.mux.HandleFunc("GET /api/v1/alert-history", s.handleAlertHistory)
+	s.mux.HandleFunc("GET /api/v1/alert-history/{id}", s.handleAlertHistoryByID)
+	// 标签（B2）与数据集 CSV（D3）
+	s.mux.HandleFunc("GET /api/v1/tags", s.handleTags)
+	s.mux.HandleFunc("POST /api/v1/tags", s.handleTags)
+	s.mux.HandleFunc("DELETE /api/v1/tags", s.handleTags)
+	s.mux.HandleFunc("GET /api/v1/tags/top", s.handleTagsTop)
+	s.mux.HandleFunc("GET /api/v1/datasets/{id}/export", s.handleDatasetExport)
+	s.mux.HandleFunc("POST /api/v1/datasets/{id}/import", s.handleDatasetImport)
 	s.mux.HandleFunc("POST /api/v1/playground/compare", s.handlePlaygroundCompare)
 	s.mux.HandleFunc("GET /api/v1/playground/presets", s.handlePlaygroundPresets)
 	s.mux.HandleFunc("POST /api/v1/playground/presets", s.handlePlaygroundPresets)
