@@ -104,8 +104,8 @@
 | Tracing 页只有表格 + 列可见性 + 行高 | 已对齐（默认表格、列宽表、列选择器） |
 | Input / Output 是列表核心列（`TracesTable` + `ConnectedIOTableCell`） | 已对齐（IO 列 + `preview=1`） |
 | 行选 + 批量动作（batch actions） | **本轮补齐**（多选 → 批量入队）；导出/打标签未做 |
-| 行点击开右侧 peek（`TablePeekViewTraceDetail`） | **未做**：现在点击直接进详情页（记录为下一批） |
-| 搜索范围 `searchType: id/content/input/output` | 部分：支持 `*` 通配 + 全文，但没有范围开关 |
+| 行点击开右侧 peek（`TablePeekViewTraceDetail`） | **已补**（`TracePeek.tsx`）：点行出 420px 预览（IO / KPI / 评分 / 最慢 5 span / 打开完整链路 / 入队 / 复制链接），双击直达详情 |
+| 搜索范围 `searchType: id/content/input/output` | **已补**（`traceSearchScope.ts`）：全部 / 链路 ID / 名称 / 服务，进 URL `?scope=`，与表达式共存（已写字面条件则不改写） |
 | 结构化 filter sidebar（字段注册表 + 操作符） | 部分：chips 只支持等值，比较符要手写表达式 |
 
 **结论**：列表与详情的「信息密度」已接近 Langfuse；差距集中在 peek 预览、搜索范围开关、结构化筛选三处，都不是数据问题。
@@ -125,10 +125,10 @@
 ## 已知问题（未修，按优先级）
 
 1. **标注队列的环境隔离不一致**：入队按 `?env=` 路由到对应实例，但 `/api/v1/annotations` 列表读的是主实例控制面 → 可能出现「入队成功但列表看不到」。
-2. **peek 预览抽屉**没做，看一条 prompt 仍要整页跳转。
-3. **全文搜索性能**：7 天/10 万 span 窗口约 1–2s（`EXISTS` + LIKE），需要 FTS 索引。
-4. **搜索范围开关**（id / content / input / output）未做，只能靠通配符。
-5. 批量入队上限 500（后端限制），UI 未提示。
+2. **全文搜索性能**：7 天/10 万 span 窗口约 1–2s（`EXISTS` + LIKE），需要 FTS 索引。
+3. 搜索范围没有「输入/输出」独立档（后端 DSL 没有该字段，靠 `all` 的裸词覆盖）。
+4. 批量入队上限 500（后端限制），UI 未提示。
+5. peek 的最慢 span 行在 420px 宽度下右侧 kind 会轻微截断（可换成两行布局）。
 
 ## 本轮改到的文件
 

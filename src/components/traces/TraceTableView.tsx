@@ -88,6 +88,7 @@ export function TraceTableView({
   dir,
   onSortChange,
   onOpen,
+  onPeek,
   selected,
   onToggleSelect,
   onToggleSelectAll,
@@ -99,6 +100,8 @@ export function TraceTableView({
   dir: 'asc' | 'desc';
   onSortChange: (key: TraceSortKey) => void;
   onOpen: (row: TraceRow) => void;
+  /** 单击行 = 先看右侧预览（Langfuse 的 peek）；不传则退化为直接打开详情。 */
+  onPeek?: (row: TraceRow) => void;
   /** 多选（对齐 Langfuse 的 row selection）：用于批量加入标注队列。 */
   selected: Set<string>;
   onToggleSelect: (id: string) => void;
@@ -158,8 +161,9 @@ export function TraceTableView({
                 data-testid="traces-table-row"
                 data-trace-id={r.trace_id}
                 data-duration-ms={r.duration_ms}
-                onClick={() => onOpen(r)}
-                title={`${r.trace_id} · 点击打开链路详情`}
+                onClick={() => (onPeek ?? onOpen)(r)}
+                onDoubleClick={() => onOpen(r)}
+                title={`${r.trace_id} · 点击预览，双击直接打开详情`}
               >
                 <td className="sg-td" onClick={e => e.stopPropagation()}>
                   <input type="checkbox" aria-label={`选择链路 ${r.trace_id}`}

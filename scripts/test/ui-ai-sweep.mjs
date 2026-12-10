@@ -66,10 +66,31 @@ await sleep(1500);
 const ftHit = Number(((await b.ev(`(document.querySelector('[data-testid="traces-hit-count"]')||{}).innerText||''`)).replace(/[^\d]/g, ''))) || 0;
 chk('LLM 链路：全文搜索（输入/输出）有结果', ftHit > 0, String(ftHit));
 
+// 搜索范围（Langfuse 的 searchType）：切成「服务」后，输入关键词应变成 service:*kw*
+const scopes = await b.ev(`[...document.querySelectorAll('[data-testid="traces-search-scope"] option')].map(o=>o.value)`);
+chk('LLM 链路：搜索范围有 4 档', scopes.join(',') === 'all,id,name,service', JSON.stringify(scopes));
+await b.ev(`(()=>{const sel=document.querySelector('[data-testid="traces-search-scope"]');sel.value='service';sel.dispatchEvent(new Event('change',{bubbles:true}));return 1})()`);
+await sleep(300);
+await b.ev(`(()=>{const el=document.querySelector('[data-testid="traces-filter-input"]');
+  const set=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set;
+  set.call(el,'pay-agent'); el.dispatchEvent(new Event('input',{bubbles:true}));
+  el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})); return 1})()`);
+await sleep(1500);
+const scoped = await b.ev(`(()=>({hash:decodeURIComponent(location.hash), ph:document.querySelector('[data-testid="traces-filter-input"]')?.placeholder||''}))()`);
+chk('LLM 链路：范围=服务时自动拼成 service:*关键词* 且写进 URL',
+  /filter=service:\*pay-agent\*/.test(scoped.hash) && /scope=service/.test(scoped.hash),
+  JSON.stringify(scoped));
+await b.ev(`(()=>{const sel=document.querySelector('[data-testid="traces-search-scope"]');sel.value='all';sel.dispatchEvent(new Event('change',{bubbles:true}));return 1})()`);
+await sleep(200);
+
 // ── 3. 链路详情 + span tabs ─────────────────────────────────
 await open('/traces?panel=table&filter=kind%3Allm');
 await sleep(600);
 await b.ev(`(()=>{const tr=document.querySelector('[data-testid="traces-table-row"]');if(!tr)return 'no-row';tr.click();return 'ok'})()`);
+await sleep(900);
+const peekOk = await b.ev(`!!document.querySelector('[data-testid="trace-peek"]')`);
+chk('链路预览：点行出现右侧 peek（输入/输出 + 最慢 span）', peekOk === true && (await text()).includes('打开完整链路'), String(peekOk));
+await b.ev(`(()=>{document.querySelector('[data-testid="trace-peek-open"]')?.click(); return 1})()`);
 await sleep(1800);
 const detail = await b.ev(`(()=>({hash:location.hash, tabs:[...document.querySelectorAll('.tabs .tab, .tab')].map(t=>t.innerText.trim()), spans:document.querySelectorAll('.wf-row, [data-testid="span-row"]').length}))()`);
 chk('链路详情：能打开且瀑布有 span', /\/trace\//.test(detail.hash) && detail.spans > 0, JSON.stringify(detail).slice(0, 160));

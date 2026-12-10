@@ -26,6 +26,7 @@ import {
   type TraceChip,
   type TraceChipField,
 } from './traceFilter';
+import { TRACE_SEARCH_SCOPES, scopePlaceholder, type TraceSearchScope } from './traceSearchScope';
 
 export type TracePanel = 'list' | 'table' | 'timeseries' | 'flame';
 
@@ -60,6 +61,9 @@ export interface TraceQueryBarProps {
   /** 快捷筛选（SigNoz QuickFilters 的等价物）：追加/移除一个条件并立即查询。 */
   onQuickFilter: (clause: string) => void;
   inputRef: RefObject<HTMLTextAreaElement | null>;
+  /** 搜索范围（缺省 all = 现行为）。只在提交时参与 DSL 组装，切换本身不触发查询。 */
+  scope?: TraceSearchScope;
+  onScopeChange?: (s: TraceSearchScope) => void;
 }
 
 // 快捷筛选：每个都是一个完整 DSL 子句，点一下加、再点去掉（父组件按「已存在则删」实现）。
@@ -93,6 +97,8 @@ const FIELD_HINTS: { insert: string; hint: string }[] = [
 ];
 
 export function TraceQueryBar(p: TraceQueryBarProps) {
+  const scope = p.scope ?? 'all';
+  const scopeMeta = TRACE_SEARCH_SCOPES.find(s => s.id === scope);
   const [sugIdx, setSugIdx] = useState(0);
   const [adding, setAdding] = useState(false);
   const [field, setField] = useState<TraceChipField>('service');
@@ -102,6 +108,8 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
   // 当前正在输入的「最后一个 token」→ 补全候选。空输入不弹（会挡住 chips 区）。
   const lastToken = (p.draft.split(/[\s(]/).pop() ?? '');
   const suggestions = (() => {
+    // 非 all 范围此刻在搜关键词，不是在写表达式：字段建议会把人带偏，不弹。
+    if (scope !== 'all') return [] as { insert: string; hint: string }[];
     if (!lastToken || lastToken.length < 1) return [] as { insert: string; hint: string }[];
     const colon = lastToken.indexOf(':');
     if (colon < 0) {
@@ -163,6 +171,27 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
           ) : null}
         </span>
 
+        {/* 搜索范围：原生 select（与顶栏环境/系统选择器一致）。切换只改 placeholder 与
+            提交时的语义，不重跑查询 —— 与「回车/运行才查」保持一致。 */}
+        <span className="shrink-0" title={scopeMeta?.hint}>
+          <select
+            value={scope}
+            onChange={e => {
+              const next = TRACE_SEARCH_SCOPES.find(s => s.id === e.target.value);
+              if (next) p.onScopeChange?.(next.id);
+            }}
+            aria-label="搜索范围"
+            data-testid="traces-search-scope"
+            className="h-9 w-[86px] cursor-pointer rounded-ctl border border-line-2 bg-surface pl-2 text-note text-t1 hover:border-primary"
+          >
+            {TRACE_SEARCH_SCOPES.map(s => (
+              <option key={s.id} value={s.id}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+        </span>
+
         <div className="relative flex min-w-0 flex-1 items-center">
           <Search className="pointer-events-none absolute left-2.5 h-4 w-4 text-t3" aria-hidden />
           <Textarea
@@ -196,7 +225,9 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
             aria-label="过滤表达式"
             aria-invalid={!!p.parseError}
             data-testid="traces-filter-input"
-            placeholder="service:pay-agent duration:>2000 或直接输入关键词"
+            placeholder={
+              scope === 'all' ? scopePlaceholder(scope) : `（范围：${scopeMeta?.label ?? scope}）${scopePlaceholder(scope)}`
+            }
             title="字段:值 用空格组合；比较符写 >1000 / <2s；* 表示包含；回车运行，Shift+回车换行"
             className="h-9 min-h-0 w-full resize-none overflow-hidden rounded-ctl border border-line-2 bg-surface py-2 pl-8 pr-8 font-mono text-[13px] leading-5"
           />

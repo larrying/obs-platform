@@ -27,8 +27,14 @@ await poll(async()=> (await b.ev(`document.querySelectorAll('.tbl tbody tr').len
 r = await b.ev(`(()=>{const tr=document.querySelector('.tbl tbody tr');if(!tr)return 'no-row';tr.click();return 'ok'})()`);
 await sleep(1300);
 const drawer = await b.ev(`!!document.querySelector('.drawer')`);
-// 交互已改（对齐 Datadog/Jaeger/Langfuse）：点行直达详情，不再有中间抽屉
-chk('LLM 链路点行直达详情', r==='ok' && String(await b.ev('location.hash')).startsWith('#/trace/'), String(await b.ev('location.hash')));
+// 2026-12 改版（对齐 Langfuse peek）：点行先出右侧预览，预览里再进详情
+await sleep(800);
+const peekOpen = await b.ev(`!!document.querySelector('[data-testid="trace-peek"]')`);
+await b.ev(`(()=>{document.querySelector('[data-testid="trace-peek-open"]')?.click(); return 1})()`);
+await sleep(1200);
+chk('LLM 链路点行先出预览，再从预览进详情',
+  r==='ok' && peekOpen && String(await b.ev('location.hash')).startsWith('#/trace/'),
+  JSON.stringify({ peekOpen, hash: await b.ev('location.hash') }));
 
 // 分组在统一链路页的「时序」视图（group=service|model|…），与 APM 同一套控件
 await b.nav(B+'/?'+Date.now()+'#/traces?panel=timeseries&filter=kind%3Allm'); await sleep(2800);

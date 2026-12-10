@@ -11,10 +11,30 @@ const colPanel = await b.ev(`(()=>{const m=document.querySelector('.menu');retur
 chk('LLM 链路「列」选择器可用', colBtn==='ok' && colPanel===true, `click=${colBtn} panel=${colPanel}`);
 await b.ev(`document.body.click()`); await sleep(200);
 
+// 前置：保证队列里有一条「待复核」样本。
+// 这个队列没有删除接口，反复跑会把样本全部判完 → 默认（只看待复核）就空了。
+// 所以先找一条还没进过队列的链路，用接口补一条 pending，再看 UI。
+{
+  const ann = await (await fetch(B + '/api/v1/annotations?status=all&limit=500')).json();
+  const known = new Set((ann.items || []).map(x => x.trace_id));
+  const trs = await (await fetch(B + '/api/v1/traces?from=6h&limit=100')).json();
+  const fresh = (trs.traces || []).map(t => t.trace_id).find(id => !known.has(id));
+  if (fresh) {
+    await fetch(B + '/api/v1/annotations/batch', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ trace_ids: [fresh], queue: 'default', reason: 'suite-seed' }),
+    });
+  }
+}
+
 // 2) 加入标注队列：从链路详情头部加入（表格行没有行内按钮；批量勾选尚未接）
 await b.nav(B+'/?'+Date.now()+'#/traces?panel=table&filter=kind%3Allm');
 await sleep(2200);
 await b.ev(`(()=>{const tr=document.querySelector('.sg-table tbody tr')||document.querySelector('.tbl tbody tr');tr&&tr.click();return 1})()`);
+// 点行先出 peek：直接从预览里「打开完整链路」（预览本身也能入队，这里测的是详情页入口）
+await sleep(800);
+await b.ev(`(()=>{document.querySelector('[data-testid="trace-peek-open"]')?.click(); return 1})()`);
+await sleep(1200);
 let add='no-page';
 for (let i=0;i<30;i++){
   add = await b.ev(`(()=>{const btn=document.querySelector('[data-testid="trace-enqueue"]');if(!btn)return 'no-btn';btn.click();return 'ok'})()`);

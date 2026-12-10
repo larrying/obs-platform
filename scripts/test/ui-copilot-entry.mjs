@@ -8,16 +8,21 @@ const panel=async()=>b.ev(`(()=>({open:!!document.querySelector('.cp2'), input:d
 
 await b.nav(B+'/?'+Date.now()+'#/traces'); await sleep(2500);
 // 链路页默认表格视图：「问 AI」在详情页头部，所以断言两步：行可点开 → 详情里有「问这条链路」。
-await b.ev(`(()=>{const c=document.querySelector('[data-testid="traces-card"]')||document.querySelector('.sg-table tbody tr')||document.querySelector('.tbl tbody tr');c&&c.click();return 1})()`);
-await sleep(1500);
+await b.ev(`(()=>{const c=document.querySelector('[data-testid="traces-card"]')||document.querySelector('[data-testid="traces-table-row"]')||document.querySelector('.sg-table tbody tr');c&&c.click();return 1})()`);
+await sleep(900);
+// 表格行现在先出 peek 预览，再进详情
+await b.ev(`(()=>{document.querySelector('[data-testid="trace-peek-open"]')?.click(); return 1})()`);
+await sleep(1400);
 const traceAsk = await b.ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>/问这条链路/.test(x.textContent));if(!b)return 'no-btn';b.click();return 'ok'})()`);
 chk('链路行「问 AI」', traceAsk==='ok' && /链|卡在哪一步/.test((await panel()).input), JSON.stringify(await panel()).slice(0,120));
 await b.ev(`(()=>{const x=[...document.querySelectorAll('.cp2-head button')].find(b=>b.textContent.trim()==='✕');x&&x.click();return 1})()`);
 
 await b.nav(B+'/?'+Date.now()+'#/llm/traces'); await sleep(2500);
 // LLM 链路 = 统一链路页（表格默认）：先进详情，再用「问这条链路」
-await b.ev(`(()=>{const c=document.querySelector('.sg-table tbody tr')||document.querySelector('.tbl tbody tr');c&&c.click();return 1})()`);
-await sleep(1600);
+await b.ev(`(()=>{const c=document.querySelector('[data-testid="traces-table-row"]')||document.querySelector('.sg-table tbody tr');c&&c.click();return 1})()`);
+await sleep(900);
+await b.ev(`(()=>{document.querySelector('[data-testid="trace-peek-open"]')?.click(); return 1})()`);
+await sleep(1500);
 const llmAsk = await b.ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>/问这条链路/.test(x.textContent));if(!b)return 'no-btn';b.click();return 'ok'})()`);
 {
   // 合并后「问这条链路」是同一个入口：提示词带链路摘要（名称/耗时/错误数）+ 页面事实

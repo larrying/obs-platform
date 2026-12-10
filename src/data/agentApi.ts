@@ -20,6 +20,8 @@ export interface ASpan {
   span_kind?: string;
   start_ms: number; duration_ms: number; status: string; model?: string; tool_name?: string;
   input_tokens?: number; output_tokens?: number; cost_usd?: number; error_msg?: string; attributes?: Record<string, unknown>;
+  /** 明细接口会带 span 级预览（列表接口不带，只有 summary 上有） */
+  input_preview?: string; output_preview?: string;
 }
 export interface ATraceDetail { summary: ATrace; spans: ASpan[]; critical_path_ms?: number; self_time_ms?: Record<string, number>; bottleneck?: string }
 export interface AProblemEvent { ts_ms: number; kind: string; actor?: string; message: string }

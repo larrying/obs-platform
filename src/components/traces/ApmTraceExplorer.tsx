@@ -18,7 +18,7 @@ import { absLabel, winLabel, winToRange } from '../../ui';
 import { FacetsSidePanel } from '../logs/FacetsSidePanel';
 import { Link } from 'react-router-dom';
 import { persistFacetsCollapsed, readFacetsCollapsed } from '../../data/facets';
-import { agentApi, currentSystem } from '../../data/agentApi';
+import { agentApi, currentSystem, type AScore, type ATraceDetail } from '../../data/agentApi';
 import { errText } from '../../hooks';
 import { toast } from '../../ui';
 import { TraceQueryBar, type TracePanel } from './TraceQueryBar';
@@ -27,8 +27,10 @@ import { TraceListView } from './TraceListView';
 import { TraceTableView, DEFAULT_TRACE_COLS, TRACE_COL_KEYS } from './TraceTableView';
 import { TraceTimeseriesView, type TraceGroup, TRACE_GROUPS } from './TraceTimeseriesView';
 import { TraceFlameView } from './TraceFlameView';
+import { TracePeek } from './TracePeek';
 import { TraceEmpty, TraceErrorBanner, TraceErrorBlock, TraceHitCount, TraceSkeleton } from './TraceStates';
 import { chipsToTraceDsl, isTraceChipField, parseTraceDsl, type TraceChip, type TraceChipField } from './traceFilter';
+import { applySearchScope, type TraceSearchScope } from './traceSearchScope';
 import {
   TRACE_ROWS_MAX,
   parseTraceHaving,
@@ -55,6 +57,10 @@ const TRACE_FACET_LABEL: Record<(typeof TRACE_FACET_FIELDS)[number], string> = {
   model: '模型',
   env: '环境',
 };
+
+function asScope(v: string): TraceSearchScope {
+  return v === 'id' || v === 'name' || v === 'service' ? v : 'all';
+}
 
 function asPanel(v: string): TracePanel {
   return v === 'table' || v === 'timeseries' || v === 'flame' ? v : 'list';
@@ -88,6 +94,8 @@ export default function ApmTraceExplorer() {
     // 默认表格：Langfuse 的 Tracing 页只有表格（行高可切 compact），SigNoz 的 Traces 默认也是 Table。
     // 卡片列表（列表视图）信息密度低、同屏条数少，保留为可选视图而不是默认。
     panel: 'table',
+    // 搜索范围（Langfuse 的 searchType 等价物）：全部 / 链路 ID / 名称 / 服务，进 URL 可分享
+    scope: 'all',
     // ?query= 是合并前 LLM 链路页的参数名：旧书签/外部链接仍然要能用
     filter: '',
     query: '',
@@ -319,7 +327,9 @@ export default function ApmTraceExplorer() {
   };
 
   const submit = () => {
-    const next = parseTraceDsl(draft);
+    // 范围只在「运行」时生效（输入框里始终保留用户原话），避免边打字边被改写
+    const scoped = applySearchScope(draft, asScope(u.scope));
+    const next = parseTraceDsl(scoped);
     if (!next.ok) {
       // 非法表达式就地报错，不提交、不清空结果（P1）。
       setCommitError(next.error);
@@ -327,6 +337,7 @@ export default function ApmTraceExplorer() {
     }
     setCommitError(null);
     setU({ filter: next.dsl });
+    setDraft(next.dsl);
     setRunTick(t => t + 1);
   };
 
@@ -336,6 +347,48 @@ export default function ApmTraceExplorer() {
     const applied = chips.some(c => c.field === field && c.value === value);
     const rest = chips.filter(c => c.field !== field);
     applyChips(applied ? rest : [...rest, { field, value }]);
+  };
+
+  // 预览抽屉（Langfuse peek）：点行先看，再决定进不进详情。
+  // 数据由这里取（组件不发请求），与详情页同一条接口；评分另取 /evaluations。
+  const [peekId, setPeekId] = useState<string | null>(null);
+  const [peekData, setPeekData] = useState<ATraceDetail | null>(null);
+  const [peekScores, setPeekScores] = useState<AScore[] | null>(null);
+  const [peekLoading, setPeekLoading] = useState(false);
+  const [peekErr, setPeekErr] = useState<string | null>(null);
+  useEffect(() => {
+    if (!peekId) return;
+    let alive = true;
+    setPeekLoading(true);
+    setPeekErr(null);
+    setPeekData(null);
+    setPeekScores(null);
+    agentApi.trace(peekId)
+      .then(d => { if (alive) setPeekData(withPreview(d)); })
+      .catch(e => { if (alive) setPeekErr(errText(e)); })
+      .finally(() => { if (alive) setPeekLoading(false); });
+    // 评分拿不到不影响预览主体（老数据可能没有评分）
+    agentApi.traceEvals(peekId)
+      .then(r => { if (alive) setPeekScores(r.scores ?? []); })
+      .catch(() => { if (alive) setPeekScores([]); });
+    return () => { alive = false; };
+  }, [peekId]);
+
+  // 详情接口的 summary 不带 preview（只有列表带），但 spans 上每条都有 ——
+  // 不补这一步，peek 会对有 prompt 的链路显示「没有 LLM 输入/输出」。
+  const withPreview = (d: ATraceDetail): ATraceDetail => {
+    const s = d.summary;
+    if (!s || s.preview_in || s.preview_out) return d;
+    const sp = [...(d.spans ?? [])].reverse().find(x => x.input_preview || x.output_preview);
+    if (!sp) return d;
+    return { ...d, summary: { ...s, preview_in: sp.input_preview ?? '', preview_out: sp.output_preview ?? '' } };
+  };
+
+  const enqueueOne = async (id: string) => {
+    try {
+      await agentApi.enqueueAnnotationsBatch({ trace_ids: [id], queue: 'default', reason: '预览加入' });
+      toast('已加入标注队列');
+    } catch (e) { toast('加入失败：' + errText(e)); }
   };
 
   const openTrace = (r: TraceRow) => nav('/trace/' + r.trace_id);
@@ -470,6 +523,7 @@ export default function ApmTraceExplorer() {
           dir={dir}
           onSortChange={key => setU({ sort: key, dir: key === sortKey && dir === 'desc' ? 'asc' : 'desc' })}
           onOpen={openTrace}
+          onPeek={r => setPeekId(r.trace_id)}
           selected={selected}
           onToggleSelect={toggleSelect}
           onToggleSelectAll={toggleSelectAll}
@@ -514,6 +568,8 @@ export default function ApmTraceExplorer() {
         chipsEditable={chipsEditable}
         onChipsChange={applyChips}
         onQuickFilter={quickToggle}
+        scope={asScope(u.scope)}
+        onScopeChange={next => setU({ scope: next })}
         valueSuggestions={suggestions}
         panel={panel}
         onPanelChange={next => setU({ panel: next })}
@@ -591,6 +647,20 @@ export default function ApmTraceExplorer() {
           {body}
         </div>
       </div>
+      <TracePeek
+        traceId={peekId}
+        data={peekData}
+        loading={peekLoading}
+        error={peekErr}
+        scores={peekScores}
+        onClose={() => setPeekId(null)}
+        onEnqueue={enqueueOne}
+        onOpenFull={id => {
+          setPeekId(null);
+          const row = rows.find(r => r.trace_id === id);
+          if (row) openTrace(row); else nav('/trace/' + id);
+        }}
+      />
     </div>
   );
 }
