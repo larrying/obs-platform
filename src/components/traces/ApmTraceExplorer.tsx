@@ -29,6 +29,7 @@ import { TraceTimeseriesView, type TraceGroup, TRACE_GROUPS } from './TraceTimes
 import { TraceFlameView } from './TraceFlameView';
 import { TracePeek } from './TracePeek';
 import { TraceEmpty, TraceErrorBanner, TraceErrorBlock, TraceHitCount, TraceSkeleton } from './TraceStates';
+import { BatchTools } from '../batch/BatchTools';
 import { chipsToTraceDsl, isTraceChipField, parseTraceDsl, type TraceChip, type TraceChipField } from './traceFilter';
 import { applySearchScope, type TraceSearchScope } from './traceSearchScope';
 import {
@@ -511,6 +512,11 @@ export default function ApmTraceExplorer() {
           <div className="flex items-center gap-2 border-b border-line bg-surface-2 px-4 py-1.5 text-note" data-testid="traces-bulk">
             <span>已选 <strong>{selected.size}</strong> 条</span>
             <button className="btn btn-primary h-6 px-2" data-testid="traces-bulk-enqueue" onClick={enqueueSelected}>加入标注队列</button>
+            {/* 批量动作（B1）：删除 / 导出 CSV。走 /api/v1/batch 的异步任务，失败原因就地显示。 */}
+            <BatchTools
+              selected={selected}
+              onDeleted={() => { setSelected(new Set()); setRunTick(t => t + 1); }}
+            />
             <button className="btn btn-ghost h-6 px-2" onClick={() => setSelected(new Set())}>取消选择</button>
             <span className="ml-auto text-t3">只对当前页勾选生效；条件变化会清空选择</span>
           </div>

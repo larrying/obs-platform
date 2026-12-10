@@ -2,6 +2,11 @@ import { useUrlState, useHashTab } from '../hooks';
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AskAI } from '../components/AskAI';
+import { LabelChip } from '../components/prompts/LabelChip';
+import { LabelEvidence } from '../components/prompts/LabelEvidence';
+import { LabelFilterBar } from '../components/prompts/LabelFilter';
+import { LabelMenu } from '../components/prompts/LabelMenu';
+import { countByLabel, matchLabelFilter, sortVersionsDesc, type LabelFilter } from '../components/prompts/labels';
 import { agentApi, type AEvaluator, type AExperiment, type ADatasetItem, type APrompt, type APromptVersion, type APromptVersionRelease, type APromptSaveBody, type AScore, type AScoreCategory, type AScoreScale } from '../data/agentApi';
 import type { MetricPoint } from '../types';
 import { Chart, ErrorState, usd, winMs, NextSteps, winToRange } from '../ui';
@@ -19,6 +24,10 @@ type XEvaluator = AEvaluator & { scale?: EvalScale; archived?: boolean; options?
 const SCALE_KINDS: [ScaleKind, string][] = [
   ['numeric', '数值'], ['categorical', '分类'], ['boolean', '布尔'], ['text', '文本'],
 ];
+
+// Prompt 版本 tab 的 label 筛选写进 URL（?label=production）：刷新不丢、复制链接能还原。
+// 提成模块常量是因为 useUrlState 的 setter 依赖 defaults 的身份，行内字面量每次渲染都换。
+const PROMPT_LABEL_URL = { label: '' };
 
 /** 分类档位输入框的语法：`好=1, 一般=0.6, 差=0`；只写名字则按顺序补分值（首 1 末 0） */
 const splitCats = (s: string): AScoreCategory[] => {
@@ -283,6 +292,11 @@ export default function Quality() {
   // 所以两条旧 URL 既能直达，侧栏也会高亮到各自那一项。
   const mergedTab = tab === 'prompts' || tab === 'experiments';
   const subTab = tab === 'experiments' ? 'experiments' : 'prompts';
+  // label 筛选是 Prompt 版本 tab 的状态，但 hook 必须在组件顶层：URL 里只写 production/latest，
+  // 'all' 与非法值都归一到 'all'（不写进 URL，默认值由 useUrlState 自己删参）。
+  const [plUrl, setPlUrl] = useUrlState(PROMPT_LABEL_URL);
+  const labelFilter: LabelFilter = plUrl.label === 'production' || plUrl.label === 'latest' ? plUrl.label : 'all';
+  const setLabelFilter = (v: LabelFilter) => setPlUrl({ label: v === 'all' ? '' : v });
   const [evs, setEvs] = useState<XEvaluator[]>([]);
   const [scores, setScores] = useState<AScore[]>([]);
   const [scoresTotal, setScoresTotal] = useState(0);
@@ -654,13 +668,18 @@ export default function Quality() {
           const keyOf = (v: APromptVersion) => `${v.name}@${v.version}`;
           const pick = (k: string) => allVersions.find(v => keyOf(v) === k);
           const isProd = (v: APromptVersionRelease) => (v.labels ?? []).includes('production');
-          // 只移动 production 指针（POST set_label），不新建版本；后端会把它从旧版本上摘掉
-          const promote = async (v: APromptVersionRelease) => {
+          const labelCounts = countByLabel(allVersions);
+          // 默认 version 降序（v10 在 v9 前）+ label 筛选；筛选值是 URL 里的 ?label= 的投影
+          const shownVersions = sortVersionsDesc(allVersions.filter(v => matchLabelFilter(v.labels, labelFilter)));
+          // 只移动 label 指针（POST set_label），不新建版本；后端会把它从同名 prompt 的其它
+          // 版本上摘掉，所以成功后必须重拉列表，否则旧版本那一行还挂着同一个 label。
+          const setLabel = async (v: APromptVersionRelease, label: string): Promise<boolean> => {
             try {
-              await agentApi.setPromptLabel(v.name, 'production', v.version);
+              await agentApi.setPromptLabel(v.name, label, v.version);
               setPrompts((await agentApi.prompts()).prompts ?? []);
-              toast(`${v.version} 已成为 production`);
-            } catch (e) { toast('切换生产版本失败：' + String(e)); }
+              toast(`已把 ${label} 指向 ${v.version}`);
+              return true;
+            } catch (e) { toast(`设置 ${label} 失败：${errText(e)}`); return false; }
           };
           return (
             <Card title="Prompt 版本" sub="按名称聚合 · 版本正文可对比 · 附带真实使用量（调用/错误/成本）"
@@ -697,21 +716,27 @@ export default function Quality() {
                       })}
                     </div>
                   )}
-                  <div className="row" style={{ gap: 6, marginBottom: 4 }}>
+                  <div className="row" style={{ gap: 8, marginBottom: 4 }}>
                     <b style={{ fontSize: 12 }}>版本明细</b>
-                    <span className="dim" style={{ fontSize: 11 }}>production 为线上生效版本 · 一个 label 只指向一个版本</span>
+                    <LabelFilterBar value={labelFilter} counts={labelCounts} onChange={setLabelFilter} />
+                    <span className="dim" style={{ fontSize: 11 }}>按版本降序 · 显示 {shownVersions.length}/{allVersions.length} 个版本</span>
                   </div>
+                  <div className="dim" style={{ fontSize: 11.5, marginBottom: 6 }}>
+                    label 是环境指针：SDK 按 label 取版本（production 指向的版本就是线上在跑的那版）
+                  </div>
+                  {shownVersions.length === 0 ? (
+                    <Empty main={labelFilter === 'all' ? '没有版本' : `没有带 ${labelFilter} label 的版本`}
+                      why="换一个筛选，或用行尾「label」菜单把指针指向某个版本"
+                      action={labelFilter === 'all' ? undefined : <button className="btn" onClick={() => setLabelFilter('all')}>看全部版本</button>} />
+                  ) : (
                   <Table<APromptVersionRelease> dense
                     cols={[
                       { key: 'name', label: '名称', render: r => <span className="mono">{r.name}</span> },
                       { key: 'version', label: '版本', render: r => <Pill state="plain">{r.version}</Pill> },
                       { key: 'labels', label: 'labels', render: r => ((r.labels ?? []).length
-                        ? <span className="row" style={{ gap: 4, flexWrap: 'wrap' }}>{(r.labels ?? []).map(l => (
-                          <span key={l} className="pill" style={l === 'production'
-                            ? { background: 'var(--primary)' }
-                            : { background: 'var(--surface-2)', color: 'var(--t2)' }}>{l}</span>
-                        ))}</span>
+                        ? <span className="row" style={{ gap: 4, flexWrap: 'wrap' }}>{(r.labels ?? []).map(l => <LabelChip key={l} label={l} />)}</span>
                         : <span className="dim">—</span>) },
+                      { key: 'label_evidence', label: 'label 指向', render: r => <LabelEvidence labels={r.labels} version={r.version} created_ms={r.created_ms} /> },
                       { key: 'commit', label: 'commit message', render: r => (r.commit_message
                         ? <span title={r.commit_message}>{r.commit_message.length > 40 ? r.commit_message.slice(0, 40) + '…' : r.commit_message}</span>
                         : <span className="dim">—</span>) },
@@ -719,13 +744,21 @@ export default function Quality() {
                         ? <span className="row" style={{ gap: 4, flexWrap: 'wrap' }}>{(r.tags ?? []).map(t => <Pill key={t} state="plain">{t}</Pill>)}</span>
                         : <span className="dim">—</span>) },
                     ]}
-                    rows={allVersions}
+                    rows={shownVersions}
                     rowActions={r => ((r.created_ms ?? 0) === 0
-                      // 只统计到使用量、没有正文的版本不能当生产版本：那里没东西可回滚
-                      ? <span className="dim" style={{ fontSize: 11 }}>未注册版本</span>
-                      : <button className="btn btn-ghost" style={{ height: 24 }} disabled={isProd(r)}
-                          title={isProd(r) ? '已经是线上生效版本' : '把 production 指向这一版'}
-                          onClick={() => void promote(r)}>{isProd(r) ? '已是生产版本' : '设为生产版本'}</button>)} />
+                      // 只统计到使用量、没有正文的版本不能当 label 目标：后端会 404
+                      ? <>
+                          <span className="dim" style={{ fontSize: 11 }}>未注册版本</span>
+                          <LabelMenu name={r.name} version={r.version} labels={r.labels ?? []} registered={false} onSet={label => setLabel(r, label)} />
+                        </>
+                      : <>
+                          {/* 行内保留一键发布（既有回归脚本 ui-plan5 按「设为生产」文案断言）；完整 label 操作在右侧菜单里 */}
+                          <button className="btn btn-ghost" style={{ height: 24 }} disabled={isProd(r)}
+                            title={isProd(r) ? '已经是线上生效版本' : '把 production 指向这一版'}
+                            onClick={() => void setLabel(r, 'production')}>{isProd(r) ? '已是生产版本' : '设为生产版本'}</button>
+                          <LabelMenu name={r.name} version={r.version} labels={r.labels ?? []} registered onSet={label => setLabel(r, label)} />
+                        </>)} />
+                  )}
                   <div className="row" style={{ gap: 6, margin: '12px 0 4px' }}>
                     <b style={{ fontSize: 12 }}>按名称汇总的使用量</b>
                     <span className="dim" style={{ fontSize: 11 }}>调用/错误/成本来自真实链路</span>

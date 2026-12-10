@@ -25,31 +25,55 @@ await b.call('browser_resize', { width: 1440, height: 900 });
 await open('/score-configs', 2200);
 const scPage = await b.ev(`!!document.querySelector('[data-testid="sc-page"]')`);
 chk('评分维度页可打开', scPage === true, String(scPage));
-await b.ev(`document.querySelector('[data-testid="sc-new"]')?.click(); return 1`);
+await b.call('browser_click', { element: '新建维度', target: '[data-testid="sc-new"]' });
+for (let i = 0; i < 20 && (await b.ev(`!!document.querySelector('[data-testid="sc-name"]')`)) === false; i++) await sleep(200);
+const cfgName = 'e2e_acc_' + String(Date.now()).slice(-6);
+await b.call('browser_type', { element: '维度名称', target: '[data-testid="sc-name"]', text: cfgName });
+// 受控输入：给 React 一拍再提交（实测不等会偶发提交空名，弹出校验而不是保存）
 await sleep(400);
-await b.call('browser_type', { element: '维度名称', target: '[data-testid="sc-name"]', text: 'e2e_accuracy' });
-await b.ev(`document.querySelector('[data-testid="sc-save"]')?.click(); return 1`);
-await sleep(1500);
+const typed = await b.ev(`document.querySelector('[data-testid="sc-name"]')?.value || ''`);
+chk('评分维度：名称回填到输入框', typed === cfgName, typed);
+const scBtn = await b.ev(`(()=>{const all=[...document.querySelectorAll('[data-testid="sc-save"]')];
+  return {n:all.length, disabled:all[0]?.disabled, dialog:!!document.querySelector('[role="dialog"]')}})()`);
+chk('评分维度：保存按钮可用', scBtn.n===1 && scBtn.disabled===false, JSON.stringify(scBtn));
+await b.call('browser_click', { element: '保存维度', target: '[data-testid="sc-save"]' });
+// 等列表出现该行（而不是固定 sleep）
+for (let i = 0; i < 30; i++) {
+  const txt = await b.ev(`[...document.querySelectorAll('[data-testid="sc-row"]')].map(x=>x.innerText).join('|')`);
+  if (new RegExp(cfgName).test(txt)) break;
+  await sleep(250);
+}
+const scErr = String(await b.ev(`(document.querySelector('[data-testid="sc-error"]')||{}).innerText||''`));
+if (!new RegExp(cfgName).test(await b.ev(`document.body.innerText`))) console.log('[debug/sc]', JSON.stringify({ scErr }));
 const cfg = await api('/score-configs');
-const saved = (cfg.configs || []).find(c => c.name === 'e2e_accuracy');
+const saved = (cfg.configs || []).find(c => c.name === cfgName);
 chk('新建评分维度保存成功（接口可见）', !!saved && saved.kind === 'numeric', JSON.stringify(cfg.configs || []).slice(0, 160));
 await open('/score-configs', 1800);
 const scRows = await b.ev(`[...document.querySelectorAll('[data-testid="sc-row"]')].map(x=>x.innerText).join('|')`);
-chk('刷新后列表里有该维度', /e2e_accuracy/.test(scRows), scRows.slice(0, 160));
+chk('刷新后列表里有该维度', new RegExp(cfgName).test(scRows), scRows.slice(0, 160));
 
 // ── A3 评估器作业配置 ───────────────────────────────────────
 await open('/quality?tab=evals', 2600);
 const hasJob = await b.ev(`document.querySelectorAll('[data-testid="ev-job-open"]').length`);
 chk('评估器行有「作业配置」入口', hasJob > 0, String(hasJob));
-await b.ev(`(()=>{const b=document.querySelector('[data-testid="ev-job-open"]');if(!b)return 0;b.click();return 1})()`);
-await sleep(700);
+await b.call('browser_click', { element: '作业配置', target: '[data-testid="ev-job-open"] >> nth=0' });
+for (let i = 0; i < 20 && (await b.ev(`!!document.querySelector('[data-testid="ev-job-sampling"]')`)) === false; i++) await sleep(200);
 await b.call('browser_type', { element: '采样', target: '[data-testid="ev-job-sampling"]', text: '50' });
 await b.call('browser_type', { element: '延迟', target: '[data-testid="ev-job-delay"]', text: '5' });
 await b.call('browser_type', { element: '过滤', target: '[data-testid="ev-job-filter"]', text: 'status:error' });
-await b.ev(`document.querySelector('[data-testid="ev-job-save"]')?.click(); return 1`);
-await sleep(1500);
+await sleep(400);
+const filled = await b.ev(`(()=>({s:document.querySelector('[data-testid="ev-job-sampling"]')?.value,
+  d:document.querySelector('[data-testid="ev-job-delay"]')?.value,
+  f:document.querySelector('[data-testid="ev-job-filter"]')?.value}))()`);
+chk('作业配置：三个字段都落进了输入框', filled.s === '50' && filled.d === '5' && filled.f === 'status:error', JSON.stringify(filled));
+await b.call('browser_click', { element: '保存作业配置', target: '[data-testid="ev-job-save"]' });
+await sleep(600);
+const evErrTxt = String(await b.ev(`(()=>{const d=document.querySelector('.drawer')||document.querySelector('[role="dialog"]');
+  return d ? (d.innerText.match(/[^\n]*失败[^\n]*|[^\n]*必须[^\n]*|[^\n]*不合法[^\n]*/)||[''])[0] : ''})()`));
+if (evErrTxt) console.log('[debug/ev-save]', evErrTxt);
 // 该接口有 5s 响应缓存（cachedResponse），POST 后立刻读会拿到旧体：轮询 + 缓存穿透参数
-let withOpts = null, evs = { evaluators: [] };
+let withOpts = null;
+let evs = { evaluators: [] };
 for (let i = 0; i < 20; i++) {
   evs = await api('/evaluator-configs?_=' + Date.now());
   withOpts = (evs.evaluators || []).find(e => e.options && e.options.sampling === 50);
