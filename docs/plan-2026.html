@@ -30,7 +30,7 @@
 <div class="wrap">
 
 <h1>可观测平台 2026 上半年计划</h1>
-<div class="sub">三条主线：AI 可观测（先做）、OTel APM、指标/日志/链路一体化</div>
+<div class="sub">四条主线：AI 可观测（先做）、OTel APM、指标/日志/链路一体化、告警打通</div>
 
 <p class="note">
   现状：APM 靠 SkyWalking（只覆盖 Java），指标在 Prometheus + Grafana，日志在 ELK，三套系统互不相通 ——
@@ -72,12 +72,25 @@
   <li><strong>固化三条排障路径</strong>：指标异常 → 服务 → 链路 → 日志，用 3 个真实故障复盘验证。</li>
 </ul>
 
+<h2>四、告警与现有告警系统打通 <span class="tag">P1.5 · 第 5–13 周</span></h2>
+
+<ul>
+  <li><strong>现状</strong>：内部告警系统看的是指标阈值，和 APM 是两条线 —— 告警里点不到链路、不知道影响哪个服务、恢复全靠人肉确认；同一故障常常指标告警 + 人工发现重复上报。</li>
+  <li><strong>统一事件出口</strong>：平台侧所有规则（服务错误率 / P95 / 依赖失败 / SLO 燃烧率 / 异常 / AI 语义告警）只发一种 webhook 事件，字段固定：服务、系统、环境、严重级、fingerprint、时间窗、深链、runbook 链接。路由、值班、升级仍由内部告警系统负责，平台不自建通知。</li>
+  <li><strong>告警带上下文</strong>：每条告警带 3 个链接 —— 最近错误链路（已带好时间窗和筛选）、服务详情、指标图；点开就是现场，不用再选时间、填服务名。</li>
+  <li><strong>告警收敛</strong>：同 fingerprint 在窗口内去重，维护期静默走内部平台的静默规则；平台只上报"事件"，不做二次通知，避免两边各响一次。</li>
+  <li><strong>规则迁移</strong>：把 SkyWalking 时代散落的几条告警（错误率、响应时间、依赖超时）迁到平台侧，与 Prometheus 已有告警对齐，同源只保留一条，减少重复。</li>
+  <li><strong>告警 → 复盘</strong>：告警触发时自动生成一条时间线（首条错误链路、受影响服务、错误类型分布），复盘时直接用；不建工单系统，链到内部工单。</li>
+  <li><strong>验收</strong>：从告警到打开对应链路 ≤ 2 次点击；P1 告警 100% 带 trace 链接；同源重复告警下降 50%；用 1 个月的 MTTA/MTTR 对比说明效果。</li>
+</ul>
+
 <h2>时间线</h2>
 <table>
   <thead><tr><th style="width:110px">阶段</th><th style="width:100px">时间</th><th>重点</th></tr></thead>
   <tbody>
     <tr><td>AI 可观测</td><td>第 1–8 周</td><td>接入引导 → 功能补齐 → 3 团队试点 → 语义告警</td></tr>
     <tr><td>OTel APM</td><td>第 3–12 周</td><td>Collector → 双跑对齐 → 服务目录/SLO → 切换</td></tr>
+    <tr><td>告警打通</td><td>第 5–13 周</td><td>事件出口 → 告警带链路 → 收敛去重 → 规则迁移 → 复盘时间线</td></tr>
     <tr><td>一体化</td><td>第 7–14 周</td><td>指标内嵌 → 日志代理 → trace_id 贯通 → 案例复盘</td></tr>
   </tbody>
 </table>
@@ -88,6 +101,7 @@
   <li><strong>服务归属名单</strong>：至少要覆盖核心 30 个服务的团队/负责人，否则告警和 SLO 都落不了地。</li>
   <li><strong>Prometheus / ES 的只读账号与配额</strong>：没有就只能继续跳 Grafana / Kibana。</li>
   <li><strong>日志改造窗口</strong>：注入 trace_id 需要业务团队配合，这是“链路↔日志”能不能做的分水岭。</li>
+  <li><strong>告警系统能接收富文本 webhook</strong>：要能带链接和字段（服务/环境/严重级），否则只能退化成纯文本，点不到链路。</li>
 </ol>
 
 <h2>主要风险</h2>
@@ -103,6 +117,7 @@
   <li>生产存储换 <strong>PostgreSQL</strong> 还是继续 SQLite？（要多实例就必须换，约 +1 周）</li>
   <li>日志是<strong>平台内查询</strong>，还是“点一下跳 Kibana”就够？（后者能省 1 周）</li>
   <li>试点选哪 3 个团队？建议选已经有 LLM 调用、愿意配合的。</li>
+  <li>告警由谁"发"、由谁"升级"？建议：平台只产事件（webhook），内部告警系统负责路由/值班/静默，避免两边各响一次。</li>
 </ol>
 
 </div>
