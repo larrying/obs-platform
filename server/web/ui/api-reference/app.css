@@ -1,0 +1,171 @@
+/* API Reference —— 参考 SigNoz API 参考站的阅读版式：
+   左侧固定目录（分组 → 接口），右侧单页内容（一次只看一个接口），
+   深色为主、代码块与参数表优先。 */
+:root{
+  --bg:#0f141a; --bg-2:#141b23; --bg-3:#1a2330;
+  --ink:#e8eef4; --ink-2:#b7c4d1; --ink-3:#8194a6;
+  --line:#233041; --line-2:#2c3d51;
+  --accent:#5b9dff; --accent-2:#7cc4ff;
+  --get:#4ea1ff; --post:#3ecf8e; --put:#f5a742; --patch:#b78bff; --delete:#ff6b6b;
+  --ok:#3ecf8e; --bad:#ff6b6b; --warn:#f5a742;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --r:8px;
+  color-scheme:dark;
+}
+@media (prefers-color-scheme: light){
+  :root{
+    --bg:#fbfcfd; --bg-2:#ffffff; --bg-3:#f2f5f8;
+    --ink:#16212b; --ink-2:#3f4f5e; --ink-3:#6b7c8c;
+    --line:#e3e8ee; --line-2:#d6dde6;
+    --accent:#1f6feb; --accent-2:#1a5fd0;
+    --get:#1f6feb; --post:#1a9f6a; --put:#c47a12; --patch:#7c5cff; --delete:#d64545;
+    --ok:#1a9f6a; --bad:#d64545; --warn:#c47a12;
+    color-scheme:light;
+  }
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:14.5px/1.7 -apple-system,"Segoe UI","PingFang SC","Hiragino Sans GB",system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+code,pre{font-family:var(--mono);font-size:12.8px}
+
+/* ---------- 顶栏 ---------- */
+.top{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:16px;
+  height:56px;padding:0 20px;background:var(--bg-2);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px;min-width:210px}
+.logo{width:20px;height:20px;border-radius:5px;background:linear-gradient(135deg,var(--accent),#a06bff)}
+.brand b{font-size:14.5px;letter-spacing:.2px}
+.brand .ver{margin-left:8px;font-size:11.5px;color:var(--ink-3);border:1px solid var(--line-2);
+  border-radius:10px;padding:1px 7px}
+.top-mid{flex:1;display:flex;justify-content:center}
+#search{width:min(560px,100%);height:34px;padding:0 12px;border-radius:var(--r);
+  border:1px solid var(--line-2);background:var(--bg-3);color:var(--ink);font-size:13px;outline:none}
+#search:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(91,157,255,.15)}
+.top-right{display:flex;align-items:center;gap:12px;font-size:12.5px}
+.tok{display:flex;align-items:center;gap:6px;border:1px solid var(--line-2);border-radius:var(--r);
+  padding:3px 8px;background:var(--bg-3)}
+.tok span{color:var(--ink-3);font-size:11.5px}
+.tok input{border:0;outline:0;background:transparent;color:var(--ink);width:190px;font:12.5px var(--mono)}
+
+/* ---------- 两栏 ---------- */
+.shell{display:flex;min-height:calc(100vh - 56px)}
+.nav{width:300px;flex:0 0 300px;border-right:1px solid var(--line);background:var(--bg-2);
+  padding:14px 0 60px;overflow-y:auto;position:sticky;top:56px;height:calc(100vh - 56px)}
+.nav a{display:block;color:var(--ink-2);text-decoration:none}
+.nav .overview{margin:0 12px 10px;padding:8px 10px;border-radius:var(--r);font-weight:600;color:var(--ink)}
+.nav .overview.on{background:var(--bg-3);color:var(--accent)}
+.nav h4{margin:14px 18px 6px;font-size:11px;letter-spacing:.08em;color:var(--ink-3);text-transform:uppercase}
+.nav .grp{margin:0 6px}
+.nav .grp>button{width:100%;display:flex;align-items:center;gap:8px;background:none;border:0;cursor:pointer;
+  padding:7px 12px;border-radius:6px;color:var(--ink-2);font:600 13px/1.4 inherit;text-align:left}
+.nav .grp>button:hover{background:var(--bg-3);color:var(--ink)}
+.nav .grp .caret{margin-left:auto;color:var(--ink-3);font-size:10px;transition:transform .15s}
+.nav .grp.open .caret{transform:rotate(90deg)}
+.nav .ops{display:none;padding:2px 0 8px}
+.nav .grp.open .ops{display:block}
+.nav .op{display:flex;align-items:center;gap:8px;padding:5px 12px 5px 20px;border-radius:6px;
+  font-size:12.8px;color:var(--ink-2);line-height:1.45}
+.nav .op:hover{background:var(--bg-3);color:var(--ink)}
+.nav .op.on{background:rgba(91,157,255,.12);color:var(--accent-2)}
+.nav .op .p{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono);font-size:12px}
+.nav .empty{padding:10px 18px;color:var(--ink-3);font-size:12.5px}
+
+/* 方法徽标 */
+.m{flex:0 0 auto;font:700 9.5px/1 var(--mono);letter-spacing:.06em;padding:4px 5px;border-radius:4px;
+  border:1px solid currentColor;min-width:40px;text-align:center}
+.m.get{color:var(--get)} .m.post{color:var(--post)} .m.put{color:var(--put)}
+.m.patch{color:var(--patch)} .m.delete{color:var(--delete)}
+
+/* ---------- 内容 ---------- */
+.main{flex:1;min-width:0;padding:34px 44px 90px;max-width:1040px}
+.main h1{font-size:28px;line-height:1.3;margin:0 0 6px;letter-spacing:-.01em}
+.main h2{font-size:19px;margin:34px 0 10px;padding-top:6px;scroll-margin-top:76px}
+.main h3{font-size:15.5px;margin:22px 0 8px}
+.main p{color:var(--ink-2);margin:10px 0}
+.main ul,.main ol{color:var(--ink-2);margin:8px 0 8px 22px;padding:0}
+.main li{margin:4px 0}
+.main hr{border:0;border-top:1px solid var(--line);margin:26px 0}
+.crumb{font-size:12px;color:var(--ink-3);margin-bottom:10px}
+.crumb a{color:var(--ink-3)}
+.sig{display:flex;align-items:center;gap:10px;padding:12px 14px;border:1px solid var(--line-2);
+  border-radius:var(--r);background:var(--bg-2);margin:14px 0 6px;flex-wrap:wrap}
+.sig .path{font-family:var(--mono);font-size:14px;color:var(--ink);word-break:break-all}
+.sig .copy{margin-left:auto}
+.btn{height:28px;padding:0 10px;border-radius:6px;border:1px solid var(--line-2);background:var(--bg-3);
+  color:var(--ink-2);font-size:12px;cursor:pointer}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#0b1420;font-weight:600}
+.btn.primary:hover{filter:brightness(1.06)}
+.tagline{display:inline-block;font-size:11.5px;color:var(--ink-3);border:1px solid var(--line-2);
+  border-radius:10px;padding:1px 8px;margin-left:8px}
+
+/* 表格 */
+table{width:100%;border-collapse:collapse;margin:8px 0 4px;font-size:13px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--ink-3);font-weight:600;font-size:11.5px;letter-spacing:.04em;text-transform:uppercase;
+  border-bottom:1px solid var(--line-2)}
+td code{color:var(--accent-2)}
+.req{color:var(--bad);font-size:11px;margin-left:4px}
+.muted{color:var(--ink-3)}
+
+/* 代码块 */
+.code{position:relative;margin:10px 0 14px;border:1px solid var(--line-2);border-radius:var(--r);
+  background:var(--bg-2);overflow:hidden}
+.code .bar{display:flex;align-items:center;gap:6px;padding:6px 10px;background:var(--bg-3);
+  border-bottom:1px solid var(--line);font-size:11.5px;color:var(--ink-3)}
+.code .bar .sp{margin-left:auto}
+.code pre{margin:0;padding:12px 14px;overflow-x:auto;line-height:1.6;color:var(--ink-2)}
+.tabs{display:flex;gap:4px;overflow-x:auto;white-space:nowrap;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tabs button{height:24px;padding:0 9px;border-radius:5px;border:1px solid transparent;background:none;
+  color:var(--ink-3);font-size:12px;cursor:pointer}
+.tabs button.on{background:var(--bg-2);border-color:var(--line-2);color:var(--ink)}
+.pill{display:inline-block;font-size:11px;padding:2px 7px;border-radius:10px;border:1px solid var(--line-2);
+  color:var(--ink-2)}
+.pill.ok{color:var(--ok);border-color:currentColor}
+.pill.bad{color:var(--bad);border-color:currentColor}
+
+/* Try it */
+.try{border:1px solid var(--line-2);border-radius:var(--r);background:var(--bg-2);padding:14px;margin:10px 0 4px}
+.try .row{display:grid;grid-template-columns:180px 1fr;gap:10px;align-items:center;margin:8px 0}
+.try label{color:var(--ink-3);font-size:12.5px}
+.try input,.try textarea,.try select{width:100%;border:1px solid var(--line-2);border-radius:6px;
+  background:var(--bg-3);color:var(--ink);font:12.8px var(--mono);padding:7px 9px;outline:none}
+.try textarea{min-height:120px;resize:vertical;line-height:1.55}
+.try input:focus,.try textarea:focus{border-color:var(--accent)}
+.try .actions{display:flex;align-items:center;gap:10px;margin-top:10px}
+.try .meta{margin-left:auto;font-size:12px;color:var(--ink-3)}
+.result{margin-top:12px}
+.result .status{font-weight:600}
+
+/* 右侧锚点（小屏隐藏） */
+.toc{position:fixed;right:24px;top:96px;width:180px;font-size:12px;color:var(--ink-3)}
+.toc a{display:block;color:var(--ink-3);padding:3px 0}
+.toc a:hover{color:var(--accent)}
+
+@media (max-width:1100px){ .toc{display:none} .main{max-width:none} }
+@media (max-width:860px){
+  .top{height:auto;padding:10px 14px;flex-wrap:wrap}
+  .top-mid{order:3;width:100%}
+  .shell{display:block}
+  .nav{position:static;width:auto;height:auto;max-height:42vh;border-right:0;border-bottom:1px solid var(--line)}
+  .main{padding:22px 18px 60px}
+}
+
+/* JSON 高亮（SigNoz 参考页的代码块是可读的，纯灰文本差一截） */
+.j-k{color:var(--accent-2);font-style:normal}
+.j-s{color:#9ece6a;font-style:normal}
+.j-n{color:#ff9e64;font-style:normal}
+.j-b{color:#bb9af7;font-style:normal}
+@media (prefers-color-scheme: light){
+  .j-k{color:#0b5cad} .j-s{color:#1a7f4b} .j-n{color:#b45309} .j-b{color:#6d28d9}
+}
+/* 章节快捷跳转 */
+.jump{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 4px}
+.jump .pill{cursor:pointer;color:var(--ink-3);border-style:dashed}
+.jump .pill:hover{color:var(--accent);border-color:var(--accent)}
+/* 子项激活时，分组标题也给一点提示 */
+.nav .grp:has(.op.on)>button{color:var(--accent-2)}

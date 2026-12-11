@@ -6093,6 +6093,74 @@ paths:
         '400': { description: '参数/表达式错误（中文原因，页面就地展示并保留上次结果）' }
         '501': { description: '该 signal 尚未接入' }
       x-obs-accuracy: 数字取自接口，页面不自行计算；同一 filter 下 series 分桶之和 = scalar 总数
+  /api/v1/metrics/catalog:
+    get:
+      tags:
+      - 指标
+      summary: 指标目录（Prometheus 元数据）
+      description: |
+        平台不存储指标，这里只把 Prometheus 的元数据接口翻译成页面要的形状（搜索 / 下拉）。
+
+        未配置指标数据源（`OBS_PROM_URL`）返回 **503** 中文原因；目录超过上限时 `truncated=true`，
+        不是静默截断。
+      parameters:
+      - name: q
+        in: query
+        schema: { type: string }
+        description: 名称子串（大小写不敏感），服务端过滤
+      - name: type
+        in: query
+        schema: { type: string, enum: [counter, gauge, histogram, summary] }
+        description: 指标类型过滤
+      responses:
+        '200':
+          description: 指标目录
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  source: { type: string, example: prometheus }
+                  truncated: { type: boolean }
+                  metrics:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: { type: string }
+                        type: { type: string }
+                        help: { type: string }
+        '503': { description: '指标数据源未配置（返回中文原因）' }
+  /api/v1/metrics/{name}/metadata:
+    get:
+      tags:
+      - 指标
+      summary: 单个指标的 label 取值（查询补全用）
+      description: 输入框补全与图例筛选用；未配置数据源同样返回 503。
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema: { type: string }
+        description: 指标名，例如 http_requests_total
+      responses:
+        '200':
+          description: 指标元数据
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  name: { type: string }
+                  type: { type: string }
+                  labels:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: { type: string }
+                        values: { type: array, items: { type: string } }
+        '404': { description: 指标不存在 }
   /api/v1/facets:
     post:
       tags:

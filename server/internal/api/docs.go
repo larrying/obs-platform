@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"sync"
 
 	"gopkg.in/yaml.v3"
@@ -77,14 +78,26 @@ func (s *Server) handleDocs(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path != "/api-reference" && r.URL.Path != "/api-reference/" {
 		name := stringsTrimPrefix(stringsTrimPrefix(r.URL.Path, "/api-reference/"), "/docs/")
-		if b, err := web.FS.ReadFile("swaggerui/" + name); err == nil {
+		// 新版参考页是自带的 index.html + app.css/js（不依赖 Swagger UI）；
+		// 老的 swaggerui 资源路径继续服务，避免历史链接 404。
+		b, err := web.FS.ReadFile("ui/api-reference/" + name)
+		if err != nil {
+			b, err = web.FS.ReadFile("swaggerui/" + name)
+		}
+		if err == nil {
 			switch {
 			case hasSuffix(name, ".css"):
 				w.Header().Set("Content-Type", "text/css; charset=utf-8")
 			case hasSuffix(name, ".js"):
 				w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 			}
-			w.Header().Set("Cache-Control", "public, max-age=86400")
+			// 参考页的 css/js 很小，用 no-cache（每次都协商）换来「改完刷新就生效」；
+			// 之前 max-age=86400 会让人以为改动没生效（浏览器还在用旧脚本）。
+			if name == "app.js" || name == "app.css" || name == "index.html" {
+				w.Header().Set("Cache-Control", "no-cache")
+			} else {
+				w.Header().Set("Cache-Control", "public, max-age=86400")
+			}
 			_, _ = w.Write(b)
 			return
 		}
@@ -93,6 +106,18 @@ func (s *Server) handleDocs(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
+	if page, err := web.FS.ReadFile("ui/api-reference/index.html"); err == nil {
+		// 资源 URL 带构建号：浏览器换了 bundle 就重新取 css/js（否则 max-age 期间改了看不到）
+		v := "dev"
+		if b, err := web.FS.ReadFile("ui/build.txt"); err == nil {
+			// build.txt 形如 "sha-MM-DD HH:MM"：整串参与版本，空格换成 '-'，
+			// 否则每次构建的版本号都一样，浏览器永远取旧脚本。
+			v = strings.NewReplacer(" ", "-", ":", "").Replace(strings.TrimSpace(string(b)))
+			if v == "" { v = "dev" }
+		}
+		_, _ = w.Write([]byte(strings.ReplaceAll(string(page), "__V__", v)))
+		return
+	}
 	_, _ = w.Write([]byte(docsHTML))
 }
 

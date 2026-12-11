@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Obs Platform · API Reference</title>
+<link rel="stylesheet" href="/api-reference/app.css?v=__V__"/>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="logo"></span>
+    <div>
+      <b>Obs Platform</b>
+      <span class="ver">API v1.0.0</span>
+    </div>
+  </div>
+  <div class="top-mid">
+    <input id="search" placeholder="搜索接口：/api/v1/traces、评估、logs…  （按 / 聚焦）" autocomplete="off"/>
+  </div>
+  <div class="top-right">
+    <label class="tok" title="只存在本机浏览器；Try it out 会带上它">
+      <span>Token</span>
+      <input id="tok" placeholder="X-Obs-Token（可选）" autocomplete="off"/>
+    </label>
+    <a href="/api/v1/openapi.yaml" target="_blank" rel="noreferrer">YAML</a>
+    <a href="/api/v1/openapi.json" target="_blank" rel="noreferrer">JSON</a>
+  </div>
+</header>
+
+<div class="shell">
+  <nav id="nav" class="nav" aria-label="API 目录"></nav>
+  <main id="main" class="main" tabindex="-1"></main>
+</div>
+
+<script src="/api-reference/app.js?v=__V__"></script>
+</body>
+</html>
