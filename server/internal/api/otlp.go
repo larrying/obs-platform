@@ -97,8 +97,11 @@ func (s *Server) handleOTLPHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/v1/logs", "/v1/metrics":
 		// Silently returning 200 here would be the worst outcome: exporters
 		// would keep shipping data that vanishes. Be explicit instead.
+		// 本平台只接收链路（OTLP traces）；日志/指标由公司既有系统采集，平台只做只读查询。
+		// 这里必须明确拒绝而不是 200：否则 exporter 会一直往一个不存数据的地方发。
 		writeErr(w, http.StatusNotImplemented,
-			"this deployment ingests traces only; point the traces exporter at /v1/traces and disable the logs/metrics exporters")
+			"本平台只接收链路数据（traces）：请把 traces exporter 指向 /v1/traces，并关闭 logs/metrics exporter；"+
+				"日志与指标请继续送到公司既有系统，平台通过 /api/v1/query 只读查询")
 		return
 	}
 	enc := otlpEncoding(r.Header.Get("Content-Type"))

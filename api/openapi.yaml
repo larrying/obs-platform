@@ -26,6 +26,18 @@ info:
     - `to` 缺省为“现在”；显式 `to` 会向上对齐到整分钟（和 rollup 的 1 分钟桶一致）；
     - 绝对区间上限 90 天，超限返回 400（不做静默截断）。
 
+    ## 数据边界：只查询，不存储
+
+    | 信号 | 本平台的角色 | 说明 |
+    |------|--------------|------|
+    | 链路 traces | **接收 + 存储** | 唯一写入口：`POST /v1/traces`（OTLP HTTP/gRPC）。`/v1/logs`、`/v1/metrics` 明确返回 501，不会静默吞数据 |
+    | 日志 logs | **只读查询** | 转发到公司既有日志系统（obs-v1 契约），平台不落库；`POST /api/v1/query` + `signal=logs` |
+    | 指标 metrics | **只读查询** | 转发到 Prometheus 协议端点；平台不采集、不存储 |
+    | 平台自身 `/metrics` | **暴露给 Prometheus** | 只是本服务的运行指标，与业务指标无关 |
+
+    因此日志/指标相关的 API 全部是**查询接口**（`/api/v1/query`、`/api/v1/facets`、`/api/v1/logs/*`、`/api/v1/metrics/*`），
+    没有"写日志 / 写指标"的接口。
+
     ## 口径
 
     - `/traces*` 是**链路口径**（一行一条链路）；`/breakdown`、`/analytics` 默认 span 口径；
@@ -5547,7 +5559,7 @@ paths:
     get:
       tags:
       - 平台与运维
-      summary: 指标：查询
+      summary: 平台自身指标（Prometheus 抓取用，不是业务指标）
       operationId: GET_metrics
       parameters:
       - name: from
