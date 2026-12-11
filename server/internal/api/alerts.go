@@ -28,6 +28,17 @@ func (s *Server) handleAlertRules(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 500, err.Error())
 			return
 		}
+		// ?service= 只返回 scope.service 命中（或规则未限定服务）的规则：
+		// 告警页下钻到某个服务时，不该继续显示别的服务的规则。
+		if svc := r.URL.Query().Get("service"); svc != "" {
+			kept := items[:0]
+			for _, it := range items {
+				if it.Scope == nil || it.Scope["service"] == "" || it.Scope["service"] == svc {
+					kept = append(kept, it)
+				}
+			}
+			items = kept
+		}
 		if items == nil {
 			items = []store.AlertRule{}
 		}

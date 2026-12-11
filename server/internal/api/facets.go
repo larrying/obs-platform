@@ -43,6 +43,7 @@ type facetsRequest struct {
 	From   int64    `json:"from"`   // ms epoch，含
 	To     int64    `json:"to"`     // ms epoch，不含
 	Filter string   `json:"filter"` // 与 /api/v1/query 同一套过滤 DSL
+	Service string  `json:"service"` // 便捷参数：等价于 filter 里追加 service:<值>（与链路页同一口径）
 	Fields []string `json:"fields"` // 字段名，按请求顺序出列；空=默认白名单前 5
 	Limit  int      `json:"limit"`  // 每个字段返回多少个值（默认 5）
 }
@@ -75,6 +76,15 @@ func (s *Server) handleFacetsMulti(w http.ResponseWriter, r *http.Request) {
 	if err := decodeJSON(r, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "请求体不是合法 JSON："+err.Error())
 		return
+	}
+	// service 是便捷参数：并入 filter，保证与链路页/日志页同一口径。
+	// 两种 DSL 的写法不同（实测）：链路用裸值 service:llm-bot，日志源要求 service='llm-bot'。
+	if req.Service != "" {
+		clause := " service:" + req.Service
+		if req.Signal == "logs" {
+			clause = " service='" + strings.ReplaceAll(req.Service, "'", "''") + "'"
+		}
+		req.Filter = strings.TrimSpace(req.Filter + clause)
 	}
 	if req.To <= req.From {
 		writeErr(w, http.StatusBadRequest, "时间范围非法：to 必须大于 from")

@@ -591,6 +591,11 @@ paths:
         in: query
         schema:
           type: string
+      - name: service
+        in: query
+        schema:
+          type: string
+        description: 只看 scope.service 命中该服务（或未限定服务）的规则
       responses:
         '200':
           description: OK（示例取自本地演示数据，字段为实际返回）
@@ -6226,6 +6231,7 @@ paths:
                 from: { type: integer }
                 to: { type: integer }
                 filter: { type: string }
+                service: { type: string, description: '便捷参数：等价于在 filter 里追加 service 条件（traces 用裸值，logs 用单引号），与链路页/日志页同一口径' }
                 fields:
                   type: array
                   items: { type: string }
