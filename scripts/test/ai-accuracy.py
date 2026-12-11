@@ -3,7 +3,7 @@
 
 为什么不用 UI 断言数字：UI 断言只能证明"页面和接口一致"，不能证明"接口算对了"。
 这里把 traces 明细拉全，用最近秩 p95 / 求和 / 去重自己算一遍，再比 /applications、
-/breakdown、/sessions、/patterns、/evaluations/scores —— 任何一处口径漂移都会红。
+/breakdown、/sessions、/evaluations/scores —— 任何一处口径漂移都会红。
 
 用法：
   python3 scripts/test/ai-accuracy.py [base] [env] [system_name]
@@ -21,6 +21,9 @@ def chk(name, ok, detail=""):
     print(("PASS  " if ok else "FAIL  ") + name + ("" if ok else "  · " + str(detail)))
 
 def get(path, **params):
+    # from_ 是 Python 关键字回避写法；以前原样拼成 from_=6h，服务端当未知参数忽略，
+    # 于是落到默认 1h 窗口，所有断言在"无数据"上静默通过/失败。
+    params = {("from" if k == "from_" else k): v for k, v in params.items()}
     qs = urllib.parse.urlencode({k: v for k, v in params.items() if v != ""}, doseq=True)
     url = f"{B}/api/v1{path}" + ("?" + qs if qs else "")
     with urllib.request.urlopen(url, timeout=30) as r:
@@ -89,13 +92,14 @@ sess_rows = get("/sessions", from_=W, limit=200, **SCOPE)["sessions"] or []
 sess_cost = sum(s["cost_usd"] for s in sess_rows)
 chk("会话页：会话成本合计 = LLM 明细成本（±0.0001）", abs(sess_cost - cost) < 1e-4, f"{sess_cost} vs {cost}")
 
-# ---- 话题：count 之和 = 明细条数（话题按链路归属）
-# 话题按「带 prompt 的 LLM span」计数（不是按链路）：这里只验自洽（份额合计 100、非空）
-pat = get("/patterns", from_=W, **SCOPE)
-pats = pat["patterns"]
-chk("话题聚簇：份额合计 ≈ 100% 且非空",
-    bool(pats) and abs(sum(p.get("share", 0) for p in pats) - 100) < 0.5,
-    f"sum(share)={sum(p.get('share',0) for p in pats):.2f} total={pat.get('total')}")
+# ---- 话题聚类：/patterns 随话题功能下线（docs/review/topics-ia-analysis.md），
+# 评分维度改为校验「模型维度只算真正的模型调用」
+bd_model = get("/breakdown", from_=W, field="model", scope="span", **SCOPE)["rows"]
+trace_models = {m for t in rows for m in (t.get("models") or [])}
+chk("模型维度：只统计模型调用（无 (unknown)，且覆盖链路里出现过的全部模型）",
+    bool(bd_model) and all(r["key"] != "(unknown)" for r in bd_model)
+    and trace_models <= {r["key"] for r in bd_model},
+    [(r["key"], r["count"]) for r in bd_model])
 
 # ---- 评估：分数全部指向窗口内的链路
 sc = get("/evaluations/scores", from_=W, limit=500, **SCOPE)
