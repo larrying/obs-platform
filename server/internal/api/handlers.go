@@ -400,6 +400,10 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
+	if items == nil {
+		// 空窗口返回 [] 而不是 null：前端 sessions.map() 拿到 null 直接崩。
+		items = []model.Session{}
+	}
 	writeJSON(w, 200, map[string]any{"sessions": items, "total": total})
 }
 

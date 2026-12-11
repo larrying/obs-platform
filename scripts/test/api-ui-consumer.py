@@ -252,6 +252,23 @@ chk('limit=100000：回显被夹紧到 500 且返回条数 ≤500',
     st == 200 and big.get('limit') == 500 and len(big.get('traces') or []) <= 500,
     (st, big.get('limit'), len(big.get('traces') or [])))
 
+# ---------- 23. 空窗口：列表必须是 [] 而不是 null（前端 .map 会崩） ----------
+EMPTY = [('/api/v1/traces', 'traces', {'from': '1m', 'limit': 2}),
+         ('/api/v1/sessions', 'sessions', {'from': '1m', 'limit': 2}),
+         ('/api/v1/applications', 'applications', {'from': '1m'}),
+         ('/api/v1/evaluations/scores', 'scores', {'from': '1m', 'limit': 2}),
+         ('/api/v1/prompts', 'prompts', {'from': '1m'}),
+         ('/api/v1/datasets', 'datasets', {'from': '1m'}),
+         ('/api/v1/experiments', 'experiments', {'from': '1m'}),
+         ('/api/v1/alert-rules', 'rules', {'from': '1m'}),
+         ('/api/v1/monitors', 'monitors', {'from': '1m'}),
+         ('/api/v1/annotations', 'items', {'from': '1m', 'limit': 2}),
+         ('/api/v1/score-configs', 'configs', {}),
+         ('/api/v1/automations', 'automations', {})]
+for path, key, params in EMPTY:
+    st, o = get(path, **params)
+    chk(f'{path}：空窗口时 {key} 是 []（不是 null）', st == 200 and isinstance(o.get(key), list), (st, o.get(key)))
+
 bad = [x for x in res if not x[1]]
 print(f'\n{len(res)-len(bad)}/{len(res)} passed')
 sys.exit(1 if bad else 0)
