@@ -448,6 +448,10 @@ func (s *Server) handleExperiments(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
+	if list == nil {
+		// 没有实验时返回 []：前端拿到 null 会在 .map() 上崩（真实踩过）
+		list = []control.Experiment{}
+	}
 	writeJSON(w, 200, map[string]any{"experiments": list})
 }
 

@@ -578,6 +578,14 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/ingest/parse", s.handleIngestParse)
 
 	// query
+	// 兜底：/api/v1/ 下未注册的路径统一返回 JSON 404（含尾部斜杠的写法）。
+	// Go 的 mux 默认返回纯文本 "404 page not found"，前端 res.json() 直接抛错。
+	// 必须按方法注册：无方法的 "/api/v1/" 会和 "GET /"（SPA 兜底）冲突并直接 panic
+	for _, m := range []string{"GET", "POST", "PUT", "PATCH", "DELETE"} {
+		s.mux.HandleFunc(m+" /api/v1/", func(w http.ResponseWriter, r *http.Request) {
+			writeErr(w, http.StatusNotFound, "接口不存在："+r.Method+" "+r.URL.Path+"（接口清单见 /api-reference）")
+		})
+	}
 	s.mux.HandleFunc("GET /api/v1/openapi.json", s.handleOpenAPISpec)
 	s.mux.HandleFunc("GET /api/v1/openapi.yaml", s.handleOpenAPISpec)
 	// API 参考（Swagger UI）：/api-reference；/docs 302 到新地址
@@ -894,6 +902,12 @@ func parseRange(r *http.Request) (int64, int64, error) {
 	if from >= to {
 		return 0, 0, fmt.Errorf("invalid range")
 	}
+	// 90 天护栏：/query 早就有，GET 路径一直没执行（文档里写了但代码没做）。
+	// 后果是 `from=999d` 会真的去扫三年数据 —— 3.5GB 机器上直接 OOM。
+	if maxSpan := int64(90 * 24 * 3600_000); to-from > maxSpan {
+		days := float64(to-from) / float64(24*3600_000)
+		return 0, 0, fmt.Errorf("时间窗最多 90 天（当前 %.1f 天）；请缩小 from/to 或分段查询", days)
+	}
 	return from, to, nil
 }
 
@@ -969,6 +983,14 @@ func (s *Server) filter(r *http.Request) (store.Filter, error) {
 	}
 	if v := r.URL.Query().Get("limit"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
+			// 上限 500，与 /query 的 rows 一致：之前 limit=100000 会被原样回显，
+			// 前端以为拿到了 10 万条，实际 store 里又被 Normalize 降到 50 —— 两边对不上。
+			if n > 500 {
+				n = 500
+			}
+			if n < 1 {
+				n = 1
+			}
 			f.Limit = n
 		}
 	}

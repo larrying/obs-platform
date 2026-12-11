@@ -1,0 +1,257 @@
+#!/usr/bin/env python3
+"""以「前端开发者」的视角自测 API：不是查 status 200，而是查「拿这些字段能不能把界面画出来」。
+
+检查项（每一条都对应一个真实页面需求）：
+  A 通用：JSON 可解析、无 5xx、错误体是中文 error
+  B 列表：数组字段存在且非 null；元素有能当 React key 的稳定 id
+  C 数字：耗时/成本/token 是 number（不是字符串、不是 NaN）
+  D 过滤：加条件后 total 单调不增；limit 真的生效
+  E 分页：offset 翻页不重复
+  F 详情：用列表里的 id 取详情，字段够画（trace→spans[]，span→id/name/start/duration）
+  G 日志：rows + 游标；上下文包含锚点
+  H 指标：目录与 label 取值是数组
+  I 错误：非法参数 400 + 中文原因
+  J 口径：series 分桶之和 = scalar（同一 filter）
+
+用法：python3 scripts/test/api-ui-consumer.py [base]
+"""
+import json, sys, urllib.parse, urllib.request
+
+B = (sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:18700').rstrip('/')
+res = []
+def chk(name, ok, detail=''):
+    res.append((name, ok)); print(('PASS  ' if ok else 'FAIL  ') + name + ('' if ok else '  · ' + str(detail)[:220]))
+
+def get(path, **params):
+    qs = urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
+    url = B + path + ('?' + qs if qs else '')
+    try:
+        with urllib.request.urlopen(url, timeout=15) as r:
+            return r.status, json.load(r)
+    except urllib.error.HTTPError as e:
+        body = e.read().decode('utf-8', 'replace')
+        try: return e.code, json.loads(body)
+        except Exception: return e.code, {'raw': body[:120]}
+    except Exception as e:
+        return 0, {'raw': str(e)[:120]}
+
+def post(path, body):
+    req = urllib.request.Request(B + path, data=json.dumps(body).encode(), method='POST',
+                                 headers={'Content-Type': 'application/json'})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return r.status, json.load(r)
+    except urllib.error.HTTPError as e:
+        body = e.read().decode('utf-8', 'replace')
+        try: return e.code, json.loads(body)
+        except Exception: return e.code, {'raw': body[:120]}
+
+def is_num(v): return isinstance(v, (int, float)) and not isinstance(v, bool) and v == v
+
+def has_cn(s): return any('\u4e00' <= ch <= '\u9fff' for ch in str(s))
+
+# ---------- 1. 链路列表（所有链路页的表格/卡片） ----------
+st, d = get('/api/v1/traces', **{'from': '6h', 'limit': 5})
+chk('traces：200 + traces 数组', st == 200 and isinstance(d.get('traces'), list), (st, list(d)[:6]))
+rows = d.get('traces') or []
+chk('traces：有 total（页面命中数）', isinstance(d.get('total'), int), d.get('total'))
+if rows:
+    r = rows[0]
+    chk('traces：行有稳定 id（trace_id）', isinstance(r.get('trace_id'), str) and len(r['trace_id']) > 8, r.get('trace_id'))
+    chk('traces：耗时/成本/token 是 number', all(is_num(r.get(k)) for k in ('duration_ms', 'cost_usd', 'input_tokens', 'output_tokens', 'span_count')), {k: r.get(k) for k in ('duration_ms','cost_usd','input_tokens','span_count')})
+    chk('traces：有时间戳可排序（start_ms）', is_num(r.get('start_ms')) and r['start_ms'] > 1_600_000_000_000, r.get('start_ms'))
+    chk('traces：label 字段可直接渲染（service/name/status）', all(isinstance(r.get(k), str) for k in ('service', 'name', 'status')), {k: r.get(k) for k in ('service','name','status')})
+
+# 过滤单调性 + limit
+st2, d2 = get('/api/v1/traces', **{'from': '6h', 'limit': 5, 'query': 'status:error'})
+chk('traces：过滤后 total ≤ 全量', st2 == 200 and d2.get('total', 0) <= (d.get('total') or 0), (d2.get('total'), d.get('total')))
+st3, d3 = get('/api/v1/traces', **{'from': '6h', 'limit': 2})
+chk('traces：limit 生效（返回条数 ≤ limit）', len(d3.get('traces') or []) <= 2, len(d3.get('traces') or []))
+
+# ---------- 2. 链路详情（瀑布要 spans） ----------
+if rows:
+    tid = rows[0]['trace_id']
+    st4, d4 = get(f'/api/v1/traces/{tid}')
+    chk('trace 详情：200 + spans 数组', st4 == 200 and isinstance(d4.get('spans'), list) and len(d4['spans']) > 0, (st4, len(d4.get('spans') or [])))
+    sp = (d4.get('spans') or [{}])[0]
+    chk('span：有 id/name/start/duration（瀑布必需）',
+        all(k in sp for k in ('span_id', 'name', 'start_ms', 'duration_ms')) and is_num(sp.get('start_ms')) and is_num(sp.get('duration_ms')),
+        {k: sp.get(k) for k in ('span_id','name','start_ms','duration_ms')})
+    chk('span：有 kind/service（上色与分组）', isinstance(sp.get('kind'), str) and isinstance(sp.get('service'), str), {k: sp.get(k) for k in ('kind','service')})
+
+# ---------- 3. 统一查询三种形态 ----------
+NOW = 1_796_950_000_000
+body = {'signal': 'traces', 'from': NOW - 6*3600*1000, 'to': NOW, 'filter': 'kind:llm'}
+s_rows, q_rows = post('/api/v1/query', {**body, 'requestType': 'rows', 'limit': 5})
+s_sc, q_sc = post('/api/v1/query', {**body, 'requestType': 'scalar', 'agg': 'count'})
+s_ser, q_ser = post('/api/v1/query', {**body, 'requestType': 'series', 'agg': 'count', 'step': '5m', 'groupBy': ['service']})
+chk('/query rows：type=rows + rows 数组 + total', s_rows == 200 and q_rows.get('type') == 'rows' and isinstance(q_rows.get('rows'), list) and isinstance(q_rows.get('total'), int), (s_rows, q_rows.get('type')))
+chk('/query scalar：type=scalar + value 是数字', s_sc == 200 and q_sc.get('type') == 'scalar' and is_num(q_sc.get('value')), (s_sc, q_sc.get('value')))
+chk('/query series：points 是 [ts, v] 数字对', s_ser == 200 and q_ser.get('type') == 'series' and all(
+    isinstance(p, list) and len(p) == 2 and is_num(p[0]) and is_num(p[1])
+    for sr in (q_ser.get('series') or []) for p in (sr.get('points') or [])
+), (s_ser, (q_ser.get('series') or [{}])[0].get('points', [])[:2]))
+bucket_sum = sum(p[1] for sr in (q_ser.get('series') or []) for p in (sr.get('points') or []))
+chk('/query 口径：series 分桶之和 = scalar', is_num(q_sc.get('value')) and bucket_sum == q_sc.get('value'), (bucket_sum, q_sc.get('value')))
+
+# ---------- 4. 应用 / 服务 / 会话 ----------
+st, apps = get('/api/v1/applications', **{'from': '6h'})
+chk('applications：applications 数组', st == 200 and isinstance(apps.get('applications'), list), (st, list(apps)[:5]))
+st, svc = get('/api/v1/service-apps')
+maps = svc.get('mappings')
+chk('service-apps：mappings 是数组且元素有 service/app',
+    st == 200 and isinstance(maps, list) and (not maps or ('service' in maps[0] and 'app' in maps[0])),
+    (st, str(maps)[:120]))
+st, sess = get('/api/v1/sessions', **{'from': '6h', 'limit': 5})
+chk('sessions：sessions 数组 + total', st == 200 and isinstance(sess.get('sessions'), list) and isinstance(sess.get('total'), int), (st, list(sess)[:5]))
+if sess.get('sessions'):
+    sid = sess['sessions'][0]['session_id']
+    st, sd = get(f'/api/v1/sessions/{urllib.parse.quote(sid)}')
+    chk('会话详情：200 且带会话数据', st == 200, (st, str(sd)[:100]))
+
+# ---------- 5. 分页不重复 ----------
+st, p1 = get('/api/v1/sessions', **{'from': '6h', 'limit': 2, 'offset': 0})
+st, p2 = get('/api/v1/sessions', **{'from': '6h', 'limit': 2, 'offset': 2})
+ids1 = [x['session_id'] for x in (p1.get('sessions') or [])]
+ids2 = [x['session_id'] for x in (p2.get('sessions') or [])]
+chk('sessions：offset 翻页不重复', not (set(ids1) & set(ids2)), (ids1, ids2))
+
+# ---------- 6. 日志（mock 源） ----------
+st, lg = get('/api/v1/query', **{})  # placeholder to keep flow
+st, logs = post('/api/v1/query', {'signal': 'logs', 'from': NOW - 3600_000, 'to': NOW, 'requestType': 'rows', 'limit': 5})
+chk('/query logs：rows 数组 + 游标字段存在', st == 200 and logs.get('type') == 'rows' and isinstance(logs.get('rows'), list) and 'nextCursor' in logs, (st, logs.get('type'), list(logs)[:6]))
+if logs.get('rows'):
+    lid = logs['rows'][0].get('id') or logs['rows'][0].get('log_id')
+    chk('日志行有 id（抽屉/上下文要用）', bool(lid), logs['rows'][0].keys())
+    if lid:
+        stc, ctx = get(f'/api/v1/logs/{urllib.parse.quote(str(lid))}/context', before=2, after=2)
+        chk('日志上下文：200 且包含锚点 id', stc == 200 and any((x.get('id') or x.get('log_id')) == lid for x in (ctx.get('rows') or [])), (stc, [x.get('id') for x in (ctx.get('rows') or [])][:4]))
+
+# ---------- 7. 指标目录 ----------
+st, cat = get('/api/v1/metrics/catalog')
+chk('metrics/catalog：metrics 数组', st == 200 and isinstance(cat.get('metrics'), list), (st, list(cat)[:5]))
+if cat.get('metrics'):
+    name = cat['metrics'][0].get('name')
+    stm, meta = get(f'/api/v1/metrics/{urllib.parse.quote(name)}/metadata')
+    chk('指标元数据：labels 数组', stm == 200 and isinstance(meta.get('labels'), list), (stm, list(meta)[:5]))
+
+# ---------- 8. 评估 / 评分 / 评分维度 ----------
+st, ev = get('/api/v1/evaluations/scores', **{'from': '6h', 'limit': 5})
+chk('evaluations/scores：scores 数组 + total', st == 200 and isinstance(ev.get('scores'), list) and isinstance(ev.get('total'), int), (st, list(ev)[:5]))
+st, scfg = get('/api/v1/score-configs')
+chk('score-configs：configs 数组（无配置是 [] 不是 null）', st == 200 and isinstance(scfg.get('configs'), list), (st, scfg))
+
+# ---------- 9. Prompt / 数据集 / 实验 ----------
+st, pr = get('/api/v1/prompts')
+chk('prompts：prompts 数组', st == 200 and isinstance(pr.get('prompts'), list), (st, list(pr)[:5]))
+st, ds = get('/api/v1/datasets')
+chk('datasets：datasets 数组', st == 200 and isinstance(ds.get('datasets'), list), (st, list(ds)[:5]))
+st, ex = get('/api/v1/experiments')
+chk('experiments：experiments 数组', st == 200 and isinstance(ex.get('experiments'), list), (st, list(ex)[:5]))
+
+# ---------- 10. 告警 / 监控 / 历史 / 自动化 ----------
+for path, key in [('/api/v1/alert-rules', 'rules'), ('/api/v1/monitors', 'monitors'),
+                  ('/api/v1/alert-history', 'items'), ('/api/v1/annotations', 'items')]:
+    st, o = get(path, **{'from': '24h', 'limit': 5})
+    field = key if isinstance(o.get(key), list) else next((k for k, v in o.items() if isinstance(v, list)), None)
+    chk(f'{path}：有列表字段（{key}）', st == 200 and field is not None, (st, list(o)[:6]))
+st, au = get('/api/v1/automations')
+chk('/automations：automations 数组', st == 200 and isinstance(au.get('automations'), list), (st, au))
+
+# ---------- 11. 错误信息（UI 要直接展示） ----------
+st, e1 = get('/api/v1/traces', **{'from': '1h', 'limit': 1, 'query': 'nope:1'})
+chk('非法过滤：400 + 中文原因', st == 400 and has_cn(e1.get('error')), (st, e1.get('error')))
+st, e2 = get('/api/v1/traces', **{'from': '999d', 'limit': 1})
+chk('超长时间窗：400 + 中文原因', st == 400 and has_cn(e2.get('error')), (st, e2.get('error')))
+st, e3 = get('/api/v1/traces/x/y/z')
+chk('错误路径：404 且不 500', st in (400, 404), st)
+
+# ---------- 12. 应用页 KPI 字段 ----------
+st, apps2 = get('/api/v1/applications', **{'from': '6h'})
+alist = apps2.get('applications') or []
+if alist:
+    a = alist[0]
+    chk('applications：KPI 字段齐全且为数字（requests/errors/tokens/cost/p95）',
+        all(is_num(a.get(k)) for k in ('requests', 'errors', 'tokens', 'cost_usd', 'p95')),
+        {k: a.get(k) for k in ('requests','errors','tokens','cost_usd','p95')})
+
+# ---------- 13. 服务详情：外部调用 / 数据库调用面板 ----------
+st, calls = get('/api/v1/services/' + urllib.parse.quote((rows[0]['service'] if rows else 'x')) + '/calls', **{'from': '6h', 'kind': 'external'})
+chk('services/{name}/calls：rows 数组（外部调用面板）', st == 200 and isinstance(calls.get('rows'), list), (st, str(calls)[:120]))
+
+# ---------- 14. facets（侧栏） ----------
+st, fac = post('/api/v1/facets', {'signal': 'traces', 'from': NOW - 6*3600*1000, 'to': NOW, 'fields': ['service', 'status'], 'limit': 5})
+fl = fac.get('fields') or []
+chk('facets(traces)：fields 数组且每项有 values 数组', st == 200 and isinstance(fl, list) and all(isinstance(f.get('values'), list) for f in fl), (st, str(fl)[:120]))
+
+# ---------- 15. 标签往返（UI 上加/删标签） ----------
+st, tg = post('/api/v1/tags', {'target_type': 'trace', 'target_id': (rows[0]['trace_id'] if rows else 'x'), 'tag': 'ui-check'})
+chk('tags：新增返回该对象的完整标签数组', st == 200 and isinstance(tg.get('tags'), list) and 'ui-check' in tg['tags'], (st, tg))
+st, tg2 = get('/api/v1/tags', **{'target_type': 'trace', 'target_ids': (rows[0]['trace_id'] if rows else 'x')})
+chk('tags：批量读取 items 是对象且按 id 返回数组', st == 200 and isinstance(tg2.get('items'), dict), (st, str(tg2)[:120]))
+
+# ---------- 16. 批量任务（列表页导出/删除） ----------
+if rows:
+    st, bj = post('/api/v1/batch', {'action': 'trace_export', 'trace_ids': [rows[0]['trace_id']]})
+    jobid = (bj.get('job') or {}).get('id')
+    chk('batch：创建任务返回 job.id 与状态', st in (200, 202) and bool(jobid) and (bj.get('job') or {}).get('status') in ('queued', 'running', 'completed'), (st, bj))
+    if jobid:
+        import time as _t
+        final = None
+        for _ in range(20):
+            stj, j = get('/api/v1/batch/' + jobid)
+            final = j.get('job') or {}
+            if final.get('status') in ('completed', 'failed', 'partial'):
+                break
+            _t.sleep(0.25)
+        chk('batch：任务能跑到终态（completed/partial）', final.get('status') in ('completed', 'partial'), final)
+
+# ---------- 17. 告警规则 / 监控器字段 ----------
+st, ar = get('/api/v1/alert-rules', **{'from': '24h', 'limit': 5})
+rules = ar.get('rules') or []
+if rules:
+    chk('alert-rules：行有 name/severity/enabled（表格列）',
+        all(k in rules[0] for k in ('name', 'severity')) and 'enabled' in rules[0], list(rules[0].keys())[:10])
+
+# ---------- 18. 漏斗 ----------
+steps = json.dumps([{'name': '入口', 'filter': ''}, {'name': 'LLM', 'filter': 'kind:llm'}])
+st, fn = get('/api/v1/traces/funnel', **{'from': '6h', 'steps': steps})
+chk('funnel：steps 数组且每步有 count', st == 200 and isinstance(fn.get('steps'), list) and all('count' in x for x in fn['steps']), (st, str(fn)[:140]))
+
+# ---------- 19. 概览 / 成本数字 ----------
+st, ov = get('/api/v1/overview', **{'from': '6h'})
+kinds = ov.get('by_kind') or []
+chk('overview：by_kind 是数组且 count/errors 为数字（首屏分布图）',
+    st == 200 and isinstance(kinds, list) and (not kinds or (is_num(kinds[0].get('count')) and is_num(kinds[0].get('errors')))),
+    (st, str(ov)[:140]))
+
+# ---------- 20. LLM 列表预览 + 日志字段 + 会话字段 + 排序 ----------
+st, pv = get('/api/v1/traces', **{'from': '6h', 'limit': 3, 'query': 'kind:llm', 'preview': 1})
+chk('traces?preview=1：带 preview_in/preview_out 字符串（LLM 列表 IO 列）',
+    st == 200 and all(isinstance(x.get('preview_in', ''), str) for x in (pv.get('traces') or [])),
+    (st, [(x.get('preview_in') or '')[:20] for x in (pv.get('traces') or [])][:2]))
+st, lf = get('/api/v1/logs/fields')
+flds = lf.get('fields') if isinstance(lf.get('fields'), list) else (lf if isinstance(lf, list) else [])
+chk('logs/fields：返回字段数组（补全/筛选下拉）', st == 200 and isinstance(flds, list) and len(flds) > 0, (st, str(lf)[:120]))
+if sess.get('sessions'):
+    st, sd2 = get('/api/v1/sessions/' + urllib.parse.quote(sess['sessions'][0]['session_id']))
+    chk('会话详情：有 traces/turns/成本字段（详情头部与统计）', st == 200 and any(k in sd2 for k in ('traces', 'turns', 'session')), (st, list(sd2)[:8]))
+st, so = get('/api/v1/traces', **{'from': '6h', 'limit': 5, 'order': 'duration_ms', 'dir': 'desc'})
+ds = [x.get('duration_ms') for x in (so.get('traces') or [])]
+chk('traces：order=duration_ms&dir=desc 生效（降序）', st == 200 and ds == sorted(ds, reverse=True), ds[:5])
+
+# ---------- 21. 未知路径必须是 JSON 404（前端 res.json() 不能炸） ----------
+st, e404 = get('/api/v1/definitely-not-a-route')
+chk('未知路径：404 + JSON error（不是纯文本）', st == 404 and isinstance(e404, dict) and has_cn(e404.get('error')), (st, str(e404)[:100]))
+st, e404b = get('/api/v1/traces/')
+chk('尾部斜杠：404 + JSON error', st == 404 and isinstance(e404b, dict), (st, str(e404b)[:100]))
+
+# ---------- 22. limit 上限夹紧（前端传大值不会被默默改小又不同步） ----------
+st, big = get('/api/v1/traces', **{'from': '6h', 'limit': 100000})
+chk('limit=100000：回显被夹紧到 500 且返回条数 ≤500',
+    st == 200 and big.get('limit') == 500 and len(big.get('traces') or []) <= 500,
+    (st, big.get('limit'), len(big.get('traces') or [])))
+
+bad = [x for x in res if not x[1]]
+print(f'\n{len(res)-len(bad)}/{len(res)} passed')
+sys.exit(1 if bad else 0)

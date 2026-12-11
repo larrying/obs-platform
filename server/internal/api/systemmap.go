@@ -1,6 +1,7 @@
 package api
 
 import (
+	"github.com/obsplatform/obs/server/internal/control"
 	"context"
 	"net/http"
 	"strings"
@@ -146,6 +147,9 @@ func (s *Server) handleServiceSystems(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 500, err.Error())
 			return
 		}
+		if list == nil {
+			list = []control.ServiceSystem{}
+		}
 		writeJSON(w, 200, map[string]any{"mappings": list})
 		return
 	}
@@ -259,6 +263,9 @@ func (s *Server) handleServiceApps(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			writeErr(w, 500, err.Error())
 			return
+		}
+		if list == nil {
+			list = []control.ServiceApp{}
 		}
 		writeJSON(w, 200, map[string]any{"mappings": list})
 		return

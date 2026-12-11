@@ -192,6 +192,14 @@ func (s *Server) buildOverview(ctx context.Context, f store.Filter) any {
 }
 
 func (s *Server) handleTraces(w http.ResponseWriter, r *http.Request) {
+	// 未知字段必须报错：`nope:1` 被静默忽略时，用户会以为“这个条件没有结果”。
+	// 只校验显式 field:value（裸词是全文，@attr 是 span 属性，都不在字段白名单里）。
+	if q := r.URL.Query().Get("query"); q != "" {
+		if err := checkTraceFilterFields(q); err != nil {
+			writeErr(w, 400, err.Error())
+			return
+		}
+	}
 	f, err := s.filter(r)
 	if err != nil {
 		writeErr(w, 400, err.Error())
