@@ -538,10 +538,10 @@ type Store interface {
 	// the single "all" line; a score passes when it reaches its own threshold.
 	EvalSeriesByGroup(ctx context.Context, fromMs, toMs, stepMs int64, groupBy string) ([]EvalGroupPoint, error)
 	// EvalScores lists scores for one evaluator (failedOnly = score < threshold).
-	EvalScores(ctx context.Context, evaluator string, failedOnly bool, fromMs, toMs int64, limit int, app, system string) ([]EvalScore, error)
+	EvalScores(ctx context.Context, evaluator string, failedOnly bool, fromMs, toMs int64, limit int, app, system, service string) ([]EvalScore, error)
 	// EvalScoresCount counts scores in a window (so the page can say "120 条"
 	// instead of silently showing the first 100).
-	EvalScoresCount(ctx context.Context, fromMs, toMs int64, app, system string) (int64, error)
+	EvalScoresCount(ctx context.Context, fromMs, toMs int64, app, system, service string) (int64, error)
 	ScoresForTrace(ctx context.Context, traceID string) ([]EvalScore, error)
 	// EvalScoreByID loads one score row by its id. ClickHouse's eval_scores has
 	// no id column (it is keyed by evaluator+ts_ms), so it answers

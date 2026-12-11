@@ -301,7 +301,7 @@ func TestBatchScoreDeleteByEvaluator(t *testing.T) {
 	if done.Status != batch.StatusCompleted || done.Done != 2 {
 		t.Fatalf("评分任务 = %+v, want completed/2", done)
 	}
-	n, err := db.EvalScoresCount(t.Context(), now-60_000, now+60_000, "", "")
+	n, err := db.EvalScoresCount(t.Context(), now-60_000, now+60_000, "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

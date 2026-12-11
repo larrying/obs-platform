@@ -277,6 +277,9 @@ func (s *Server) handleDatasets(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
+	if list == nil {
+		list = []control.Dataset{}
+	}
 	writeJSON(w, 200, map[string]any{"datasets": list})
 }
 

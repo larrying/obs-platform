@@ -1262,6 +1262,12 @@ func (d *DB) ListSessions(ctx context.Context, f store.Filter) ([]model.Session,
 			a = append(a, f.System)
 		}
 	}
+	// 服务筛选：sessions 表没有 service 列，用同一批链路的 session_id 反查
+	// （与上面的 system 同一套写法，否则 `?service=x` 会被静默忽略）。
+	if f.Service != "" {
+		c = append(c, "session_id IN (SELECT DISTINCT session_id FROM traces WHERE service = ? AND session_id <> '')")
+		a = append(a, f.Service)
+	}
 	// 会话级筛选（最少轮次/含错误/最小成本/最短时长/文本）直接落在 sessions 的
 	// 聚合列上：COUNT(*) 与列表用同一个 WHERE，避免“列表 5 条、总数 20”。
 	if f.MinTurns > 0 {
@@ -1476,6 +1482,11 @@ func (d *DB) Problems(ctx context.Context, f store.Filter) ([]Problem, error) {
 	if f.Status != "" {
 		c = append(c, "status = ?")
 		a = append(a, f.Status)
+	}
+	// 服务过滤：异常页与链路/服务页要能按同一个服务收窄（problems 表本身有 service 列）
+	if f.Service != "" {
+		c = append(c, "service = ?")
+		a = append(a, f.Service)
 	}
 	// 时间窗按「最近一次出现」过滤：切 1h / 7d 必须真的看到不同的问题集合
 	if f.FromMs > 0 {

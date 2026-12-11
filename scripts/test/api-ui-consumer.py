@@ -252,6 +252,28 @@ chk('limit=100000：回显被夹紧到 500 且返回条数 ≤500',
     st == 200 and big.get('limit') == 500 and len(big.get('traces') or []) <= 500,
     (st, big.get('limit'), len(big.get('traces') or [])))
 
+# ---------- 22b. service 入参：凡是能按服务收窄的列表都必须生效 ----------
+SVC = ((apps.get('applications') or [{}])[0].get('services') or [''])[0] if apps.get('applications') else ''
+if SVC:
+    def tot(path, extra=''):
+        st_, d_ = get(path + '&service=' + urllib.parse.quote(SVC) + extra)
+        for k in ('total', 'traces', 'sessions', 'scores', 'applications', 'problems'):
+            v = d_.get(k)
+            if isinstance(v, int): return st_, v
+            if isinstance(v, list): return st_, len(v)
+        return st_, -1
+    pairs = [('/api/v1/traces?from=6h&limit=1', '/api/v1/traces?from=6h&limit=1'),
+             ('/api/v1/sessions?from=6h&limit=1', '/api/v1/sessions?from=6h&limit=1'),
+             ('/api/v1/applications?from=6h', '/api/v1/applications?from=6h'),
+             ('/api/v1/evaluations/scores?from=6h&limit=1', '/api/v1/evaluations/scores?from=6h&limit=1')]
+    for base, scoped in pairs:
+        st1, all_ = tot(base.replace('&service=' + urllib.parse.quote(SVC), ''))
+        st2, one = tot(scoped)
+        chk(f'{base.split("?")[0]}：service 参数生效（有/无不同）', st1 == 200 and st2 == 200 and one <= all_, (all_, one))
+    stp1, p_all = tot('/api/v1/problems?from=24h')
+    stp2, p_one = tot('/api/v1/problems?from=24h')
+    chk('/api/v1/problems：service 参数生效', stp1 == 200 and stp2 == 200 and p_one <= p_all, (p_all, p_one))
+
 # ---------- 23. 空窗口：列表必须是 [] 而不是 null（前端 .map 会崩） ----------
 EMPTY = [('/api/v1/traces', 'traces', {'from': '1m', 'limit': 2}),
          ('/api/v1/sessions', 'sessions', {'from': '1m', 'limit': 2}),

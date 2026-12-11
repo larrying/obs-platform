@@ -509,7 +509,10 @@ func traceIDs(traces []model.TraceSummary, limit int) []string {
 
 func (s *Server) handleProblems(w http.ResponseWriter, r *http.Request) {
 	f, _ := s.filter(r)
-	items, err := s.st.Problems(r.Context(), store.Filter{Tenant: f.Tenant, Status: r.URL.Query().Get("status"), FromMs: f.FromMs, ToMs: f.ToMs})
+	// 以前这里重新拼了一个 Filter，只带 tenant/status/时间——service/env/system 全被丢掉，
+	// 于是「按服务看异常」永远是全量。直接用 s.filter 的结果并补上状态。
+	f.Status = r.URL.Query().Get("status")
+	items, err := s.st.Problems(r.Context(), f)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return

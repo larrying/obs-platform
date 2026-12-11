@@ -308,7 +308,7 @@ func (d *DB) Edges(ctx context.Context, f store.Filter) ([]store.Edge, error) {
 }
 
 // EvalScores lists scores for one evaluator (ClickHouse).
-func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, fromMs, toMs int64, limit int, app, system string) ([]store.EvalScore, error) {
+func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, fromMs, toMs int64, limit int, app, system, service string) ([]store.EvalScore, error) {
 	if limit <= 0 {
 		limit = 100
 	}
@@ -408,7 +408,7 @@ func (d *DB) ScoresForTraces(ctx context.Context, traceIDs []string) ([]store.Ev
 }
 
 // EvalScoresCount counts scores in a window (ClickHouse).
-func (d *DB) EvalScoresCount(ctx context.Context, fromMs, toMs int64, app, system string) (int64, error) {
+func (d *DB) EvalScoresCount(ctx context.Context, fromMs, toMs int64, app, system, service string) (int64, error) {
 	b := &q{}
 	b.write("SELECT count() AS c FROM obs.eval_scores WHERE 1=1")
 	if fromMs > 0 {

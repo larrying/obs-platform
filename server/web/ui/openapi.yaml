@@ -1205,6 +1205,11 @@ paths:
           type: string
         description: 时间窗
         example: 6h
+      - name: service
+        in: query
+        schema:
+          type: string
+        description: 按服务过滤（与链路页同源；服务名来自 span 的 service.name）
       - name: group_by
         in: query
         schema:
@@ -1483,6 +1488,11 @@ paths:
         schema:
           type: string
         description: 系统 id
+      - name: service
+        in: query
+        schema:
+          type: string
+        description: 按服务过滤（与链路页同源；服务名来自 span 的 service.name）
       responses:
         '200':
           description: OK
@@ -1506,6 +1516,11 @@ paths:
         schema:
           type: string
         example: 6h
+      - name: service
+        in: query
+        schema:
+          type: string
+        description: 按服务过滤（与链路页同源；服务名来自 span 的 service.name）
       - name: field
         in: query
         required: true
@@ -2766,6 +2781,11 @@ paths:
         in: query
         schema:
           type: string
+      - name: service
+        in: query
+        schema:
+          type: string
+        description: 按服务过滤（与链路页同源；服务名来自 span 的 service.name）
       - name: limit
         in: query
         schema:
@@ -4292,6 +4312,11 @@ paths:
         in: query
         schema:
           type: string
+      - name: service
+        in: query
+        schema:
+          type: string
+        description: 按服务过滤（与链路页同源；服务名来自 span 的 service.name）
       responses:
         '200':
           description: OK（示例取自本地演示数据，字段为实际返回）
@@ -4924,6 +4949,11 @@ paths:
           type: string
         description: 时间窗
         example: 6h
+      - name: service
+        in: query
+        schema:
+          type: string
+        description: 按服务过滤（与链路页同源；服务名来自 span 的 service.name）
       - name: user
         in: query
         schema:
@@ -5324,6 +5354,11 @@ paths:
           type: string
         description: 时间窗
         example: 6h
+      - name: service
+        in: query
+        schema:
+          type: string
+        description: 按服务过滤（与链路页同源；服务名来自 span 的 service.name）
       responses:
         '200':
           description: OK（示例取自本地演示数据，字段为实际返回）

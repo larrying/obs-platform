@@ -463,7 +463,7 @@ func (d *DB) edgesRollup(ctx context.Context, f store.Filter) ([]store.Edge, err
 }
 
 // EvalScores lists scores for one evaluator (failedOnly = score < 0.7).
-func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, fromMs, toMs int64, limit int, app, system string) ([]store.EvalScore, error) {
+func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, fromMs, toMs int64, limit int, app, system, service string) ([]store.EvalScore, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
@@ -480,6 +480,11 @@ func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, 
 	if system != "" {
 		q += " AND COALESCE(NULLIF(system,''),'') = ?"
 		args = append(args, system)
+	}
+	// 服务筛选：评分行本身带 service 列（评估器写入时归因到链路服务）
+	if service != "" {
+		q += " AND COALESCE(NULLIF(service,''),'') = ?"
+		args = append(args, service)
 	}
 	// 时间窗必须生效：之前忽略 from，页面显示的是“全库最新 100 条”，
 	// 和页面上选的时间窗对不上（用户看到 100 条，实际窗口内 120 条）。
@@ -519,7 +524,7 @@ func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, 
 
 // EvalScoresCount 返回窗口内的评分条数（页面要能说“窗口内 120 条”，
 // 而不是把默认 limit 100 当成总数）。
-func (d *DB) EvalScoresCount(ctx context.Context, fromMs, toMs int64, app, system string) (int64, error) {
+func (d *DB) EvalScoresCount(ctx context.Context, fromMs, toMs int64, app, system, service string) (int64, error) {
 	q := "SELECT COUNT(*) FROM eval_scores WHERE 1=1"
 	args := []any{}
 	if app != "" {
@@ -529,6 +534,10 @@ func (d *DB) EvalScoresCount(ctx context.Context, fromMs, toMs int64, app, syste
 	if system != "" {
 		q += " AND COALESCE(NULLIF(system,''),'') = ?"
 		args = append(args, system)
+	}
+	if service != "" {
+		q += " AND COALESCE(NULLIF(service,''),'') = ?"
+		args = append(args, service)
 	}
 	if fromMs > 0 {
 		q += " AND ts_ms >= ?"
