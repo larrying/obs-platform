@@ -15,7 +15,7 @@
 
 用法：python3 scripts/test/api-ui-consumer.py [base]
 """
-import json, sys, urllib.parse, urllib.request
+import json, sys, time, urllib.parse, urllib.request
 
 B = (sys.argv[1] if len(sys.argv) > 1 else 'http://127.0.0.1:18700').rstrip('/')
 res = []
@@ -270,6 +270,13 @@ if SVC:
         st1, all_ = tot(base.replace('&service=' + urllib.parse.quote(SVC), ''))
         st2, one = tot(scoped)
         chk(f'{base.split("?")[0]}：service 参数生效（有/无不同）', st1 == 200 and st2 == 200 and one <= all_, (all_, one))
+    # facets：service 便捷参数（traces 侧必须有数据、logs 侧允许 0 但必须 200）
+    now_ms = int(time.time() * 1000)
+    stf, facets = post('/api/v1/facets', {'signal': 'traces', 'from': now_ms - 3 * 3600_000, 'to': now_ms,
+                                         'fields': ['service'], 'limit': 6, 'service': SVC})
+    vals = (facets.get('fields') or [{}])[0].get('values') if stf == 200 else None
+    chk('/api/v1/facets：service 便捷参数生效（只回该服务）',
+        stf == 200 and isinstance(vals, list) and vals and all(v.get('value') == SVC for v in vals), (stf, vals))
     stp1, p_all = tot('/api/v1/problems?from=24h')
     stp2, p_one = tot('/api/v1/problems?from=24h')
     chk('/api/v1/problems：service 参数生效', stp1 == 200 and stp2 == 200 and p_one <= p_all, (p_all, p_one))

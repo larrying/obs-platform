@@ -156,3 +156,28 @@
 1. **补 41 条文档 + 每个接口一条真实示例**（用户至少能看到有哪些能力、字段叫什么）。
 2. **空值改 null**（`p95=0` 这种"假 0"最伤信任）。
 3. **Overview 加"该用哪个接口"的指引**（`/traces` vs `/query`、`env` 是路由、应用是复合键）。
+
+---
+
+## 七、`service` 入参覆盖矩阵（本轮修复）
+
+按「同一批数据，换个页面就不该变成全量」的原则逐个端点核对：
+
+| 端点 | service 入参 | 实现 | 状态 |
+|---|---|---|---|
+| `GET /api/v1/traces` | ✅ | `s.filter` 直接进 whereTraces | 原有 |
+| `GET /api/v1/applications` | ✅ | Filter.Service | 原有 |
+| `GET /api/v1/breakdown` | ✅ | Filter.Service | 原有（口径同链路） |
+| `GET /api/v1/analytics` | ✅ | Filter.Service | 原有 |
+| `GET /api/v1/topology` | ✅ | Filter.Service | 原有 |
+| `GET /api/v1/sessions` | ✅ | sessions 表无 service 列 → `session_id IN (SELECT … FROM traces WHERE service=?)` | **本轮新增** |
+| `GET /api/v1/evaluations/scores` | ✅ | 评分行自带 service 列，SQL 直过滤（SQLite+CH 同步） | **本轮新增** |
+| `GET /api/v1/problems` | ✅ | 原来 handler 重建 Filter 丢掉 service/env/system → 改为复用 `s.filter` | **本轮修复** |
+| `POST /api/v1/facets` | ✅ | 顶层 `service` 并入 filter（traces 裸值 / logs `service='x'`） | **本轮新增** |
+| `GET /api/v1/alert-rules` | ✅ | 只看 `scope.service` 命中或未限定服务的规则 | **本轮新增** |
+| `GET /api/v1/monitors` | — | 监控项的 `query` 自带过滤，加 service 会与 DSL 重复表达 | 不适用 |
+| `GET /api/v1/annotations` | — | 队列条目按 queue 组织，条目只存 trace_id；按服务筛需回表 join，等有需求再做 | 暂不支持 |
+| `GET /api/v1/prompts` | — | 使用量按 prompt 聚合，无服务维度 | 不适用 |
+
+验证：`api-ui-consumer.py` 73/73（含 5 条「service 生效」断言 + facets 只回该服务）；
+`gt-check.py` 50/50（顺带修了 model 维度重复计数：agent 根 span 也带 model，8 次调用曾显示 16 次）。
