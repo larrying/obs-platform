@@ -1,8 +1,11 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
+
+	"github.com/obsplatform/obs/server/internal/logs"
 )
 
 // GET /api/v1/logs/fields —— 字段字典（查询条的补全与筛选下拉都用它）
@@ -33,6 +36,14 @@ func (s *Server) handleLogContext(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := s.logSource().Context(r.Context(), id, before, after)
 	if err != nil {
+		// id 不合法（格式错、来源不认识）是调用方的问题，不是服务端 500：
+		// 契约巡检直接把它抓出来了（GET /logs/x/context 返回 500 而不是 400）。
+		var fe *logs.FilterError
+		var qe *logs.QueryError
+		if errors.As(err, &fe) || errors.As(err, &qe) {
+			writeErr(w, http.StatusBadRequest, "上下文查询失败："+err.Error())
+			return
+		}
 		writeErr(w, http.StatusInternalServerError, "上下文查询失败："+err.Error())
 		return
 	}
