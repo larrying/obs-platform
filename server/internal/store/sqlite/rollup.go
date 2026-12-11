@@ -1511,10 +1511,12 @@ func (d *DB) appendRollupTail(ctx context.Context, o *model.Overview, f store.Fi
 // tool/agent 同理。维度是属性时，统计口径应当是“承载该属性的 span”。
 func kindForField(field string) string {
 	switch field {
-	// model 不能按 kind='llm' 过滤：embedding / rerank 也带模型且同样产生 token 与成本，
-	// 过滤掉它们会让「模型分布」的 token 合计小于「应用」的 token 合计（实测差 8%）。
-	case "prompt", "provider":
-		return "llm"
+	// model / prompt / provider 只在「真正调用模型」的 span 上统计。
+	// 之前 model 不过滤：agent 根 span 也带 gen_ai.request.model，同一次调用被数了两遍
+	// （8 次调用显示成 16），且与 /analytics 的 8/7/5 口径打架。
+	// embedding / rerank 同样是模型调用（带 token），所以一起算进来。
+	case "model", "prompt", "provider":
+		return "llm,emb,rerank"
 	case "tool":
 		return "tool"
 	case "agent":
@@ -1551,6 +1553,16 @@ func fieldCond(field string, alias string) (string, []any) {
 	p := ""
 	if alias != "" {
 		p = alias + "."
+	}
+	if strings.Contains(k, ",") {
+		parts := strings.Split(k, ",")
+		ph := make([]string, len(parts))
+		args := make([]any, len(parts))
+		for i, x := range parts {
+			ph[i] = "?"
+			args[i] = x
+		}
+		return " AND " + p + "kind IN (" + strings.Join(ph, ",") + ")", args
 	}
 	return " AND " + p + "kind = ?", []any{k}
 }

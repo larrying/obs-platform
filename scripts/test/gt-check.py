@@ -87,13 +87,7 @@ kinds = bd("kind", "span")
 chk("llm span p95 精确", kinds.get("llm", {}).get("p95") == near_rank(LLM_DUR, .95),
     f"{kinds.get('llm',{}).get('p95')} vs {near_rank(LLM_DUR,.95)}")
 
-# ---------- 话题聚类（只聚 LLM 调用）----------
-pat = get("/patterns?from=3h")
-chk("话题只统计 LLM 调用（20 条，不含根 span）", pat["total"] == 20, pat["total"])
-chk("话题未分类占比 0（不带“其他”假话题）",
-    all(p["subtopic"] != "未分类" for p in pat["patterns"]),
-    [(p["topic"], p["subtopic"], p["count"]) for p in pat["patterns"]])
-chk("话题只出现一簇（同一 prompt）", len(pat["patterns"]) == 1, len(pat["patterns"]))
+# ---------- 话题聚类：/patterns 随话题功能下线（见 docs/review/topics-ia-analysis.md）----------
 
 # ---------- 应用页（trace 口径）----------
 apps = {r["key"]: r for r in get("/breakdown?from=3h&field=service&scope=trace")["rows"]}
