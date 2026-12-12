@@ -7,7 +7,6 @@
 | `rebuild.sh` | 构建前端 + Go 二进制 + 重启 :18700 |
 | `check.sh` | 分层回归：`--fast` / `--changed` / `--full` |
 | `run-all.sh` | 全量 UI 回归（SQLite 后端） |
-| `run-all-ch.sh` | 全量 UI 回归（ClickHouse 后端，会先重建镜像） |
 | `pwlib.mjs` | Playwright 封装（所有 UI 套件共用） |
 | `_fresh.sh` | 干净实例 + 确定性数据（被 run-all 复用） |
 | `dev-env.sh` | 本地密钥/模型配置（gitignored） |

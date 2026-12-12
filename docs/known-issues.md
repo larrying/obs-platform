@@ -83,7 +83,7 @@ SQLite 版实测：**spans ≤ 70 万、库 ≤ 500MB** 时全部接口亚秒；
 | R1 | 标注队列 KPI「254 个待复核」= 总数而非待复核数 | 改为「待复核 / 共 N」，样本卡注明“示例数据 · 本队列共 N 条低分” |
 | R2 | LLM 链路没有分组入口（Datadog 有 Group by） | 加「按维度分组…」，跳链路探索并带 `group=`；traces 页 `group` 进 URL 可分享 |
 | R2 | LLM 应用 → 链路详情仍高亮 APM | 跳转带 `?type=llm`，`detailGroupFor` 按 type 归属（应用详情里的链路也带） |
-| R2 | 评分列表只认下界，选“3 天前的 10 分钟”仍返回现在的分数 | `to` 生效（store 接口改动，sqlite/clickhouse 同步） |
+| R2 | 评分列表只认下界，选“3 天前的 10 分钟”仍返回现在的分数 | `to` 生效（store 接口改动，各后端同步） |
 | R2 | toast 是裸 div，无 class/role，自动化与读屏都拿不到 | 加 `.toast` + `role=status` + `aria-live=polite` |
 | R3 | 分组/详情/时间范围 全量回归 | 43+22+30+32+12+11+16 全绿 |
 
@@ -285,6 +285,6 @@ attrs 含 `span.kind` 的为 0 条。
 3) 都不满足 → 不算。
 若某个 SDK 只发 `span.kind` 以外的信号、又不带这些属性，会漏统计。
 
-**修复**：ingest 增加 `span_kind` 列（SQLite `ALTER TABLE` + ClickHouse schema + `insertRows` 列清单同步
+**修复**：ingest 增加 `span_kind` 列（SQLite `ALTER TABLE` + 后端 schema + `insertRows` 列清单同步
 ——注意 CH 的 insert 列必须与 map 一致，历史上这里踩过一次），之后 external/db 判定改为读列，
 属性回退仅作兼容。代码里已留 `TODO(schema)`。

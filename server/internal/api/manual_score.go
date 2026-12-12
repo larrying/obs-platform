@@ -150,8 +150,8 @@ func (s *Server) deleteManualScore(w http.ResponseWriter, r *http.Request) {
 	}
 	sc, err := s.st.EvalScoreByID(r.Context(), id)
 	if errors.Is(err, store.ErrEvalScoreNoID) {
-		// ClickHouse 的 eval_scores 没有行 id：不能假装“评分不存在”。
-		writeErr(w, 501, "当前存储后端不支持按 id 删除评分（ClickHouse 的 eval_scores 没有行 id）")
+		// 后端没有行 id 时不能假装“评分不存在”。
+		writeErr(w, 501, "当前存储后端不支持按 id 删除评分（eval_scores 没有行 id）")
 		return
 	}
 	if err != nil {

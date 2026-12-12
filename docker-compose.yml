@@ -1,52 +1,20 @@
-# 一键启动：Obs Platform + ClickHouse（单机部署）
+# 一键启动：Obs Platform（SQLite 默认，单机即可跑）
 #   cp .env.example .env && vi .env
 #   docker compose up -d
-# 只想要 SQLite 版本（不依赖 CH）：
-#   docker compose -f docker-compose.sqlite.yml up -d
+#
+# 生产分析库用 Doris（集群已存在，下一阶段接入）：把 OBS_STORAGE 改成 doris
+# 并填 OBS_DORIS_DSN；控制面（control.db）始终是 SQLite，落在 obs-data 卷上。
 services:
-  clickhouse:
-    image: ${CH_IMAGE:-clickhouse/clickhouse-server:26.4}
-    container_name: obs-clickhouse
-    restart: unless-stopped
-    environment:
-      CLICKHOUSE_DB: ${OBS_CH_DATABASE:-obs}
-      CLICKHOUSE_USER: ${OBS_CH_USER:-default}
-      CLICKHOUSE_PASSWORD: ${OBS_CH_PASSWORD:-obs123}
-      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
-    ulimits:
-      nofile: { soft: 262144, hard: 262144 }
-    volumes:
-      - ch-data:/var/lib/clickhouse
-      - ch-logs:/var/log/clickhouse-server
-    healthcheck:
-      test: ["CMD-SHELL", "clickhouse-client --user $$CLICKHOUSE_USER --password $$CLICKHOUSE_PASSWORD -q 'SELECT 1' || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 12
-      start_period: 20s
-    # 只给 obs 容器访问，不映射到宿主机（排查时临时打开 8123）
-    expose: ["8123"]
-    deploy:
-      resources:
-        limits:
-          memory: 4g
-
   obs:
     image: ${OBS_IMAGE:-obs-platform:latest}
     container_name: obs-platform
     restart: unless-stopped
-    depends_on:
-      clickhouse:
-        condition: service_healthy
     environment:
-      OBS_STORAGE: clickhouse
-      OBS_CH_ADDRS: ${OBS_CH_ADDRS:-clickhouse:8123}
-      OBS_CH_DATABASE: ${OBS_CH_DATABASE:-obs}
-      OBS_CH_USER: ${OBS_CH_USER:-default}
-      OBS_CH_PASSWORD: ${OBS_CH_PASSWORD:-obs123}
-      OBS_CH_AUTO_SCHEMA: "1"
-      # 控制面（审计/标注/Prompt/系统注册表）始终是 SQLite，必须落在卷上
+      OBS_STORAGE: ${OBS_STORAGE:-sqlite}
+      # 分析库（SQLite）
       OBS_SQLITE_PATH: /data/obs.db
+      # 分析库（Doris，接入后使用）
+      # OBS_DORIS_DSN: "obs:password@tcp(doris-fe:9030)/obs?parseTime=true"
       OBS_INGEST_SPOOL_DIR: /data/spool
       OBS_ENV_NAME: ${OBS_ENV_NAME:-prod}
       OBS_ENV_LABEL: ${OBS_ENV_LABEL:-生产环境}
@@ -78,6 +46,4 @@ services:
           memory: 2g
 
 volumes:
-  ch-data:
-  ch-logs:
   obs-data:

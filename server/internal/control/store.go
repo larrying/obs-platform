@@ -1,6 +1,6 @@
 // Package control is the control plane for user-authored objects (prompts,
 // datasets, offline experiments). It lives in its own SQLite file so it works
-// identically whether spans are stored in SQLite or ClickHouse: the data plane
+// identically whether spans are stored in SQLite or Doris: the data plane
 // and the control plane scale independently.
 package control
 

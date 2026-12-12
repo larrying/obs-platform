@@ -171,7 +171,7 @@ func New(cfg *config.Config, st store.Store, pipe *ingest.Pipeline, costs *cost.
 		}
 	}
 	// Control plane (prompts / datasets / experiments) lives beside the span
-	// store so it works with both SQLite and ClickHouse.
+	// store so it works with both SQLite and Doris.
 	ctlPath := cfg.Storage.SQLite.Path
 	if ctlPath == "" {
 		ctlPath = "data/obs.db"

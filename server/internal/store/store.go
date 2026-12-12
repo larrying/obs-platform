@@ -1,5 +1,5 @@
 // Package store defines the storage contract shared by every backend.
-// The SQLite driver (standalone validation) and the ClickHouse driver
+// The SQLite driver (standalone validation) and the Doris driver
 // (production) implement the same interface, so handlers never branch on
 // the backend.
 package store
@@ -15,7 +15,7 @@ import (
 var ErrNotFound = errors.New("not found")
 
 // ErrEvalScoreNoID is returned by backends whose eval_scores cannot be addressed
-// by a row id (ClickHouse keys the table by evaluator+ts_ms), so the API can say
+// by a row id (some backends key the table by evaluator+ts_ms), so the API can say
 // "not supported here" instead of pretending the score does not exist.
 var ErrEvalScoreNoID = errors.New("eval_scores has no row id on this backend")
 
@@ -380,7 +380,7 @@ type ProblemEvent struct {
 	Actor   string `json:"actor,omitempty"`
 }
 
-// Store is the contract. Implementations: sqlite, clickhouse.
+// Store is the contract. Implementations: sqlite, doris.
 // PromptUsageRow is the runtime footprint of one prompt version.
 type PromptUsageRow struct {
 	Name    string  `json:"name"`
@@ -558,11 +558,11 @@ type Store interface {
 	// instead of silently showing the first 100).
 	EvalScoresCount(ctx context.Context, fromMs, toMs int64, app, system, service string) (int64, error)
 	ScoresForTrace(ctx context.Context, traceID string) ([]EvalScore, error)
-	// EvalScoreByID loads one score row by its id. ClickHouse's eval_scores has
+	// EvalScoreByID loads one score row by its id. Some backends' eval_scores have
 	// no id column (it is keyed by evaluator+ts_ms), so it answers
 	// ErrEvalScoreNoID there and DELETE-by-id is a SQLite-only path.
 	EvalScoreByID(ctx context.Context, id int64) (*EvalScore, error)
-	// DeleteEvalScore removes one score row. SQLite keys on the row id; ClickHouse
+	// DeleteEvalScore removes one score row. SQLite keys on the row id; backends
 	// deletes the row matching the score's identity because it has none.
 	DeleteEvalScore(ctx context.Context, s EvalScore) error
 	EvalStats(ctx context.Context, fromMs int64, system string) ([]EvalEvaluatorStat, error)
@@ -610,7 +610,7 @@ type Store interface {
 	// Webhook delivery log (internal alerting platform hand-off).
 	SaveWebhookDelivery(ctx context.Context, d WebhookDelivery) error
 	ListWebhookDeliveries(ctx context.Context, limit int) ([]WebhookDelivery, error)
-	// Pre-aggregation maintenance (SQLite implements; ClickHouse no-ops).
+	// Pre-aggregation maintenance (SQLite implements; other backends may no-op).
 	Rollup(ctx context.Context, fromMs, toMs int64) error
 	RepairGaps(ctx context.Context)
 	RefreshRecent(ctx context.Context, minutes int)
@@ -662,7 +662,7 @@ type TagCount struct {
 }
 
 // Tagger 是标签能力（B2）的存储契约。它不从 Store 长出来：object_tags 是
-// 平台自己的元数据表，只有 SQLite 落地，ClickHouse 那边的对象 id 跨库分散
+// 平台自己的元数据表，只有 SQLite 落地，分析库那边的对象 id 跨库分散
 // （trace 在 spans/traces、prompt 在控制面），硬塞进 Store 会逼另一个后端
 // 写一个永远返回空的实现——那比明确的「不支持」更难查（同 batch_api.go 的
 // batchStore 取舍）。

@@ -258,7 +258,7 @@ func TestTagsTop(t *testing.T) {
 	}
 }
 
-// 后端没有标签能力（ClickHouse / 未接数据面）时明确回答 501，而不是假装成功。
+// 后端没有标签能力（未接数据面）时明确回答 501，而不是假装成功。
 func TestTagsUnsupportedBackend(t *testing.T) {
 	s := &Server{}
 	if rec := controlRequest(t, s.handleTags, http.MethodGet, "/api/v1/tags?target_type=trace&target_ids=t-1", "", nil); rec.Code != http.StatusNotImplemented {

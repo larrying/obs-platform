@@ -3,8 +3,8 @@
 //
 //	standalone (local validation): --role=all --storage=sqlite --bus=memory
 //	ingest tier  (production):     --role=ingest --bus=kafka
-//	query tier   (production):     --role=query --storage=clickhouse
-//	writer tier  (production):     --role=writer --bus=kafka --storage=clickhouse
+//	query tier   (production):     --role=query --storage=doris
+//	writer tier  (production):     --role=writer --bus=kafka --storage=doris
 //
 // The same code paths are used in every shape; only values differ.
 package config
@@ -154,7 +154,7 @@ type IngestConfig struct {
 	SpoolDir string `yaml:"spool_dir"`
 	// SpoolMaxMB caps the disk fallback. Without a cap a store that cannot keep
 	// up lets the spool grow until the data volume is full — and then neither
-	// SQLite nor ClickHouse can write. Exceeding it is reported as backpressure
+	// SQLite nor Doris can write. Exceeding it is reported as backpressure
 	// (429 / RESOURCE_EXHAUSTED) so the SDK retries instead of losing data here.
 	SpoolMaxMB int `yaml:"spool_max_mb"`
 	// CostTable maps model name -> USD per 1M input/output tokens.
@@ -162,7 +162,7 @@ type IngestConfig struct {
 }
 
 type StorageConfig struct {
-	Driver string `yaml:"driver"` // sqlite | clickhouse
+	Driver string `yaml:"driver"` // sqlite | doris
 
 	SQLite struct {
 		Path        string        `yaml:"path"`
@@ -171,19 +171,6 @@ type StorageConfig struct {
 		CacheKiB    int           `yaml:"cache_kib"`
 	} `yaml:"sqlite"`
 
-	ClickHouse struct {
-		Addrs []string `yaml:"addrs"`
-		// AutoSchema applies the embedded single-node DDL when the database is
-		// empty. Cluster setups use ReplicatedMergeTree and should turn it off.
-		AutoSchema bool   `yaml:"auto_schema"`
-		Database   string `yaml:"database"`
-		Username   string `yaml:"username"`
-		Password   string `yaml:"password"`
-		// Cluster is the ClickHouse cluster name used by ON CLUSTER / Distributed.
-		Cluster      string `yaml:"cluster"`
-		AsyncInsert  bool   `yaml:"async_insert"`
-		MaxOpenConns int    `yaml:"max_open_conns"`
-	} `yaml:"clickhouse"`
 }
 
 type BusConfig struct {
@@ -283,12 +270,6 @@ func Default() *Config {
 	c.Storage.SQLite.ReadConns = 2
 	c.Storage.SQLite.CacheKiB = 16 * 1024
 
-	c.Storage.ClickHouse.Database = "obs"
-	c.Storage.ClickHouse.AutoSchema = true
-	c.Storage.ClickHouse.Username = "default"
-	c.Storage.ClickHouse.Cluster = "obs_cluster"
-	c.Storage.ClickHouse.AsyncInsert = true
-	c.Storage.ClickHouse.MaxOpenConns = 16
 
 	c.Bus.Driver = "memory"
 	c.Bus.Kafka.Topic = "obs.spans"
@@ -382,21 +363,6 @@ func (c *Config) applyEnv() {
 	}
 	if v := os.Getenv("OBS_SQLITE_PATH"); v != "" {
 		c.Storage.SQLite.Path = v
-	}
-	if v := os.Getenv("OBS_CH_ADDRS"); v != "" {
-		c.Storage.ClickHouse.Addrs = strings.Split(v, ",")
-	}
-	if v := os.Getenv("OBS_CH_PASSWORD"); v != "" {
-		c.Storage.ClickHouse.Password = v
-	}
-	if v := os.Getenv("OBS_CH_DATABASE"); v != "" {
-		c.Storage.ClickHouse.Database = v
-	}
-	if v := os.Getenv("OBS_CH_USER"); v != "" {
-		c.Storage.ClickHouse.Username = v
-	}
-	if v := os.Getenv("OBS_CH_AUTO_SCHEMA"); v != "" {
-		c.Storage.ClickHouse.AutoSchema = v == "1" || v == "true"
 	}
 	if v := os.Getenv("OBS_RETENTION_METADATA_DAYS"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
@@ -610,9 +576,7 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("role=ingest requires bus=kafka and stateless storage")
 		}
 	case "clickhouse":
-		if len(c.Storage.ClickHouse.Addrs) == 0 {
-			return fmt.Errorf("storage=clickhouse requires storage.clickhouse.addrs")
-		}
+		return fmt.Errorf("storage=clickhouse 已移除：请使用 sqlite（开发/CI）或 doris（生产）")
 	default:
 		return fmt.Errorf("unknown storage driver %q", c.Storage.Driver)
 	}

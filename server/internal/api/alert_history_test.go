@@ -206,7 +206,7 @@ func TestAlertHistoryDetailTimeline(t *testing.T) {
 	}
 }
 
-// 数据面没有 alerts 表（ClickHouse）时必须 501 + 中文，而不是回一个看起来成功的空列表。
+// 存储后端没有 alerts 表时必须 501 + 中文，而不是回一个看起来成功的空列表。
 func TestAlertHistoryUnsupportedDataPlane(t *testing.T) {
 	s := &Server{}
 	for _, h := range []struct {

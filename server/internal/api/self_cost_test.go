@@ -46,7 +46,7 @@ func TestBuildSelfCost(t *testing.T) {
 	}
 }
 
-// No stored rows (or a backend without the ledger, e.g. ClickHouse) must still
+// No stored rows (or a backend without the ledger) must still
 // answer with zeros and an empty list, not null.
 func TestBuildSelfCostEmpty(t *testing.T) {
 	got := buildSelfCost(nil, nil, 0, 0)

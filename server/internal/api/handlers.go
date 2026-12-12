@@ -338,7 +338,7 @@ func (s *Server) handleTraceDistribution(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	body := s.cachedResponse("dist|"+r.URL.RequestURI(), 5*time.Second, func() any {
-		// Same treatment as /series: a transient ClickHouse error (concurrent
+		// Same treatment as /series: a transient backend error (concurrent
 		// queries on a small node) used to paint the histogram red. Retry once.
 		for attempt := 0; attempt < 2; attempt++ {
 			buckets, err := s.st.TraceDistribution(r.Context(), f)

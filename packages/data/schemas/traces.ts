@@ -63,7 +63,7 @@ export type Span = z.infer<typeof spanSchema>;
 
 /**
  * model.TraceSummary：链路列表的一行（trace 口径）。
- * models/tools 在 ClickHouse 聚合未落定时是 nil → JSON null，listOf 归一成 []。
+ * models/tools 在聚合未落定时是 nil → JSON null，listOf 归一成 []。
  */
 export const traceSummarySchema = z.object({
   tenant: z.string(),

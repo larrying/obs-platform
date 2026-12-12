@@ -1,7 +1,7 @@
 package sqlite
 
-// schemaSQL is the SQLite schema. It mirrors the ClickHouse schema in
-// deploy/clickhouse/schema.sql column-for-column so query code can be shared.
+// schemaSQL is the SQLite schema. It implements the store.Store contract
+// column-for-column so query code can be shared with the Doris backend.
 //
 // Design notes:
 //   - spans is append-only; rowid table + secondary indexes (time-first

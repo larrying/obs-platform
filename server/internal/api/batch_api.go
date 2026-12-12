@@ -23,7 +23,7 @@ import (
 var batchJobs = batch.NewManager()
 
 // batchStore 是批量动作需要的最小存储能力。只有 SQLite 实现：
-// ClickHouse 的 eval_scores 没有行 id（键是 evaluator+ts_ms），"按 id 删评分"
+// 有的后端 eval_scores 没有行 id（键是 evaluator+ts_ms），"按 id 删评分"
 // 在那一边不存在。所以它不从 store.Store 长出来——否则另一个后端会被迫实现一个
 // 用不上的方法，而接口里的空实现比明确的"不支持"更难查。
 type batchStore interface {

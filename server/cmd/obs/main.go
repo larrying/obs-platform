@@ -4,7 +4,7 @@
 //	obs --role=all                       # local validation (SQLite)
 //	obs --role=ingest  --bus=kafka       # production ingest tier
 //	obs --role=writer  --bus=kafka       # production writer tier
-//	obs --role=query   --storage=clickhouse
+//	obs --role=query   --storage=doris
 package main
 
 import (
@@ -33,7 +33,6 @@ import (
 	"github.com/obsplatform/obs/server/internal/eval"
 	"github.com/obsplatform/obs/server/internal/ingest"
 	"github.com/obsplatform/obs/server/internal/store"
-	"github.com/obsplatform/obs/server/internal/store/clickhouse"
 	"github.com/obsplatform/obs/server/internal/store/sqlite"
 )
 
@@ -69,7 +68,7 @@ func main() {
 	var (
 		cfgPath   = flag.String("config", "", "path to config.yaml")
 		role      = flag.String("role", "", "all|ingest|query|writer")
-		storage   = flag.String("storage", "", "sqlite|clickhouse")
+		storage   = flag.String("storage", "", "sqlite|doris")
 		addr      = flag.String("addr", "", "HTTP listen address")
 		otlpAddr  = flag.String("otlp-addr", "", "OTLP/HTTP listen address")
 		grpcAddr  = flag.String("grpc-addr", "", "OTLP/gRPC listen address (empty disables it)")
@@ -114,28 +113,6 @@ func main() {
 		log.Fatalf("storage: %v", err)
 	}
 	defer st.Close()
-	// ClickHouse 的 TTL 在 schema 里是默认值：这里按配置的保留期覆盖，
-	// 否则 OBS_RETENTION_KEEP 对 CH 后端不生效（数据永远留 30/400 天）。
-	if cfg.Storage.Driver == "clickhouse" {
-		if r, ok := st.(interface {
-			ApplyRetention(context.Context, int, int) error
-		}); ok {
-			// Keep（如 6h/7d）优先；换成天数给 CH 的 TTL 用
-			days := cfg.Retention.MetadataDays
-			if cfg.Retention.Keep != "" {
-				if d, err := time.ParseDuration(cfg.Retention.Keep); err == nil && d > 0 {
-					days = int(d.Hours()/24) + 1
-				}
-			}
-			content := cfg.Retention.ContentDays
-			if content > days {
-				content = days
-			}
-			if err := r.ApplyRetention(context.Background(), content, days); err != nil {
-				log.Printf("clickhouse retention: %v", err)
-			}
-		}
-	}
 	selfCheck(cfg, st)
 
 	costs := cost.New(cfg.Ingest.CostTable)
@@ -332,8 +309,7 @@ func openStore(cfg *config.Config) (store.Store, error) {
 		return sqlite.Open(cfg.Storage.SQLite.Path, cfg.Storage.SQLite.ReadConns,
 			cfg.Storage.SQLite.CacheKiB, cfg.Storage.SQLite.BusyTimeout)
 	case "clickhouse":
-		log.Printf("storage: clickhouse %v db=%s", cfg.Storage.ClickHouse.Addrs, cfg.Storage.ClickHouse.Database)
-		return clickhouse.Open(cfg.Storage)
+		return nil, errors.New("ClickHouse 后端已移除：请使用 sqlite（开发/CI）或 doris（生产）")
 	default:
 		return nil, errors.New("unknown storage driver")
 	}
@@ -397,7 +373,7 @@ func runPrune(args []string) int {
 	vacuum := fs.Bool("vacuum", false, "VACUUM afterwards to give disk space back (slow, needs ~2x free space)")
 	dry := fs.Bool("dry-run", false, "only report how much would be deleted")
 	cfgPath := fs.String("config", "", "path to config.yaml")
-	storage := fs.String("storage", "", "sqlite|clickhouse")
+	storage := fs.String("storage", "", "sqlite|doris")
 	_ = fs.Parse(args)
 
 	loadDotEnv(".judge.env")

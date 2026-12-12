@@ -170,7 +170,7 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Bound both rows and time: exporting a huge window must not pin a worker
-	// (ClickHouse groups over raw spans for the trace list).
+	// (some backends group over raw spans for the trace list).
 	f.Limit = 1000
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()

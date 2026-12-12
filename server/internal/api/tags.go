@@ -42,7 +42,7 @@ func tagTargetAllowed(target string) bool {
 	return false
 }
 
-// tagger 取当前存储后端的标签能力。ClickHouse 后端没有 object_tags 表，
+// tagger 取当前存储后端的标签能力。后端没有 object_tags 表时，
 // 这里明确答 501，而不是让用户以为"标签写进去了"。
 func (s *Server) tagger(w http.ResponseWriter) (store.Tagger, bool) {
 	tg, ok := s.st.(store.Tagger)

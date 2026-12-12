@@ -29,7 +29,7 @@ import (
 //  2. queue full -> append to disk spool, never block the HTTP handler
 //  3. spool replayed by a background goroutine when the store catches up
 //
-// This keeps ingest latency flat even when ClickHouse is merging.
+// This keeps ingest latency flat even when the analytics store is merging.
 type Pipeline struct {
 	cfg   config.IngestConfig
 	st    store.Store
@@ -293,7 +293,7 @@ func (p *Pipeline) spool(spans []*model.Span) bool {
 		return false
 	}
 	// 磁盘兜底必须有上限：存储跟不上时 spool 会一直涨，把数据卷撑满之后
-	// SQLite/ClickHouse 连事务都写不进去。超限就当背压处理（客户端重试）。
+	// 存储后端连事务都写不进去。超限就当背压处理（客户端重试）。
 	if max := int64(p.cfg.SpoolMaxMB) << 20; max > 0 && p.spoolBytes.Load() > max {
 		return false
 	}

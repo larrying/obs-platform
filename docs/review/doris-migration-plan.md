@@ -205,9 +205,10 @@ DDL 内嵌、`schema_version`（仅防误建）、动态分区、NGRAM 索引、
 
 建库/账号/配额与 secret、启动健康检查与失败降级、监控接入现有 Doris 面板（写入延迟/compaction/tablet）、`scripts/doris-dev.sh`。
 
-### P10 CH 下线（1，可选，P0 通过后执行）
+### P10 CH 下线（✅ 已完成 2026-12-12）
 
-删 `server/internal/store/clickhouse`、`schema/`、compose 的 CH 服务、`run-all-ch.sh` 与相关文档断言。
+删 `server/internal/store/clickhouse`、compose 的 CH 服务与卷、`run-all-ch.sh`、`OBS_CH_*` 配置与
+`--storage=clickhouse` 路径（现返回明确中文错误）。`go build ./...` 与 `go test ./server/...` 全绿。
 
 ### 汇总（已修正 v1 的加法错误）
 
