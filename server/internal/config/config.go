@@ -171,6 +171,14 @@ type StorageConfig struct {
 		CacheKiB    int           `yaml:"cache_kib"`
 	} `yaml:"sqlite"`
 
+	// Doris 是生产分析库（MySQL 协议）；控制面仍在 SQLite。
+	Doris struct {
+		// DSN 示例：user:pass@tcp(fe-host:9030)/obs_dev?parseTime=true
+		DSN string `yaml:"dsn"`
+		// AutoSchema 启动时执行内嵌 DDL（CREATE TABLE IF NOT EXISTS）。
+		AutoSchema   bool `yaml:"auto_schema"`
+		MaxOpenConns int  `yaml:"max_open_conns"`
+	} `yaml:"doris"`
 }
 
 type BusConfig struct {
@@ -269,7 +277,8 @@ func Default() *Config {
 	// 大机器用 OBS_SQLITE_READ_CONNS / OBS_SQLITE_CACHE_KIB 调回去。
 	c.Storage.SQLite.ReadConns = 2
 	c.Storage.SQLite.CacheKiB = 16 * 1024
-
+	c.Storage.Doris.AutoSchema = true
+	c.Storage.Doris.MaxOpenConns = 8
 
 	c.Bus.Driver = "memory"
 	c.Bus.Kafka.Topic = "obs.spans"
@@ -363,6 +372,12 @@ func (c *Config) applyEnv() {
 	}
 	if v := os.Getenv("OBS_SQLITE_PATH"); v != "" {
 		c.Storage.SQLite.Path = v
+	}
+	if v := os.Getenv("OBS_DORIS_DSN"); v != "" {
+		c.Storage.Doris.DSN = v
+	}
+	if v := os.Getenv("OBS_DORIS_AUTO_SCHEMA"); v != "" {
+		c.Storage.Doris.AutoSchema = v == "1" || v == "true"
 	}
 	if v := os.Getenv("OBS_RETENTION_METADATA_DAYS"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
@@ -577,6 +592,10 @@ func (c *Config) Validate() error {
 		}
 	case "clickhouse":
 		return fmt.Errorf("storage=clickhouse 已移除：请使用 sqlite（开发/CI）或 doris（生产）")
+	case "doris":
+		if strings.TrimSpace(c.Storage.Doris.DSN) == "" {
+			return fmt.Errorf("storage=doris 需要设置 OBS_DORIS_DSN（user:pass@tcp(host:9030)/db?parseTime=true）")
+		}
 	default:
 		return fmt.Errorf("unknown storage driver %q", c.Storage.Driver)
 	}

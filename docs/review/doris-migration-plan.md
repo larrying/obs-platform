@@ -163,9 +163,15 @@ API ──► store.Store ──► doris.DB ───────────�
 `doris-poc-results.md`。本地数字（700–1000 spans/s）**只证明功能，不作性能结论**。
 **集群复跑**：同一脚本 `DORIS_HOST=... DORIS_USER=... DORIS_PASS=... DORIS_DB=obs_poc ./scripts/test/doris-poc.sh`。
 
-### P1 骨架（3）
+### P1 骨架（✅ 2026-12-12 完成）
 
-驱动 + `OBS_STORAGE=doris` + `OBS_DORIS_DSN`；`doris.DB{Open,Ping,Close}`；方言层（11 类映射）；错误码映射。
+驱动 + `OBS_STORAGE=doris` + `OBS_DORIS_DSN`；`doris.DB{Open,Ping,Close,ApplySchema}`；
+内嵌核心 DDL（meta/spans/traces/sessions/rollup_minute，标识符全部反引号，`system` 是 Doris 保留字）；
+82 个接口由 `scripts/gen-doris-stubs/main.go` 生成占位实现，未实现时返回
+`doris: 该接口尚未实现`（不再 panic）。
+
+实测：`--storage=doris` 可启动、自动建表（幂等重启）、`/healthz` 200；
+`/api/v1/traces` 等返回明确 500 错误。**注意：P2/P3 完成前不要在生产切 Doris。**
 
 ### P2 写入与 Rollup（6）
 

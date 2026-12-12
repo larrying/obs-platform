@@ -33,6 +33,10 @@ curl localhost:18700/api/v1/platform/storage | jq .   # 应显示 doris
 
 > ClickHouse 后端已移除（2026-12）：`--storage=clickhouse` 会返回明确错误，
 > 代码在 git 历史里可随时找回。
+>
+> **Doris 接入进度（2026-12-12）**：P1 骨架已完成——可连接、可自动建表、可启动；
+> 82 个分析接口仍是占位（返回「尚未实现」）。P2（写入）/P3（列表）完成前，
+> 生产继续用 SQLite，Doris 仅用于开发联调。
 
 ## 3. 多环境（dev/test/prod 同页切换）
 

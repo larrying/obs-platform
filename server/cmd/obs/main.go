@@ -33,6 +33,7 @@ import (
 	"github.com/obsplatform/obs/server/internal/eval"
 	"github.com/obsplatform/obs/server/internal/ingest"
 	"github.com/obsplatform/obs/server/internal/store"
+	"github.com/obsplatform/obs/server/internal/store/doris"
 	"github.com/obsplatform/obs/server/internal/store/sqlite"
 )
 
@@ -310,6 +311,9 @@ func openStore(cfg *config.Config) (store.Store, error) {
 			cfg.Storage.SQLite.CacheKiB, cfg.Storage.SQLite.BusyTimeout)
 	case "clickhouse":
 		return nil, errors.New("ClickHouse 后端已移除：请使用 sqlite（开发/CI）或 doris（生产）")
+	case "doris":
+		log.Printf("storage: doris（MySQL 协议；控制面仍为 SQLite）")
+		return doris.Open(cfg.Storage)
 	default:
 		return nil, errors.New("unknown storage driver")
 	}
