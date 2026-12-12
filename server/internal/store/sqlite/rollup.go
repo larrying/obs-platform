@@ -144,10 +144,10 @@ GROUP BY tenant, env, system, service, agent, kind, model, gen_ai_system, prompt
 		return err
 	}
 	traceSQL := fmt.Sprintf(`
-INSERT INTO trace_1m (bucket_ms, tenant, env, system, service, status, cnt, errors, sum_in, sum_out, cost, %s)
+INSERT INTO trace_1m (bucket_ms, tenant, env, system, service, status, cnt, errors, sum_in, sum_out, sum_dur, cost, %s)
 SELECT ?, tenant, env, system, service, status, COUNT(*),
   SUM(CASE WHEN error_count > 0 THEN 1 ELSE 0 END),
-  SUM(input_tokens), SUM(output_tokens), SUM(cost_usd), %s
+  SUM(input_tokens), SUM(output_tokens), SUM(duration_ms), SUM(cost_usd), %s
 FROM traces WHERE start_ms >= ? AND start_ms < ?
 GROUP BY tenant, env, system, service, status`, histCols, histSelect(""))
 	if _, err := tx.ExecContext(ctx, traceSQL, from, from, to); err != nil {
@@ -704,7 +704,10 @@ func (d *DB) rollupFresh(ctx context.Context, to int64) bool {
 
 func (d *DB) Overview(ctx context.Context, f store.Filter) (*model.Overview, error) {
 	d.ensureRollup(ctx, f.ToMs)
-	if canRollup(f) && d.hasRollup(ctx, f.FromMs, f.ToMs) {
+	// trace_1m 没有 agent/app/model 维度：按它们收窄时必须走明细，
+	// 否则概览会返回全量（按智能体筛完仍是全站数字）。
+	scoped := f.Agent != "" || f.App != "" || f.Model != ""
+	if !scoped && canRollup(f) && d.hasRollup(ctx, f.FromMs, f.ToMs) {
 		if o, err := d.overviewRollup(ctx, f); err == nil {
 			o, _ = d.appendRollupTail(ctx, o, f)
 			// 概览的 p95 是链路级，直方图插值会偏大；窗口不大时用精确值覆盖。
@@ -1104,8 +1107,9 @@ func (d *DB) breakdownRollup(ctx context.Context, f store.Filter, field string) 
 		// column order as the metrics_1m query (key,count,errors,dur,tokens,cost,
 		// 16 histogram buckets) — the missing token column made every scan fail
 		// and the catalog's 工具 tab came back empty.
+		// tool_1m 没有 token 列：in/out 用 0 占位（工具本身不产 token）
 		q := fmt.Sprintf(`SELECT COALESCE(NULLIF(tool,''),'(unknown)') k, SUM(cnt), SUM(errors),
-			SUM(sum_dur), 0, SUM(cost), %s FROM tool_1m WHERE %s GROUP BY k ORDER BY 2 DESC LIMIT 50`,
+			SUM(sum_dur), 0, 0, SUM(cost), %s FROM tool_1m WHERE %s GROUP BY k ORDER BY 2 DESC LIMIT 50`,
 			sumCols(""), w)
 		return d.scanBreakdown(ctx, q, args), true
 	}
@@ -1122,7 +1126,7 @@ func (d *DB) breakdownRollup(ctx context.Context, f store.Filter, field string) 
 		w += " AND " + col + " <> ''"
 	}
 	q := fmt.Sprintf(`SELECT COALESCE(NULLIF(%s,''),'(unknown)') k, SUM(cnt), SUM(errors),
-		SUM(sum_dur), SUM(sum_in+sum_out), SUM(cost), %s
+		SUM(sum_dur), SUM(sum_in), SUM(sum_out), SUM(cost), %s
 		FROM metrics_1m WHERE %s GROUP BY k ORDER BY 2 DESC LIMIT 50`, col, sumCols(""), w)
 	return d.scanBreakdown(ctx, q, args), true
 }
@@ -1137,17 +1141,20 @@ func (d *DB) scanBreakdown(ctx context.Context, q string, args []any) []model.Br
 	var total int64
 	for rows.Next() {
 		var r model.BreakdownRow
-		var cnt, errs, sumDur, tokens int64
+		var cnt, errs, sumDur, tokens, tokensIn, tokensOut int64
 		var cost float64
 		counts := make([]int64, 16)
-		dest := []any{&r.Key, &cnt, &errs, &sumDur, &tokens, &cost}
+		dest := []any{&r.Key, &cnt, &errs, &sumDur, &tokensIn, &tokensOut, &cost}
 		for i := range counts {
 			dest = append(dest, &counts[i])
 		}
 		if err := rows.Scan(dest...); err != nil {
 			return out
 		}
-		r.Count, r.Errors, r.Tokens, r.CostUSD = cnt, errs, tokens, cost
+		r.Count, r.Errors, r.CostUSD = cnt, errs, cost
+		r.TokensIn, r.TokensOut = tokensIn, tokensOut
+		r.Tokens = tokensIn + tokensOut
+		_ = tokens
 		if cnt > 0 {
 			r.AvgMs = float64(sumDur) / float64(cnt)
 		}
@@ -1514,9 +1521,12 @@ func kindForField(field string) string {
 	// model / prompt / provider 只在「真正调用模型」的 span 上统计。
 	// 之前 model 不过滤：agent 根 span 也带 gen_ai.request.model，同一次调用被数了两遍
 	// （8 次调用显示成 16），且与 /analytics 的 8/7/5 口径打架。
-	// embedding / rerank 同样是模型调用（带 token），所以一起算进来。
+	//
+	// 但要排除的只是「非模型调用」：agent 根 / tool / retrieval / chain。
+	// embedding 的 kind 在不同 SDK 里是 emb / embedding / other（Dify 演示数据就是 other），
+	// 所以用白名单会把 embedding 的 token 丢掉（实测少 1780 token）。
 	case "model", "prompt", "provider":
-		return "llm,emb,rerank"
+		return "llm,emb,embedding,rerank,other"
 	case "tool":
 		return "tool"
 	case "agent":
@@ -1642,10 +1652,41 @@ func (d *DB) TracesFacets(ctx context.Context, f store.Filter) ([]store.Facet, e
 	return out, nil
 }
 
+// exactAvgTraces 按 traces 明细算平均耗时（单次顺序聚合，不排序）。
+// 只支持 traces 表上真实存在的列；不在表里的维度直接返回空，由调用方保留 0。
+func (d *DB) exactAvgTraces(ctx context.Context, f store.Filter, field string) (map[string]float64, error) {
+	col, ok := map[string]string{
+		"service": "service", "env": "env", "status": "status",
+		"tenant": "tenant", "app": "app", "agent": "agent", "system": "system",
+	}[field]
+	if !ok {
+		return nil, fmt.Errorf("unsupported trace breakdown field %q", field)
+	}
+	w, args := whereTraces(clampRaw(f, 31*86400_000))
+	q := fmt.Sprintf(`SELECT COALESCE(NULLIF(%s,''),'(unknown)') k,
+		AVG(duration_ms) FROM traces WHERE %s GROUP BY k`, col, w)
+	rows, err := d.r.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]float64{}
+	for rows.Next() {
+		var k string
+		var avg float64
+		if err := rows.Scan(&k, &avg); err != nil {
+			return nil, err
+		}
+		out[k] = avg
+	}
+	return out, rows.Err()
+}
+
 // exactP95Traces 按 traces 明细算 95 分位（最近秩），用于 trace 口径的 breakdown。
 // trace_1m 只有直方图桶，插值会落在桶内任意位置（可能超过真实最大值）。
 func (d *DB) exactP95Traces(ctx context.Context, f store.Filter, field string) (map[string]float64, error) {
-	col, ok := map[string]string{"service": "service", "env": "env", "status": "status", "tenant": "tenant"}[field]
+	col, ok := map[string]string{"service": "service", "env": "env", "status": "status",
+		"tenant": "tenant", "app": "app"}[field]
 	if !ok {
 		return nil, fmt.Errorf("unsupported trace breakdown field %q", field)
 	}

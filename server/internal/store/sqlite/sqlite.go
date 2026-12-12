@@ -80,6 +80,8 @@ func Open(path string, readConns, cacheKiB int, busy time.Duration) (*DB, error)
 		"ALTER TABLE eval_scores ADD COLUMN system TEXT NOT NULL DEFAULT ''",
 		// span_kind 是后加的列（OTel 的 span kind，老数据为空 = 采集端当时没落库）。
 		"ALTER TABLE spans ADD COLUMN span_kind TEXT NOT NULL DEFAULT ''",
+		// trace 口径的平均耗时以前只能给 0（rollup 只有直方图桶）。
+		"ALTER TABLE trace_1m ADD COLUMN sum_dur INTEGER NOT NULL DEFAULT 0",
 	} {
 		_, _ = w.Exec(m) // 列已存在时报错，忽略
 	}
@@ -1073,6 +1075,13 @@ func (d *DB) overviewRaw(ctx context.Context, f store.Filter) (*model.Overview, 
 		o.P95 = pctFromHist(counts, 0.95)
 		o.P99 = pctFromHist(counts, 0.99)
 	}
+	// 直方图是插值（12 条链路能算出 3040ms，真实 2100ms）：滚动窗口不大时
+	// 用明细精确分位覆盖，保证"概览 p95"与"应用/服务行 p95"一致。
+	if f.ToMs-f.FromMs <= 24*3600_000 {
+		if p50, p95, p99, err := d.percentiles(ctx, histW, histArgs); err == nil && p95 > 0 {
+			o.P50, o.P95, o.P99 = p50, p95, p99
+		}
+	}
 
 	// Session aggregates come from the (small) sessions table — never from a
 	// DISTINCT over raw spans, which is what made the fallback pathological.
@@ -1082,9 +1091,18 @@ func (d *DB) overviewRaw(ctx context.Context, f store.Filter) (*model.Overview, 
 		sessWhere += " AND tenant=?"
 		sessArgs = append(sessArgs, f.Tenant)
 	}
-	_ = d.r.QueryRowContext(ctx,
-		"SELECT COUNT(*), COALESCE(AVG(turns),0) FROM sessions WHERE "+sessWhere,
-		sessArgs...).Scan(&o.Sessions, &o.AvgTurns)
+	// 按 app/model/agent 收窄时会话数必须跟着收窄，否则概览的"会话数"与
+	// 会话列表对不上（按应用筛完还是全站会话）。
+	if f.App != "" || f.Model != "" || f.Agent != "" {
+		sw, sargs := whereTraces(f)
+		_ = d.r.QueryRowContext(ctx,
+			"SELECT COUNT(DISTINCT session_id), COALESCE(AVG(turns),0) FROM sessions WHERE session_id IN (SELECT session_id FROM traces WHERE "+sw+" AND session_id <> '')",
+			sargs...).Scan(&o.Sessions, &o.AvgTurns)
+	} else {
+		_ = d.r.QueryRowContext(ctx,
+			"SELECT COUNT(*), COALESCE(AVG(turns),0) FROM sessions WHERE "+sessWhere,
+			sessArgs...).Scan(&o.Sessions, &o.AvgTurns)
+	}
 
 	ws, argsS := whereSpans(f)
 	var toolOK, toolAll int64
@@ -1152,12 +1170,24 @@ func (d *DB) breakdownRaw(ctx context.Context, f store.Filter, field string) ([]
 		return nil, fmt.Errorf("unsupported breakdown field %q", field)
 	}
 	w, args := whereSpans(f)
+	// 与 rollup 路径保持同一套维度口径：model/prompt/provider 只统计模型调用，
+	// 且空值不产生 (unknown) 行。之前只有 rollup 路径加了这两个条件，
+	// 走明细时同一次调用会被 agent 根 span 数两遍（8 → 16）。
+	if cond, cargs := kindCond(f, field); cond != "" {
+		w += cond
+		args = append(args, cargs...)
+	}
+	if dropIfNotApplicable(field) {
+		if col2, ok := store.BreakdownFields[field]; ok && col2 != "" {
+			w += " AND " + col2 + " <> ''"
+		}
+	}
 	// Single pass with a 16-bucket histogram: no sort, no window functions, so
 	// this stays fast (and memory-flat) even over hundreds of thousands of rows.
 	q := fmt.Sprintf(`SELECT COALESCE(NULLIF(%s,''),'(unknown)') k, COUNT(*),
 		COALESCE(SUM(CASE WHEN status='error' THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(duration_ms),0),
-		COALESCE(SUM(input_tokens+output_tokens),0),
+		COALESCE(SUM(input_tokens),0), COALESCE(SUM(output_tokens),0),
 		COALESCE(SUM(cost_usd),0), %s
 		FROM spans WHERE %s GROUP BY k ORDER BY 2 DESC LIMIT 50`, col, histSelect(""), w)
 	rows, err := d.r.QueryContext(ctx, q, args...)
@@ -1171,13 +1201,14 @@ func (d *DB) breakdownRaw(ctx context.Context, f store.Filter, field string) ([]
 		var r model.BreakdownRow
 		var sumDur int64
 		counts := make([]int64, 16)
-		dest := []any{&r.Key, &r.Count, &r.Errors, &sumDur, &r.Tokens, &r.CostUSD}
+		dest := []any{&r.Key, &r.Count, &r.Errors, &sumDur, &r.TokensIn, &r.TokensOut, &r.CostUSD}
 		for i := range counts {
 			dest = append(dest, &counts[i])
 		}
 		if err := rows.Scan(dest...); err != nil {
 			return nil, err
 		}
+		r.Tokens = r.TokensIn + r.TokensOut
 		if r.Count > 0 {
 			r.AvgMs = float64(sumDur) / float64(r.Count)
 		}
@@ -1261,6 +1292,11 @@ func (d *DB) ListSessions(ctx context.Context, f store.Filter) ([]model.Session,
 			c = append(c, "session_id IN (SELECT DISTINCT session_id FROM traces WHERE system = ? AND session_id <> '')")
 			a = append(a, f.System)
 		}
+	}
+	// 应用筛选：sessions 表没有 app 列，同样用链路反查（口径与 /applications 一致）
+	if f.App != "" {
+		c = append(c, "session_id IN (SELECT DISTINCT session_id FROM traces WHERE app = ? AND session_id <> '')")
+		a = append(a, f.App)
 	}
 	// 服务筛选：sessions 表没有 service 列，用同一批链路的 session_id 反查
 	// （与上面的 system 同一套写法，否则 `?service=x` 会被静默忽略）。

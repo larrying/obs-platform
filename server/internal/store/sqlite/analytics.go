@@ -243,14 +243,40 @@ func (d *DB) TracesBreakdown(ctx context.Context, f store.Filter, field string, 
 	if field == "system" {
 		w, args := whereTraces(f)
 		q := fmt.Sprintf(`SELECT COALESCE(NULLIF(system,''),'(unknown)') k, COUNT(*),
-			SUM(CASE WHEN error_count>0 THEN 1 ELSE 0 END), 0,
-			SUM(input_tokens+output_tokens), SUM(cost_usd), %s
+			SUM(CASE WHEN error_count>0 THEN 1 ELSE 0 END), COALESCE(SUM(duration_ms),0),
+			SUM(input_tokens), SUM(output_tokens), SUM(cost_usd), %s
 			FROM traces WHERE %s GROUP BY k ORDER BY 2 DESC LIMIT 100`,
 			strings.Repeat("0,", 15)+"0", w)
 		if rows := d.scanBreakdown(ctx, q, args); rows != nil {
 			return rows, nil
 		}
 		return []model.BreakdownRow{}, nil
+	}
+	if field == "app" {
+		// app 不在 trace_1m 的维度里，但「按应用看请求量/耗时」是应用页的核心，
+		// 走明细（与 /applications 同一份 traces 表，口径天然一致）。
+		w, args := whereTraces(f)
+		q := fmt.Sprintf(`SELECT COALESCE(NULLIF(app,''),'(unknown)') k, COUNT(*),
+			COALESCE(SUM(CASE WHEN error_count>0 THEN 1 ELSE 0 END),0),
+			COALESCE(SUM(duration_ms),0), COALESCE(SUM(input_tokens),0), COALESCE(SUM(output_tokens),0),
+			COALESCE(SUM(cost_usd),0), %s
+			FROM traces WHERE %s GROUP BY k ORDER BY 2 DESC LIMIT 100`,
+			strings.Repeat("0,", 15)+"0", w)
+		rows := d.scanBreakdown(ctx, q, args)
+		if rows == nil {
+			rows = []model.BreakdownRow{}
+		}
+		// 直方图占位 0：应用页要真实 p95，窗口不大时按明细算精确值。
+		if f.ToMs-f.FromMs <= 24*3600_000 {
+			if exact, err := d.exactP95Traces(ctx, clampRaw(f, 24*3600_000), "app"); err == nil {
+				for i := range rows {
+					if v, ok := exact[rows[i].Key]; ok {
+						rows[i].P95 = v
+					}
+				}
+			}
+		}
+		return rows, nil
 	}
 	col, ok := map[string]string{"service": "service", "env": "env", "status": "status", "tenant": "tenant"}[field]
 	if !ok {
@@ -263,12 +289,26 @@ func (d *DB) TracesBreakdown(ctx context.Context, f store.Filter, field string, 
 	// trace_1m 没有 duration_ms，直方图桶已经算好（b0..b15），直接求和
 	// scanBreakdown 期望 (key,count,errors,sum_dur,tokens,cost,16 桶)；trace_1m 没有
 	// sum_dur，用 0 占位（平均耗时由 UI 从 p95 侧回避，不编造）。
+	// trace_1m 之前没有 sum_dur（只有直方图桶），平均耗时只能给 0；本轮补列后
+	// 新数据是精确和，老数据为 0 时下面再用明细 AVG 回填。
 	q := fmt.Sprintf(`SELECT COALESCE(NULLIF(%s,''),'(unknown)') k, SUM(cnt), SUM(errors),
-		0, SUM(sum_in+sum_out), SUM(cost), %s
+		SUM(sum_dur), SUM(sum_in), SUM(sum_out), SUM(cost), %s
 		FROM trace_1m WHERE %s GROUP BY k ORDER BY 2 DESC LIMIT %d`, col, histCols, w, limit)
 	rows := d.scanBreakdown(ctx, q, args)
 	if rows == nil {
 		rows = []model.BreakdownRow{}
+	}
+	// 平均耗时：优先用 rollup 的 sum_dur；老数据（补列前写入）为 0，回退明细 AVG。
+	// AVG 是一次顺序聚合（不像 p95 需要排序），窗口内全量扫描也可接受。
+	if avg, err := d.exactAvgTraces(ctx, f, field); err == nil {
+		for i := range rows {
+			if rows[i].AvgMs > 0 {
+				continue
+			}
+			if v, ok := avg[rows[i].Key]; ok {
+				rows[i].AvgMs = v
+			}
+		}
 	}
 	// trace_1m 只有直方图桶：12 条链路插值出 1.56s，真实 95 分位是 2.1s。
 	// 应用页的 p95 直接决定用户判断，窗口不大时按明细算精确值。
@@ -291,7 +331,7 @@ func (d *DB) AgentBreakdown(ctx context.Context, f store.Filter) ([]model.Breakd
 	q := `SELECT COALESCE(NULLIF(agent,''),'(unknown)') k, COUNT(*),
 		COALESCE(SUM(CASE WHEN error_count>0 THEN 1 ELSE 0 END),0),
 		COALESCE(SUM(duration_ms),0),
-		COALESCE(SUM(input_tokens+output_tokens),0),
+		COALESCE(SUM(input_tokens),0), COALESCE(SUM(output_tokens),0),
 		COALESCE(SUM(cost_usd),0)
 		FROM traces WHERE ` + w + ` GROUP BY k ORDER BY 2 DESC LIMIT 50`
 	rows, err := d.r.QueryContext(ctx, q, args...)
@@ -304,9 +344,10 @@ func (d *DB) AgentBreakdown(ctx context.Context, f store.Filter) ([]model.Breakd
 	for rows.Next() {
 		var r model.BreakdownRow
 		var sumDur int64
-		if err := rows.Scan(&r.Key, &r.Count, &r.Errors, &sumDur, &r.Tokens, &r.CostUSD); err != nil {
+		if err := rows.Scan(&r.Key, &r.Count, &r.Errors, &sumDur, &r.TokensIn, &r.TokensOut, &r.CostUSD); err != nil {
 			return nil, err
 		}
+		r.Tokens = r.TokensIn + r.TokensOut
 		if r.Count > 0 {
 			r.AvgMs = float64(sumDur) / float64(r.Count)
 		}

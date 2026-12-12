@@ -284,8 +284,12 @@ type BreakdownRow struct {
 	AvgMs   float64 `json:"avg_ms"`
 	P95     float64 `json:"p95"`
 	Tokens  int64   `json:"tokens"`
-	CostUSD float64 `json:"cost_usd"`
-	Share   float64 `json:"share"`
+	// 输入/输出拆分：模型页与智能体页要分开展示（图 6 的两列），
+	// 合计 tokens 保留，避免破坏既有调用方。
+	TokensIn  int64   `json:"tokens_in"`
+	TokensOut int64   `json:"tokens_out"`
+	CostUSD   float64 `json:"cost_usd"`
+	Share     float64 `json:"share"`
 	Extra   string  `json:"extra,omitempty"`
 }
 

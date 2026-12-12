@@ -964,7 +964,7 @@ func (s *Server) filter(r *http.Request) (store.Filter, error) {
 		name string
 		dst  *string
 	}{
-		{"service", &f.Service}, {"tool", &f.Tool}, {"model", &f.Model},
+		{"service", &f.Service}, {"app", &f.App}, {"tool", &f.Tool}, {"model", &f.Model},
 		{"kind", &f.Kind}, {"status", &f.Status}, {"agent", &f.Agent}, {"env", &f.Env},
 		{"system", &f.System},
 	} {

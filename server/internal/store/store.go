@@ -679,6 +679,7 @@ var BreakdownFields = map[string]string{
 	"team":          "team",
 	"prompt":        "prompt_name",
 	"provider":      "gen_ai_system",
+	"app":           "app",
 	"finish_reason": "finish_reason",
 	"user":          "user_id",
 }

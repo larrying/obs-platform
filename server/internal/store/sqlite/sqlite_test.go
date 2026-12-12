@@ -102,8 +102,13 @@ func TestInsertAndQuery(t *testing.T) {
 	if err != nil {
 		t.Fatalf("breakdown: %v", err)
 	}
-	if len(rows) != 1 || rows[0].Key != "gpt-4o" || rows[0].Count != 5 {
+	// 模型维度只统计「真正调用模型」的 span：这里是 2 个 llm span，
+	// 不是 5 个（agent 根 span 也带 model，数进去会翻倍）。
+	if len(rows) != 1 || rows[0].Key != "gpt-4o" || rows[0].Count != 2 {
 		t.Fatalf("breakdown wrong: %+v", rows)
+	}
+	if rows[0].TokensIn != 200 || rows[0].TokensOut != 100 {
+		t.Fatalf("token split wrong: in=%d out=%d", rows[0].TokensIn, rows[0].TokensOut)
 	}
 
 	facets, err := db.Facets(ctx, f)
