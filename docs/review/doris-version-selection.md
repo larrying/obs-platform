@@ -208,7 +208,9 @@
 | 结果 3 | 功能全部通过：**Unique Key 重复写入去重（2→1 行）**、**Aggregate Key 两批合并（2+3=5，errors 1）**、**DELETE 生效（1→0）**、**VARIANT 取 `payload['dify']['app_id']='a123'`**；容器 1.37GiB/1.56GiB，宿主剩 ~750MB |
 | 尝试 4（30%） | 容器 1600m + `mem_limit = 30%`（=480MB/软限 432MB）→ 启动正常、建表正常（首次撞 BE 磁盘上报延迟，等 20s），但**所有 INSERT 被 `MEM_ALLOC_FAILED` 拒绝**（BE 基线 RSS 672–682MB > 480MB） |
 | 尝试 5（绝对值，成功） | 容器 1600m + `BE_CONFIG_EXTRA='mem_limit = 900M'`（绝对值，绕开百分比在小容器里被压到基线以下）→ 去重/Aggregate/DELETE/VARIANT **全部通过**，容器 1.39GiB/1.56GiB，宿主剩 ~656MB |
-| 判断 | **3.5 GB 机器最小可用 = 容器 1.6 GB + FE_HEAP 640m + BE 软限 900M（绝对值）或 60%**；前提是宿主先腾出 ≥2.2 GB 可用。它会吃掉整机 ~80% 内存，**只适合短时功能验证，不适合常驻**；百分比在小容器里不可靠，优先写绝对值 |
+| 尝试 6（进一步压缩） | 容器 **1400m** + `FE_HEAP=384m` + BE 调优（`mem_limit=900M`、关页缓存、关自动 compaction、scanner 线程 2、`sys_mem_available_low_water_mark_bytes=32M`） | 全功能通过（去重/Aggregate/DELETE/VARIANT）；容器 1.31GiB/1.37GiB，宿主剩 ~717MB |
+| 尝试 7（极限） | 容器 1200m + `FE_HEAP=448m` + BE 640M | **容器 OOMKilled**（`docker inspect` OOMKilled=true），BE 启动即退出 |
+| 判断 | **本机最小可用 = 容器 1.4 GB（FE 384m + BE 900M + 调优）**；再低会 OOM。FE 的 RSS 地板 ~520MB（heap 384 与 640 差别很小），BE 地板 ~600–745MB，所以 1.2 GB 以下不可行。日常开发建议「按需启停」，不要常驻 |
 
 > 备注：本次测试在宿主机触发了 `global_oom`（不只是容器 cgroup OOM），说明在这么小的机器上做「临时起一个验证」也有风险
 > （可能杀掉同机其它进程）。测试后已 `docker rm -f` 清理。
@@ -221,7 +223,7 @@
 | 形态 | 内存 | 磁盘 | 适用 |
 |---|---|---|---|
 | all-in-one（推荐本地形态） | **≥ 6 GB 可用**（FE_HEAP 1–2g + BE ~1–2g + 页缓存） | 20–30 GB | 8 GB 以上的开发机/CI |
-| 本机 3.5 GB | 实测：腾出 2.2 GB 后，`1600m/FE 640m/BE 60%` 可跑通功能 | 19 GB 可用 | **可短时验证，不适合常驻**；日常继续用 SQLite，长测放远端 ≥8 GB 机器 |
+| 本机 3.5 GB | 实测最小可用 **1400m（FE 384m + BE 900M + 调优）**；1200m 会 OOM | 19 GB 可用 | **可边开发边验证（按需启停）**；常驻/压测仍不推荐，长测放远端 ≥8 GB |
 | FE/BE 分容器 | FE 4 GB + BE 8 GB | 50 GB+ | 想要更接近生产拓扑 |
 
 ### 5.3 关键参数（本地）
