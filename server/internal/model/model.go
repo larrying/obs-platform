@@ -71,6 +71,10 @@ type Span struct {
 
 	Service string `json:"service"`
 	Agent   string `json:"agent"`
+	// AgentID/AgentType：Dify 的 app_id 与类型（workflow/chatflow/agent）。
+	// ID 用于「同一个应用改名后仍能聚合」，类型用于智能体清单的「类型」列。
+	AgentID   string `json:"agent_id"`
+	AgentType string `json:"agent_type"`
 	// App 是 Datadog 的 ml_app：一个“LLM 应用”，可以跨多个 service，
 	// 一个 service 也可以承载多个应用。由 ml_app / gen_ai.app.name / agent / service 派生。
 	App  string   `json:"app"`
@@ -187,6 +191,8 @@ type TraceSummary struct {
 	TraceID      string   `json:"trace_id"`
 	Service      string   `json:"service"`
 	Agent        string   `json:"agent"`
+	AgentID      string   `json:"agent_id"`
+	AgentType    string   `json:"agent_type"`
 	App          string   `json:"app"`
 	Name         string   `json:"name"`
 	SessionID    string   `json:"session_id"`
@@ -227,6 +233,10 @@ type Session struct {
 	SessionID    string  `json:"session_id"`
 	UserID       string  `json:"user_id"`
 	Agent        string  `json:"agent"`
+	// Type 是智能体类型（workflow/chatflow/agent）；Status 由 error_count 派生
+	// （一个会话里只要有一条链路报错就是 error）。
+	Type         string  `json:"type"`
+	Status       string  `json:"status"`
 	StartMs      int64   `json:"start_ms"`
 	EndMs        int64   `json:"end_ms"`
 	Turns        int64   `json:"turns"`
@@ -244,6 +254,7 @@ type TimePoint struct {
 	TsMs    int64   `json:"ts_ms"`
 	Count   int64   `json:"count"`
 	Errors  int64   `json:"errors"`
+	AvgMs   float64 `json:"avg_ms"`
 	P50     float64 `json:"p50"`
 	P95     float64 `json:"p95"`
 	P99     float64 `json:"p99"`
@@ -263,6 +274,9 @@ type Overview struct {
 	Errors      int64   `json:"errors"`
 	SpanErrors  int64   `json:"span_errors"`
 	ErrorRate   float64 `json:"error_rate"`
+	// AvgMs 是链路平均耗时（sum/count），与 p50/p95 互补：
+	// "平均调用耗时" 是这类仪表盘的固定 KPI，拿 p95 顶替会让口径与明细对不上。
+	AvgMs       float64 `json:"avg_ms"`
 	P50         float64 `json:"p50"`
 	P95         float64 `json:"p95"`
 	P99         float64 `json:"p99"`

@@ -640,6 +640,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/silences", s.handleSilences)
 	s.mux.HandleFunc("DELETE /api/v1/silences/{id}", s.handleSilenceByID)
 	s.mux.HandleFunc("GET /api/v1/export/traces.csv", s.handleExport)
+	s.mux.HandleFunc("GET /api/v1/export/sessions.csv", s.handleExportSessions)
+	s.mux.HandleFunc("GET /api/v1/export/models.csv", s.handleExportModels)
 	s.mux.HandleFunc("GET /api/v1/sessions", s.handleSessions)
 	s.mux.HandleFunc("GET /api/v1/sessions/{id}", s.handleSessionDetail)
 	s.mux.HandleFunc("GET /api/v1/problems", s.handleProblems)

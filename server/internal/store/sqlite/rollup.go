@@ -916,7 +916,7 @@ func (d *DB) seriesRollup(ctx context.Context, f store.Filter, stepMs int64) ([]
 		histSelect(""), w)
 	// histSelect uses duration_ms, so build manual sums for the rollup columns.
 	q = fmt.Sprintf(`SELECT (bucket_ms/?)*? b, SUM(cnt), SUM(errors), SUM(sum_in+sum_out), SUM(cost),
-		%s FROM metrics_1m WHERE %s GROUP BY b ORDER BY b`, sumCols(""), w)
+		SUM(sum_dur), %s FROM metrics_1m WHERE %s GROUP BY b ORDER BY b`, sumCols(""), w)
 	a := []any{stepMs, stepMs}
 	a = append(a, args...)
 	rows, err := d.r.QueryContext(ctx, q, a...)
@@ -926,18 +926,22 @@ func (d *DB) seriesRollup(ctx context.Context, f store.Filter, stepMs int64) ([]
 	defer rows.Close()
 	var out []model.TimePoint
 	for rows.Next() {
-		var ts, cnt, errs, tok int64
+		var ts, cnt, errs, tok, sumDur int64
 		var cost float64
 		counts := make([]int64, 16)
-		dest := []any{&ts, &cnt, &errs, &tok, &cost}
+		dest := []any{&ts, &cnt, &errs, &tok, &cost, &sumDur}
 		for i := range counts {
 			dest = append(dest, &counts[i])
 		}
 		if err := rows.Scan(dest...); err != nil {
 			return nil, err
 		}
+		avg := 0.0
+		if cnt > 0 {
+			avg = float64(sumDur) / float64(cnt)
+		}
 		out = append(out, model.TimePoint{
-			TsMs: ts, Count: cnt, Errors: errs, Tokens: tok, CostUSD: cost,
+			TsMs: ts, Count: cnt, Errors: errs, Tokens: tok, CostUSD: cost, AvgMs: avg,
 			P50: pctFromHist(counts, 0.50), P95: pctFromHist(counts, 0.95), P99: pctFromHist(counts, 0.99),
 		})
 	}
@@ -1005,16 +1009,18 @@ func (d *DB) overviewRollup(ctx context.Context, f store.Filter) (*model.Overvie
 	// Trace-level totals from trace_1m (never scans the traces table).
 	tw, targs := traceRollupWhere(f)
 	qTrace := fmt.Sprintf(`SELECT COALESCE(SUM(cnt),0), COALESCE(SUM(errors),0), COALESCE(SUM(sum_in),0),
-		COALESCE(SUM(sum_out),0), COALESCE(SUM(cost),0), %s FROM trace_1m WHERE %s`, sumCols(""), tw)
+		COALESCE(SUM(sum_out),0), COALESCE(SUM(cost),0), COALESCE(SUM(sum_dur),0), %s FROM trace_1m WHERE %s`, sumCols(""), tw)
 	var trIn, trOut int64
 	var trCost float64
 	countsTrace := make([]int64, 16)
-	destT := []any{&o.Traces, &o.Errors, &trIn, &trOut, &trCost}
+	var trDur int64
+	destT := []any{&o.Traces, &o.Errors, &trIn, &trOut, &trCost, &trDur}
 	for i := range countsTrace {
 		destT = append(destT, &countsTrace[i])
 	}
 	_ = d.r.QueryRowContext(ctx, qTrace, targs...).Scan(destT...)
 	if o.Traces > 0 {
+		o.AvgMs = float64(trDur) / float64(o.Traces)
 		o.ErrorRate = float64(o.Errors) / float64(o.Traces) * 100
 		o.SuccessRate = 100 - o.ErrorRate
 	} else if o.Spans > 0 {
@@ -1491,10 +1497,10 @@ func (d *DB) appendRollupTail(ctx context.Context, o *model.Overview, f store.Fi
 	w, args := whereTraces(tail)
 	var cnt, errs, spans int64
 	var tok int64
-	var cost float64
+	var cost, tailDur float64
 	if err := d.r.QueryRowContext(ctx,
-		"SELECT COUNT(*), COALESCE(SUM(CASE WHEN error_count>0 THEN 1 ELSE 0 END),0), COALESCE(SUM(span_count),0), COALESCE(SUM(input_tokens+output_tokens),0), COALESCE(SUM(cost_usd),0) FROM traces WHERE "+w, args...).
-		Scan(&cnt, &errs, &spans, &tok, &cost); err != nil {
+		"SELECT COUNT(*), COALESCE(SUM(CASE WHEN error_count>0 THEN 1 ELSE 0 END),0), COALESCE(SUM(span_count),0), COALESCE(SUM(input_tokens+output_tokens),0), COALESCE(SUM(cost_usd),0), COALESCE(SUM(duration_ms),0) FROM traces WHERE "+w, args...).
+		Scan(&cnt, &errs, &spans, &tok, &cost, &tailDur); err != nil {
 		return o, nil
 	}
 	if cnt == 0 {
@@ -1506,6 +1512,8 @@ func (d *DB) appendRollupTail(ctx context.Context, o *model.Overview, f store.Fi
 	o.Tokens += tok
 	o.CostUSD += cost
 	if o.Traces > 0 {
+		// tailDur 是明细尾部的总时长，必须一起算进平均（否则最近一分钟的慢请求被漏掉）。
+		o.AvgMs = (o.AvgMs*float64(o.Traces-cnt) + tailDur) / float64(o.Traces)
 		o.ErrorRate = float64(o.Errors) / float64(o.Traces) * 100
 	}
 	return o, nil

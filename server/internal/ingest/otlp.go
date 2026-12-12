@@ -191,6 +191,13 @@ func buildSpan(sp rawSpan, res map[string]any, tenant, env string, now time.Time
 		// 不是应用名。节点 metadata 带 node_id，根/实体 span 带 trace_entity_type——据此区分。
 		isNode := metaStr(meta, "node_id") != ""
 		// 智能体 = Dify 应用（app_name）；应用/服务 = Phoenix project（上面的 Service）。
+		// 智能体 ID / 类型（Dify 侧 = Dify 应用的 app_id 与 app mode）
+		if s.AgentID == "" && !isNode {
+			s.AgentID = metaStr(meta, "app_id", "app.id")
+		}
+		if s.AgentType == "" {
+			s.AgentType = agentTypeFromMeta(meta, s)
+		}
 		if s.Agent == "" && !isNode {
 			s.Agent = metaStr(meta, "app_name", "app.name", "agent_name")
 		}
@@ -925,4 +932,32 @@ func normalizeSystem(v string) string {
 		return d
 	}
 	return "默认系统"
+}
+
+
+// agentTypeFromMeta 推导智能体类型：metadata 显式字段 > 根 span 名 > span kind。
+// Dify 的取值：workflow（workflow_run 根 span）/ chatflow（message 根 span）/ agent（agent 节点）。
+func agentTypeFromMeta(meta map[string]any, s *model.Span) string {
+	for _, k := range []string{"app_mode", "app_type", "mode"} {
+		switch v := strings.ToLower(metaStr(meta, k)); v {
+		case "workflow", "advanced-chat", "chatflow", "agent-chat", "agent", "completion", "text-generation":
+			if v == "advanced-chat" || v == "completion" || v == "text-generation" {
+				return "chatflow"
+			}
+			return v
+		}
+	}
+	name := strings.ToLower(s.Name)
+	switch {
+	case strings.HasPrefix(name, "workflow"):
+		return "workflow"
+	case strings.HasPrefix(name, "message"):
+		return "chatflow"
+	case strings.Contains(name, "agent"):
+		return "agent"
+	}
+	if s.Kind == model.KindAgent {
+		return "agent"
+	}
+	return ""
 }

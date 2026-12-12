@@ -528,7 +528,7 @@ func (d *DB) Agents(ctx context.Context, f store.Filter, typ, q string, includeU
 	w, args := whereTraces(clampRaw(f, 31*86400_000))
 	// 智能体 = 「应用 + 名称」的组合：同名 agent 出现在两个应用下必须是两行，
 	// 否则两个应用的量会被合并成一行。
-	inner := `SELECT COALESCE(NULLIF(agent,''),'(unknown)') name,
+	inner := `SELECT MAX(agent_id) id, COALESCE(MAX(NULLIF(agent,'')),'(unknown)') name,
 		COALESCE(NULLIF(app,''),service) app, MAX(system) system, MAX(env) env,
 		COUNT(*) requests, SUM(CASE WHEN error_count>0 THEN 1 ELSE 0 END) errors,
 		COALESCE(SUM(input_tokens),0) tin, COALESCE(SUM(output_tokens),0) tout,
@@ -538,11 +538,11 @@ func (d *DB) Agents(ctx context.Context, f store.Filter, typ, q string, includeU
 		SUM(CASE WHEN lower(name) LIKE 'message%' THEN 1 ELSE 0 END) msg,
 		SUM(CASE WHEN lower(name) LIKE '%agent%' THEN 1 ELSE 0 END) ag,
 		SUM(CASE WHEN start_ms >= ? THEN 1 ELSE 0 END) active
-		FROM traces WHERE ` + w + ` GROUP BY name, app`
+		FROM traces WHERE ` + w + ` GROUP BY COALESCE(NULLIF(agent_id,''), NULLIF(agent,''), '(unknown)'), app`
 	typeCol := `CASE WHEN wf > 0 THEN 'workflow' WHEN msg > 0 THEN 'chatflow' WHEN ag > 0 THEN 'agent' ELSE '' END`
 	like := "%" + q + "%"
 	// total 用窗口函数一次拿到（COUNT(*) OVER ()），避免 count 与分页两套参数错位。
-	sqlQ := `SELECT name, app, system, env, requests, errors, tin, tout, dur, sessions, last_ms,
+	sqlQ := `SELECT COALESCE(id,''), name, app, system, env, requests, errors, tin, tout, dur, sessions, last_ms,
 		` + typeCol + ` type, active, COUNT(*) OVER () total FROM (` + inner + `) x
 		WHERE (? = '' OR ` + typeCol + ` = ?) AND (? = '' OR name LIKE ? OR app LIKE ?)
 		AND (? = 1 OR name <> '(unknown)')
@@ -566,7 +566,7 @@ func (d *DB) Agents(ctx context.Context, f store.Filter, typ, q string, includeU
 		var a store.AgentSummary
 		var sumDur int64
 		var active int64
-		if err := rows.Scan(&a.Name, &a.App, &a.System, &a.Env, &a.Requests, &a.Errors,
+		if err := rows.Scan(&a.ID, &a.Name, &a.App, &a.System, &a.Env, &a.Requests, &a.Errors,
 			&a.TokensIn, &a.TokensOut, &sumDur, &a.Sessions, &a.LastSeenMs, &a.Type, &active, &total); err != nil {
 			return nil, 0, err
 		}

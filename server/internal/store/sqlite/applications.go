@@ -21,8 +21,8 @@ func (d *DB) Applications(ctx context.Context, f store.Filter) ([]store.AppStat,
 		COALESCE(SUM(input_tokens),0), COALESCE(SUM(output_tokens),0), COALESCE(SUM(cost_usd),0),
 		COALESCE(SUM(duration_ms),0),
 		COUNT(DISTINCT NULLIF(session_id,'')),
-		COUNT(DISTINCT NULLIF(agent,'')),
-		COUNT(DISTINCT CASE WHEN start_ms >= ? THEN agent END),
+		COUNT(DISTINCT COALESCE(NULLIF(agent_id,''), NULLIF(agent,''))),
+		COUNT(DISTINCT CASE WHEN start_ms >= ? THEN COALESCE(NULLIF(agent_id,''), NULLIF(agent,'')) END),
 		GROUP_CONCAT(DISTINCT service), GROUP_CONCAT(DISTINCT models)
 		FROM traces WHERE ` + w + ` GROUP BY sys, k ORDER BY 3 DESC LIMIT 200`
 	nowMs := f.ToMs
