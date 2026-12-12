@@ -200,9 +200,13 @@
 | 镜像 | `apache/doris:all-in-one-4.1.5`（3.43 GB）；标签格式是 `all-in-one-<版本>`，**不是** `<版本>-all-in-one` |
 | 设计用途 | 单容器内 1 FE + 1 BE（`DORIS_ROLE=all`），自动 `force_olap_table_replication_num=1` + `disable_balance`，就是给测试/CI 用的 |
 | 可调项 | `FE_HEAP`（JVM -Xmx）、`BE_HEAP`、`FE_CONFIG_EXTRA`、`BE_CONFIG_EXTRA`、`START_TIMEOUT` |
-| 本机尝试 | `--memory=1800m --memory-swap=1800m FE_HEAP=900m BE_CONFIG_EXTRA='mem_limit = 25%'` |
-| 结果 | BE 进程起来了，**FE（JVM）被 OOM kill**：`Out of memory: Killed process (java) anon-rss≈793MB`；随后 `No backend available as scan node`，容器 health 一直 `starting` |
-| 判断 | 3.5 GB / 2 核 / 19 GB 盘：**不适合**跑 all-in-one；Doris FE 实际需要 ≥1.5–2 GB 堆 + 元数据/直接内存，再加 BE 与页缓存，整机 ≥6–8 GB 才稳 |
+| 尝试 1 | `--memory=1800m FE_HEAP=900m BE=25%`，宿主机当时仅 1.5 GB 可用 |
+| 结果 1 | FE（JVM）被 OOM kill（`anon-rss≈793MB`），`No backend available` |
+| 尝试 2 | 先释放本机 ~1 GB（停 vite/mock/临时服务），`--memory=1500m FE_HEAP=640m BE=20%` |
+| 结果 2 | **FE+BE 都起来了**、`select version()` 返回 `doris-4.1.5-release`；但 **INSERT 失败**：BE 软限 300MB < 进程 671MB，`MEM_ALLOC_FAILED` |
+| 尝试 3（成功） | `--memory=1600m FE_HEAP=640m BE_CONFIG_EXTRA='mem_limit = 60%'`，宿主机启动前 2.2 GB 可用 |
+| 结果 3 | 功能全部通过：**Unique Key 重复写入去重（2→1 行）**、**Aggregate Key 两批合并（2+3=5，errors 1）**、**DELETE 生效（1→0）**、**VARIANT 取 `payload['dify']['app_id']='a123'`**；容器 1.37GiB/1.56GiB，宿主剩 ~750MB |
+| 判断 | **3.5 GB 机器能跑起来的最小配置 = 容器 1.6 GB + FE 640m + BE 软限 60%**，前提是宿主先腾出 ≥2.2 GB 可用；但它会吃掉整机 80% 内存，**只适合短时间功能验证，不适合常驻** |
 
 > 备注：本次测试在宿主机触发了 `global_oom`（不只是容器 cgroup OOM），说明在这么小的机器上做「临时起一个验证」也有风险
 > （可能杀掉同机其它进程）。测试后已 `docker rm -f` 清理。
@@ -215,7 +219,7 @@
 | 形态 | 内存 | 磁盘 | 适用 |
 |---|---|---|---|
 | all-in-one（推荐本地形态） | **≥ 6 GB 可用**（FE_HEAP 1–2g + BE ~1–2g + 页缓存） | 20–30 GB | 8 GB 以上的开发机/CI |
-| 本机 3.5 GB | 实测 OOM | 19 GB 可用但不够 | **不可用**；继续用 SQLite，Doris 验证放到远端测试机 |
+| 本机 3.5 GB | 实测：腾出 2.2 GB 后，`1600m/FE 640m/BE 60%` 可跑通功能 | 19 GB 可用 | **可短时验证，不适合常驻**；日常继续用 SQLite，长测放远端 ≥8 GB 机器 |
 | FE/BE 分容器 | FE 4 GB + BE 8 GB | 50 GB+ | 想要更接近生产拓扑 |
 
 ### 5.3 关键参数（本地）
@@ -240,7 +244,7 @@ services:
     environment:
       - FE_HEAP=1536m
       - BE_CONFIG_EXTRA=mem_limit = 40%
-    mem_limit: 6g          # 低于 6g 在本机实测会被 OOM kill
+    mem_limit: 6g          # 本机 3.5G 实测：1600m + FE_HEAP 640m + BE 60% 可短时跑通（需先腾出 ≥2.2G）
     volumes:
       - doris-data:/opt/apache-doris   # 仅演示；生产不要用 all-in-one
 volumes:
