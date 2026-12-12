@@ -1227,6 +1227,37 @@ html[data-switching]::before {
      它的列宽本来就是百分比，跟着容器缩；强制 720 只会让右半边列（如 Prompt 的动作列）
      落到横向滚动区外，用户以为列丢了。 */
   .tbl-wrap > .tbl[style*="fixed"] { min-width: 100%; }
+  /* 表头允许折两行：固定列宽表的列宽按百分比缩（共享 Table 传了 widths，列宽在 colgroup 里；
+     /quality?tab=prompts 的 Prompt 版本表是 名称 15% / 版本 6% / labels 11% / label 指向 10% /
+     commit message 18% / tags 11%），1100px 下这张表约 612px 宽，10% 的列内容区只剩
+     ~45px，而基类 .tbl thead th（192 行，单行 nowrap 在 195 行）不会折行：
+     「label 指向」被截成「label 指」、「commit message」被截成「commit messag」。
+     tbody 的 nowrap + 省略号来自 358 行（.tbl tbody td），本次一格都不碰。
+     放开换行后长表头折两行（overflow-wrap:anywhere 让长英文词也能断在列宽内），
+     同时不再把表格的 min-content 宽度顶大。
+     height 用 32px 而不是 height:auto + min-height：th/td 是 display:table-cell，
+     min-height 在 table-cell 上按 CSS 2.1 §10.7 是 undefined（Blink/WebKit 直接忽略），
+     而 height 在表格里本身就是下限：单行表头仍是 32px，折成两行时内容会把行撑到
+     ~41px（13px × 1.25 × 2 + 4+4），两个浏览器行为一致。min-height 只当冗余保险留着。
+     上下各留 4px 后靠 vertical-align:middle 居中。
+     范围 = .tbl-wrap 直系 .tbl 的 thead th：共享 Table（ui.tsx:395）覆盖的所有页面，加上各页
+     手写的 <div className="tbl-wrap"><table className="tbl">（models / score-configs / alerts 规则表 /
+     实验对比 / 容器 / 基础设施 / 服务调用）。不受影响的：卡片里裸摆的 .tbl（score-analytics 的
+     混淆矩阵、容器透视 pivot，表头行内 whiteSpace:nowrap + 24/32px 固定高、列数动态）、
+     以及 TraceTableView 自己那层 overflow-auto 里的表格。 */
+  .tbl-wrap > .tbl > thead > tr > th {
+    white-space: normal;
+    /* keep-all：CJK 不在字间断行，否则「版本」会被拆成两行；英文/带空格的表头
+       （commit message、label 指向）仍按空格换行。 */
+    word-break: keep-all;
+    overflow-wrap: normal;
+    line-height: 1.25;
+    height: 32px;
+    min-height: 32px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+    vertical-align: middle;
+  }
   /* 顶栏：只隐藏说明性文字（「环境」「系统」两个 label 前缀、当前用户名 admin），
      下拉与按钮等可点控件全部保留；时间标签用 truncate，max-w-260px 在窄屏太宽，收到 140px。 */
   .envpick > span, .syspick > span, .topbar-user { display: none; }

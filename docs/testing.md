@@ -175,6 +175,106 @@ gt-check / acc-check / edge-check / dialect-check / semconv-equiv*
 `ui-env` 依赖 `:18792`（test 环境实例）。若未监听，脚本会自动执行 `scripts/demo/test-env.sh` 再等就绪，
 避免"上一步刚好没跑 --fresh"造成的假红。
 
+## 标注队列 E2E（ui-annotations-flow）—— 30 断言，自造数据、可重复跑
+
+`scripts/test/ui-annotations-flow.mjs` 跑完整交互闭环：API 入队（幂等）→ 队列里能看到 →
+「通过」判定 + human 评分回写（`source=human / evaluator=human_review / score=1 / label=pass /
+run_id=annotation:<id>`）→ 行离开待复核 + 进度计数 → 「已通过」筛选与按钮禁用 → 第二条「判失败」+
+复核备注回读（进 `reasoning`）→ 备注清空 → 「已判失败」筛选 → 「下一条」FIFO 领取 + 锁 + 队首一致 →
+全程无 console error。
+
+```bash
+node scripts/test/ui-annotations-flow.mjs                       # 默认 http://127.0.0.1:18700
+node scripts/test/ui-annotations-flow.mjs http://127.0.0.1:18790
+BASE=http://127.0.0.1:18700 node scripts/test/ui-annotations-flow.mjs
+./scripts/run-all.sh --fresh                                    # 回归里的位置：ui-annotations 之后、ui-theme 之前（默认 900s 超时）
+```
+
+**依赖**
+
+- 服务在跑，`BASE` 同时提供页面与 `/api/v1`（脚本用 `fetch` 造数据、用页面做交互）。
+- **24h 内要有真实链路**：第一条断言读 `/api/v1/traces?from=24h&limit=200`，为 0 直接 fatal 退出。
+  `--fresh` 灌的确定性数据满足；只跑历史库时注意演示数据会滑出窗口（见「数据时效」）。
+- **可重复跑**：标注队列没有删除接口，所以每次运行用本次唯一的 `reason`（`e2e-ann-<ts>-N`）定位自己的行；
+  `trace_id` 优先取没进过队列的链路，实在没有就复用一条 —— 后端 `INSERT ... ON CONFLICT(queue,trace_id)`
+  会把它重置成 `pending`，重复跑不报错、断言不受影响（已在 `--fresh` 后复跑验证 30/30）。
+- **数据副作用**：会留下 `pending/pass/fail` 行与 `source=human` 评分。因此在 `run-all.sh` 里排在
+  `ui-annotations` 之后（断言标注条数/评分条数的套件都在它前面）。
+
+**典型输出**（形态示意，逐条断言一行）
+
+```
+PASS  前置：24h 内有真实链路可以造标注样本
+PASS  POST /api/v1/annotations 入队样本（返回 status=pending，字段回显）
+PASS  判定通过同时把结论写回评分（提示「已写回评分」，没有 score_warn 失败提示）
+...
+PASS  全流程无 console error
+
+30/30 passed
+```
+
+失败时是 `FAIL  <断言>  · <诊断细节>`，最后一行 `N/M passed`，**退出码 1**；某一步抛异常时还会打
+`[fatal] <原因>` 和一条「套件无异常中断」的 FAIL（此时总数变 31）。
+
+## 对比度量化（ui-contrast）—— 9 页 × 浅/深 × 16 选择器
+
+`scripts/test/ui-contrast.mjs` 输出**可逐行核对的比值表**（页面 × 模式 × 选择器 → fg/bg + ratio），
+不是「有没有 bug」的布尔断言。口径：fg 取首个可见带文字元素的计算色 `color`；bg 取向上第一个非
+transparent 的 `backgroundColor`，半透明（rgba/color-mix）叠到 `--page` 上；比值 = `(L1+0.05)/(L2+0.05)`，
+L 按 sRGB→linear 标准公式；颜色串统一交给浏览器解析（画 1×1 canvas 读像素），所以 `rgb()/color()/
+color-mix()/oklch()` 都落到同一 sRGB 空间。
+
+```bash
+node scripts/test/ui-contrast.mjs                                   # BASE=127.0.0.1:18700，THEME=both
+BASE=http://127.0.0.1:5273 THEME=dark node scripts/test/ui-contrast.mjs
+node scripts/test/ui-contrast.mjs http://127.0.0.1:18790           # argv[2] 也是 BASE
+```
+
+**依赖**：服务在跑（前端可执行 + 页面有数据）；**只读，不写数据**，不要求 `--fresh`。浏览器走仓库既有的
+`scripts/pwlib.mjs`（Playwright MCP headless），不新增依赖。抽屉/弹窗类文本只在打开时才存在，多数页面记为
+`SKIP - not-found`，这是预期行为、不影响其余选择器的量化。
+
+**典型输出**
+
+```
+BASE=http://127.0.0.1:18700 THEME=both 页面=9 选择器=16
+列：状态 页面 模式 选择器 比值 fg/bg（括号内是字号与判定门槛，仅最差 5 条里给）
+<状态> <页面> <模式> <选择器> <比值> <fg> / <bg>
+SKIP  /#/sessions <模式> <选择器> - not-found
+
+=== 汇总 ===
+量化 N 条：PASS a / WARN b / FAIL c；跳过 M 条；未量化页面 K 次
+  light 量化 … 条：PASS … / WARN … / FAIL …
+  dark  量化 … 条：PASS … / WARN … / FAIL …
+最差 5 条：
+  <比值> <状态> <页面> <模式> <选择器> <fg> / <bg>「<文字>」（<字号>px 小字/次要|正文，门槛 ……）
+跳过原因：not-found×130 …
+
+exit 0
+```
+
+上一轮实测（`docs/review/ai-ui-parallel-round-3.md`）：288 个采样点（9×2×16）里量化 **158 条
+（浅 79 / 深 79）**，其余 **130 条 SKIP**（页面没有表格/抽屉/弹窗）；首跑检出 3 条 `.pill` 徽标白字 FAIL
+（2.02 / 2.24 / 2.99），加 `--ok-pill` / `--bad-pill` 后复跑 158/158 PASS、0 FAIL。
+
+**阈值策略**
+
+| 分类 | 判定 | 门槛 |
+|---|---|---|
+| 正文（`font-size` ≥ 14px） | ≥ 4.5 PASS；3.0–4.5 **WARN**（不红）；< 3.0 FAIL | 4.5（WCAG AA 正文） |
+| 小字（< 14px）或 `.dim/.card-sub/.kpi-foot` | ≥ 3.0 PASS；< 3.0 FAIL | 3.0（AA large） |
+
+- **退出码**：存在 FAIL，或页面未能量化（导航/采样失败、单页超时 45s、一条都没采到）→ **1**；否则 0。
+  WARN 不阻断：正文 3.0–4.5 记为「不达 AA 正文但高于 AA large 下限」的待修项。
+- **提/降阈值**只改 `scripts/test/ui-contrast.mjs` 顶部，不动判定函数 `grade()`：
+  - `BODY_TARGET`（默认 4.5）/ `SMALL_TARGET`（默认 3.0）—— 门槛数字；
+  - `SECONDARY` 集合 —— 想把某类再明确成「次要文字」（字号 ≥ 14px 也按 3.0 算）就加进去；
+  - `PAGES`（9 条）/ `SELECTORS`（16 条）/ `THEME`（`light|dark|both`）—— 覆盖范围。
+- **收紧的顺序**：先修掉 FAIL（真不达标）→ 再把 WARN 当门槛抬（等同全站 AA 正文）→ 最后才改 WARN 逻辑。
+  **放宽只允许在**「设计上确实是大字/装饰」时做，并在本节写明原因，别为了变绿直接降 `BODY_TARGET`。
+- `run-all.sh` 给它的超时是 **1200s**（默认 900s）：18 次导航 × 单页 45s 上限 ≈ 810s，卡住只杀自己；
+  `timeout` 杀进程（exit 124）会让 run-all 记该套件失败，不会静默算通过。
+
 ## 套件清单与环境前提（2026-12-07）
 
 | 套件 | 职责 | 环境前提 |
