@@ -12,23 +12,6 @@ import (
 
 var errNotImplemented = errors.New("doris: 该接口尚未实现（P1 骨架，按 P2/P3 计划补齐）")
 
-func (x *DB) ListTraces(ctx context.Context, f store.Filter) ([]model.TraceSummary, int64, error) {
-	var z0 []model.TraceSummary
-	var z1 int64
-	return z0, z1, errNotImplemented
-}
-
-func (x *DB) GetTrace(ctx context.Context, tenant string, traceID string) (*model.TraceDetail, error) {
-	var z0 *model.TraceDetail
-	return z0, errNotImplemented
-}
-
-func (x *DB) ListSpans(ctx context.Context, f store.Filter) ([]*model.Span, int64, error) {
-	var z0 []*model.Span
-	var z1 int64
-	return z0, z1, errNotImplemented
-}
-
 func (x *DB) Overview(ctx context.Context, f store.Filter) (*model.Overview, error) {
 	var z0 *model.Overview
 	return z0, errNotImplemented
@@ -180,11 +163,6 @@ func (x *DB) EvalStats(ctx context.Context, fromMs int64, system string) ([]stor
 
 func (x *DB) RecentScores(ctx context.Context, limit int) ([]store.EvalScore, error) {
 	var z0 []store.EvalScore
-	return z0, errNotImplemented
-}
-
-func (x *DB) SpansByTraceIDs(ctx context.Context, ids []string) ([]*model.Span, error) {
-	var z0 []*model.Span
 	return z0, errNotImplemented
 }
 

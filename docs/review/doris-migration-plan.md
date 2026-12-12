@@ -179,13 +179,16 @@ API ──► store.Store ──► doris.DB ───────────�
 - ✅ traces/sessions **派生式重算**（不是累加）：写完 spans 后按 trace 重查、Go 内聚合、
   Unique Key 整行覆盖；重复投递不会翻倍（冒烟实测 3 span 投 2 次仍是 3）；
 - ⏳ rollup 6 张表：Aggregate Key DDL 已建（`metrics_1m/trace_1m/tool_1m/error_1m/edge_1m`），
-  `rollup.go` 已实现「删桶 → INSERT…SELECT → 水位」，并已实测 Doris Aggregate Key 支持
-  `DELETE WHERE bucket_ms=?`；本地 2GB 容器在 rollup 阶段撞 `MEM_LIMIT`，**端到端待集群验收**；
+  `rollup.go` 已实现「删桶 → INSERT…SELECT → 水位」；**本地已端到端跑通**（1900m 容器、
+  FE 512m、BE 1000M，并用 `OBS_DORIS_EXEC_MEM_LIMIT=64MB`/`OBS_DORIS_PARALLEL=1` 压住单查询内存），
+  `metrics_1m/trace_1m/tool_1m` 均有数据；集群上仍需按生产数据量复跑；
 - ⏳ Prune/PruneKeep 分区 DROP（依赖 P7 动态分区）。
 
-### P3 读-列表/详情（8）
+### P3 读-列表/详情（8，进行中）
 
-链路列表/详情 5 方法（3）、搜索/过滤/keyset 深翻页（2.5）、拓扑/错误（1）、会话（1）、分面（0.5）。
+- ✅ `where.go`：Filter→Doris WHERE（字段/时间/文本/IN/排除；Expr/score 显式拒绝）
+- ✅ `ListTraces` / `ListSpans` / `SpansByTraceIDs` / `GetTrace`：本地 API 实测返回真实 Doris 数据
+- ⏳ keyset 深翻页、TraceDistribution/Edges/TopErrors、会话、分面
 
 ### P4 读-聚合（7）
 

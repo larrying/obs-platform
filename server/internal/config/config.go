@@ -178,6 +178,11 @@ type StorageConfig struct {
 		// AutoSchema 启动时执行内嵌 DDL（CREATE TABLE IF NOT EXISTS）。
 		AutoSchema   bool `yaml:"auto_schema"`
 		MaxOpenConns int  `yaml:"max_open_conns"`
+		// ExecMemLimitBytes 给每条连接设置 exec_mem_limit（0=不设置）。
+		// 小内存本地实例用它把单查询内存压住，避免 BE 被一条 rollup 查询打爆。
+		ExecMemLimitBytes int64 `yaml:"exec_mem_limit_bytes"`
+		// ParallelTasks 对应 parallel_pipeline_task_num（0=不设置）。
+		ParallelTasks int `yaml:"parallel_tasks"`
 	} `yaml:"doris"`
 }
 
@@ -378,6 +383,16 @@ func (c *Config) applyEnv() {
 	}
 	if v := os.Getenv("OBS_DORIS_AUTO_SCHEMA"); v != "" {
 		c.Storage.Doris.AutoSchema = v == "1" || v == "true"
+	}
+	if v := os.Getenv("OBS_DORIS_EXEC_MEM_LIMIT"); v != "" {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil {
+			c.Storage.Doris.ExecMemLimitBytes = n
+		}
+	}
+	if v := os.Getenv("OBS_DORIS_PARALLEL"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			c.Storage.Doris.ParallelTasks = n
+		}
 	}
 	if v := os.Getenv("OBS_RETENTION_METADATA_DAYS"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {

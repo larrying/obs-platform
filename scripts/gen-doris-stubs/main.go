@@ -82,12 +82,16 @@ import (
 var errNotImplemented = errors.New("doris: 该接口尚未实现（P1 骨架，按 P2/P3 计划补齐）")
 
 `)
+	implemented := map[string]bool{
+		"Close": true, "InsertSpans": true, "Rollup": true, "RefreshRecent": true, "RollupLag": true,
+		"ListTraces": true, "ListSpans": true, "SpansByTraceIDs": true, "GetTrace": true,
+	}
 	for _, m := range it.Methods.List {
 		if len(m.Names) == 0 {
 			continue
 		}
 		name := m.Names[0].Name
-		if name == "Close" || name == "InsertSpans" || name == "Rollup" || name == "RefreshRecent" || name == "RollupLag" {
+		if implemented[name] {
 			continue
 		}
 		ft, ok := m.Type.(*ast.FuncType)

@@ -1,0 +1,241 @@
+package doris
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/obsplatform/obs/server/internal/model"
+	"github.com/obsplatform/obs/server/internal/store"
+)
+
+// ListTraces 从 traces（由写入侧从 spans 派生）读链路列表。
+func (d *DB) ListTraces(ctx context.Context, f store.Filter) ([]model.TraceSummary, int64, error) {
+	f.Normalize()
+	if err := unsupportedFilter(f); err != nil {
+		return nil, 0, err
+	}
+	if f.Limit <= 0 || f.Limit > 500 {
+		f.Limit = 50
+	}
+	w, args := d.whereTraces(f)
+
+	var total int64
+	if err := d.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM `traces` WHERE "+w, args...).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("doris: count traces: %w", err)
+	}
+
+	dir := "DESC"
+	if f.DescSet && !f.Desc {
+		dir = "ASC"
+	}
+	order := "`start_ms`"
+	switch f.OrderBy {
+	case "duration_ms", "cost_usd", "start_ms":
+		order = "`" + f.OrderBy + "`"
+	}
+	q := "SELECT `tenant`,`env`,`system`,`trace_id`,`service`,`agent`,`agent_id`,`agent_type`," +
+		"COALESCE(NULLIF(`app`,''),`service`),`name`,`session_id`,`user_id`,`start_ms`,`end_ms`,`duration_ms`," +
+		"`span_count`,`error_count`,`input_tokens`,`output_tokens`,`cost_usd`,`status`,`models`,`tools` " +
+		"FROM `traces` WHERE " + w + " ORDER BY " + order + " " + dir +
+		fmt.Sprintf(" LIMIT %d OFFSET %d", f.Limit, f.Offset)
+	rows, err := d.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, 0, fmt.Errorf("doris: list traces: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]model.TraceSummary, 0, f.Limit)
+	for rows.Next() {
+		var t model.TraceSummary
+		var status, models, tools string
+		if err := rows.Scan(&t.Tenant, &t.Env, &t.System, &t.TraceID, &t.Service, &t.Agent, &t.AgentID,
+			&t.AgentType, &t.App, &t.Name, &t.SessionID, &t.UserID, &t.StartMs, &t.EndMs, &t.DurationMs,
+			&t.SpanCount, &t.ErrorCount, &t.InputTokens, &t.OutputTokens, &t.CostUSD, &status, &models, &tools); err != nil {
+			return nil, 0, fmt.Errorf("doris: scan trace: %w", err)
+		}
+		t.Status = model.Status(status)
+		t.Models = splitList(models)
+		t.Tools = splitList(tools)
+		out = append(out, t)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	if f.Preview && len(out) > 0 {
+		d.fillTracePreviews(ctx, out)
+	}
+	return out, total, nil
+}
+
+// fillTracePreviews 取每条链路里最后一个 llm span 的输入/输出摘要。
+// 不用相关子查询：Doris 对相关标量子查询支持有限，批量 IN + Go 端挑选更稳。
+func (d *DB) fillTracePreviews(ctx context.Context, rows []model.TraceSummary) {
+	ids := make([]string, 0, len(rows))
+	for _, t := range rows {
+		ids = append(ids, t.TraceID)
+	}
+	type pv struct{ in, out string }
+	got := make(map[string]pv, len(ids))
+	for start := 0; start < len(ids); start += deriveChunkIDs {
+		end := start + deriveChunkIDs
+		if end > len(ids) {
+			end = len(ids)
+		}
+		chunk := ids[start:end]
+		q := "SELECT `trace_id`,`input_preview`,`output_preview` FROM `spans` WHERE `kind`='llm' AND `trace_id` IN (" +
+			placeholders(len(chunk)) + ") ORDER BY `start_ms` ASC"
+		rs, err := d.db.QueryContext(ctx, q, anySlice(chunk)...)
+		if err != nil {
+			return
+		}
+		for rs.Next() {
+			var id string
+			var in, out sql.NullString
+			if err := rs.Scan(&id, &in, &out); err != nil {
+				continue
+			}
+			got[id] = pv{in.String, out.String} // 升序遍历，最后一条覆盖 → 最新的 llm span
+		}
+		rs.Close()
+	}
+	for i := range rows {
+		if p, ok := got[rows[i].TraceID]; ok {
+			rows[i].PreviewIn = p.in
+			rows[i].PreviewOut = p.out
+		}
+	}
+}
+
+// ListSpans 读 span 明细。
+func (d *DB) ListSpans(ctx context.Context, f store.Filter) ([]*model.Span, int64, error) {
+	f.Normalize()
+	if err := unsupportedFilter(f); err != nil {
+		return nil, 0, err
+	}
+	if f.Limit <= 0 || f.Limit > 5000 {
+		f.Limit = 500
+	}
+	w, args := d.whereSpans(f)
+
+	var total int64
+	if err := d.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM `spans` WHERE "+w, args...).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("doris: count spans: %w", err)
+	}
+	dir := "ASC"
+	if f.Desc {
+		dir = "DESC"
+	}
+	q := "SELECT `tenant`,`env`,`system`,`trace_id`,`span_id`,`parent_id`,`session_id`,`user_id`," +
+		"`service`,`agent`,`agent_id`,`agent_type`,`app`,`name`,`kind`,`span_kind`,`start_ms`,`end_ms`,`duration_ms`," +
+		"`status`,`error_type`,`error_msg`,`gen_ai_system`,`model`,`input_tokens`,`output_tokens`,`cost_usd`," +
+		"`finish_reason`,`tool_name`,`prompt_name`,`prompt_version`,`retry_count`,`cache_hit`,`attrs`," +
+		"`input_preview`,`output_preview`,`events` FROM `spans` WHERE " + w +
+		" ORDER BY `start_ms` " + dir + fmt.Sprintf(" LIMIT %d OFFSET %d", f.Limit, f.Offset)
+	rows, err := d.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, 0, fmt.Errorf("doris: list spans: %w", err)
+	}
+	defer rows.Close()
+	out := make([]*model.Span, 0, f.Limit)
+	for rows.Next() {
+		s := &model.Span{}
+		var status, kind, attrs, events string
+		var cacheHit int
+		if err := rows.Scan(&s.Tenant, &s.Env, &s.System, &s.TraceID, &s.SpanID, &s.ParentID, &s.SessionID,
+			&s.UserID, &s.Service, &s.Agent, &s.AgentID, &s.AgentType, &s.App, &s.Name, &kind, &s.SpanKind,
+			&s.StartMs, &s.EndMs, &s.DurationMs, &status, &s.ErrorType, &s.ErrorMsg, &s.GenAISystem,
+			&s.Model, &s.InputTokens, &s.OutputTokens, &s.CostUSD, &s.FinishReason, &s.ToolName,
+			&s.PromptName, &s.PromptVersion, &s.RetryCount, &cacheHit, &attrs,
+			&s.InputPreview, &s.OutputPreview, &events); err != nil {
+			return nil, 0, fmt.Errorf("doris: scan span: %w", err)
+		}
+		s.Kind = model.SpanKind(kind)
+		s.Status = model.Status(status)
+		s.CacheHit = cacheHit == 1
+		_ = json.Unmarshal([]byte(attrs), &s.Attrs)
+		_ = json.Unmarshal([]byte(events), &s.Events)
+		out = append(out, s)
+	}
+	return out, total, rows.Err()
+}
+
+func (d *DB) SpansByTraceIDs(ctx context.Context, ids []string) ([]*model.Span, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	spans, _, err := d.ListSpans(ctx, store.Filter{TraceIDs: ids, Limit: 5000})
+	return spans, err
+}
+
+func splitList(s string) []string {
+	if s == "" {
+		return nil
+	}
+	parts := strings.Split(s, ",")
+	out := parts[:0]
+	for _, p := range parts {
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// GetTrace 返回链路详情：summary 从 spans 现算（与 SQLite 同口径），
+// 自时间/关键路径复用 model.ComputeTraceDetail。
+func (d *DB) GetTrace(ctx context.Context, tenant, traceID string) (*model.TraceDetail, error) {
+	f := store.Filter{Tenant: tenant, TraceID: traceID, Limit: 5000}
+	spans, total, err := d.ListSpans(ctx, f)
+	if err != nil {
+		return nil, err
+	}
+	if len(spans) == 0 {
+		return nil, store.ErrNotFound
+	}
+	det := &model.TraceDetail{Spans: spans}
+	sum := model.TraceSummary{TraceID: traceID, Tenant: tenant, Status: model.StatusOK, SpanCount: total}
+	models := map[string]struct{}{}
+	tools := map[string]struct{}{}
+	for _, s := range spans {
+		if sum.StartMs == 0 || s.StartMs < sum.StartMs {
+			sum.StartMs = s.StartMs
+		}
+		if s.EndMs > sum.EndMs {
+			sum.EndMs = s.EndMs
+		}
+		if s.Status == model.StatusError {
+			sum.ErrorCount++
+		}
+		sum.InputTokens += s.InputTokens
+		sum.OutputTokens += s.OutputTokens
+		sum.CostUSD += s.CostUSD
+		if s.IsRoot() {
+			sum.Service, sum.Agent, sum.Name = s.Service, s.Agent, s.Name
+			sum.SessionID, sum.UserID, sum.Env = s.SessionID, s.UserID, s.Env
+			sum.Tenant, sum.System, sum.App = s.Tenant, s.System, s.App
+			sum.AgentID, sum.AgentType = s.AgentID, s.AgentType
+		}
+		if s.Model != "" {
+			models[s.Model] = struct{}{}
+		}
+		if s.ToolName != "" {
+			tools[s.ToolName] = struct{}{}
+		}
+	}
+	sum.DurationMs = sum.EndMs - sum.StartMs
+	if sum.ErrorCount > 0 {
+		sum.Status = model.StatusError
+	}
+	for m := range models {
+		sum.Models = append(sum.Models, m)
+	}
+	for t := range tools {
+		sum.Tools = append(sum.Tools, t)
+	}
+	det.Summary = sum
+	det.SelfTimeMs, det.CriticalPathMs, det.Bottleneck = model.ComputeTraceDetail(spans)
+	return det, nil
+}

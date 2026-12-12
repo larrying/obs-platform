@@ -9,6 +9,7 @@ package doris
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"embed"
 	"errors"
 	"fmt"
@@ -16,7 +17,7 @@ import (
 	"sync"
 	"time"
 
-	_ "github.com/go-sql-driver/mysql"
+	"github.com/go-sql-driver/mysql"
 
 	"github.com/obsplatform/obs/server/internal/config"
 	"github.com/obsplatform/obs/server/internal/store"
@@ -44,10 +45,26 @@ func Open(cfg config.StorageConfig) (*DB, error) {
 	if dsn == "" {
 		return nil, errors.New("doris: 未配置 OBS_DORIS_DSN（格式 user:pass@tcp(host:9030)/db?parseTime=true）")
 	}
-	db, err := sql.Open("mysql", dsn)
+	mysqlCfg, err := mysql.ParseDSN(dsn)
 	if err != nil {
-		return nil, fmt.Errorf("doris: open: %w", err)
+		return nil, fmt.Errorf("doris: parse dsn: %w", err)
 	}
+	base, err := mysql.NewConnector(mysqlCfg)
+	if err != nil {
+		return nil, fmt.Errorf("doris: connector: %w", err)
+	}
+	var connector driver.Connector = base
+	var init []string
+	if n := cfg.Doris.ExecMemLimitBytes; n > 0 {
+		init = append(init, fmt.Sprintf("SET exec_mem_limit=%d", n))
+	}
+	if n := cfg.Doris.ParallelTasks; n > 0 {
+		init = append(init, fmt.Sprintf("SET parallel_pipeline_task_num=%d", n))
+	}
+	if len(init) > 0 {
+		connector = &initConnector{base: base, stmts: init}
+	}
+	db := sql.OpenDB(connector)
 	maxOpen := cfg.Doris.MaxOpenConns
 	if maxOpen <= 0 {
 		maxOpen = 8
@@ -65,9 +82,15 @@ func Open(cfg config.StorageConfig) (*DB, error) {
 	}
 	d := &DB{db: db, dsn: dsn}
 	if cfg.Doris.AutoSchema {
-		if err := d.ApplySchema(ctx); err != nil {
-			db.Close()
-			return nil, err
+		// 已有表就跳过 DDL：既避免每次启动都跑 20+ 条 CREATE，也避免 FE 忙时
+		// 把建表超时误判成启动失败。
+		if !d.schemaReady(ctx) {
+			schemaCtx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+			defer cancel()
+			if err := d.ApplySchema(schemaCtx); err != nil {
+				db.Close()
+				return nil, err
+			}
 		}
 	}
 	return d, nil
@@ -78,6 +101,14 @@ func (d *DB) Close() error { return d.db.Close() }
 
 // Ping reports whether the FE/BE pair still answers.
 func (d *DB) Ping(ctx context.Context) error { return d.db.PingContext(ctx) }
+
+// schemaReady 检查核心表是否已存在。
+func (d *DB) schemaReady(ctx context.Context) bool {
+	var n int
+	err := d.db.QueryRowContext(ctx,
+		"SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'spans'").Scan(&n)
+	return err == nil && n > 0
+}
 
 // ApplySchema runs the embedded DDL statement by statement. Statements are
 // idempotent (CREATE TABLE IF NOT EXISTS), so it is safe on every start.
