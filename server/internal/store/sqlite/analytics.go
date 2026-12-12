@@ -633,3 +633,133 @@ func (d *DB) agentP95(ctx context.Context, f store.Filter) (map[string]float64, 
 	}
 	return out, rows.Err()
 }
+
+// SpanSeriesRow 见 store.SpanSeriesRow（类型放接口包，避免实现包泄漏）。
+
+// spanSeriesDims 是 metrics_1m 上可直接分组的维度。
+var spanSeriesDims = map[string]string{
+	"model": "model", "agent": "agent", "kind": "kind", "service": "service",
+	"provider": "provider", "prompt": "prompt", "status": "status",
+	"system": "system", "env": "env", "tenant": "tenant",
+}
+
+// SpanSeries 按 step 分桶聚合 span 级指标（模型/智能体/工具四张图的数据源）。
+// groupBy 为空 = 不分组（一条总曲线）。tool 走 tool_1m（那张表没有 token 列）。
+func (d *DB) SpanSeries(ctx context.Context, f store.Filter, groupBy []string, stepMs int64) ([]store.SpanSeriesRow, error) {
+	if stepMs <= 0 {
+		stepMs = 60_000
+	}
+	if stepMs < 60_000 {
+		stepMs = 60_000
+	}
+	if len(groupBy) == 1 && strings.EqualFold(groupBy[0], "tool") {
+		return d.spanSeriesTool(ctx, f, stepMs)
+	}
+	cols := make([]string, 0, len(groupBy))
+	for _, g := range groupBy {
+		c, ok := spanSeriesDims[strings.ToLower(g)]
+		if !ok {
+			return nil, fmt.Errorf("unsupported span groupBy %q（可选 model/agent/kind/service/provider/prompt/status/system/env/tenant/tool）", g)
+		}
+		cols = append(cols, c)
+	}
+	// 模型/提示词维度必须按 kind 收窄：agent 根 span 也带 model，不排除会把
+	// 同一次调用数两遍（8 → 16），且三维分组里会冒出一堆 model=(unknown) 的行。
+	w, args := rollupWhere(f)
+	for _, c := range cols {
+		if c != "model" && c != "prompt" && c != "provider" {
+			continue
+		}
+		if cond, cargs := kindCond(f, c); cond != "" {
+			w += cond
+			args = append(args, cargs...)
+		}
+		w += " AND " + c + " <> ''"
+		break
+	}
+	return d.spanSeriesQuery(ctx, w, args, cols, stepMs)
+}
+
+func (d *DB) spanSeriesQuery(ctx context.Context, w string, args []any, cols []string, stepMs int64) ([]store.SpanSeriesRow, error) {
+	sel := make([]string, 0, len(cols)+8)
+	group := make([]string, 0, len(cols)+1)
+	sel = append(sel, fmt.Sprintf("(bucket_ms / %d) * %d AS b", stepMs, stepMs))
+	group = append(group, "b")
+	for _, c := range cols {
+		sel = append(sel, fmt.Sprintf("COALESCE(NULLIF(%s,''),'(unknown)') AS %s", c, c))
+		group = append(group, c)
+	}
+	sel = append(sel, "SUM(cnt)", "SUM(errors)", "SUM(sum_dur)",
+		"SUM(sum_in)", "SUM(sum_out)", "SUM(cost)", sumCols(""))
+	q := fmt.Sprintf(`SELECT %s FROM metrics_1m WHERE %s GROUP BY %s ORDER BY b`,
+		strings.Join(sel, ", "), w, strings.Join(group, ", "))
+	rows, err := d.r.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]store.SpanSeriesRow, 0, 256)
+	for rows.Next() {
+		r := store.SpanSeriesRow{Labels: map[string]string{}}
+		dest := make([]any, 0, len(cols)+8+16)
+		dest = append(dest, &r.BucketMs)
+		vals := make([]string, len(cols))
+		for i := range cols {
+			dest = append(dest, &vals[i])
+		}
+		var sumDur int64
+		dest = append(dest, &r.Count, &r.Errors, &sumDur, &r.TokensIn, &r.TokensOut, &r.CostUSD)
+		hist := make([]int64, 16)
+		for i := range hist {
+			dest = append(dest, &hist[i])
+		}
+		if err := rows.Scan(dest...); err != nil {
+			return nil, err
+		}
+		for i, c := range cols {
+			r.Labels[c] = vals[i]
+		}
+		if r.Count > 0 {
+			r.AvgMs = float64(sumDur) / float64(r.Count)
+		}
+		r.P95 = pctFromHist(hist, 0.95)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// spanSeriesTool 走 tool_1m：那张表没有 token 列（工具本身不产 token），
+// 指标里的 tokens_in/out 恒为 0，与 breakdown 的 tool 分支保持一致。
+func (d *DB) spanSeriesTool(ctx context.Context, f store.Filter, stepMs int64) ([]store.SpanSeriesRow, error) {
+	w, args := toolWhere(f)
+	q := fmt.Sprintf(`SELECT (bucket_ms / %d) * %d AS b, COALESCE(NULLIF(tool,''),'(unknown)'),
+		SUM(cnt), SUM(errors), SUM(sum_dur), 0, 0, SUM(cost), %s
+		FROM tool_1m WHERE %s GROUP BY b, tool ORDER BY b`,
+		stepMs, stepMs, sumCols(""), w)
+	rows, err := d.r.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]store.SpanSeriesRow, 0, 64)
+	for rows.Next() {
+		r := store.SpanSeriesRow{Labels: map[string]string{}}
+		var tool string
+		var sumDur int64
+		hist := make([]int64, 16)
+		dest := []any{&r.BucketMs, &tool, &r.Count, &r.Errors, &sumDur, &r.TokensIn, &r.TokensOut, &r.CostUSD}
+		for i := range hist {
+			dest = append(dest, &hist[i])
+		}
+		if err := rows.Scan(dest...); err != nil {
+			return nil, err
+		}
+		r.Labels["tool"] = tool
+		if r.Count > 0 {
+			r.AvgMs = float64(sumDur) / float64(r.Count)
+		}
+		r.P95 = pctFromHist(hist, 0.95)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}

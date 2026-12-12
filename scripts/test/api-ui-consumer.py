@@ -322,6 +322,42 @@ chk('/api/v1/applications：补 sessions/agent_count/active_agents/avg_ms/tokens
     all(k in app0 for k in ('sessions', 'agent_count', 'active_agents', 'avg_ms', 'tokens_in', 'tokens_out')),
     [k for k in ('sessions', 'agent_count', 'active_agents', 'avg_ms', 'tokens_in', 'tokens_out') if k not in app0])
 
+# ---------- 22d. signal=spans：span 级时序（模型/智能体/工具曲线） ----------
+now_ms2 = int(time.time() * 1000)
+fr2 = now_ms2 - 6 * 3600_000
+st, sp = post('/api/v1/query', {'signal': 'spans', 'from': fr2, 'to': now_ms2, 'requestType': 'series',
+                               'groupBy': ['model'], 'step': '1h',
+                               'metrics': ['count', 'errors', 'avg_ms', 'p95_ms', 'tokens_in', 'tokens_out']})
+sers = sp.get('series') if st == 200 else None
+chk('/query signal=spans：model 分组返回对象点（ts_ms + 指标）',
+    st == 200 and isinstance(sers, list) and bool(sers)
+    and all(isinstance(p.get('ts_ms'), int) and 'count' in p and 'tokens_in' in p for p in sers[0]['points']),
+    (st, (sers or [{}])[0].get('points', [])[:1]))
+if sers:
+    tot = sum(p['count'] for x in sers for p in x['points'])
+    tin = sum(p['tokens_in'] for x in sers for p in x['points'])
+    bout = get('/api/v1/breakdown?from=6h&field=model&scope=span')
+    bd2 = (bout[1] if isinstance(bout, tuple) else bout).get('rows') or []
+    chk('/query signal=spans：Σ bucket.count = breakdown 同维度合计',
+        tot == sum(r['count'] for r in bd2), (tot, sum(r['count'] for r in bd2)))
+    chk('/query signal=spans：Σ tokens_in 与 breakdown 一致',
+        tin == sum(r['tokens_in'] for r in bd2), (tin, sum(r['tokens_in'] for r in bd2)))
+    chk('/query signal=spans：模型曲线不含 (unknown)',
+        all(x['labels'].get('model') != '(unknown)' for x in sers), [x['labels'] for x in sers][:3])
+st, sc = post('/api/v1/query', {'signal': 'spans', 'from': fr2, 'to': now_ms2, 'requestType': 'scalar',
+                               'metrics': ['count']})
+st_u, sp_u = post('/api/v1/query', {'signal': 'spans', 'from': fr2, 'to': now_ms2, 'requestType': 'series',
+                                   'step': '1h', 'metrics': ['count']})
+un = sum(p['count'] for x in (sp_u.get('series') or []) for p in x['points'])
+chk('/query signal=spans：scalar = 不分组 series 分桶之和',
+    st == 200 and st_u == 200 and sc.get('value') == un, (sc.get('value'), un))
+st, bad = post('/api/v1/query', {'signal': 'spans', 'from': fr2, 'to': now_ms2, 'requestType': 'series', 'step': '1h', 'metrics': ['nope']})
+chk('/query signal=spans：未知 metric 返回 400 中文', st == 400 and 'metric' in str(bad), st)
+st, bt = post('/api/v1/query', {'signal': 'spans', 'from': fr2, 'to': now_ms2, 'requestType': 'series', 'groupBy': ['tool'], 'step': '1h', 'metrics': ['count', 'avg_ms']})
+chk('/query signal=spans：tool 分组可查询（tool_1m）',
+    st == 200 and isinstance(bt.get('series'), list) and all(x['labels'].get('tool') for x in bt['series']),
+    (st, [x['labels'] for x in (bt.get('series') or [])][:3]))
+
 # ---------- 23. 空窗口：列表必须是 [] 而不是 null（前端 .map 会崩） ----------
 EMPTY = [('/api/v1/traces', 'traces', {'from': '1m', 'limit': 2}),
          ('/api/v1/sessions', 'sessions', {'from': '1m', 'limit': 2}),

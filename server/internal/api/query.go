@@ -39,7 +39,7 @@ import (
 // 数据源（Prometheus 协议）的查询，filter 里放的是后端原生表达式（PromQL）。
 
 type queryRequest struct {
-	Signal       string             `json:"signal"`       // logs | metrics | traces
+	Signal       string             `json:"signal"`       // logs | metrics | traces | spans
 	From         int64              `json:"from"`         // ms epoch，含
 	To           int64              `json:"to"`           // ms epoch，不含
 	Filter       string             `json:"filter"`       // 过滤 DSL
@@ -56,6 +56,9 @@ type queryRequest struct {
 	Dir         string       `json:"dir"`         // asc|desc，仅列名排序时使用
 	RequestType string       `json:"requestType"` // scalar | series | rows（可省，按 step/limit 推断）
 	Having      *queryHaving `json:"having"`      // traces series：对每个分组的整窗汇总值过滤（类型在 query_traces.go）
+	// Metrics 仅 signal=spans 使用：每个分桶返回哪些指标（count/errors/avg_ms/p95_ms/
+	// tokens_in/tokens_out/tokens/cost_usd）。缺省 ["count"]。
+	Metrics []string `json:"metrics"`
 }
 
 type queryAggregation struct {
@@ -112,8 +115,10 @@ func (s *Server) handleQuery(w http.ResponseWriter, r *http.Request) {
 		s.queryMetrics(w, r, req, stepMs, began)
 	case "traces":
 		s.queryTraces(w, r, req, stepMs, began)
+	case "spans":
+		s.querySpans(w, r, req, stepMs, began)
 	default:
-		writeErr(w, http.StatusBadRequest, "未知 signal："+req.Signal+"（可选 logs|metrics|traces）")
+		writeErr(w, http.StatusBadRequest, "未知 signal："+req.Signal+"（可选 logs|metrics|traces|spans）")
 	}
 }
 

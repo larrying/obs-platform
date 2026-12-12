@@ -504,6 +504,9 @@ type Store interface {
 	// TracesBreakdown aggregates requests (traces), not spans: service RED
 	// metrics must not be diluted by child spans.
 	TracesBreakdown(ctx context.Context, f Filter, field string, limit int) ([]model.BreakdownRow, error)
+	// SpanSeries 按 step 分桶聚合 span 级指标（模型/智能体/工具曲线）。
+	SpanSeries(ctx context.Context, f Filter, groupBy []string, stepMs int64) ([]SpanSeriesRow, error)
+
 	// Agents 按「智能体」聚合（trace 口径）：一个智能体 = 一组同名 agent 的链路。
 	// type 由根 span 名推导（Dify：workflow_<run>/message），不依赖额外字段。
 	Agents(ctx context.Context, f Filter, typ, q string, includeUnknown bool, limit, offset int) ([]AgentSummary, int64, error)
@@ -786,4 +789,18 @@ type AgentSummary struct {
 	Sessions    int64   `json:"sessions"`
 	LastSeenMs  int64   `json:"last_seen_ms"`
 	Active      bool    `json:"active"`
+}
+
+
+// SpanSeriesRow 是 span 级时间序列的一个分桶。
+type SpanSeriesRow struct {
+	Labels    map[string]string
+	BucketMs  int64
+	Count     int64
+	Errors    int64
+	AvgMs     float64
+	P95       float64
+	TokensIn  int64
+	TokensOut int64
+	CostUSD   float64
 }

@@ -6080,7 +6080,7 @@ paths:
     post:
       tags:
       - 查询
-      summary: 统一查询入口（logs / metrics / traces）
+      summary: 统一查询入口（logs / metrics / traces / spans）
       description: |
         融合体的唯一查询契约：9 个字段覆盖列表、表格、时间序列三类视图。
 
@@ -6090,6 +6090,11 @@ paths:
           `requestType=rows` 不可用。
         - `signal=traces`：`filter` 是查询 DSL；`order` 支持列名（start_ms/duration_ms/cost_usd/span_count）配合 `dir`。
           支持 `aggregations`（count/error_rate/p95/p99/avg/max，field 仅 duration_ms）与 `having`。
+        - `signal=spans`：**span 级时间序列**（模型/智能体/工具曲线）。`groupBy` 可选
+          model/agent/kind/service/provider/prompt/status/system/env/tenant/tool（最多 2 个）；
+          `metrics` 决定每个分桶返回哪些指标：count/errors/avg_ms/p95_ms/tokens_in/tokens_out/tokens/cost_usd。
+          `series[].points` 是**对象数组**（`{ts_ms, count, ...}`），不是 traces/logs 的 `[ts, v]` 二元组。
+          `requestType=rows` 不支持（明细请用 signal=traces）。
 
         响应按 `type` 三选一：`scalar`（value）/ `series`（series[].points）/ `rows`（rows[]）。
       requestBody:
@@ -6100,7 +6105,7 @@ paths:
               type: object
               required: [signal, from, to]
               properties:
-                signal: { type: string, enum: [logs, metrics, traces] }
+                signal: { type: string, enum: [logs, metrics, traces, spans] }
                 from: { type: integer, description: '起始毫秒时间戳（必须 > 0，窗口上限 90 天）' }
                 to: { type: integer, description: '结束毫秒时间戳（开区间）' }
                 filter: { type: string, description: 'logs=DSL；metrics=PromQL；traces=DSL' }
@@ -6117,7 +6122,11 @@ paths:
                   properties:
                     op: { type: string, enum: ['>', '>=', '<', '<='] }
                     value: { type: number }
-                step: { type: string, description: '如 60s / 5m；traces/metrics 的 series 必填' }
+                step: { type: string, description: '如 60s / 5m；traces/metrics/spans 的 series 必填' }
+                metrics:
+                  type: array
+                  description: '仅 signal=spans：每个分桶返回的指标，缺省 [count]'
+                  items: { type: string, enum: [count, errors, avg_ms, p95_ms, tokens_in, tokens_out, tokens, cost_usd] }
                 limit: { type: integer, description: 'rows 行数上限；logs 最大 5000，traces 最大 500' }
                 order: { type: string, description: 'asc/desc（时间序）或列名' }
                 dir: { type: string, enum: [asc, desc] }

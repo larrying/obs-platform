@@ -1035,3 +1035,9 @@ func (d *DB) Agents(ctx context.Context, f store.Filter, typ, q string, includeU
 	}
 	return out, int64(len(out)), nil
 }
+
+
+// SpanSeries 在 ClickHouse 后端未实现（CH 已停用，仅满足接口）。
+func (d *DB) SpanSeries(ctx context.Context, f store.Filter, groupBy []string, stepMs int64) ([]store.SpanSeriesRow, error) {
+	return nil, fmt.Errorf("span series not supported on clickhouse backend")
+}
