@@ -191,14 +191,32 @@
 
 ## 5. 本地最小化安装（只验证功能）
 
-### 5.1 版本
-- **与生产同 major.minor 的最新 patch**；
-- 单 FE + 单 BE（Docker Compose 或官方 quickstart），`replication_num=1`。
+### 5.0 实测结论（2026-12-12，本机 3.5 GB 内存）
 
-### 5.2 资源
-- FE：2 GB 堆 + 2 GB 系统内存；
-- BE：4 GB（`mem_limit: 4g`），关闭不必要的 compaction 调优；
-- 磁盘：20–50 GB 足够（验证功能，不灌 1 亿行）。
+**all-in-one 镜像是最合适的本地形态，但本机跑不起来**。实测记录：
+
+| 项 | 结果 |
+|---|---|
+| 镜像 | `apache/doris:all-in-one-4.1.5`（3.43 GB）；标签格式是 `all-in-one-<版本>`，**不是** `<版本>-all-in-one` |
+| 设计用途 | 单容器内 1 FE + 1 BE（`DORIS_ROLE=all`），自动 `force_olap_table_replication_num=1` + `disable_balance`，就是给测试/CI 用的 |
+| 可调项 | `FE_HEAP`（JVM -Xmx）、`BE_HEAP`、`FE_CONFIG_EXTRA`、`BE_CONFIG_EXTRA`、`START_TIMEOUT` |
+| 本机尝试 | `--memory=1800m --memory-swap=1800m FE_HEAP=900m BE_CONFIG_EXTRA='mem_limit = 25%'` |
+| 结果 | BE 进程起来了，**FE（JVM）被 OOM kill**：`Out of memory: Killed process (java) anon-rss≈793MB`；随后 `No backend available as scan node`，容器 health 一直 `starting` |
+| 判断 | 3.5 GB / 2 核 / 19 GB 盘：**不适合**跑 all-in-one；Doris FE 实际需要 ≥1.5–2 GB 堆 + 元数据/直接内存，再加 BE 与页缓存，整机 ≥6–8 GB 才稳 |
+
+> 备注：本次测试在宿主机触发了 `global_oom`（不只是容器 cgroup OOM），说明在这么小的机器上做「临时起一个验证」也有风险
+> （可能杀掉同机其它进程）。测试后已 `docker rm -f` 清理。
+
+### 5.1 版本
+- **与生产同 major.minor 的最新 patch（4.1.5）**；
+- all-in-one 单容器（`DORIS_ROLE=all`）或 FE/BE 分容器，`replication_num=1`。
+
+### 5.2 资源（按实测修正）
+| 形态 | 内存 | 磁盘 | 适用 |
+|---|---|---|---|
+| all-in-one（推荐本地形态） | **≥ 6 GB 可用**（FE_HEAP 1–2g + BE ~1–2g + 页缓存） | 20–30 GB | 8 GB 以上的开发机/CI |
+| 本机 3.5 GB | 实测 OOM | 19 GB 可用但不够 | **不可用**；继续用 SQLite，Doris 验证放到远端测试机 |
+| FE/BE 分容器 | FE 4 GB + BE 8 GB | 50 GB+ | 想要更接近生产拓扑 |
 
 ### 5.3 关键参数（本地）
 ```properties
@@ -214,23 +232,23 @@ max_running_txn_num_per_db = 100
 
 ### 5.4 Compose 骨架（示意）
 ```yaml
+# 官方 all-in-one：一个容器 = 1 FE + 1 BE，最省事
 services:
-  doris-fe:
-    image: apache/doris:fe-4.1.5   # 与生产同 patch
+  doris:
+    image: apache/doris:all-in-one-4.1.5
+    ports: ["8030:8030", "9030:9030", "8040:8040"]
     environment:
-      - FE_SERVERS=fe1:127.0.0.1:9010
-      - FE_ID=1
-    ports: ["8030:8030", "9030:9030"]
-    mem_limit: 2g
-  doris-be:
-    image: apache/doris:be-4.1.5
-    environment:
-      - FE_SERVERS=fe1:127.0.0.1:9010
-      - BE_ADDR=127.0.0.1:9050
-    ports: ["8040:8040"]
-    mem_limit: 4g
-    depends_on: [doris-fe]
+      - FE_HEAP=1536m
+      - BE_CONFIG_EXTRA=mem_limit = 40%
+    mem_limit: 6g          # 低于 6g 在本机实测会被 OOM kill
+    volumes:
+      - doris-data:/opt/apache-doris   # 仅演示；生产不要用 all-in-one
+volumes:
+  doris-data:
 ```
+
+> 若机器只有 4 GB：不要用 all-in-one，改为「SQLite 本地 + 远端测试集群」；
+> 或者只起 FE（`DORIS_ROLE=fe`）做元数据/建表验证（BE 相关功能无法验证）。
 > 本地只用于：建表、写入去重、Aggregate 合并、DELETE、VARIANT 查询、倒排索引、备份恢复的**功能正确性**；
 > 不在本地下任何性能结论。
 
