@@ -965,13 +965,12 @@ func (s *Server) filter(r *http.Request) (store.Filter, error) {
 	// 字段-值查询（页面上的「选择查询字段 + 输入查询值」）：
 	// ?field=status&value=error 等价于 query 里的 status:error。
 	// 只支持精确匹配；模糊匹配走 q（会话）或 DSL 的 CONTAINS。
-	if fld := strings.TrimSpace(r.URL.Query().Get("field")); fld != "" {
+	// 注意：/breakdown 用 ?field= 表示分组维度，所以只有同时给了 value 才当作字段过滤，
+	// 否则会把 ?field=model 误判成缺 value 并 400。
+	if fld := strings.TrimSpace(r.URL.Query().Get("field")); fld != "" && r.URL.Query().Get("value") != "" {
 		val := r.URL.Query().Get("value")
 		if op := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("op"))); op != "" && op != "eq" {
 			return f, fmt.Errorf("op 只支持 eq（精确匹配）；模糊匹配请用 q 或 query 的 contains")
-		}
-		if val == "" {
-			return f, fmt.Errorf("field=%s 缺少 value", fld)
 		}
 		switch strings.ToLower(fld) {
 		case "service":
