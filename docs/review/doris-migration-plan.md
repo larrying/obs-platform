@@ -2,7 +2,11 @@
 
 > v2 前提修正：**生产 Doris 集群已存在；本项目未正式上线，数据可随时删除。**
 > 因此 v1 里的「迁移期/双写/影子读/回填/回滚演练」全部取消——那是给「有存量数据、有在线用户」的项目用的。
-> 前置阅读：`storage-doris-vs-clickhouse.md`、`doris-version-selection.md`。
+> 前置阅读：`storage-doris-vs-clickhouse.md`、`doris-version-selection.md`、`doris-poc-results.md`。
+>
+> **v2.1（2026-12-12）**：P0 已在本地 all-in-one 4.1.5 跑完（`scripts/test/doris-poc.sh`，全 PASS）。
+> 实测修正三条设计：① MoW 表分区列必须在 UNIQUE KEY 里；② 精确 p95 用窗口法，`PERCENTILE` 是线性插值；
+> ③ 本地可用地板从 1.4GB 上调到 2.1GB（FE 640m / BE 1200M）。
 
 ---
 
@@ -78,7 +82,7 @@ API ──► store.Store ──► doris.DB ───────────�
 | D1 | `traces`/`sessions` 用 **Unique Key + 微批 `MERGE INTO` 累加** | 保持「一行一 trace」读模型，82 个接口返回结构不变 | POC 5k/s 下锁竞争不可接受 → 改「按 trace 从 spans 重算」 |
 | D2 | 写入拆成「spans 幂等插入 → 异步聚合」，读侧 tail 合并 | Doris 无事务，避免半写 | MERGE 延迟 <50ms 时可同步 |
 | D3 | 删除/保留：**按天分区 DROP** 为主；按 trace 删除用 `DELETE ... WHERE key` | 避免 mutation 与全表扫描 | DELETE P95 超标 |
-| D4 | `spans(tenant,trace_id,span_id)`、`traces(tenant,trace_id)`；`PARTITION BY RANGE(start_ms)` 天级 | 与现查询模式一致，按天裁剪 | 租户基数过大加二级分区 |
+| D4 | `spans` 唯一键 **`(tenant,trace_id,span_id,start_ms)`**（分区列必须在键里，实测约束）；`traces`/`sessions` 用**稳定 `dt` 进键**或不分区的方案待 P0-9 定 | 与现查询模式一致，按天裁剪 | 若 traces 分区导致累加多行 → 改不分区或 `dt` 首写固定 |
 | D5 | `DISTRIBUTED BY HASH(trace_id) BUCKETS 16`（dev 8） | trace 内 span 同桶 | 热点 tenant 倾斜 |
 | D6 | 告警/问题/审计一期仍放 Doris（低频表实现成本低） | 避免 API 大改 | 二期「控制面收编」 |
 | D7 | 版本以**集群实际版本**为准（预期 4.1.x），MySQL 协议 `go-sql-driver/mysql` | 集群已存在 | 版本 <4.1 或缺 VARIANT/MERGE → 降级方案 |
@@ -151,9 +155,13 @@ API ──► store.Store ──► doris.DB ───────────�
 | P0-6 | 删除/分区（DELETE by key、DROP PARTITION） | DELETE P95<2s；分区秒删 | 1 |
 | P0-7 | **精确 p95**（`PERCENTILE` vs 手算） | 与 `gt-check` 期望值逐条相等 | 1 |
 | P0-8 | 4.1 特性：VARIANT 导入、`MERGE` 锁、`Search()` 中文 | 三项通过 | 0.5 |
+| P0-9 | `traces/sessions` 分区键：`dt` 进键 vs 不分区（30 天数据量） | 查询延迟与累加正确性同时满足 | 0.5（本地）/ 1（集群） |
 
 **退出准则**：INV-1/2 正确、5k/s、搜索 P95<300ms、p95 手算一致、删除/分区可用。
-**本地兜底**：集群不可达时用 1.4 GB all-in-one 跑同样脚本（只证明「能跑」，不产出性能数字）。
+
+**本地已跑（2026-12-12，全 PASS）**：2.1 GB 容器 + FE 640m + BE 1200M；结果与三条修正见
+`doris-poc-results.md`。本地数字（700–1000 spans/s）**只证明功能，不作性能结论**。
+**集群复跑**：同一脚本 `DORIS_HOST=... DORIS_USER=... DORIS_PASS=... DORIS_DB=obs_poc ./scripts/test/doris-poc.sh`。
 
 ### P1 骨架（3）
 
@@ -246,7 +254,8 @@ DDL 内嵌、`schema_version`（仅防误建）、动态分区、NGRAM 索引、
 | 误操作影响其它库 | DSN 固定库名；DDL 只允许 `obs_*`；脚本禁止 `DROP DATABASE` |
 | 版本/权限与预期不符 | P0-1 先做准入，拿不到 `VARIANT/MERGE/PERCENTILE` 就降级设计 |
 | MERGE 锁竞争 | P0-3 压测；退化为「按 trace 从 spans 重算」 |
-| 中文 LIKE 全扫 | NGRAM/倒排 + `Search()` POC；保留 SQLite 结果做基线 |
+| 中文 LIKE 全扫 | 4.1 的 `parser=chinese` 倒排已验证可用（`unicode`/`ngram` 报错）；千万行再比 P95 |
+| MoW 分区列必须在唯一键里 | 实测约束：`spans` 加 `start_ms`；`traces/sessions` 用稳定 `dt` 或不分区（P0-9） |
 | 开发直连集群导致互相踩数据 | 每人/每 CI 一个 `obs_dev_<name>` 库；套件用独立库 |
 | SQLite 与 Doris 双后端漂移 | 夜间在集群跑完整套件；差值为 0 才允许合并 |
 | 本地 3.5 GB 跑不动 | 日常 SQLite；离线才起 1.4 GB all-in-one（只做功能冒烟） |
