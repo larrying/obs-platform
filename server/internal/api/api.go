@@ -962,6 +962,46 @@ func (s *Server) filter(r *http.Request) (store.Filter, error) {
 	// Only the LLM list asks for prompt/completion excerpts (2 correlated
 	// subqueries per row); everything else stays on the cheap path.
 	f.Preview = r.URL.Query().Get("preview") == "1"
+	// 字段-值查询（页面上的「选择查询字段 + 输入查询值」）：
+	// ?field=status&value=error 等价于 query 里的 status:error。
+	// 只支持精确匹配；模糊匹配走 q（会话）或 DSL 的 CONTAINS。
+	if fld := strings.TrimSpace(r.URL.Query().Get("field")); fld != "" {
+		val := r.URL.Query().Get("value")
+		if op := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("op"))); op != "" && op != "eq" {
+			return f, fmt.Errorf("op 只支持 eq（精确匹配）；模糊匹配请用 q 或 query 的 contains")
+		}
+		if val == "" {
+			return f, fmt.Errorf("field=%s 缺少 value", fld)
+		}
+		switch strings.ToLower(fld) {
+		case "service":
+			f.Service = val
+		case "app":
+			f.App = val
+		case "agent":
+			f.Agent = val
+		case "model":
+			f.Model = val
+		case "kind":
+			f.Kind = val
+		case "status":
+			f.Status = val
+		case "env":
+			f.Env = val
+		case "system":
+			f.System = val
+		case "user":
+			f.UserID = val
+		case "session":
+			f.Session = val
+		case "trace":
+			f.TraceID = val
+		case "tool":
+			f.Tool = val
+		default:
+			return f, fmt.Errorf("field=%s 不支持（可选 service/app/agent/model/kind/status/env/system/user/session/trace/tool）", fld)
+		}
+	}
 	// Convenience params so scripts/clients don't have to build query strings.
 	for _, kv := range []struct {
 		name string
