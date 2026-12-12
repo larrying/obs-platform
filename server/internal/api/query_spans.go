@@ -65,6 +65,23 @@ func (s *Server) querySpans(w http.ResponseWriter, r *http.Request, req queryReq
 			"span 时间序列需要 step（示例 60s / 5m）：没有 step 无法确定图表分辨率")
 		return
 	}
+	// 90 天护栏：与 GET 路径一致，避免一个 URL 打穿 rollup 全表。
+	if req.To-req.From > 90*24*3600_000 {
+		writeErr(w, http.StatusBadRequest, "时间窗超过 90 天：请缩小 from/to（护栏与 GET /api/v1/traces 一致）")
+		return
+	}
+	// groupBy 去重：重复维度会生成重复 SQL 别名（model, model → 报 sqlite 语法错）。
+	seen := map[string]bool{}
+	dedup := req.GroupBy[:0]
+	for _, g := range req.GroupBy {
+		k := strings.ToLower(strings.TrimSpace(g))
+		if k == "" || seen[k] {
+			continue
+		}
+		seen[k] = true
+		dedup = append(dedup, k)
+	}
+	req.GroupBy = dedup
 	if kind == "series" && len(req.GroupBy) > 2 {
 		writeErr(w, http.StatusBadRequest, "groupBy 最多 2 个维度（再多曲线画不清，也拖慢聚合）")
 		return

@@ -353,6 +353,10 @@ chk('/query signal=spans：scalar = 不分组 series 分桶之和',
     st == 200 and st_u == 200 and sc.get('value') == un, (sc.get('value'), un))
 st, bad = post('/api/v1/query', {'signal': 'spans', 'from': fr2, 'to': now_ms2, 'requestType': 'series', 'step': '1h', 'metrics': ['nope']})
 chk('/query signal=spans：未知 metric 返回 400 中文', st == 400 and 'metric' in str(bad), st)
+st, dp = post('/api/v1/query', {'signal': 'spans', 'from': fr2, 'to': now_ms2, 'requestType': 'series', 'groupBy': ['model', 'model'], 'step': '1h', 'metrics': ['count']})
+chk('/query signal=spans：重复 groupBy 去重后正常返回（不报 SQL 错）', st == 200, st)
+st, big = post('/api/v1/query', {'signal': 'spans', 'from': now_ms2 - 91 * 24 * 3600_000, 'to': now_ms2, 'requestType': 'scalar', 'metrics': ['count']})
+chk('/query signal=spans：90 天护栏返回 400', st == 400, st)
 st, bt = post('/api/v1/query', {'signal': 'spans', 'from': fr2, 'to': now_ms2, 'requestType': 'series', 'groupBy': ['tool'], 'step': '1h', 'metrics': ['count', 'avg_ms']})
 chk('/query signal=spans：tool 分组可查询（tool_1m）',
     st == 200 and isinstance(bt.get('series'), list) and all(x['labels'].get('tool') for x in bt['series']),
