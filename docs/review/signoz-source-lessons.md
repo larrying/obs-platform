@@ -74,7 +74,29 @@ span metrics（calls/latency 直方图）由 **collector 的 `signozspanmetrics`
 
 ---
 
-## 2. 指标是怎么算的
+## 2. 指标是怎么算的（先纠正一个常见误解）
+
+> **不是所有分钟级指标都由 collector 预算。** SigNoz 实际有四种计算位置，混用：
+
+| 计算位置 | 算什么 | 证据 |
+|---|---|---|
+| **collector processor（写库前）** | span→RED：`signoz_calls_total`、`signoz_latency`/`_bucket`、db/external latency | `COL/processor/signozspanmetricsprocessor/processor.go:641,784` |
+| **ClickHouse 写入期 MV（写库时）** | `trace_summary`（min/max/count）、`dependency_graph_minutes_v2`（quantilesState）、`top_level_operations` | `COL/.../traces_migrations.go:297-350,444-512` |
+| **ClickHouse 指标 MV / 定时 MV** | 指标样本降采样：`samples_v4_agg_5m/30m`、`time_series_v4_6hrs/1day/1week`、`samples_v4_reduced_*`（REFRESH EVERY） | `COL/.../metrics_migrations.go:653-700,531-620,1409-1414` |
+| **查询时扫明细** | 服务概览/列表（p99/avg/count/countIf）、trace 列表与时序、trace 详情、日志聚合 | `SIG/pkg/modules/services/implservices/module.go:176-238`、`tracedetail/store.go:156` |
+
+所以正确理解是：
+
+- 你在「Services 详情/服务 RED」看到的 calls/latency 时序，大多来自 **collector 预算的 `signoz_calls_total`/`signoz_latency`**；
+- 「拓扑图」来自 **ClickHouse MV** `dependency_graph_minutes_v2`（因为需要 parent-child 自连接，collector 单 span 视角做不了）；
+- 「Trace 列表/详情/服务概览卡片」很多是 **查询时直接扫 span 表**；
+- 指标本身的 5m/30m 降采样才是 **ClickHouse MV**。
+
+原因：collector 只能看单个 span，做不了跨 span 的父子 join；CH MV 能做同表聚合但写放大；查询时扫明细灵活但有扫描成本。SigNoz 按「能不能在单 span 视角算」把任务分给了三条不同的链路。
+
+---
+
+### 2.1 指标是怎么算的
 
 SigNoz 有**两条完全不同的指标链路**，不能混为一谈：
 
