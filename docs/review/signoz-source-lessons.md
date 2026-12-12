@@ -4,6 +4,11 @@
 > 证据规则：本文所有结论都带 `文件:行号`；源码根路径缩写见每节开头。
 > 详细拆解见同目录 `signoz-source-ingestion.md`（写入）与 `signoz-source-metrics.md`（指标/查询）。
 
+> 术语澄清：SigNoz 默认用的是**它自己的 OTel Collector 发行版**（`signoz-otel-collector`，
+> 基于 upstream Collector + Contrib + SigNoz 自有组件），**不是官方原版 collector**；
+> query-service 本身不直接接收 OTLP，collector 才是 ingestion layer
+> （`COL/README.md:23,34,38,42`、`COL/conf/default.yaml:71-82`）。
+
 路径缩写：
 
 - `COL` = `/tmp/signoz-src/v0.166.0/github.com/SigNoz/signoz-otel-collector@v0.166.0`
