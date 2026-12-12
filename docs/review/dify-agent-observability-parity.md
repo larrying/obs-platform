@@ -346,7 +346,21 @@ model    = qwen38-27b-bw100-znzs
 | `user_id` 旧版是 `from_account_id`（坐席），新版优先 `from_end_user_id`（终端用户）| 同一列语义随版本变化 | 提取顺序已覆盖；文档标注"执行用户"在 1.15 前是坐席 |
 | token/tool 属性 | 全版本都有 `llm.token_count.*`、`tool.name` | ✅ 原有 |
 
-### 9.2 结论
+### 9.2 两代格式的实测结果
+
+用两代真实形态各推一条 OTLP，回读 `/api/v1/traces`：
+
+| | 1.15–1.17（新） | 1.6–1.12（旧） |
+|---|---|---|
+| service / app | `dify-application-platform-gudaofuwu` | `dify-legacy-project` |
+| agent（智能体） | `5G_企微话术推荐（20260918_1）` | **空**（根 metadata 无 app_name）|
+| 会话 | `conv-dify-88` | `conv-legacy`（来自 `session.id`）|
+| 用户 | `ht_kzx` | 空（旧版根 metadata 只写 `user_id=from_account_id`，测试数据未带）|
+| token / 模型 | 420/80 · qwen38-27b-bw100-znzs | 420/80 · qwen-max |
+| 节点 span 的 `dify.app_name` | 不写（防护生效）| 不写（`app_name=问题分类节点` 被识别为节点标题后丢弃）|
+| 节点 span 的 `dify.app_id` | 有 | 有（`app-old-uuid-1234`，可用于注册表回填名称）|
+
+### 9.3 结论
 
 - **接入层现在对 1.6–1.17.1 全版本可用**：服务/应用、会话、输入输出、模型、token、工具、错误都能正确解析。
 - **唯一按版本降级的是"智能体名称"**：1.6–1.12 完全没有，1.13+ 需要企业遥测开关。要完整覆盖，补一张 `app_id → app_name` 映射（可按 Dify API 拉取，或由接入方在数据源页配置）。
