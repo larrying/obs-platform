@@ -281,6 +281,47 @@ if SVC:
     stp2, p_one = tot('/api/v1/problems?from=24h')
     chk('/api/v1/problems：service 参数生效', stp1 == 200 and stp2 == 200 and p_one <= p_all, (p_all, p_one))
 
+# ---------- 22c. 智能体清单 + token 拆分 + 应用补充列 ----------
+st, ag = get('/api/v1/agents?from=6h&limit=3')
+ags = ag.get('agents') if st == 200 else None
+chk('/api/v1/agents：返回 agents 数组 + total/limit/offset',
+    st == 200 and isinstance(ags, list) and isinstance(ag.get('total'), int)
+    and isinstance(ag.get('limit'), int) and isinstance(ag.get('offset'), int), (st, list(ag) if isinstance(ag, dict) else ag))
+if ags:
+    a0 = ags[0]
+    need = ('name', 'type', 'app', 'system', 'env', 'requests', 'errors', 'success_rate',
+            'tokens_in', 'tokens_out', 'tokens', 'avg_ms', 'p95_ms', 'sessions', 'last_seen_ms', 'active')
+    chk('/api/v1/agents：行字段齐全（画清单所需）', all(k in a0 for k in need), [k for k in need if k not in a0])
+    chk('/api/v1/agents：tokens = tokens_in + tokens_out 且 success_rate 自洽',
+        a0['tokens'] == a0['tokens_in'] + a0['tokens_out']
+        and abs(a0['success_rate'] - (a0['requests'] - a0['errors']) / max(1, a0['requests']) * 100) < 0.01,
+        (a0['tokens'], a0['tokens_in'], a0['tokens_out'], a0['success_rate']))
+    chk('/api/v1/agents：p95 ≥ avg', a0['p95_ms'] >= a0['avg_ms'] - 0.01, (a0['p95_ms'], a0['avg_ms']))
+    st2, only = get('/api/v1/agents?from=6h&type=' + urllib.parse.quote(a0['type'] or 'workflow'))
+    chk('/api/v1/agents：type 过滤只回该类型',
+        st2 == 200 and all(x['type'] == (a0['type'] or 'workflow') for x in (only.get('agents') or [])),
+        (st2, [(x['name'], x['type']) for x in (only.get('agents') or [])][:3]))
+    st3, bad = get('/api/v1/agents?from=6h&type=nope')
+    chk('/api/v1/agents：非法 type 返回 400 中文', st3 == 400 and '中文' not in str(bad), st3)
+    st4, p1 = get('/api/v1/agents?from=6h&limit=1&offset=0')
+    st5, p2 = get('/api/v1/agents?from=6h&limit=1&offset=1')
+    if len((p1.get('agents') or [])) == 1 and len((p2.get('agents') or [])) == 1:
+        chk('/api/v1/agents：分页不重复', p1['agents'][0]['name'] != p2['agents'][0]['name'],
+            (p1['agents'][0]['name'], p2['agents'][0]['name']))
+
+_stb, bmd = get('/api/v1/breakdown?from=6h&field=model&scope=span')
+rows = bmd.get('rows') or []
+chk('/api/v1/breakdown：rows 带 tokens_in/tokens_out 且与 tokens 自洽',
+    bool(rows) and all('tokens_in' in r and 'tokens_out' in r and r['tokens'] == r['tokens_in'] + r['tokens_out'] for r in rows),
+    [(r.get('key'), r.get('tokens'), r.get('tokens_in'), r.get('tokens_out')) for r in rows[:2]])
+chk('/api/v1/breakdown：模型维度没有 (unknown) 行', all(r['key'] != '(unknown)' for r in rows),
+    [r['key'] for r in rows])
+
+app0 = (apps.get('applications') or [{}])[0]
+chk('/api/v1/applications：补 sessions/agent_count/active_agents/avg_ms/tokens_in/out',
+    all(k in app0 for k in ('sessions', 'agent_count', 'active_agents', 'avg_ms', 'tokens_in', 'tokens_out')),
+    [k for k in ('sessions', 'agent_count', 'active_agents', 'avg_ms', 'tokens_in', 'tokens_out') if k not in app0])
+
 # ---------- 23. 空窗口：列表必须是 [] 而不是 null（前端 .map 会崩） ----------
 EMPTY = [('/api/v1/traces', 'traces', {'from': '1m', 'limit': 2}),
          ('/api/v1/sessions', 'sessions', {'from': '1m', 'limit': 2}),

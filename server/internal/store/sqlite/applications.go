@@ -4,6 +4,7 @@ import (
 	"context"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/obsplatform/obs/server/internal/store"
 )
@@ -17,10 +18,19 @@ func (d *DB) Applications(ctx context.Context, f store.Filter) ([]store.AppStat,
 	// 否则会把两边的调用/成本/评估合成一个（用户看到的数字就错了）。
 	q := `SELECT COALESCE(NULLIF(system,''),'') sys, COALESCE(NULLIF(app,''), service) k, COUNT(*),
 		COALESCE(SUM(CASE WHEN error_count>0 THEN 1 ELSE 0 END),0),
-		COALESCE(SUM(input_tokens+output_tokens),0), COALESCE(SUM(cost_usd),0),
+		COALESCE(SUM(input_tokens),0), COALESCE(SUM(output_tokens),0), COALESCE(SUM(cost_usd),0),
+		COALESCE(SUM(duration_ms),0),
+		COUNT(DISTINCT NULLIF(session_id,'')),
+		COUNT(DISTINCT NULLIF(agent,'')),
+		COUNT(DISTINCT CASE WHEN start_ms >= ? THEN agent END),
 		GROUP_CONCAT(DISTINCT service), GROUP_CONCAT(DISTINCT models)
 		FROM traces WHERE ` + w + ` GROUP BY sys, k ORDER BY 3 DESC LIMIT 200`
-	rows, err := d.r.QueryContext(ctx, q, args...)
+	nowMs := f.ToMs
+	if nowMs <= 0 {
+		nowMs = time.Now().UnixMilli()
+	}
+	qargs := append([]any{nowMs - 3600_000}, args...)
+	rows, err := d.r.QueryContext(ctx, q, qargs...)
 	if err != nil {
 		return nil, err
 	}
@@ -30,8 +40,14 @@ func (d *DB) Applications(ctx context.Context, f store.Filter) ([]store.AppStat,
 	for rows.Next() {
 		var a store.AppStat
 		var services, models string
-		if err := rows.Scan(&a.System, &a.App, &a.Requests, &a.Errors, &a.Tokens, &a.Cost, &services, &models); err != nil {
+		var sumDur int64
+		if err := rows.Scan(&a.System, &a.App, &a.Requests, &a.Errors, &a.TokensIn, &a.TokensOut,
+			&a.Cost, &sumDur, &a.Sessions, &a.AgentCount, &a.ActiveAgents, &services, &models); err != nil {
 			return nil, err
+		}
+		a.Tokens = a.TokensIn + a.TokensOut
+		if a.Requests > 0 {
+			a.AvgMs = float64(sumDur) / float64(a.Requests)
 		}
 		a.Services = splitNonEmpty(services)
 		a.Models = splitNonEmpty(models)
@@ -101,7 +117,12 @@ func (d *DB) ObservedServiceSystems(ctx context.Context, f store.Filter) ([]stor
 	w, args := whereTraces(f)
 	q := `SELECT service, COALESCE(NULLIF(system,''),'') sys, COUNT(*)
 		FROM traces WHERE ` + w + ` GROUP BY service, sys ORDER BY 3 DESC LIMIT 500`
-	rows, err := d.r.QueryContext(ctx, q, args...)
+	nowMs := f.ToMs
+	if nowMs <= 0 {
+		nowMs = time.Now().UnixMilli()
+	}
+	qargs := append([]any{nowMs - 3600_000}, args...)
+	rows, err := d.r.QueryContext(ctx, q, qargs...)
 	if err != nil {
 		return nil, err
 	}

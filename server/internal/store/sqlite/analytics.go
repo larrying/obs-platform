@@ -1,6 +1,7 @@
 package sqlite
 
 import (
+	"time"
 	"context"
 	"fmt"
 	"sort"
@@ -508,6 +509,114 @@ func (d *DB) analyticsRaw(ctx context.Context, f store.Filter, dims []string, me
 			r.Share = float64(a.cnt) / float64(total) * 100
 		}
 		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+
+// Agents 聚合「智能体」维度的清单数据（trace 口径，与链路页/应用页一致）：
+//   - requests/errors/tokens/耗时/会话：从 traces 表（一条链路一行）
+//   - type：由根 span 名推导（Dify：workflow_<run_id> / message / tool / conversation）
+//   - id：暂留空（Dify 的 app_id 在 span attributes 里，需要落列后再补，避免全表 json_extract）
+func (d *DB) Agents(ctx context.Context, f store.Filter, typ, q string, limit, offset int) ([]store.AgentSummary, int64, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	w, args := whereTraces(clampRaw(f, 31*86400_000))
+	// 智能体 = 「应用 + 名称」的组合：同名 agent 出现在两个应用下必须是两行，
+	// 否则两个应用的量会被合并成一行。
+	inner := `SELECT COALESCE(NULLIF(agent,''),'(unknown)') name,
+		COALESCE(NULLIF(app,''),service) app, MAX(system) system, MAX(env) env,
+		COUNT(*) requests, SUM(CASE WHEN error_count>0 THEN 1 ELSE 0 END) errors,
+		COALESCE(SUM(input_tokens),0) tin, COALESCE(SUM(output_tokens),0) tout,
+		COALESCE(SUM(duration_ms),0) dur,
+		COUNT(DISTINCT NULLIF(session_id,'')) sessions, MAX(end_ms) last_ms,
+		SUM(CASE WHEN name LIKE 'workflow%' THEN 1 ELSE 0 END) wf,
+		SUM(CASE WHEN name = 'message' OR name LIKE 'message%' THEN 1 ELSE 0 END) msg,
+		SUM(CASE WHEN name LIKE 'agent%' THEN 1 ELSE 0 END) ag,
+		SUM(CASE WHEN start_ms >= ? THEN 1 ELSE 0 END) active
+		FROM traces WHERE ` + w + ` GROUP BY name, app`
+	typeCol := `CASE WHEN wf > 0 THEN 'workflow' WHEN msg > 0 THEN 'chatflow' WHEN ag > 0 THEN 'agent' ELSE '' END`
+	like := "%" + q + "%"
+	// total 用窗口函数一次拿到（COUNT(*) OVER ()），避免 count 与分页两套参数错位。
+	sqlQ := `SELECT name, app, system, env, requests, errors, tin, tout, dur, sessions, last_ms,
+		` + typeCol + ` type, active, COUNT(*) OVER () total FROM (` + inner + `) x
+		WHERE (? = '' OR ` + typeCol + ` = ?) AND (? = '' OR name LIKE ? OR app LIKE ?)
+		ORDER BY requests DESC LIMIT ? OFFSET ?`
+	nowMs := f.ToMs
+	if nowMs <= 0 {
+		nowMs = time.Now().UnixMilli()
+	}
+	// 占位符顺序：inner 的 active 条件（start_ms>=?）在 SELECT 列表里，比 WHERE 先出现。
+	qargs := []any{nowMs - 3600_000}
+	qargs = append(qargs, args...)
+	qargs = append(qargs, typ, typ, q, like, like, limit, offset)
+	rows, err := d.r.QueryContext(ctx, sqlQ, qargs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	var out []store.AgentSummary
+	var total int64
+	for rows.Next() {
+		var a store.AgentSummary
+		var sumDur int64
+		var active int64
+		if err := rows.Scan(&a.Name, &a.App, &a.System, &a.Env, &a.Requests, &a.Errors,
+			&a.TokensIn, &a.TokensOut, &sumDur, &a.Sessions, &a.LastSeenMs, &a.Type, &active, &total); err != nil {
+			return nil, 0, err
+		}
+		a.Tokens = a.TokensIn + a.TokensOut
+		if a.Requests > 0 {
+			a.AvgMs = float64(sumDur) / float64(a.Requests)
+			a.SuccessRate = float64(a.Requests-a.Errors) / float64(a.Requests) * 100
+		}
+		a.Active = active > 0
+		out = append(out, a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	if out == nil {
+		out = []store.AgentSummary{}
+	}
+	// p95：窗口不大时按明细算精确值（与 breakdown 的服务行同一套最近秩）。
+	if f.ToMs-f.FromMs <= 24*3600_000 && len(out) > 0 {
+		if p95, err := d.agentP95(ctx, f); err == nil {
+			for i := range out {
+				out[i].P95Ms = p95[out[i].Name+"\x00"+out[i].App]
+			}
+		}
+	}
+	return out, total, nil
+}
+
+// agentP95 按 (agent, app) 算精确 95 分位（最近秩），返回 name\x00app → p95。
+func (d *DB) agentP95(ctx context.Context, f store.Filter) (map[string]float64, error) {
+	w, args := whereTraces(clampRaw(f, 24*3600_000))
+	q := `WITH x AS (
+		SELECT COALESCE(NULLIF(agent,''),'(unknown)') || char(0) || COALESCE(NULLIF(app,''),service) k,
+		       duration_ms v,
+		       ROW_NUMBER() OVER (PARTITION BY COALESCE(NULLIF(agent,''),'(unknown)') || char(0) || COALESCE(NULLIF(app,''),service) ORDER BY duration_ms) rn,
+		       COUNT(*) OVER (PARTITION BY COALESCE(NULLIF(agent,''),'(unknown)') || char(0) || COALESCE(NULLIF(app,''),service)) n
+		FROM traces WHERE ` + w + `
+	) SELECT k, MAX(CASE WHEN rn <= (n*95+99)/100 THEN v END) FROM x GROUP BY k`
+	rows, err := d.r.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]float64{}
+	for rows.Next() {
+		var k string
+		var v float64
+		if err := rows.Scan(&k, &v); err != nil {
+			return nil, err
+		}
+		out[k] = v
 	}
 	return out, rows.Err()
 }

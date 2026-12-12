@@ -224,6 +224,14 @@ type AppStat struct {
 	Errors       int64    `json:"errors"`
 	ErrorRate    float64  `json:"error_rate"`
 	P95          float64  `json:"p95"`
+	AvgMs        float64  `json:"avg_ms"`
+	// 会话数 / 智能体数 / 活跃智能体数 / 输入输出拆分：应用概览页（图 1）
+	// 与模型页需要的列，全部从同一批 traces 派生，避免页面各自再算一遍。
+	Sessions     int64    `json:"sessions"`
+	AgentCount   int64    `json:"agent_count"`
+	ActiveAgents int64    `json:"active_agents"`
+	TokensIn     int64    `json:"tokens_in"`
+	TokensOut    int64    `json:"tokens_out"`
 	Tokens       int64    `json:"tokens"`
 	Cost         float64  `json:"cost_usd"`
 	Services     []string `json:"services,omitempty"`
@@ -496,6 +504,10 @@ type Store interface {
 	// TracesBreakdown aggregates requests (traces), not spans: service RED
 	// metrics must not be diluted by child spans.
 	TracesBreakdown(ctx context.Context, f Filter, field string, limit int) ([]model.BreakdownRow, error)
+	// Agents 按「智能体」聚合（trace 口径）：一个智能体 = 一组同名 agent 的链路。
+	// type 由根 span 名推导（Dify：workflow_<run>/message），不依赖额外字段。
+	Agents(ctx context.Context, f Filter, typ, q string, limit, offset int) ([]AgentSummary, int64, error)
+
 	// AgentBreakdown aggregates traces by agent (tokens/cost attributed to the
 	// whole trace, not to a single span). Span-level agent breakdown reports 0
 	// cost because the agent root span carries no tokens.
@@ -752,4 +764,26 @@ type WebhookDelivery struct {
 	Error       string `json:"error"`
 	TsMs        int64  `json:"ts_ms"`
 	Payload     string `json:"payload,omitempty"`
+}
+
+
+// AgentSummary 是「智能体清单」的一行（Dify 侧 = 一个 Dify 应用）。
+type AgentSummary struct {
+	ID          string  `json:"id"`
+	Name        string  `json:"name"`
+	Type        string  `json:"type"` // workflow | chatflow | agent | ""
+	App         string  `json:"app"`
+	System      string  `json:"system"`
+	Env         string  `json:"env"`
+	Requests    int64   `json:"requests"`
+	Errors      int64   `json:"errors"`
+	SuccessRate float64 `json:"success_rate"` // 0-100；无流量为 null 由 handler 处理
+	TokensIn    int64   `json:"tokens_in"`
+	TokensOut   int64   `json:"tokens_out"`
+	Tokens      int64   `json:"tokens"`
+	AvgMs       float64 `json:"avg_ms"`
+	P95Ms       float64 `json:"p95_ms"`
+	Sessions    int64   `json:"sessions"`
+	LastSeenMs  int64   `json:"last_seen_ms"`
+	Active      bool    `json:"active"`
 }

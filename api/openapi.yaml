@@ -1481,6 +1481,79 @@ paths:
                 additionalProperties: true
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/v1/agents:
+    get:
+      tags:
+      - AI 可观测
+      summary: 智能体清单（Dify 应用维度，按应用+名称聚合）
+      description: '一行 = (应用, 智能体)。type 由根 span 名推导：workflow（workflow_*）/ chatflow（message）/ agent。\n\n口径与链路页一致：requests = 链路数，errors = 含错误 span 的链路数，success_rate = (requests-errors)/requests×100。'
+      operationId: GET_api_v1_agents
+      parameters:
+      - name: from
+        in: query
+        schema: { type: string }
+        example: 6h
+      - name: to
+        in: query
+        schema: { type: string }
+      - name: service
+        in: query
+        schema: { type: string }
+      - name: app
+        in: query
+        schema: { type: string }
+      - name: system
+        in: query
+        schema: { type: string }
+      - name: env
+        in: query
+        schema: { type: string }
+      - name: type
+        in: query
+        schema: { type: string, enum: [workflow, chatflow, agent] }
+      - name: q
+        in: query
+        schema: { type: string }
+        description: 按智能体名/应用名子串搜索
+      - name: limit
+        in: query
+        schema: { type: integer, default: 100, maximum: 500 }
+      - name: offset
+        in: query
+        schema: { type: integer, default: 0 }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total: { type: integer }
+                  limit: { type: integer }
+                  offset: { type: integer }
+                  agents:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string, description: '暂为空（Dify app_id 未落列）' }
+                        name: { type: string }
+                        type: { type: string, enum: [workflow, chatflow, agent, ''] }
+                        app: { type: string }
+                        system: { type: string }
+                        env: { type: string }
+                        requests: { type: integer }
+                        errors: { type: integer }
+                        success_rate: { type: number, description: '0-100' }
+                        tokens_in: { type: integer }
+                        tokens_out: { type: integer }
+                        tokens: { type: integer }
+                        avg_ms: { type: number }
+                        p95_ms: { type: number }
+                        sessions: { type: integer }
+                        last_seen_ms: { type: integer }
+                        active: { type: boolean, description: '最近 1 小时有调用' }
   /api/v1/applications:
     get:
       tags:

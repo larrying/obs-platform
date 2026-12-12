@@ -696,6 +696,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/experiments/{id}", s.handleExperimentByID)
 	s.mux.HandleFunc("GET /api/v1/evaluations/scores", s.handleEvalScores)
 	// 标注队列：入队 / 列表 / 判定（人工复核结论回写）
+	s.mux.HandleFunc("GET /api/v1/agents", s.handleAgents)
 	s.mux.HandleFunc("GET /api/v1/applications", s.handleApplications)
 	s.mux.HandleFunc("GET /api/v1/envs", s.handleEnvs)
 	s.mux.HandleFunc("GET /api/v1/systems", s.handleSystems)

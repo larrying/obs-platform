@@ -1012,3 +1012,26 @@ func (d *DB) Applications(ctx context.Context, f store.Filter) ([]store.AppStat,
 func (d *DB) ObservedServiceSystems(ctx context.Context, f store.Filter) ([]store.SvcSys, error) {
 	return nil, nil
 }
+
+
+// Agents 在 ClickHouse 后端复用 AgentBreakdown（CH 已停用，保留实现以满足接口）。
+func (d *DB) Agents(ctx context.Context, f store.Filter, typ, q string, limit, offset int) ([]store.AgentSummary, int64, error) {
+	rows, err := d.AgentBreakdown(ctx, f)
+	if err != nil {
+		return nil, 0, err
+	}
+	out := make([]store.AgentSummary, 0, len(rows))
+	for _, r := range rows {
+		if typ != "" && r.Key == "" {
+			continue
+		}
+		a := store.AgentSummary{Name: r.Key, App: r.Key, Requests: r.Count, Errors: r.Errors,
+			TokensIn: r.TokensIn, TokensOut: r.TokensOut, Tokens: r.Tokens, AvgMs: r.AvgMs, P95Ms: r.P95,
+			Active: r.Count > 0}
+		if r.Count > 0 {
+			a.SuccessRate = float64(r.Count-r.Errors) / float64(r.Count) * 100
+		}
+		out = append(out, a)
+	}
+	return out, int64(len(out)), nil
+}
