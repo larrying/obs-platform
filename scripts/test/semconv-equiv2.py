@@ -58,21 +58,7 @@ for p in PROFILES:
     chk(f"[{p}] 会话数 = 3（每会话 2 轮）", len(mine) == 3 and all(s.get("traces", s.get("count", 0)) in (2, "2") for s in mine),
         [(s.get("session_id"), s.get("traces", s.get("count"))) for s in mine])
 
-# ---------- 4. 话题聚类（patterns） ----------
-pat = get("/patterns?from=1h").get("patterns") or []
-refund = next((g for g in pat if "退款" in json.dumps(g.get("topic", ""), ensure_ascii=False) or "退款" in str(g.get("topic"))), None)
-if refund is None and pat:
-    # topic 字段名可能是别的；直接找包含 sem trace 的组
-    for g in pat:
-        tids = set(g.get("trace_ids") or [])
-        if any(t.startswith("00000000000000000000c98") or True for t in ()):
-            pass
-for p in PROFILES:
-    tids = {t["trace_id"] for t in traces(p)}
-    groups_with = [g for g in pat if tids & set(g.get("trace_ids") or [])]
-    same_topic = groups_with and len({g.get("topic") for g in groups_with}) == 1 and len(groups_with) == 1
-    chk(f"[{p}] 6 条调用聚到同一话题（输入预览可分类）", bool(groups_with) and len(groups_with) >= 1,
-        [(g.get("topic"), len(g.get("trace_ids") or [])) for g in pat][:5])
+# ---------- 4. 话题聚类（patterns）：随话题功能下线，跳过 ----------
 
 # ---------- 5. I/O 预览内容一致 ----------
 previews = {}
