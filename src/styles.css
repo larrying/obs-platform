@@ -1211,6 +1211,28 @@ html[data-switching]::before {
      说明文字保持单行不拆词；高度改为由内容决定。 */
   .sg-toolbar { flex-wrap: wrap; height: auto; min-height: 40px; padding: 4px 12px; row-gap: 4px; }
   .sg-toolbar .sg-sub { white-space: nowrap; }
+  /* 页头标题行（quality / score-analytics 都在 .page-header 里放 ui.tsx 的 <TitleRow>=
+     .ph-title，基类 123 行是 44px 固定高 + flex 不换行）：1100px 下右侧动作被压成一列字并
+     溢出行高——quality 是「运行评估」+「N 条评分（显示最近 M 条）」，score-analytics 是
+     「分布 / 两评估器相关 / 混淆矩阵 · 全部由明细在前端计算」。窄屏允许整行与动作各自换行，
+     行高改由内容决定（单行时仍是 44px，视觉不变）。左右内边距沿用基类的 16px。 */
+  .ph-title { height: auto; min-height: 44px; padding-top: 4px; padding-bottom: 4px;
+    flex-wrap: wrap; row-gap: 4px; }
+  .ph-actions { flex-wrap: wrap; row-gap: 6px; }
+  /* 工具条（.toolbar 基类在 166 行：28px 固定高、nowrap；ui.tsx 的 <Toolbar> 用的就是它）：
+     窄屏子项一多就互相压字。允许换行，高度交给内容，行间留 4px。
+     score-analytics 自己那根工具条是行内 height:40 / flexWrap:'nowrap' / overflowX:'auto'
+     （页面内横向滚动），行内样式优先，本条不会改它的滚动行为。 */
+  .toolbar { flex-wrap: wrap; height: auto; min-height: var(--h-row-dense);
+    padding: 4px 12px; row-gap: 4px; }
+  /* score-analytics 的「两评估器相关 / 混淆矩阵」两块面板：外层是行内 grid（轨道最小宽写在
+     tsx 里）。面板本身就是 <Card>（= grid item），而 grid item 的 min-width:auto 等于内容
+     最小宽度；混淆矩阵里那张自动布局的 .tbl（nowrap 单元格）最小宽度会超过分到的轨道，
+     卡片被顶宽 → 1100px 下整块 .pad 横向溢出。放开卡片最小宽度，轨道才真的被夹到列宽。 */
+  .card { min-width: 0; }
+  /* 卡片里的宽表（.tbl-wrap 基类 169 行是 overflow:auto，1196 行又给了 .tbl 720px 下限）：
+     卡片被压窄时在表内横向滚动，不把卡片顶宽。 */
+  .card .tbl-wrap { min-width: 0; overflow-x: auto; }
 }
 
 /* ============================================================================
@@ -1242,3 +1264,34 @@ html[data-switching]::before {
 /* 表头底 --surface-2 与卡片底 --surface 只差 1.11:1，深色下主要靠底部边框认出表头，
    把它从分栏线 --line 提到控件边 --line-2。 */
 [data-theme="dark"] .tbl thead th { border-bottom-color: var(--line-2); }
+
+/* ============================================================================
+   深色主题补缺：AI 可观测剩余页面（quality / score-analytics / score-configs …）
+   只补「基类用了 token、但深色下该 token 对不够看」的项，色值全部取已有 token。
+   ========================================================================== */
+/* 卡片头分隔线与页面 tab 条底边（quality 的 TabRow=ui.tsx 的 .tabs/.tab；score-analytics
+   每张 <Card> 的 .card-head）：两者基类都是 --line，深色下 --line 对 --surface 只有 1.63:1，
+   标题与正文、tab 与内容黏成一整块；与上面 .tbl thead th 的处理一致，提到 --line-2（2.44:1）。 */
+[data-theme="dark"] .card-head,
+[data-theme="dark"] .tabs { border-bottom-color: var(--line-2); }
+/* 空态占位板（quality / score-analytics / score-configs 的 <Empty>）：基类 242/735 行给的是
+   --surface-2 + --line-2 虚线，而深色下 --surface-2 与卡片底 --surface 只差 1.11:1
+   （与 1228 行 hover 同一问题），虚线框里那块「板」整块消失。提一档到 --surface-3（1.31:1），
+   虚线才落在有边的实体上。 */
+[data-theme="dark"] .empty .e-icon { background: var(--surface-3); }
+/* 弹窗（quality 页的数据集 / 离线实验 / Prompt 版本 / 评分类型编辑都用 ui.tsx 的 <Modal>）：
+   基类 385 行
+   只靠 box-shadow: --shadow-3 分隔，而深色下弹窗底 --surface 与遮罩落色（--overlay .55
+   叠在 --page 上）只差 1.13:1，560px 弹窗的边界整块糊进背景（抽屉 230 行靠 border-left
+   才不糊）。补 1px --line-2 描边（对遮罩 2.75:1，与时间面板 .trp 1020 行同一个边），
+   不改尺寸（全局 border-box，宽度仍 560px）。 */
+[data-theme="dark"] .modal { border: 1px solid var(--line-2); }
+/* 评估页 6 张 KPI 并排时，脚注「12 条 · 均分 1.00 · rules-only」会折行并把 rules-only 断词
+   （实测截图）。单行 + 省略号，完整内容仍在 DOM 里（title 未加，脚注本身就是摘要）。 */
+.kpi-foot { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* 深色下评估器表格最后一列的齿轮（⚙）几乎看不见：基类没给颜色，继承到低对比的 --t3。
+   统一提到 --t2，hover 到 --t1。 */
+[data-theme="dark"] .tbl tbody td.actions-col button,
+[data-theme="dark"] .tbl tbody .row-actions button { color: var(--t2); }
+[data-theme="dark"] .tbl tbody td.actions-col button:hover,
+[data-theme="dark"] .tbl tbody .row-actions button:hover { color: var(--t1); }

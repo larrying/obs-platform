@@ -1,13 +1,32 @@
 // 两评估器相关：同一 trace 上的 (scoreA, scoreB) 散点 + 皮尔逊 r 与斯皮尔曼 ρ。
 // 样本 < MIN_CORR_SAMPLE 时只报「样本不足（n=X）」，不输出会被当真的系数；
 // 整列同值（离差平方和 = 0）时公式分母为 0，报「无法计算」而不是 0。
-import { useMemo } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import * as echarts from 'echarts';
 import { Card, Select, useTheme } from '../../ui';
 import { MIN_CORR_SAMPLE, pearson, spearman, type PairPoint } from './model';
 import { EChart, cssVar } from './EChart';
 
 const coef = (v: number | null) => (v == null ? '—' : v.toFixed(3));
+
+// 散点图按容器宽度自适应：两列布局下每张面板只有 ~550px 宽，固定 240px 高会显得又矮又挤；
+// 容器 < 700px 时高度降到 200，右侧留白 12 → 34（y 轴名字贴右边缘，窄容器里容易被裁）。
+// 量的是外层 div 的宽度（ResizeObserver 只在浏览器回调里创建，本项目无 SSR）。
+// 用回调 ref：空态与图表之间切换时宿主节点会被换掉，回调 ref 每次都能拿到新节点。
+const NARROW_CONTAINER_WIDTH = 700;
+
+function useHostWidth() {
+  const [width, setWidth] = useState(0);
+  const observer = useRef<ResizeObserver | null>(null);
+  const ref = useCallback((el: HTMLDivElement | null) => {
+    observer.current?.disconnect();
+    if (!el) return;
+    const ro = new ResizeObserver(entries => setWidth(Math.round(entries[0].contentRect.width)));
+    ro.observe(el);
+    observer.current = ro;
+  }, []);
+  return { ref, width };
+}
 
 export function CorrelationPanel({ points, nameA, nameB, names, onA, onB }: {
   points: PairPoint[];
@@ -39,9 +58,14 @@ export function CorrelationPanel({ points, nameA, nameB, names, onA, onB }: {
     return [...m.values()];
   }, [points]);
 
+  // width = 0 只在首帧（尚未量到）出现，按宽屏处理，避免窄/宽之间闪一下
+  const { ref: hostRef, width } = useHostWidth();
+  const narrow = width > 0 && width < NARROW_CONTAINER_WIDTH;
+  const chartH = narrow ? 200 : 240;
+
   const option = useMemo<echarts.EChartsOption>(() => ({
     animation: false,
-    grid: { left: 40, right: 12, top: 14, bottom: 32 },
+    grid: { left: 40, right: narrow ? 34 : 12, top: 14, bottom: 32 },
     tooltip: {
       trigger: 'item',
       formatter: (p: unknown) => {
@@ -75,34 +99,43 @@ export function CorrelationPanel({ points, nameA, nameB, names, onA, onB }: {
       data: groups.map(g => [g.a, g.b, g.ids.length, g.ids.slice(0, 3).join(', ') + (g.ids.length > 3 ? ' …' : '')]),
     }],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [groups, nameA, nameB, theme]);
+  }), [groups, nameA, nameB, theme, narrow]);
 
   // 另一侧已选的评估器不出现在本侧选项里：A≠B 是这个面板的前提
   const optionsFor = (other: string): [string, string][] =>
     names.filter(x => x !== other).map(x => [x, x] as [string, string]);
 
+  // 头部右侧的 A/B 选择器不参与收缩：卡片头是 flex，窄屏时不给 flexShrink:0
+  // 会让两个 select 被压窄、选项文字互相遮住；标题（.card-title）的 nowrap 由共享样式保证。
   return (
     <Card
       title="两评估器相关性"
       sub="同一 trace 上两个评估器的分数配对（同一 trace × 同一评估器有多条时取 ts_ms 最新一条）"
-      right={<div className="row" style={{ gap: 10 }}>
-        <label className="row" style={{ gap: 4, fontSize: 12 }}>
+      right={<div className="row" style={{ gap: 10, flexShrink: 0, whiteSpace: 'nowrap' }}>
+        {/* 下拉给最小宽度：1440 下两块面板并列时曾被挤成 "em"/"late"，看不出选的是谁 */}
+        <label className="row" style={{ gap: 4, fontSize: 12, flexShrink: 0 }}>
           <span className="dim">A</span>
-          <Select value={nameA} onChange={onA} options={optionsFor(nameB)} />
+          <span style={{ display: 'inline-block', minWidth: 104 }}>
+            <Select value={nameA} onChange={onA} options={optionsFor(nameB)} />
+          </span>
         </label>
-        <label className="row" style={{ gap: 4, fontSize: 12 }}>
+        <label className="row" style={{ gap: 4, fontSize: 12, flexShrink: 0 }}>
           <span className="dim">B</span>
-          <Select value={nameB} onChange={onB} options={optionsFor(nameA)} />
+          <span style={{ display: 'inline-block', minWidth: 104 }}>
+            <Select value={nameB} onChange={onB} options={optionsFor(nameA)} />
+          </span>
         </label>
       </div>}
     >
-      {n === 0 ? (
-        <div data-testid="sa-scatter" style={{ height: 240, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <span className="dim">没有共同 trace 的评分：请选两个在同一条 trace 上都有分的评估器</span>
-        </div>
-      ) : (
-        <EChart option={option} height={240} testId="sa-scatter" />
-      )}
+      <div ref={hostRef}>
+        {n === 0 ? (
+          <div data-testid="sa-scatter" style={{ height: chartH, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <span className="dim">没有共同 trace 的评分：请选两个在同一条 trace 上都有分的评估器</span>
+          </div>
+        ) : (
+          <EChart option={option} height={chartH} testId="sa-scatter" />
+        )}
+      </div>
 
       <div data-testid="sa-corr" style={{ marginTop: 6, fontSize: 12 }}>
         {insufficient ? (
@@ -121,7 +154,7 @@ export function CorrelationPanel({ points, nameA, nameB, names, onA, onB }: {
             无法计算：n={n} 但某侧评分恒定（离差平方和 = 0，公式分母为 0）。
           </div>
         )}
-        <div className="dim" style={{ marginTop: 2, fontSize: 11.5, wordBreak: 'break-word' }}>
+        <div className="dim" style={{ marginTop: 2, marginBottom: 4, fontSize: 11.5, wordBreak: 'break-word' }}>
           r = Σ(xᵢ-x̄)(yᵢ-ȳ) / √(Σ(xᵢ-x̄)² · Σ(yᵢ-ȳ)²)；ρ = 把两侧换成平均秩（并列取平均名次）后套同一条公式
         </div>
       </div>

@@ -50,6 +50,7 @@ export function ConfusionPanel({ points, nameA, nameB, thresholdText, onThreshol
     },
   ];
 
+  // 头部右侧的阈值输入框固定不缩：标题 nowrap 由共享样式保证，副标题 min-width:0 后自行省略
   return (
     <Card
       title="混淆矩阵"
@@ -67,18 +68,21 @@ export function ConfusionPanel({ points, nameA, nameB, thresholdText, onThreshol
             两个评估器没有共同 trace 的评分（n=0）：矩阵与三个指标都无定义，换一对评估器再看。
           </div>
         )}
+        {/* tableLayout:fixed 下单元格宽度由表格定，内容比单元格宽就会溢出到隔壁格：
+            表头与首列允许换行（break-word），第二行公式也不再 nowrap + 省略号 ——
+            宁可占两行也要把判定条件写全，否则「长公式被截」就等于没说条件。 */}
         <table className="tbl" style={{ tableLayout: 'fixed' }}>
           <thead>
             <tr>
               <th style={{ width: 108 }}>A \ B</th>
-              <th className="num">{`B 通过 True（≥${t3}）· ${c.counts[0][0] + c.counts[1][0]} 条`}</th>
-              <th className="num">{`B 未通过 False（<${t3}）· ${c.counts[0][1] + c.counts[1][1]} 条`}</th>
+              <th className="num" style={{ whiteSpace: 'normal', wordBreak: 'break-word' }}>{`B 通过 True（≥${t3}）· ${c.counts[0][0] + c.counts[1][0]} 条`}</th>
+              <th className="num" style={{ whiteSpace: 'normal', wordBreak: 'break-word' }}>{`B 未通过 False（<${t3}）· ${c.counts[0][1] + c.counts[1][1]} 条`}</th>
             </tr>
           </thead>
           <tbody>
             {([0, 1] as const).map(i => (
               <tr key={i}>
-                <th style={{ textAlign: 'left', padding: '0 8px', height: 'var(--h-row)', fontWeight: 500, color: 'var(--t2)', borderBottom: '1px solid var(--line)' }}>
+                <th style={{ textAlign: 'left', padding: '0 8px', height: 'var(--h-row)', fontWeight: 500, color: 'var(--t2)', borderBottom: '1px solid var(--line)', wordBreak: 'break-word' }}>
                   {i === 0 ? `A 通过 True（≥${t3}）` : `A 未通过 False（<${t3}）`}
                   <span className="dim" style={{ fontWeight: 400 }}> · {c.counts[i][0] + c.counts[i][1]} 条</span>
                 </th>
@@ -93,7 +97,7 @@ export function ConfusionPanel({ points, nameA, nameB, thresholdText, onThreshol
                         <span className="mono dim">{cell.key}</span>
                       </div>
                       <div className="dim" title={`${formula}（${cell.note}）`}
-                        style={{ fontSize: 11, lineHeight: 1.35, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        style={{ fontSize: 11, lineHeight: 1.35, whiteSpace: 'normal', wordBreak: 'break-word' }}>
                         {formula}（{cell.note}）
                       </div>
                     </td>
@@ -104,13 +108,15 @@ export function ConfusionPanel({ points, nameA, nameB, thresholdText, onThreshol
           </tbody>
         </table>
 
+        {/* 三个指标行：代入式（第三列）允许换行，否则 nowrap 的长代入式会把表格撑宽到容器外；
+            左边两列固定宽、最右的值列 .num 保持右对齐（挪动的是换行位置，不是列对齐）。 */}
         <table className="tbl dense" style={{ marginTop: 8 }}>
           <tbody>
             {metricRows.map(m => (
               <tr key={m.label}>
                 <td style={{ width: 150 }}>{m.label}</td>
                 <td className="mono dim" style={{ width: 110 }}>{m.formula}</td>
-                <td className="mono dim">
+                <td className="mono dim" style={{ whiteSpace: 'normal', wordBreak: 'break-word' }}>
                   {m.value == null ? `分母为 0（${m.substituted}）` : `= ${m.substituted} = ${num(m.value)}`}
                 </td>
                 <td className="num" style={{ width: 80, fontWeight: 600 }}>{num(m.value)}</td>

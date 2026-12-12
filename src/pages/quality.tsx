@@ -1,5 +1,5 @@
 import { useUrlState, useHashTab } from '../hooks';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AskAI } from '../components/AskAI';
 import { DatasetCsvButtons } from '../components/datasets/DatasetCsvButtons';
@@ -36,6 +36,23 @@ const SCALE_KINDS: [ScaleKind, string][] = [
 const PROMPT_LABEL_URL = { label: '' };
 // 文件夹筛选同理写进 URL（?folder=prompts:fd_1）：值里带 kind，两棵树共用一个参数。
 const FOLDER_URL = { folder: '' };
+
+// Prompt 版本表的行尾动作区。共享的 .row-actions 是 nowrap 的 flex（全站样式，这里不改它）：
+// 这一格要横排「依赖徽标 + 归属下拉 + 设为生产版本 + label」四个控件，按字号/内边距推算合计
+// 约 295–325px，动作列窄于它就互相压住，超出的部分还会被 td 的 overflow:hidden 裁掉（看不见也点不到）。
+// 所以在这一层内部再套一个可换行的 flex：
+// - flex:1 1 auto：撑满动作列，只在放不下时收缩；不写它，容器会跟着内容一起变宽，永不换行；
+// - minWidth:0：flex 项默认 min-width:auto（按内容定宽），允许收缩到内容宽度以下才会触发换行；
+// - 子项保持 .btn 的 nowrap（「设为生产版本」不会被压成两行），放不下就整块掉到下一行、右对齐；
+// - 归属下拉另加 maxWidth:100%：文件夹名是用户起的，名字很长时下拉会按最宽的 option 撑开
+//   把同一行的按钮顶出列外。
+// 选纯 flex-wrap，而不是「量列宽、窄于 340px 时让归属下拉独占一行」：后者要 ResizeObserver +
+// 逐行重渲染，而换行点只由动作列宽度决定（1440 下动作列约 325px，横向 295px 的控件仍是一行，
+// 更窄才换行），不需要 JS 参与。
+const ROW_ACTIONS_STYLE: CSSProperties = {
+  display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end',
+  gap: 3, flex: '1 1 auto', minWidth: 0, maxWidth: '100%',
+};
 
 /** 分类档位输入框的语法：`好=1, 一般=0.6, 差=0`；只写名字则按顺序补分值（首 1 末 0） */
 const splitCats = (s: string): AScoreCategory[] => {
@@ -864,11 +881,22 @@ export default function Quality() {
                     rowTone={r => (linkedVersion && r.name === linkedPrompt && r.version === linkedVersion ? 'ok' : undefined)}
                     // 列宽固定（table-layout:fixed + colgroup）：名称不再被内容长的列挤窄，
                     // labels / label 指向 / commit / tags 长期为空也不占掉大块留白。
-                    // 百分比合计 68%：行尾动作列吃剩下的 32%（约 360px）——它要放
-                    // 「归属下拉 + 设为生产版本 + label」三个控件，给的 22% 会让下拉和按钮叠在一起。
-                    // 64% 那版则是动作列 36%、tags 只剩 7%（两个标签竖着堆、行被撑高）。
+                    // 百分比合计 71%，行尾动作列吃剩下的 29%（1120px 表宽下约 325px）。
+                    // 动作列要一行放下四个控件（依赖徽标 50 + 归属下拉 85 + 设为生产版本 90 +
+                    // label 菜单 61，加 gap 约 295px）：29% 能单行放下并留约 30px 余量；
+                    // 再少 1%（11px）余量就只剩十几像素，文件夹名稍长一行就会换行、行高变高。
+                    // 其余每一列都是按「内容要多少像素」倒推的（1% = 11.2px，td 左右 padding 16px）：
+                    // - commit 18% → 内容 185px；13px 字号下一个汉字约 13px，正好 14 个字（要求的下限）。
+                    // - tags 11% → 内容 107px；11px 的 pill「客服」「退款」各约 36px，连 gap 约 77px 一行放得下。
+                    //   上一版给 8%（内容 74px）时这两个 pill 只能上下堆，行被拽高。
+                    // - labels 11% → 内容 107px：production 这类长 label（约 77px）或两个中文 label 放得下。
+                    // - label 指向 10% → 内容 96px；它是「production → v3 · 创建 …」的省略摘要，
+                    //   反正要截断、悬停 title 看全文，所以压到 10% 把空间让给动作列和 tags。
+                    // - 名称 15% → 内容 152px，mono 13px 能显约 19 字，超长照旧省略号 + title；
+                    //   上一版是 16%，让出的 11px 全给了动作列（重叠的直接原因）。
+                    // - 版本 6% → 内容 51px，pill「v10」约 33px，再窄 pill 会被裁。
                     widths={{
-                      name: '16%', version: '6%', labels: '11%', label_evidence: '12%', commit: '15%', tags: '8%',
+                      name: '15%', version: '6%', labels: '11%', label_evidence: '10%', commit: '18%', tags: '11%',
                     }}
                     cols={[
                       { key: 'name', label: '名称', render: r => <span className="mono" title={r.name}>{r.name}</span> },
@@ -887,17 +915,18 @@ export default function Quality() {
                     rows={shownVersions}
                     rowActions={r => ((r.created_ms ?? 0) === 0
                       // 只统计到使用量、没有正文的版本不能当 label 目标：后端会 404
-                      ? <>
+                      ? <span style={ROW_ACTIONS_STYLE}>
                           <span className="dim" style={{ fontSize: 11 }}>未注册版本</span>
                           <LabelMenu name={r.name} version={r.version} labels={r.labels ?? []} registered={false} onSet={label => setLabel(r, label)} />
-                        </>
-                      : <>
+                        </span>
+                      : <span style={ROW_ACTIONS_STYLE}>
                           {/* C2：这一版引用了几个别的版本。数字由正文现算，点开才问 /deps。 */}
                           <PromptDepsBadge name={r.name} version={r.version} body={r.body}
                             onOpen={() => setDepsOf({ name: r.name, version: r.version })} />
                           {/* B3：归属按 prompt 名称（同名多个版本共用一个文件夹） */}
                           <select className="btn" data-testid="fd-assign" data-kind="prompts" data-key={r.name}
-                            title="把整个 prompt（所有版本）归到文件夹" style={{ height: 24, fontSize: 11.5 }}
+                            title="把整个 prompt（所有版本）归到文件夹"
+                            style={{ height: 24, fontSize: 11.5, maxWidth: '100%', minWidth: 0 }}
                             value={fds.state.prompts.assign[r.name] ?? ''}
                             onChange={e => void fds.assignItem('prompts', r.name, e.target.value)}>
                             {folderOptions(fds.state.prompts.folders).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
@@ -907,7 +936,7 @@ export default function Quality() {
                             title={isProd(r) ? '已经是线上生效版本' : '把 production 指向这一版'}
                             onClick={() => void setLabel(r, 'production')}>{isProd(r) ? '已是生产版本' : '设为生产版本'}</button>
                           <LabelMenu name={r.name} version={r.version} labels={r.labels ?? []} registered onSet={label => setLabel(r, label)} />
-                        </>)} />
+                        </span>)} />
                   )}
                   <div className="row" style={{ gap: 6, margin: '12px 0 4px' }}>
                     <b style={{ fontSize: 12 }}>按名称汇总的使用量</b>

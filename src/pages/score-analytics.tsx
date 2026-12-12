@@ -153,7 +153,10 @@ export default function ScoreAnalytics() {
                   <Empty main="至少要有两个评估器" why={`相关性要两个评估器的分数配对；当前只选中 ${selected.length} 个。`} />
                 </Card>
               ) : (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(520px, 1fr))', gap: 12 }}>
+                /* 宽屏两列、窄屏一列：1100px 窗口的内容区只有 ~830px，写死的 minmax(520px, 1fr)
+                   会让单列面板比两列时的单张卡片宽一倍（同一页布局跳变）。min(100%, 520px) 把最小轨宽
+                   再夹到容器宽度以内：窗口更窄（内容区 < 520px）时也不会横向溢出。 */
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 520px), 1fr))', gap: 12 }}>
                   <CorrelationPanel
                     points={pairs}
                     nameA={a}
