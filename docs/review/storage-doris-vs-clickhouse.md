@@ -15,7 +15,7 @@
 | 写入吞吐（append-only spans） | 强项（批量 insert / async_insert） | 强项，但 Unique Key MoW 有写放大 | CH 略优 |
 | OTLP 幂等去重 | ReplacingMergeTree + `FINAL` 读时去重 | Unique Key Merge-on-Write 写入即去重 | Doris 语义更直接，但写放大 |
 | 跨批次聚合 upsert（traces/sessions） | **现有实现有正确性缺口**（见 §2.4） | 同样需要读-改-写或聚合键设计 | 两者都要改代码 |
-| 仪表盘聚合（1 分钟 rollup） | AggregatingMergeTree + 物化视图，成熟 | 可用 Aggregate Key 表 + 应用侧写 rollup，或异步 MV | CH 更省事 |
+| 仪表盘聚合（1 分钟 rollup） | AggregatingMergeTree + 物化视图，成熟 | Aggregate Key 表即「写入即合并」；经典 rollup MV 也在导入时增量维护 | 平手（语义能对齐，细节见 §3.3） |
 | 百分位（p50/p95/p99） | `quantileExact` 状态 | `percentile`/`percentile_approx` | 平手（口径要重写） |
 | 明细更新（评分/标签/告警状态/问题状态） | `ALTER TABLE … UPDATE`（mutation，重） | Unique Key 表 `UPDATE`/`DELETE`（轻量删除位图，2.0+ 需验证） | Doris 优 |
 | 删除（批量删链路、保留策略） | `ALTER TABLE … DELETE`（mutation，异步且重） | `DELETE FROM … WHERE`（Unique 表）+ 分区 TTL | Doris 优 |
@@ -140,11 +140,40 @@ OTLP → ingest(解析/归一化) → InsertSpans(事务)
 
 | 方案 | ClickHouse | Doris |
 |---|---|---|
-| 写入即增量聚合 | `AggregatingMergeTree` + `MATERIALIZED VIEW`（本仓已用，`schema/single.sql`） | **没有等价的「insert 触发器式 MV」**；异步 MV 是「定时/手动刷新」模型（2.1+），延迟与一致性不同 |
+| 写入即增量聚合 | `AggregatingMergeTree` + `MATERIALIZED VIEW`（本仓已用，`schema/single.sql`） | **Aggregate Key 模型本身就是写入时按 key 合并**；经典 rollup 物化视图（物化索引）也在导入时同步维护。异步 MV（2.1+）才是「定时/手动刷新」 |
 | 本仓库的替代路径 | — | 应用层自己写 `metrics_1m/trace_1m/...`（SQLite 已是这么做的：`rollupMinute()`），Doris 只需作为「宽表 + 聚合键」承接；**这条路径可行且不依赖 Doris MV** |
 | 查询加速（rollup index） | projection | Doris rollup / MV 查询改写（版本相关） |
 
-**重要**：本仓库的 rollup 是应用层算好的（SQLite 已有 `rollup.go` 1773 行逻辑），迁移到 Doris 时**应保留应用层 rollup，而不是依赖 Doris 异步 MV**——否则「刚发的数据看不到」和「物化延迟」会变成新的口径问题。
+#### 3.3.1 更正：Doris 的聚合模型确实能承担 rollup（上一版本表述过窄）
+
+Doris 有**三种**与 rollup 相关的能力，容易混为一谈：
+
+| 机制 | 语义 | 能否替代我们的 rollup |
+|---|---|---|
+| **Aggregate Key 表**（聚合模型） | 表定义 `SUM/MIN/MAX/REPLACE/HLL_UNION/BITMAP_UNION…`，导入时对相同 key 的行做合并 | **能**。等价于 `AggregatingMergeTree` 的「写入即合并」，延迟是导入级 |
+| **经典物化视图（rollup index）** | 建表时声明的上卷视图，**导入时同步维护**，查询自动改写 | **能**（需按目标版本验证查询改写是否命中）|
+| **异步物化视图**（2.1+） | 手动/定时刷新，类似「定时跑一条 INSERT SELECT」 | 不能用于「刚写入即可见」 |
+
+因此本仓库的 `metrics_1m`（`cnt/errors/sum_dur/sum_in/sum_out/cost` + 16 个延迟直方图桶）
+**完全可以**建成 Doris Aggregate Key 表，甚至可以让应用继续写「已按批次聚合的行」——
+求和可交换结合，分批写与逐条写结果一致（这正是 SQLite `rollupMinute()` 的做法）。
+
+但它**不能**替我们解决下面四件事（这些才是仍需应用层代码的部分）：
+
+1. **去重**：聚合模型对重复 key 是「相加」，OTLP 重复投递会被**重复计数**（本仓靠 spans 的
+   `INSERT OR IGNORE (trace_id, span_id)` 去重）。所以必须先落到去重层（Unique Key 明细表），
+   再从去重后的数据生成 rollup；不能把原始 span 直接往聚合表里灌。
+2. **精确百分位**：聚合模型只能存 `SUM` 或近似分位（`QUANTILE_UNION`/`percentile_approx`，版本相关），
+   而本仓 p95 是「最近秩」精确值（`exactP95Traces` 用窗口函数）。两种做法：存 16 桶直方图（成本可控、
+   与现口径一致），或小窗口回明细精算——**都需要应用层决定，不是建表能解决的**。
+3. **更正/删除**：聚合模型无法「减掉」一条旧数据；误入库的 token 无法修正，保留策略与
+   批量删链路需要走 `DELETE`/分区 DROP（聚合表上的 DELETE 能力需按目标版本验证）。
+   本仓的 `batch.DeleteTraces` 要级联删 spans/eval_scores/annotations，**跨表删除在聚合模型下更绕**。
+4. **重算/回填**：某一分钟的 rollup 算错（或改了口径）需要「先删该桶再重算」；聚合表支持
+   按 key 覆盖吗？不支持减法。要么按分区/桶 DELETE 后重导，要么维护可重算的明细源。
+
+**结论修正**：Doris 的聚合模型在「写入即聚合」上与 CH 等价，**不需要**因为 Doris 而放弃预聚合；
+需要应用层保留的是「去重 → 聚合 → 精确分位/更正/回填/删除」这条链路，而不是聚合本身。
 
 ### 3.4 运维与部署
 
@@ -205,7 +234,7 @@ OTLP → ingest(解析/归一化) → InsertSpans(事务)
 | R3 | 跨批次 trace 聚合在 Doris 上同样写错（继承 §2.4 缺口） | 高 | 高 | 改为「明细 + 读时聚合」或引入聚合中间表；写等价性测试 |
 | R4 | 删除/保留策略在 Doris 上产生大量删除版本，查询变慢 | 中 | 中 | 按天分区 + `DROP PARTITION` 为主，避免逐行 DELETE |
 | R5 | `LIKE '%x%'` 搜索没有预期加速 | 中 | 中 | POC 建倒排/NGRAM 索引实测；不达标就接受全扫或改用预览字段前缀索引 |
-| R6 | Doris 异步 MV 语义与「刚写入即可见」冲突 | 高 | 中 | 不用 Doris MV 做 rollup，保留应用层 rollup |
+| R6 | 误用**异步 MV** 做 rollup 导致「刚写入不可见」 | 中 | 中 | 用 Aggregate Key 表或经典 rollup MV（导入时同步）；异步 MV 只做离线报表 |
 | R7 | 版本差异（2.0/2.1/3.0 的 VARIANT、事务、DELETE 行为） | 高 | 中 | 锁定目标版本，POC 内逐条验证 §3 的能力 |
 | R8 | 生态缺口：无官方 OTel exporter，接入需自研 | 高 | 低 | OTLP 仍进 obs 应用，由应用写 Doris（不经 exporter） |
 | R9 | 运维能力不足导致集群不稳（FE 元数据、compaction、副本） | 中 | 高 | 必须有 Doris 专职运维或商业支持，否则不选 |
@@ -263,7 +292,7 @@ OTLP → ingest(解析/归一化) → InsertSpans(事务)
 
 ### 8.4 明确不做的事
 
-- 不用 Doris 异步 MV 代替应用层 rollup（§3.3）；
+- 不用 Doris **异步 MV** 做实时 rollup；用 Aggregate Key 表/经典 rollup MV（§3.3.1），并保留应用层的去重、精确分位与回填逻辑；
 - 不在开发机 3.5 GB 上跑 Doris 作为默认；
 - 不在 POC 通过前改生产 compose/文档的默认后端。
 
@@ -352,7 +381,8 @@ PROPERTIES (
   "replication_num" = "1"
 );
 
--- rollup：Aggregate Key（应用层写入，不依赖异步 MV）
+-- rollup：Aggregate Key（写入即按 key 合并，等价于 AggregatingMergeTree；
+-- 注意：数据必须先经 spans 的 Unique Key 去重，否则重复投递会被 SUM 重复计数）
 CREATE TABLE metrics_1m (
   bucket_ms BIGINT, tenant VARCHAR(64), env VARCHAR(32), system VARCHAR(128),
   app VARCHAR(128), service VARCHAR(128), agent VARCHAR(128), kind VARCHAR(32),
