@@ -315,3 +315,39 @@ model    = qwen38-27b-bw100-znzs
 他们 UI 的「智能体类型」显示 `advanced-chat`（智能体 tab）与 `Chatflow`（会话/链路 tab）并存，
 而 Phoenix 侧没有显式的 app mode 字段（除非企业遥测 metadata 带 `app_mode`）。我们打算按 8.2 的根 span 推导，
 展示名统一映射（`advanced-chat`/`chatflow` → 对话流，`workflow` → 工作流），需要对方确认这个映射是否符合业务预期。
+
+---
+
+## 九、版本兼容：1.6.0 → 1.17.1 的 Phoenix 实现差异
+
+逐版本读了实现（每个版本都取原始文件，不是靠 changelog 推断）：
+
+| 版本 | 位置 | 根 span 名 | 根 metadata 有 app_id/app_name？ | 节点 metadata | 会话来源 | 备注 |
+|---|---|---|---|---|---|---|
+| **1.6.0 – 1.12.x** | `api/core/ops/arize_phoenix_trace/arize_phoenix_trace.py` | `workflow` / `message` / `tool` / `conversation` / `moderation` / `suggested_question` / `dataset_retrieval` / `generate_conversation_name`（**纯枚举值，无 run_id**）| **没有**（provider 自己拼 `workflow_metadata`，只有 workflow_id/message_id/status/level/total_tokens）| `app_id`（= Dify App UUID）、`app_name`（**= 节点标题**）、`node_type`、`level` | `session.id = conversation_id`（workflow 无会话时为空）| node span 名 = `node_type`（`llm`/`tool`/…）|
+| **1.13.0** | 同上 | 同上 | **有 app_id**（开始用 `trace_info.metadata`），`app_name` 仅企业遥测开启时 | 增加 `status_message` | 同上 | error 判定 `status == "failed"` |
+| **1.14.0** | `api/providers/trace/trace-arize-phoenix/src/dify_trace_arize_phoenix/arize_phoenix_trace.py`（插件化）| 同上 | 同上 | 同上 | 同上 | 引入 `_NODE_TYPE_TO_SPAN_KIND`（llm/retrieval/tool/agent → kind）|
+| **1.15.0 – 1.17.1** | 同上 | `workflow_<workflow_run_id>`、`message` | **有 app_id + app_name + workspace_name**（`metadata` 由 `ops_trace_manager` 注入，仍受企业遥测开关限制）| 增加 `dify.node.loop_id/iteration_id/…`、合成 wrapper span | **三级兜底**：`trace_session_id` → `conversation_id` → 父 workflow_run → 本 workflow_run | node span 名 = `<node_type>_<节点标题>`；`level` 用 `WorkflowNodeExecutionStatus.FAILED` |
+
+（1.6 之前没有 Phoenix provider；1.14 起从 core 移到 `api/providers/trace/` 插件。）
+
+### 9.1 对我们接入的影响
+
+| 差异 | 影响 | 我们的处理 |
+|---|---|---|
+| resource 一直是 `openinference.project.name`，始终没有 `service.name` | 不回退就会全落 `unknown` | ✅ 已兜底（`baf35c1`）|
+| 1.6–1.12 根 metadata **没有 app_id/app_name** | 老数据拿不到"智能体" | 只在**节点** metadata 里有 `app_id` → 我们落 `dify.app_id` 属性；名称需要 `app_id → 名称` 注册表（待做）|
+| 1.13+ 才有 `app_name`，且受企业遥测开关限制 | 可能为空 | 已支持为空；待做注册表回退 |
+| `workspace_name` **任何版本都没有直接写在 span 上**（1.15+ 才随 metadata 注入，且依赖遥测）| 不能用它当"系统/工作区" | 不用它做归并，仅作为 `dify.workspace_name` 属性透传 |
+| 旧版根 span 名是 `workflow`，新版是 `workflow_<id>` | 类型推导不能精确匹配 `workflow_` | 用前缀 `workflow` 判断即可（两版都命中）|
+| 旧版 node span 名 = `node_type`，新版 = `<node_type>_<title>` | 展示名不同 | 展示用 `name`，类型用 `openinference.span.kind`（两版都有）|
+| 旧版节点 `app_name` = 节点标题 | 会污染"智能体" | ✅ 已按 `node_id` 区分（`baf35c1`）|
+| 旧版 `session.id` 可能为空（workflow 未挂会话）| 会话页出现空行 | 空会话不归并（现状）；文档标注 1.15 前的数据会话完整度较低 |
+| `user_id` 旧版是 `from_account_id`（坐席），新版优先 `from_end_user_id`（终端用户）| 同一列语义随版本变化 | 提取顺序已覆盖；文档标注"执行用户"在 1.15 前是坐席 |
+| token/tool 属性 | 全版本都有 `llm.token_count.*`、`tool.name` | ✅ 原有 |
+
+### 9.2 结论
+
+- **接入层现在对 1.6–1.17.1 全版本可用**：服务/应用、会话、输入输出、模型、token、工具、错误都能正确解析。
+- **唯一按版本降级的是"智能体名称"**：1.6–1.12 完全没有，1.13+ 需要企业遥测开关。要完整覆盖，补一张 `app_id → app_name` 映射（可按 Dify API 拉取，或由接入方在数据源页配置）。
+- **`workspace_name` 不能当层级用**（历史上根本没发），他们的"应用"层级只能由 Phoenix project（`openinference.project.name`）承担——这与我们现在的映射一致。
