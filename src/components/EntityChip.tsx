@@ -164,9 +164,12 @@ export function EntityChip({ kind, id, traceId = '', label, className = '' }: En
         data-testid={`${testId}-copy`}
         aria-label={`复制${name} ID ${full}`}
         onClick={copy}
-        className="ml-0.5 inline-flex h-5 w-5 items-center justify-center rounded-ctl text-t3 opacity-0 hover:bg-surface-3 hover:text-t1 focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100"
+        // shrink-0：按钮是 chip（inline-flex）里的 flex item，不锁宽会被挤成 19px 里的 2.75px 竖条，
+        // 图标整块糊成一个黑方块（用户报的「鼠标放到会话 ID 上样式很奇怪」就是这个）。
+        className="ml-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-ctl text-t3 opacity-0 hover:bg-surface-3 hover:text-t1 focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100"
       >
-        <Copy className="h-3 w-3" />
+        {/* 图标用数字 size：只用 h-3/w-3 时仍会被 flex 压窄（实测 2.75×11.25） */}
+        <Copy size={12} className="shrink-0" />
       </button>
       {/* hover / 键盘聚焦时浮出完整 ID（短 ID 只是省地方，复制和核对都要全 ID） */}
       <span
