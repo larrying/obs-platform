@@ -18,6 +18,10 @@
   --brand: #632ca6;          /* Datadog 紫：导航选中 / tab 下划线 */
   --primary: #006cc2;        /* Datadog 蓝：主按钮 / 链接 / focus */
   --ok: #40c565;
+  /* 徽标底：白字要 ≥4.5:1（11px 加粗也按正文处理）。原 --ok/--bad 直接当底时
+     白字只有 2.24/4.06（浅）与 2.02/2.99（深），ui-contrast.mjs 量化出来的 FAIL。 */
+  --ok-pill: #17803f;
+  --bad-pill: #c62828;
   --warn: #f99d00;
   --bad: #ec354b;
   --nodata: #8a949e;
@@ -166,7 +170,24 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
 .toolbar { height: var(--h-row-dense); display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--surface-2); font-size: 12px; }
 
 /* ---------- 表格：行高 46/32/30 ---------- */
-.tbl-wrap { flex: 1; min-height: 0; overflow: auto; }
+.tbl-wrap { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; }
+/* 窄屏（≤1180px，见 1196 行起的块）表格要横向滚动，但 macOS 默认是 overlay 滚动条：
+   不悬停根本不显示，1100px 巡检里 Prompt 表的动作列就落在可视区外，用户以为「列丢了」。
+   这里把滚动条显式画出来：Firefox 用 scrollbar-width/scrollbar-color，WebKit 用 10px 的
+   常驻条（横向 height、纵向 width 同宽，因为 .tbl-wrap 是 overflow:auto 两轴都滚）。
+   颜色沿用控件边 --line-2（17 行 #d5d8e0，深色块 783 行 #48576b，两套都有定义），
+   hover 提到 --t3，
+   给「这条能拖」的反馈；轨道透明，不额外压一层底色。
+   scrollbar-gutter: stable 预留纵向槽位，滚动条出现/消失时表格可用宽度不跳，
+   列不再横向抖动；宽屏不滚动时只多留一条空槽（overlay 平台上槽位为 0，无占位）。 */
+.tbl-wrap {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-2) transparent;
+}
+.tbl-wrap::-webkit-scrollbar { height: 10px; width: 10px; }
+.tbl-wrap::-webkit-scrollbar-track { background: transparent; }
+.tbl-wrap::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 5px; }
+.tbl-wrap::-webkit-scrollbar-thumb:hover { background: var(--t3); }
 .tbl { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
 .tbl thead th {
   position: sticky; top: 0; z-index: 1; height: 32px; padding: 0 8px; text-align: left;
@@ -197,8 +218,8 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
 .seg button:last-child { border-right: 0; }
 .seg button.on { background: var(--primary); color: #fff; }
 .pill { height: 22px; padding: 0 7px; border-radius: 4px; font-size: 11px; font-weight: 700; letter-spacing: .02em; color: #fff; display: inline-flex; align-items: center; }
-.pill.ok { background: var(--ok); } .pill.warn { background: var(--warn); }
-.pill.bad { background: var(--bad); } .pill.nodata { background: var(--nodata); }
+.pill.ok { background: var(--ok-pill, var(--ok)); } .pill.warn { background: var(--warn); }
+.pill.bad { background: var(--bad-pill, var(--bad)); } .pill.nodata { background: var(--nodata); }
 .pill.plain { background: var(--surface-2); color: var(--t2); font-weight: 600; }
 .tagchip { display: inline-flex; align-items: center; height: 20px; border-radius: 10px; border: 1px solid var(--line); overflow: hidden; font-size: 12px; }
 .tagchip .k { background: var(--surface-2); color: var(--t3); padding: 0 6px; }
@@ -774,6 +795,8 @@ body.tv-mode .dash-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   --primary-weak: #1a3048;
   --brand: #a78bfa;
   --ok: #3ecf72;
+  --ok-pill: #14703a;
+  --bad-pill: #c62828;
   --warn: #f5a524;
   --warn-ink: #f5a524;
   --warn-bg: #33260f;
@@ -1189,11 +1212,21 @@ html[data-switching]::before {
   /* KPI：最小卡片宽 180 → 160（.kpis 基类的 minmax(180px, 1fr)），
      ~600px 内容区里一行能放下 3 张而不是 2 张，数值不再被挤到换行。 */
   .kpis { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+  /* 表格横向滚动条（上面 .tbl-wrap 基类的 10px 常驻条）会贴住内容底边，压住最后一行的
+     下边框：滚动容器补 2px 下内边距，最后一行整行可见。.card .tbl-wrap 单列一条是防
+     卡片作用域里有更高优先级的 padding 覆盖（本次改动不加 !important）。
+     只写在窄屏块里：宽屏表格不横向滚动，底部不留这 2px。 */
+  .tbl-wrap,
+  .card .tbl-wrap { padding-bottom: 2px; }
   /* 表格：.tbl 是 width:100%，单元格又是 nowrap + 省略号，容器一变窄列就被压到互相遮字；
      给 .tbl-wrap 里的表一个可读下限，不够宽时由 .tbl-wrap 的 overflow:auto 横向滚动。
      只作用于 .tbl-wrap 直系表格：卡片里裸摆的 <table className="tbl">（如混淆矩阵，
      ConfusionPanel 用 inline tableLayout:fixed）不参与，避免撑破卡片。 */
   .tbl-wrap > .tbl { min-width: 720px; }
+  /* 固定列宽表（共享 Table 传了 widths → 行内 table-layout:fixed）不受 720px 下限约束：
+     它的列宽本来就是百分比，跟着容器缩；强制 720 只会让右半边列（如 Prompt 的动作列）
+     落到横向滚动区外，用户以为列丢了。 */
+  .tbl-wrap > .tbl[style*="fixed"] { min-width: 100%; }
   /* 顶栏：只隐藏说明性文字（「环境」「系统」两个 label 前缀、当前用户名 admin），
      下拉与按钮等可点控件全部保留；时间标签用 truncate，max-w-260px 在窄屏太宽，收到 140px。 */
   .envpick > span, .syspick > span, .topbar-user { display: none; }
