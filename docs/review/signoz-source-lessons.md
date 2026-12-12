@@ -96,11 +96,11 @@ span metrics（calls/latency 直方图）由 **collector 的 `signozspanmetrics`
 
 ---
 
-### 2.1 指标是怎么算的
+### 2.1 当前实现的三条链路
 
-SigNoz 有**两条完全不同的指标链路**，不能混为一谈：
+SigNoz 的指标不是单一链路，下面按「谁算的」分开看。
 
-### 2.1 span → metrics：collector 里的 `signozspanmetrics` processor
+### 2.2 span → metrics：collector 里的 `signozspanmetrics` processor
 
 - 16 个延迟桶：`100us, 1ms, 2ms, 6ms, 10ms, 50ms, 100ms, 250ms, 500ms, 1000ms, 1400ms,
   2000ms, 5s, 10s, 20s, 40s, 60s`（`COL/conf/default.yaml:29`，
@@ -110,14 +110,14 @@ SigNoz 有**两条完全不同的指标链路**，不能混为一谈：
 - 产物：`signoz_calls_total`、`signoz_latency`（histogram），走 metrics pipeline 写
   `samples_v4`，**不写 trace 表、不依赖 ClickHouse MV**。
 
-### 2.1b 服务概览：不经 span metrics，直接扫 span 表
+### 2.3 服务概览：不经 span metrics，直接扫 span 表
 
 `services` 模块一条 scalar 查询算完：`p99(duration_nano)`、`avg(duration_nano)`、`count()`、
 `countIf(status_code=2)`、`countIf(response_status_code>=400 AND <500)`，按 `service.name` 分组，
 过滤 `isRoot=true OR isEntryPoint=true`（`SIG/pkg/modules/services/implservices/module.go:176-180,205-211,233-238`）。
 即 SigNoz 的「服务 RED 指标」是**查询时从 span 现算**，不是预聚合；这与我们 `trace_1m`/`metrics_1m` 的思路不同。
 
-### 2.2 指标存储与降采样
+### 2.4 指标存储与降采样
 
 | 表 | 引擎 / 排序 | 作用 | 证据 |
 |---|---|---|---|
