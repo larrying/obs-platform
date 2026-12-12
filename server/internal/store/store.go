@@ -506,7 +506,7 @@ type Store interface {
 	TracesBreakdown(ctx context.Context, f Filter, field string, limit int) ([]model.BreakdownRow, error)
 	// Agents 按「智能体」聚合（trace 口径）：一个智能体 = 一组同名 agent 的链路。
 	// type 由根 span 名推导（Dify：workflow_<run>/message），不依赖额外字段。
-	Agents(ctx context.Context, f Filter, typ, q string, limit, offset int) ([]AgentSummary, int64, error)
+	Agents(ctx context.Context, f Filter, typ, q string, includeUnknown bool, limit, offset int) ([]AgentSummary, int64, error)
 
 	// AgentBreakdown aggregates traces by agent (tokens/cost attributed to the
 	// whole trace, not to a single span). Span-level agent breakdown reports 0

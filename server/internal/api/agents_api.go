@@ -19,6 +19,13 @@ func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request) {
 	qs := r.URL.Query()
 	limit, _ := strconv.Atoi(qs.Get("limit"))
 	offset, _ := strconv.Atoi(qs.Get("offset"))
+	// limit 夹紧并回显真实值：之前 9999 原样回显、-5 也回显，调用方会以为拿到了 9999 条。
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	if offset < 0 {
+		offset = 0
+	}
 	typ := strings.TrimSpace(qs.Get("type"))
 	switch typ {
 	case "", "workflow", "chatflow", "agent":
@@ -26,7 +33,8 @@ func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "type 只支持 workflow / chatflow / agent")
 		return
 	}
-	rows, total, err := s.st.Agents(r.Context(), f, typ, strings.TrimSpace(qs.Get("q")), limit, offset)
+	includeUnknown := qs.Get("include_unknown") == "1"
+	rows, total, err := s.st.Agents(r.Context(), f, typ, strings.TrimSpace(qs.Get("q")), includeUnknown, limit, offset)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "智能体聚合失败："+err.Error())
 		return

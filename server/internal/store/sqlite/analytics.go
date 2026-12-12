@@ -518,7 +518,7 @@ func (d *DB) analyticsRaw(ctx context.Context, f store.Filter, dims []string, me
 //   - requests/errors/tokens/耗时/会话：从 traces 表（一条链路一行）
 //   - type：由根 span 名推导（Dify：workflow_<run_id> / message / tool / conversation）
 //   - id：暂留空（Dify 的 app_id 在 span attributes 里，需要落列后再补，避免全表 json_extract）
-func (d *DB) Agents(ctx context.Context, f store.Filter, typ, q string, limit, offset int) ([]store.AgentSummary, int64, error) {
+func (d *DB) Agents(ctx context.Context, f store.Filter, typ, q string, includeUnknown bool, limit, offset int) ([]store.AgentSummary, int64, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
@@ -534,9 +534,9 @@ func (d *DB) Agents(ctx context.Context, f store.Filter, typ, q string, limit, o
 		COALESCE(SUM(input_tokens),0) tin, COALESCE(SUM(output_tokens),0) tout,
 		COALESCE(SUM(duration_ms),0) dur,
 		COUNT(DISTINCT NULLIF(session_id,'')) sessions, MAX(end_ms) last_ms,
-		SUM(CASE WHEN name LIKE 'workflow%' THEN 1 ELSE 0 END) wf,
-		SUM(CASE WHEN name = 'message' OR name LIKE 'message%' THEN 1 ELSE 0 END) msg,
-		SUM(CASE WHEN name LIKE 'agent%' THEN 1 ELSE 0 END) ag,
+		SUM(CASE WHEN lower(name) LIKE 'workflow%' THEN 1 ELSE 0 END) wf,
+		SUM(CASE WHEN lower(name) LIKE 'message%' THEN 1 ELSE 0 END) msg,
+		SUM(CASE WHEN lower(name) LIKE '%agent%' THEN 1 ELSE 0 END) ag,
 		SUM(CASE WHEN start_ms >= ? THEN 1 ELSE 0 END) active
 		FROM traces WHERE ` + w + ` GROUP BY name, app`
 	typeCol := `CASE WHEN wf > 0 THEN 'workflow' WHEN msg > 0 THEN 'chatflow' WHEN ag > 0 THEN 'agent' ELSE '' END`
@@ -545,6 +545,7 @@ func (d *DB) Agents(ctx context.Context, f store.Filter, typ, q string, limit, o
 	sqlQ := `SELECT name, app, system, env, requests, errors, tin, tout, dur, sessions, last_ms,
 		` + typeCol + ` type, active, COUNT(*) OVER () total FROM (` + inner + `) x
 		WHERE (? = '' OR ` + typeCol + ` = ?) AND (? = '' OR name LIKE ? OR app LIKE ?)
+		AND (? = 1 OR name <> '(unknown)')
 		ORDER BY requests DESC LIMIT ? OFFSET ?`
 	nowMs := f.ToMs
 	if nowMs <= 0 {
@@ -553,7 +554,7 @@ func (d *DB) Agents(ctx context.Context, f store.Filter, typ, q string, limit, o
 	// 占位符顺序：inner 的 active 条件（start_ms>=?）在 SELECT 列表里，比 WHERE 先出现。
 	qargs := []any{nowMs - 3600_000}
 	qargs = append(qargs, args...)
-	qargs = append(qargs, typ, typ, q, like, like, limit, offset)
+	qargs = append(qargs, typ, typ, q, like, like, includeUnknown, limit, offset)
 	rows, err := d.r.QueryContext(ctx, sqlQ, qargs...)
 	if err != nil {
 		return nil, 0, err
@@ -582,6 +583,18 @@ func (d *DB) Agents(ctx context.Context, f store.Filter, typ, q string, limit, o
 	}
 	if out == nil {
 		out = []store.AgentSummary{}
+	}
+	// 翻页翻过头时窗口函数没有行可返回，total 会变成 0；单独查一次总数。
+	if len(out) == 0 && offset > 0 {
+		cq := `SELECT COUNT(*) FROM (` + inner + `) x
+			WHERE (? = '' OR ` + typeCol + ` = ?) AND (? = '' OR name LIKE ? OR app LIKE ?)
+			AND (? = 1 OR name <> '(unknown)')`
+		cargs := []any{nowMs - 3600_000}
+		cargs = append(cargs, args...)
+		cargs = append(cargs, typ, typ, q, like, like, includeUnknown)
+		if err := d.r.QueryRowContext(ctx, cq, cargs...).Scan(&total); err != nil {
+			return nil, 0, err
+		}
 	}
 	// p95：窗口不大时按明细算精确值（与 breakdown 的服务行同一套最近秩）。
 	if f.ToMs-f.FromMs <= 24*3600_000 && len(out) > 0 {

@@ -128,3 +128,20 @@
 4. **G2 的 span 级 series 端点**——1 天，图 2/图 6 的 9 张时序图全部有数据。
 
 做完这 4 件，83 个数据点里 ✅ 会到 **74（89%）**，剩下的只是"来源"和"零调用智能体总数"两个需要注册表的字段。
+
+---
+
+## 本轮已落地（对应缺口 G1/G2 部分、G4、G5、G6 部分）
+
+| 缺口 | 状态 |
+|---|---|
+| G1 trace 口径 `avg_ms` 恒 0 | ✅ 已修（rollup 补 `sum_dur`，老数据用明细 AVG 回填）|
+| G1 `breakdown` 无 `field=app` | ✅ 已支持（trace 口径走明细，含精确 p95/avg）|
+| G1 `/overview` 忽略 `agent/app/model` | ✅ 已支持（这三者强制走明细，p95 用精确值，会话数同步收窄）|
+| G2 `tokens_in` / `tokens_out` | ✅ `breakdown` rows 已拆分（spans/metrics_1m/traces 三条路径）|
+| G2 span 级时序 | ⬜ 未做（仍缺模型/智能体/工具的时间序列）|
+| G4 智能体实体 | ◐ `GET /agents` 已上线（名称/类型/量/错误/成功率/token/耗时/p95/会话/活跃/分页），`id` 仍空 |
+| G5 会话 `?app=` | ✅ 已支持 |
+| G6 应用清单补充列 | ✅ `sessions/agent_count/active_agents/avg_ms/tokens_in/tokens_out` |
+| G7 名称注册表 | ⬜ 未做 |
+| G8 会话/模型导出 | ⬜ 未做 |

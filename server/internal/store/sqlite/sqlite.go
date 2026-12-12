@@ -252,7 +252,10 @@ ON CONFLICT(trace_id) DO UPDATE SET
                      ELSE traces.tools || ',' || excluded.tools END,
  system       = CASE WHEN excluded.system<>'' THEN excluded.system ELSE traces.system END,
  service      = CASE WHEN excluded.is_root=1 THEN excluded.service ELSE traces.service END,
- agent        = CASE WHEN excluded.is_root=1 THEN excluded.agent ELSE traces.agent END,
+ agent        = CASE
+                     WHEN excluded.is_root=1 THEN COALESCE(NULLIF(excluded.agent,''), traces.agent)
+                     WHEN traces.agent='' AND excluded.agent<>'' THEN excluded.agent
+                     ELSE traces.agent END,
  name         = CASE WHEN excluded.is_root=1 THEN excluded.name ELSE traces.name END,
  session_id   = CASE WHEN excluded.session_id<>'' THEN excluded.session_id ELSE traces.session_id END,
  user_id      = CASE WHEN excluded.user_id<>'' THEN excluded.user_id ELSE traces.user_id END,
@@ -384,9 +387,20 @@ func (d *DB) InsertSpans(ctx context.Context, spans []*model.Span) error {
 		if a.system == "" && s.System != "" {
 			a.system = s.System
 		}
+		// agent 与 session 同理：很多 SDK 只把 gen_ai.agent.name 放在 agent.run 子 span 上，
+		// 根 span 是 HTTP server span。只在 is_root 时取会把 agent 清空（实测 Dify demo）。
+		if a.agent == "" && s.Agent != "" {
+			a.agent = s.Agent
+		}
 		if s.IsRoot() {
 			a.isRoot = 1
-			a.service, a.agent, a.name = s.Service, s.Agent, s.Name
+			if s.Service != "" {
+				a.service = s.Service
+			}
+			if s.Agent != "" {
+				a.agent = s.Agent
+			}
+			a.name = s.Name
 			if s.App != "" {
 				a.app = s.App
 			}
@@ -435,7 +449,12 @@ func (d *DB) InsertSpans(ctx context.Context, spans []*model.Span) error {
 			// 一次 turn = 一个根 span（链路的第一个 span）。
 			sa.turns++
 			sa.traces++
-			sa.userID, sa.agent = s.UserID, s.Agent
+			if s.UserID != "" {
+				sa.userID = s.UserID
+			}
+			if s.Agent != "" {
+				sa.agent = s.Agent
+			}
 		}
 		sa.inTok += s.InputTokens
 		sa.outTok += s.OutputTokens

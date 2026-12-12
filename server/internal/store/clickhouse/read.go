@@ -1015,7 +1015,7 @@ func (d *DB) ObservedServiceSystems(ctx context.Context, f store.Filter) ([]stor
 
 
 // Agents 在 ClickHouse 后端复用 AgentBreakdown（CH 已停用，保留实现以满足接口）。
-func (d *DB) Agents(ctx context.Context, f store.Filter, typ, q string, limit, offset int) ([]store.AgentSummary, int64, error) {
+func (d *DB) Agents(ctx context.Context, f store.Filter, typ, q string, includeUnknown bool, limit, offset int) ([]store.AgentSummary, int64, error) {
 	rows, err := d.AgentBreakdown(ctx, f)
 	if err != nil {
 		return nil, 0, err
