@@ -83,7 +83,7 @@ export function CorrelationPanel({ points, nameA, nameB, names, onA, onB }: {
 
   return (
     <Card
-      title="两评估器相关"
+      title="两评估器相关性"
       sub="同一 trace 上两个评估器的分数配对（同一 trace × 同一评估器有多条时取 ts_ms 最新一条）"
       right={<div className="row" style={{ gap: 10 }}>
         <label className="row" style={{ gap: 4, fontSize: 12 }}>
@@ -121,7 +121,7 @@ export function CorrelationPanel({ points, nameA, nameB, names, onA, onB }: {
             无法计算：n={n} 但某侧评分恒定（离差平方和 = 0，公式分母为 0）。
           </div>
         )}
-        <div className="dim" style={{ marginTop: 2, fontSize: 11.5 }}>
+        <div className="dim" style={{ marginTop: 2, fontSize: 11.5, wordBreak: 'break-word' }}>
           r = Σ(xᵢ-x̄)(yᵢ-ȳ) / √(Σ(xᵢ-x̄)² · Σ(yᵢ-ȳ)²)；ρ = 把两侧换成平均秩（并列取平均名次）后套同一条公式
         </div>
       </div>

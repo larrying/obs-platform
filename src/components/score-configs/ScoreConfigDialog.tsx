@@ -6,6 +6,7 @@
 //
 // 控件用原生 input/select/textarea + .input 类，而不是 ui 的 Input/Select：DOM 契约要求
 // sc-name / sc-kind 落在真正的输入控件上（测试要读它的 value），ui 的这两个组件不收 data-testid。
+import { useState } from 'react';
 import { Field, Modal } from '../../ui';
 import { KIND_OPTIONS, draftProblem, type ScoreConfigDraft } from './model';
 import type { ScoreKind } from './api';
@@ -22,7 +23,9 @@ export function ScoreConfigDialog({ draft, isNew, saving, error, onChange, onSav
   onDelete: () => void;
   onClose: () => void;
 }) {
-  const patch = (p: Partial<ScoreConfigDraft>) => onChange({ ...draft, ...p });
+  // 刚打开就红字提示「名称不能为空」很吓人：只有用户改过字段后才显示校验结果。
+  const [touched, setTouched] = useState(false);
+  const patch = (p: Partial<ScoreConfigDraft>) => { setTouched(true); onChange({ ...draft, ...p }); };
   const problem = draftProblem(draft);
   return (
     <Modal
@@ -91,7 +94,7 @@ export function ScoreConfigDialog({ draft, isNew, saving, error, onChange, onSav
         <span>归档（保留定义，不再出现在新的打分里）</span>
       </label>
 
-      {(error || problem) !== '' && (
+      {touched && (error || problem) !== '' && (
         <div className="field-error" data-testid="sc-error">{error || problem}</div>
       )}
     </Modal>

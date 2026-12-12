@@ -317,7 +317,7 @@ export function Card({ title, sub, right, children, bodyClass }: { title: string
     <section className="card">
       <header className="card-head">
         <div className="card-title">{title}</div>
-        {sub && <div className="card-sub">{sub}</div>}
+        {sub && <div className="card-sub" title={sub}>{sub}</div>}
         {right && <div className="spacer" style={{ flex: 1 }} />}
         {right}
       </header>
@@ -854,7 +854,13 @@ export function ErrorState({ msg, onRetry, hint }: { msg: string; onRetry?: () =
 export function Empty({ main, why, action }: { main: string; why?: string; action?: ReactNode }) {
   return (
     <div className="empty">
-      <div className="e-icon" />
+      <div className="e-icon" aria-hidden>
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"
+          strokeLinecap="round" strokeLinejoin="round" style={{ color: 'var(--t3)' }}>
+          <path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5z" />
+          <path d="M4 7.5 12 12l8-4.5M12 12v9" />
+        </svg>
+      </div>
       <div className="e-main">{main}</div>
       {why && <div className="e-why">{why}</div>}
       {action}

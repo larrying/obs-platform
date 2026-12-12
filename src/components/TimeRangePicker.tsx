@@ -72,7 +72,9 @@ export function TimeRangePicker({ value, onChange }: { value: string; onChange: 
   });
   const [fromDay, setFromDay] = useState<number | null>(abs ? abs.from : null);
   const [toDay, setToDay] = useState<number | null>(abs ? abs.to : null);
-  const [fromTime, setFromTime] = useState(abs ? hhmm(abs.from) : '00:00');
+  // 相对窗口（过去 24 小时…）不该预填 00:00：之前出现「开始=00:00、结束=--:--」的
+  // 不自洽状态，用户会以为结束时间丢了。没有绝对区间时两端都留空，只显示占位。
+  const [fromTime, setFromTime] = useState(abs ? hhmm(abs.from) : '');
   const [toTime, setToTime] = useState(abs ? hhmm(abs.to) : '23:59');
   const [err, setErr] = useState('');
 

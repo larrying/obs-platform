@@ -54,7 +54,7 @@ export function ConfusionPanel({ points, nameA, nameB, thresholdText, onThreshol
     <Card
       title="混淆矩阵"
       sub={`行 = A「${nameA}」的判定，列 = B「${nameB}」的判定；正类 = 通过（≥ t），A 当预测、B 当参照`}
-      right={<label className="row" style={{ gap: 4, fontSize: 12 }}>
+      right={<label className="row" style={{ gap: 4, fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}>
         <span className="dim">阈值 t</span>
         <input className="input" type="number" min={0} max={1} step={0.05} value={thresholdText}
           style={{ width: 72, height: 26 }} onChange={e => onThreshold(e.target.value)}
@@ -92,7 +92,10 @@ export function ConfusionPanel({ points, nameA, nameB, thresholdText, onThreshol
                         <span style={{ fontSize: 18, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{c.counts[i][j]}</span>
                         <span className="mono dim">{cell.key}</span>
                       </div>
-                      <div className="dim" style={{ fontSize: 11, lineHeight: 1.35 }}>{formula}（{cell.note}）</div>
+                      <div className="dim" title={`${formula}（${cell.note}）`}
+                        style={{ fontSize: 11, lineHeight: 1.35, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {formula}（{cell.note}）
+                      </div>
                     </td>
                   );
                 })}

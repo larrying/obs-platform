@@ -535,7 +535,7 @@ export default function Quality() {
         )}
         {tab === 'evals' && stats.length > 0 && (
           <div className="kpis" style={{ marginBottom: 10 }}>
-            {stats.slice(0, 4).map(st => (
+            {stats.map(st => (
               <Kpi key={st.evaluator} label={st.evaluator}
                 value={pct((st.count ? st.passed / st.count : 0) * 100, 1)}
                 tone={(st.count ? st.passed / st.count : 0) >= 0.8 ? 'neutral' : 'warn'}
@@ -558,9 +558,28 @@ export default function Quality() {
                     why={seriesErr ? `趋势接口不可用（${seriesErr}）· 评估 worker 每 60s 跑一次，稍后再看` : '评估 worker 每 60s 跑一次，产生评分后这里会出现通过率曲线'} />
                 ) : (
                   <>
-                    {single && <div className="dim" style={{ fontSize: 11.5, marginBottom: 6 }}>窗口内只有 1 个时间点（评分太少），先按柱状显示</div>}
-                    <Chart height={150} range={winToRange(win)}
-                      series={lines.map(l => ({ name: l.name, points: l.points, chart: single ? 'bar' as const : 'line' as const }))} />
+                    {single ? (
+                      // 只有一个时间点时柱状图会挤成一根“彩色柱”、y 轴还按条数缩放（出现 600）。
+                      // 直接用横向进度条：每个评估器一行，读数就是百分比。
+                      <>
+                        <div className="dim" style={{ fontSize: 11.5, marginBottom: 8 }}>窗口内只有 1 个时间点（评分太少），按通过率列表显示</div>
+                        {lines.map(l => {
+                          const v = Math.max(0, Math.min(100, l.points[0]?.value ?? 0));
+                          return (
+                            <div key={l.name} className="row" style={{ gap: 8, marginBottom: 6 }}>
+                              <span style={{ width: 150, fontSize: 12, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={l.name}>{l.name}</span>
+                              <div style={{ flex: 1, height: 8, background: 'var(--surface-3)', borderRadius: 4, overflow: 'hidden' }}>
+                                <div style={{ width: v + '%', height: 8, background: 'var(--primary)', borderRadius: 4 }} />
+                              </div>
+                              <span className="num" style={{ width: 56, textAlign: 'right', fontSize: 12 }}>{v.toFixed(1)}%</span>
+                            </div>
+                          );
+                        })}
+                      </>
+                    ) : (
+                      <Chart height={150} range={winToRange(win)}
+                        series={lines.map(l => ({ name: l.name, points: l.points, chart: 'line' as const }))} />
+                    )}
                   </>
                 )}
               </Card>

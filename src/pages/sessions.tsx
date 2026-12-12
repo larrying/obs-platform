@@ -97,7 +97,6 @@ export default function Sessions() {
           <button className="btn btn-ghost" onClick={() => setFilter({ min_turns: '', has_error: '', min_cost: '' })}>清除筛选</button>
         )}
         <span className="spacer" />
-        <span className="dim" style={{ fontSize: 11.5 }}>{rows.length} 个会话</span>
       </div>
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
         {/* 会话页也补 KPI：和链路/应用页一致，时间窗一改就能看出规模变化 */}
