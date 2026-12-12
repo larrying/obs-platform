@@ -87,7 +87,7 @@ var errNotImplemented = errors.New("doris: 该接口尚未实现（P1 骨架，�
 			continue
 		}
 		name := m.Names[0].Name
-		if name == "Close" {
+		if name == "Close" || name == "InsertSpans" {
 			continue
 		}
 		ft, ok := m.Type.(*ast.FuncType)

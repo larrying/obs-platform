@@ -110,3 +110,64 @@ CREATE TABLE IF NOT EXISTS `rollup_minute` (
 ) UNIQUE KEY(`bucket_ms`)
 DISTRIBUTED BY HASH(`bucket_ms`) BUCKETS 1
 PROPERTIES('enable_unique_key_merge_on_write' = 'true');
+
+-- 指标 rollup：Aggregate Key（导入即合并，等价于 ClickHouse 的
+-- AggregatingMergeTree）。必须只从「已去重的 spans」生成；重放前先删桶。
+CREATE TABLE IF NOT EXISTS metrics_1m (
+  bucket_ms BIGINT NOT NULL,
+  tenant VARCHAR(64) NOT NULL,
+  env VARCHAR(32) NOT NULL,
+  service VARCHAR(128) NOT NULL,
+  agent VARCHAR(255) NOT NULL,
+  kind VARCHAR(32) NOT NULL,
+  model VARCHAR(128) NOT NULL,
+  provider VARCHAR(64) NOT NULL,
+  prompt VARCHAR(255) NOT NULL,
+  status VARCHAR(16) NOT NULL,
+  cnt BIGINT SUM,
+  errors BIGINT SUM,
+  sum_dur BIGINT SUM,
+  sum_in BIGINT SUM,
+  sum_out BIGINT SUM,
+  cost DOUBLE SUM,
+  b0 BIGINT SUM, b1 BIGINT SUM, b2 BIGINT SUM, b3 BIGINT SUM,
+  b4 BIGINT SUM, b5 BIGINT SUM, b6 BIGINT SUM, b7 BIGINT SUM,
+  b8 BIGINT SUM, b9 BIGINT SUM, b10 BIGINT SUM, b11 BIGINT SUM,
+  b12 BIGINT SUM, b13 BIGINT SUM, b14 BIGINT SUM, b15 BIGINT SUM
+) AGGREGATE KEY(bucket_ms, tenant, env, service, agent, kind, model, provider, prompt, status)
+DISTRIBUTED BY HASH(service) BUCKETS 4;
+
+CREATE TABLE IF NOT EXISTS trace_1m (
+  bucket_ms BIGINT NOT NULL,
+  tenant VARCHAR(64) NOT NULL,
+  env VARCHAR(32) NOT NULL,
+  service VARCHAR(128) NOT NULL,
+  status VARCHAR(16) NOT NULL,
+  cnt BIGINT SUM,
+  errors BIGINT SUM,
+  sum_in BIGINT SUM,
+  sum_out BIGINT SUM,
+  sum_dur BIGINT SUM,
+  cost DOUBLE SUM,
+  b0 BIGINT SUM, b1 BIGINT SUM, b2 BIGINT SUM, b3 BIGINT SUM,
+  b4 BIGINT SUM, b5 BIGINT SUM, b6 BIGINT SUM, b7 BIGINT SUM,
+  b8 BIGINT SUM, b9 BIGINT SUM, b10 BIGINT SUM, b11 BIGINT SUM,
+  b12 BIGINT SUM, b13 BIGINT SUM, b14 BIGINT SUM, b15 BIGINT SUM
+) AGGREGATE KEY(bucket_ms, tenant, env, service, status)
+DISTRIBUTED BY HASH(service) BUCKETS 4;
+
+CREATE TABLE IF NOT EXISTS tool_1m (
+  bucket_ms BIGINT NOT NULL,
+  tenant VARCHAR(64) NOT NULL,
+  env VARCHAR(32) NOT NULL,
+  tool VARCHAR(255) NOT NULL,
+  cnt BIGINT SUM,
+  errors BIGINT SUM,
+  sum_dur BIGINT SUM,
+  cost DOUBLE SUM,
+  b0 BIGINT SUM, b1 BIGINT SUM, b2 BIGINT SUM, b3 BIGINT SUM,
+  b4 BIGINT SUM, b5 BIGINT SUM, b6 BIGINT SUM, b7 BIGINT SUM,
+  b8 BIGINT SUM, b9 BIGINT SUM, b10 BIGINT SUM, b11 BIGINT SUM,
+  b12 BIGINT SUM, b13 BIGINT SUM, b14 BIGINT SUM, b15 BIGINT SUM
+) AGGREGATE KEY(bucket_ms, tenant, env, tool)
+DISTRIBUTED BY HASH(tool) BUCKETS 4;

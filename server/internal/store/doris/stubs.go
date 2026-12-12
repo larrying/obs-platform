@@ -12,10 +12,6 @@ import (
 
 var errNotImplemented = errors.New("doris: 该接口尚未实现（P1 骨架，按 P2/P3 计划补齐）")
 
-func (x *DB) InsertSpans(ctx context.Context, spans []*model.Span) error {
-	return errNotImplemented
-}
-
 func (x *DB) ListTraces(ctx context.Context, f store.Filter) ([]model.TraceSummary, int64, error) {
 	var z0 []model.TraceSummary
 	var z1 int64

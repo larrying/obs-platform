@@ -173,10 +173,14 @@ API ──► store.Store ──► doris.DB ───────────�
 实测：`--storage=doris` 可启动、自动建表（幂等重启）、`/healthz` 200；
 `/api/v1/traces` 等返回明确 500 错误。**注意：P2/P3 完成前不要在生产切 Doris。**
 
-### P2 写入与 Rollup（6）
+### P2 写入与 Rollup（6，进行中）
 
-`InsertSpans`（分批 + 批内去重 + 重试，2）、traces/sessions 微批 MERGE + 水位 + 修复队列（2）、
-6 张 rollup 分钟批 + 按桶先删后插（1.5）、Prune/PruneKeep 分区 DROP（0.5）。
+- ✅ `InsertSpans`：500 行/批、批内按 `(tenant,trace_id,span_id)` 去重、瞬时错误重试；
+- ✅ traces/sessions **派生式重算**（不是累加）：写完 spans 后按 trace 重查、Go 内聚合、
+  Unique Key 整行覆盖；重复投递不会翻倍（冒烟实测 3 span 投 2 次仍是 3）；
+- ⏳ rollup 6 张表：Aggregate Key DDL 已建（`metrics_1m/trace_1m/tool_1m`），
+  分钟批 + 按桶先删后插 + 水位待实现（P2-3）；
+- ⏳ Prune/PruneKeep 分区 DROP（依赖 P7 动态分区）。
 
 ### P3 读-列表/详情（8）
 
