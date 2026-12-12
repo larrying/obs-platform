@@ -117,6 +117,7 @@ CREATE TABLE IF NOT EXISTS metrics_1m (
   bucket_ms BIGINT NOT NULL,
   tenant VARCHAR(64) NOT NULL,
   env VARCHAR(32) NOT NULL,
+  `system` VARCHAR(64) NOT NULL,
   service VARCHAR(128) NOT NULL,
   agent VARCHAR(255) NOT NULL,
   kind VARCHAR(32) NOT NULL,
@@ -134,13 +135,14 @@ CREATE TABLE IF NOT EXISTS metrics_1m (
   b4 BIGINT SUM, b5 BIGINT SUM, b6 BIGINT SUM, b7 BIGINT SUM,
   b8 BIGINT SUM, b9 BIGINT SUM, b10 BIGINT SUM, b11 BIGINT SUM,
   b12 BIGINT SUM, b13 BIGINT SUM, b14 BIGINT SUM, b15 BIGINT SUM
-) AGGREGATE KEY(bucket_ms, tenant, env, service, agent, kind, model, provider, prompt, status)
+) AGGREGATE KEY(`bucket_ms`, `tenant`, `env`, `system`, `service`, `agent`, `kind`, `model`, `provider`, `prompt`, `status`)
 DISTRIBUTED BY HASH(service) BUCKETS 4;
 
 CREATE TABLE IF NOT EXISTS trace_1m (
   bucket_ms BIGINT NOT NULL,
   tenant VARCHAR(64) NOT NULL,
   env VARCHAR(32) NOT NULL,
+  `system` VARCHAR(64) NOT NULL,
   service VARCHAR(128) NOT NULL,
   status VARCHAR(16) NOT NULL,
   cnt BIGINT SUM,
@@ -153,7 +155,7 @@ CREATE TABLE IF NOT EXISTS trace_1m (
   b4 BIGINT SUM, b5 BIGINT SUM, b6 BIGINT SUM, b7 BIGINT SUM,
   b8 BIGINT SUM, b9 BIGINT SUM, b10 BIGINT SUM, b11 BIGINT SUM,
   b12 BIGINT SUM, b13 BIGINT SUM, b14 BIGINT SUM, b15 BIGINT SUM
-) AGGREGATE KEY(bucket_ms, tenant, env, service, status)
+) AGGREGATE KEY(`bucket_ms`, `tenant`, `env`, `system`, `service`, `status`)
 DISTRIBUTED BY HASH(service) BUCKETS 4;
 
 CREATE TABLE IF NOT EXISTS tool_1m (
@@ -171,3 +173,31 @@ CREATE TABLE IF NOT EXISTS tool_1m (
   b12 BIGINT SUM, b13 BIGINT SUM, b14 BIGINT SUM, b15 BIGINT SUM
 ) AGGREGATE KEY(bucket_ms, tenant, env, tool)
 DISTRIBUTED BY HASH(tool) BUCKETS 4;
+
+CREATE TABLE IF NOT EXISTS `error_1m` (
+  `bucket_ms` BIGINT NOT NULL,
+  `tenant` VARCHAR(64) NOT NULL,
+  `error_type` VARCHAR(255) NOT NULL,
+  `error_msg` VARCHAR(255) NOT NULL,
+  `service` VARCHAR(128) NOT NULL,
+  `tool` VARCHAR(255) NOT NULL,
+  `cnt` BIGINT SUM,
+  `first_ms` BIGINT MIN,
+  `last_ms` BIGINT MAX,
+  `sample_trace` VARCHAR(64) MIN,
+  `sample_span` VARCHAR(64) MIN,
+  `cost` DOUBLE SUM
+) AGGREGATE KEY(`bucket_ms`, `tenant`, `error_type`, `error_msg`, `service`, `tool`)
+DISTRIBUTED BY HASH(`service`) BUCKETS 4;
+
+CREATE TABLE IF NOT EXISTS `edge_1m` (
+  `bucket_ms` BIGINT NOT NULL,
+  `tenant` VARCHAR(64) NOT NULL,
+  `service` VARCHAR(128) NOT NULL,
+  `kind` VARCHAR(16) NOT NULL,
+  `target` VARCHAR(255) NOT NULL,
+  `cnt` BIGINT SUM,
+  `errors` BIGINT SUM,
+  `cost` DOUBLE SUM
+) AGGREGATE KEY(`bucket_ms`, `tenant`, `service`, `kind`, `target`)
+DISTRIBUTED BY HASH(`service`) BUCKETS 4;

@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	_ "github.com/go-sql-driver/mysql"
@@ -28,6 +29,9 @@ var coreSchema embed.FS
 type DB struct {
 	db  *sql.DB
 	dsn string
+
+	// rollupMu 让分钟批单飞（对齐 SQLite 的 rollupMu）；写入侧不持有它。
+	rollupMu sync.Mutex
 }
 
 var _ store.Store = (*DB)(nil)

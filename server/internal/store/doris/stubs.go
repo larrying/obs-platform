@@ -301,25 +301,12 @@ func (x *DB) ListWebhookDeliveries(ctx context.Context, limit int) ([]store.Webh
 	return z0, errNotImplemented
 }
 
-func (x *DB) Rollup(ctx context.Context, fromMs int64, toMs int64) error {
-	return errNotImplemented
-}
-
 func (x *DB) RepairGaps(ctx context.Context) {
-	return
-}
-
-func (x *DB) RefreshRecent(ctx context.Context, minutes int) {
 	return
 }
 
 func (x *DB) BackfillErrors(ctx context.Context) {
 	return
-}
-
-func (x *DB) RollupLag(ctx context.Context) int64 {
-	var z0 int64
-	return z0
 }
 
 func (x *DB) VerifyRollup(ctx context.Context, hours int) int {

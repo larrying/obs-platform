@@ -178,8 +178,9 @@ API ──► store.Store ──► doris.DB ───────────�
 - ✅ `InsertSpans`：500 行/批、批内按 `(tenant,trace_id,span_id)` 去重、瞬时错误重试；
 - ✅ traces/sessions **派生式重算**（不是累加）：写完 spans 后按 trace 重查、Go 内聚合、
   Unique Key 整行覆盖；重复投递不会翻倍（冒烟实测 3 span 投 2 次仍是 3）；
-- ⏳ rollup 6 张表：Aggregate Key DDL 已建（`metrics_1m/trace_1m/tool_1m`），
-  分钟批 + 按桶先删后插 + 水位待实现（P2-3）；
+- ⏳ rollup 6 张表：Aggregate Key DDL 已建（`metrics_1m/trace_1m/tool_1m/error_1m/edge_1m`），
+  `rollup.go` 已实现「删桶 → INSERT…SELECT → 水位」，并已实测 Doris Aggregate Key 支持
+  `DELETE WHERE bucket_ms=?`；本地 2GB 容器在 rollup 阶段撞 `MEM_LIMIT`，**端到端待集群验收**；
 - ⏳ Prune/PruneKeep 分区 DROP（依赖 P7 动态分区）。
 
 ### P3 读-列表/详情（8）

@@ -223,7 +223,7 @@ func main() {
 
 	// Rollup worker: dashboards read pre-aggregated rows instead of scanning raw
 	// spans (this is what keeps p95 latency in the low milliseconds).
-	if cfg.Storage.Driver == "sqlite" {
+	if cfg.Storage.Driver == "sqlite" || cfg.Storage.Driver == "doris" {
 		go func() {
 			// One-time + periodic gap repair (expensive, never in a request).
 			st.RepairGaps(ctx)
