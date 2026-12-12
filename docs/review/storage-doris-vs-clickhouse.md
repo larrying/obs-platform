@@ -1,409 +1,441 @@
-# 存储后端选型分析：Doris 替换 ClickHouse（客观评估）
+# 存储后端选型 v2：Doris vs ClickHouse（逐表、逐方法、逐能力的重审）
 
-> 对象：`obs-platform` 的存储层（当前默认 SQLite；ClickHouse 实现已存在但默认停用）。
-> 目标问题：**是否应当用 Apache Doris 替换 ClickHouse 作为生产存储后端？**
-> 方法：以本仓库真实代码为约束逐条核对，不引用未验证的基准数字；凡涉及版本差异的能力，均标注「需在目标集群验证」。
-> 结论先行：**技术上可行，但不是「替换一个数据库」这么简单；在现有约束下不建议现在替换。**
-> 若公司已有 Doris 集群/运维能力，或明确要求 MySQL 协议与联邦查询，Doris 是可选项，但必须先做 2 周 POC 并用本报告第 8 节的退出准则验收。
-
----
-
-## 0. 结论摘要（TL;DR）
-
-| 维度 | ClickHouse（现状实现） | Doris（拟替换） | 判断 |
-|---|---|---|---|
-| 写入吞吐（append-only spans） | 强项（批量 insert / async_insert） | 强项，但 Unique Key MoW 有写放大 | CH 略优 |
-| OTLP 幂等去重 | ReplacingMergeTree + `FINAL` 读时去重 | Unique Key Merge-on-Write 写入即去重 | Doris 语义更直接，但写放大 |
-| 跨批次聚合 upsert（traces/sessions） | **现有实现有正确性缺口**（见 §2.4） | 同样需要读-改-写或聚合键设计 | 两者都要改代码 |
-| 仪表盘聚合（1 分钟 rollup） | AggregatingMergeTree + 物化视图，成熟 | Aggregate Key 表即「写入即合并」；经典 rollup MV 也在导入时增量维护 | 平手（语义能对齐，细节见 §3.3） |
-| 百分位（p50/p95/p99） | `quantileExact` 状态 | `percentile`/`percentile_approx` | 平手（口径要重写） |
-| 明细更新（评分/标签/告警状态/问题状态） | `ALTER TABLE … UPDATE`（mutation，重） | Unique Key 表 `UPDATE`/`DELETE`（轻量删除位图，2.0+ 需验证） | Doris 优 |
-| 删除（批量删链路、保留策略） | `ALTER TABLE … DELETE`（mutation，异步且重） | `DELETE FROM … WHERE`（Unique 表）+ 分区 TTL | Doris 优 |
-| 全文/子串搜索（`LIKE '%退款%'`） | 全表扫描；token bloom 对 `%x%` 无效 | 倒排索引/NGRAM bloom（版本相关） | Doris 潜在优 |
-| JSON 半结构化（span attributes） | `JSON`/`String` + `JSONExtract*` | `VARIANT`（2.1+）/ `json_extract` | 平手（都要改写 8 处 `json_extract`）|
-| 高并发点查（trace 详情） | 一般（`FINAL` 成本高） | 强项（点查优化/预处理） | Doris 优 |
-| 大扫描聚合（跨 30 天 breakdown） | 强项 | 强项，通常略逊于 CH | CH 略优 |
-| 单机资源（3.5 GB 开发机） | 容器常驻 ~700 MB（本仓实测，见 `docs/deploy.md`） | FE(Java)+BE 最低约 4–8 GB（官方建议 8/16 GB 起） | **Doris 明显更重** |
-| 部署形态 | 单容器即可 | 至少 FE + BE 两个进程（生产 3FE+3BE） | CH 更简单 |
-| 生态（可观测） | OTel Collector 官方 exporter、Grafana 原生、Langfuse/SigNoz 均用 CH | MySQL 协议 + Grafana 插件；无官方 OTel exporter | CH 更贴合本场景 |
-| 迁移成本 | — | 新增 ~3,000 行 store 实现 + 82 个接口方法 + schema + 双跑验证 | **≈ 25–35 人日** |
-| 许可 | Apache-2.0 | Apache-2.0 | 相同 |
-
-**建议**：
-1. **保持 SQLite 为默认**（本机/演示/单机），不因为要换 Doris 而改变这一点。
-2. **生产后端仍优先 ClickHouse**：它与本仓库已有的 rollup、OTel、Grafana、AI 观测生态最贴合，且实现已完成 90%（差 1 个方法，见 §2.4）。
-3. **只有满足以下三条之一时，才考虑 Doris**：
-   - 公司已有 Doris 集群与专职运维，且要求「一个 SQL 引擎覆盖 OLAP + 报表 + 联邦查询」；
-   - 需要 MySQL 协议直连做 BI/自助分析，且不愿维护第二套引擎；
-   - 现有 CH 写入/更新模式（频繁 mutation 删改）已成为主要痛点，且 Doris 的 Unique Key 模型能实测解决。
-4. 若决定做：**先 POC（2 周）再谈替换**，用 §8 的 12 条查询与退出准则判定，不允许「先迁移后验证」。
+> 修订原因：v1 把 Doris 的「异步物化视图」与「聚合模型 / 经典 rollup MV」混为一谈，
+> 得出「Doris 没有写入即聚合能力」的错误结论。这是**能力清单不完整**导致的漏判，
+> 不是笔误。本版重做了三件事：① 先列完整能力清单再下结论；② 把分析粒度下沉到
+> 「表 / 接口方法 / 不变量」；③ 给每条结论标注证据等级与验证方式。
+>
+> 证据等级：**A** = 直接读本仓库代码可得；**B** = Doris/CH 官方文档所述、但受版本影响，
+> 必须 POC 验证；**C** = 工程经验推断，仅作风险提示，不作为结论依据。
 
 ---
 
-## 1. 背景与既有约束（来自仓库）
+## 0. 结论（修订后）
 
-| 约束 | 事实/出处 |
+**Doris 在「写入即聚合」上与 ClickHouse 等价**（Aggregate Key 模型、经典 rollup 物化视图
+都是导入时合并），因此 v1 的「pre-aggregation 只有 CH 能做」是错的。修正后的真实差异是：
+
+| 真正的差异点 | 对本案的影响 |
 |---|---|
-| 默认后端是 SQLite | `docs/deploy.md`「2026-12 起：默认 SQLite」 |
-| ClickHouse 曾因内存停用 | `docs/deploy.md`：3.5 GB 开发机上 CH 常驻 ~700 MB 且持续 merge，与编译/UI 回归并行会 OOM（曾杀掉 pi 进程） |
-| 单二进制 + Docker Compose | 前端 embed 进 `server/web/ui`；`docker compose up` 一键起 |
-| 双赛道 | AI 可观测（Langfuse 对标）+ APM/日志/指标（SigNoz 对标）；日志/指标**只查询不存储** |
-| 存储接口已经抽象 | `store.Store` 接口 **82 个方法**（`server/internal/store/store.go`） |
-| ClickHouse 实现已存在 | `server/internal/store/clickhouse/` **3,224 行 / 109 个方法**；DDL `schema/single.sql` 339 行 + `cluster.sql` 221 行 |
-| 保留策略 | 元数据 30 天、prompt/completion 内容 7 天（`retention.metadata_days` / `content_days`） |
-| 幂等要求 | OTLP 重复投递必须不重复计数（`INSERT OR IGNORE` / ReplacingMergeTree） |
+| **去重语义**：CH `ReplacingMergeTree` 读时 `FINAL` vs Doris Unique Key **写时** MoW | Doris 读更便宜，但**写放大**（删除位图）；需要 POC 量写入 P99 |
+| **聚合表不能减**：两者都只能加 | 去重必须在明细层完成；**回填/更正 = 删桶重算**，两边一样 |
+| **更新/删除**：CH 是 `ALTER … UPDATE/DELETE` mutation；Doris Unique Key 支持轻量 UPDATE/DELETE（版本相关） | Doris 在「评分/标签/告警状态」这类高频小更新上占优 |
+| **资源与部署**：CH 单进程 ~700MB（本仓实测）；Doris FE(Java)+BE，生产 3FE+3BE | **对 3.5GB 开发机是硬伤**；开发只能继续 SQLite |
+| **生态**：CH 有 OTel exporter / Grafana 原生 / Langfuse 默认；Doris 是 MySQL 协议 + BI 生态 | 可观测侧 CH 更贴合；企业报表侧 Doris 更贴合 |
+| **迁移成本**：不是改 SQL，而是重做 22 张表模型 + 82 个接口方法 | ≈ 32 人日 + POC 10 人日（§9） |
 
-> 说明：仓库早期曾删除过 Doris 接入（`885292e`）。本报告不引用旧实现，只对当前代码与需求做评估。
+**建议（不变的部分）**：现在不做替换；先把 CH 的 4 个已知缺口修掉（§2.5）。
+**建议（变化的部分）**：若公司已有 Doris，Doris 的技术可行性比 v1 判断的更高——
+聚合、点查、更新删除都成立；但必须按 §11 的 POC 验证 5 条退出准则，特别是
+**MoW 写放大**与**聚合表 DELETE 能力**这两条。
 
 ---
 
-## 2. 现有存储层盘点（决定迁移成本的部分）
+## 1. 方法与边界
 
-### 2.1 表结构（SQLite 28 张表）
+1. **先建能力清单**（§5，22 项），再逐项映射到本仓库用途；避免「看到某个机制就下结论」。
+2. **粒度**：表（22 张在用的 analytics 表）、接口（82 个 `store.Store` 方法）、
+   查询（12 条真实 API 路径）、不变量（5 条写入语义）。
+3. **范围边界（v1 未说清，重要）**：
+   - `store.Store` 只管**分析面**（22 张表：spans/traces/sessions/rollups/eval/problems/alerts/audit…）；
+   - **控制面**是独立 SQLite 文件 `data/control.db`（`server/internal/control/store.go`，64 个方法、
+     13 张表：prompts/datasets/experiments/settings/evaluator_configs/dashboards/slos/systems/
+     annotation_items 等）。**迁移 Doris 不需要动控制面**，除非要求「所有数据进 Doris」。
+   - SQLite analytics schema 里还有 6 张**死表**（`prompts/datasets/dataset_items/experiments/
+     api_keys/tenants`，代码零引用）——迁移前应删除，不应作为迁移范围。
+4. **不引用未验证的基准数字**；所有性能判断只给「敏感点 + 验证方法」。
 
-- 明细：`spans`（唯一索引 dedupe）、`traces`（trace 级聚合，主键 `trace_id`）、`sessions`
-- 1 分钟 rollup：`metrics_1m`（span 维度）、`trace_1m`（trace 维度）、`tool_1m`、`error_1m`、`edge_1m`（拓扑边）
-- 业务对象：`eval_scores`、`eval_runs`、`prompts`、`datasets`/`dataset_items`、`experiments`、`annotations`（control 库）、`object_tags`
-- 运维对象：`alert_rules`/`alerts`/`alert_channels`/`silences`/`alert_deliveries`、`problems`、`ai_investigations`、`ai_token_spend`、`api_keys`、`tenants`、`audit_log`、`meta`
+---
 
-### 2.2 写入路径
+## 2. 现状盘点（A 级证据）
 
-```
-OTLP → ingest(解析/归一化) → InsertSpans(事务)
-   ├─ INSERT OR IGNORE spans（幂等：重复 span 不重复计数）
-   ├─ 内存聚合 traceAgg（跨 span 累加 token/错误/模型/工具）
-   ├─ UPSERT traces（ON CONFLICT 累加：span_count/error_count/tokens/cost）
-   └─ UPSERT sessions（同一事务内）
-```
-关键点：**同一 trace 的 span 可能分多个批次到达**，SQLite 通过 `ON CONFLICT DO UPDATE SET span_count = traces.span_count + excluded.span_count` 正确累加。
+### 2.1 组件与代码量
 
-### 2.3 查询路径（决定了 SQL 方言改造面）
+| 项 | 数值 | 出处 |
+|---|---|---|
+| 接口方法 | **82** | `server/internal/store/store.go` |
+| 分析面在用表 | **22**（schema 28 − 6 张死表） | `sqlite/schema.go` + 全仓引用统计 |
+| SQLite 实现 | 11,010 行 | `store/sqlite/*.go` |
+| ClickHouse 实现 | **3,224 行 / 109 个方法** | `store/clickhouse/*.go` |
+| CH DDL | single 339 行 + cluster 221 行 | `store/clickhouse/schema/` |
+| 控制面 | 独立 `control.db`，64 方法 / 13 表 | `server/internal/control/store.go` |
+| 保留策略 | 元数据 30 天、内容 7 天 | `config.Retention` |
+| 默认后端 | SQLite | `docs/deploy.md` |
 
-本仓库对 SQLite 特性的依赖次数（`grep` 统计）：
+### 2.2 表清单与用途（分析面 22 张）
 
-| 特性 | 次数 | 典型位置 | Doris 对应能力 |
+| 表 | 角色 | 写入模式 | 读取模式 |
 |---|---|---|---|
-| `json_extract`（span attributes / metadata） | 8 | `rollup.go`、`expr.go`、`analytics.go` | `json_extract` / `VARIANT` 子列（需改写） |
-| `GROUP_CONCAT`（models/tools 聚合串） | 2 | `applications.go`、`rollup.go` | `group_concat`（语法近） |
-| 窗口函数 `OVER (… ROW_NUMBER …)`（精确 p95） | 16 | `rollup.go`、`applications.go`、`analytics.go` | 支持（`row_number()` + 窗口），需重写提示/分页 |
-| `ON CONFLICT … DO UPDATE` | 16 | `sqlite.go`（traces/sessions/eval/prompts…） | Unique Key + `INSERT … ON DUPLICATE KEY UPDATE`（MySQL 协议） |
-| `INSERT OR IGNORE` | 3 | `sqlite.go` spans | Unique Key 表 + `INSERT IGNORE`（需验证） |
-| `LIKE ?`（名称/预览全文搜索） | 36 | `query_traces.go`、`expr.go`、`api` 层 | `LIKE` 全扫；倒排/NGRAM 索引需建表时声明 |
-| CTE（`WITH x AS …`） | 多处 | p95、funnel | 支持 |
-| `EXISTS (SELECT …)`（评分过滤） | 2 | `query_traces.go`（`score:` DSL） | 支持（注意 Unique 表 delete bitmap 下的 join 性能） |
+| `spans` | 明细（唯一索引 trace_id+span_id） | 只追加 + 幂等去重 | 点查/范围/JSON/LIKE |
+| `traces` | trace 级聚合 | **累加 upsert**（跨批） | 列表/分面/应用清单 |
+| `sessions` | 会话聚合 | 累加 upsert | 列表/详情 |
+| `metrics_1m` | span 维度 1 分钟 rollup | 批处理写 | 概览/曲线/分面 |
+| `trace_1m` | trace 维度 rollup | 批处理写 | 列表统计/成功率 |
+| `tool_1m` / `error_1m` / `edge_1m` | 工具/错误/拓扑边 rollup | 批处理写 | Top/异常/拓扑 |
+| `rollup_minute` | 水位（哪一分钟算过） | 追加 | 判断是否可走 rollup |
+| `eval_scores` | 评分明细（含人工） | 追加 + 按 id 删除 | 列表/按 trace/统计 |
+| `eval_runs` | 评估运行 | 追加/更新 | 列表 |
+| `problems` | 异常问题 | upsert + 状态更新 + 事件追加 | 列表/详情 |
+| `ai_investigations` / `ai_token_spend` | AI 助手审计/用量 | 追加 | 列表/汇总 |
+| `alert_rules` / `alerts` / `alert_channels` / `silences` / `alert_deliveries` | 告警 | CRUD + 状态更新 | 列表/巡检 |
+| `object_tags` | 标签（trace/prompt/…） | 幂等插入 + 删除 | 批量读/Top |
+| `audit_log` | 审计 | 追加 | 列表（含 LIKE）|
+| `meta` | 元数据/水位/开关 | key-value upsert | 单点 |
+| （`sessions` 已在上面） | | | |
 
-### 2.4 ClickHouse 实现现状与一个正确性缺口
+### 2.3 依赖的 SQL 能力统计（A）
 
-- 读路径大量使用 `FINAL`（`traces FINAL`、`spans FINAL`、`problems FINAL`），在 CH 上是「读时合并」，数据量大时成本高。
-- 删除走 `ALTER TABLE … DELETE`（mutation）：`Retention`、批量删链路、删评分都是异步 mutation，**与 SQLite 的同步删除语义不同**（返回后数据仍可读一段时间）。
-- **跨批次聚合缺口**：`clickhouse/traces.go` 的 `upsertTraces()` 只按本批次 span 聚合后 `INSERT`，没有读旧值累加：
-  ```
-  span_count = a.t.SpanCount   // 仅本批
-  version    = max(IngestedMs)
-  ```
-  同一 trace 的 span 若分两批到达，`ReplacingMergeTree(version)` 只保留「版本更高的一批」，前一批的 span 数/token/成本会丢。
-  **这是现存 CH 后端的真实 bug**（SQLite 无此问题），任何替换方案都必须先修这个模式，否则 Doris 也会继承。
-- `SpanSeries` 在 CH 后端未实现（`read.go:1042` 直接返回 error）——说明「双后端完全等价」这个目标本身还没达成。
+| 能力 | 次数 | 代表位置 |
+|---|---|---|
+| `ON CONFLICT … DO UPDATE`（累加/覆盖） | 16 | `sqlite.go`（traces/sessions/eval/meta） |
+| `INSERT OR IGNORE`（幂等） | 3 | `sqlite.go` spans |
+| 窗口函数（精确分位） | 16 | `rollup.go` `exactP95*`、`analytics.go` |
+| `json_extract`（attrs/metadata） | 8 | `rollup.go`、`expr.go`、`analytics.go` |
+| `GROUP_CONCAT` | 2 | `applications.go`、`rollup.go` |
+| `LIKE ?`（名称/预览/审计搜索） | 36 | `api/query_traces.go`、`expr.go`、`audit` |
+| `EXISTS` 半连接（`score:` 过滤） | 2 | `api/query_traces.go` |
+| 事务（spans+traces+sessions 同批） | 1 处 | `sqlite.go InsertSpans` |
+| CTE | 多处 | p95/funnel |
 
-> 结论：换 Doris 不是「把 CH 的 SQL 翻译一遍」，而是**重新做一遍写模型与读模型**，因为 CH 版当前既不是完全正确、也不是完全覆盖。
+### 2.4 rollup 机制（本仓库实现，A）
+
+`rollupMinute()`（`rollup.go:120`）每分钟把合格明细写成 5 张 rollup 表；水位写入 `meta.rollup_watermark`；
+查询侧 `canRollup(f)` 判断过滤条件能否用 rollup 维度表达，不能则回退明细（`clampRaw` 限窗口），
+最近一分钟由 `appendRollupTail` 补明细。p95 在窗口 ≤24h 时用明细精确覆盖直方图插值。
+
+> 这段机制在 Doris 上可以**原样保留**（应用层 rollup），也可以改为「Aggregate Key 表 + 导入合并」；
+> 后者省代码但有 §6 的四个约束。
+
+### 2.5 CH 现有实现的四个缺口（A）
+
+1. **跨批聚合丢数**：`clickhouse/traces.go` `upsertTraces()` 只按本批聚合 INSERT，
+   `ReplacingMergeTree(version)` 保留高版本——同 trace 分两批到达时前一批 span 数/token 丢失。
+2. `SpanSeries` 未实现（`clickhouse/read.go:1042` 直接 error）。
+3. 删除是 `ALTER … DELETE` mutation：`Prune`/`DeleteTraces`/`DeleteEvalScore` 返回后数据仍可读。
+4. 双后端断言不等价：`run-all-ch.sh` 与主套件不是同一套断言。
+
+> 研发判断：无论最终选 Doris 还是 CH，**1 与 2 必须先修**，否则「换库」只是把 bug 搬家。
 
 ---
 
-## 3. Doris 与 ClickHouse 的逐项能力对照（针对本仓库）
+## 3. 工作负载画像与容量公式（可手算）
 
-### 3.1 数据模型与幂等写入
+设：
+- `R` = 峰值 spans/s，`D` = 保留天数，`S` = 单 span 行宽（未压缩字节），`C` = 压缩比（实测取值）。
+- 行数：`spans = R × 86400 × D`；`traces ≈ spans / 8`（本仓演示数据平均 9–14 span/链路）。
+- 原始字节：`spans × S`；落盘：`× 1/C`。
+- rollup 行数：`1440 × D × K`，`K` = 维度组合基数（service×model×kind×status…，实测取值）。
 
-| 需求 | ClickHouse 做法 | Doris 做法 | 差异与风险 |
-|---|---|---|---|
-| span 幂等去重（同 trace_id+span_id 重复投递） | `ReplacingMergeTree(ingested_ms)`，重复行最终合并；精确性需 `FINAL` | `UNIQUE KEY(tenant, trace_id, span_id)` + Merge-on-Write，写入即去重 | Doris 读不再需要 `FINAL`；但 MoW 每次写入维护删除位图，**高写入速率下写放大明显**（官方建议攒批，避免逐条 insert） |
-| trace 级累加（跨批次） | 现有实现有缺口（§2.4） | 同样不能「后写覆盖」；需 `SELECT … FOR UPDATE` 读改写，或改为「明细表 + 查询时聚合」，或写入独立 `trace_events` 用 Aggregate Key 累加 | **两边都要改**；Doris 的 Unique Key 不支持「加法合并」 |
-| 明细更新（eval_scores、tags、problems 状态） | `ALTER TABLE UPDATE`（mutation，重且异步） | Unique Key 表 `UPDATE`/`DELETE`（2.x 起基于删除位图，需确认目标版本） | Doris 明显占优 |
-| 删除（保留策略、批量删链路） | `ALTER TABLE DELETE`（mutation） | `DELETE FROM … WHERE`（Unique 表）；按分区 `DROP PARTITION` | Doris 占优；但高频小批量 DELETE 也会产生大量删除版本，需 compaction 观察 |
-| 乱序写入（同一 trace 的 span 迟到） | `ReplacingMergeTree(version)` 用 `ingested_ms` 兜底 | Unique Key + `sequence_col`（写入顺序列） | 语义可对齐；需要额外的 sequence 设计 |
-| 事务 | 单条 INSERT 原子；无跨表事务 | 多语句事务（2.1+ 需验证）、`INSERT` label 幂等 | SQLite 的「spans+traces+sessions 同事务」在两边都无法原样保留，需要改为「先写明细、异步物化」 |
+三档场景（仅用于讨论数量级，**取值需在 POC 实测**）：
 
-### 3.2 查询能力
+| 场景 | R | 30 天 spans | 30 天 traces | rollup（K=2k） | 说明 |
+|---|---|---|---|---|---|
+| 小 | 20/s | 5,184 万 | ~650 万 | 8,640 万×? → 1440×30×2000 = 8,640 万 | 单机 SQLite/CH 均可 |
+| 中 | 200/s | 5.18 亿 | ~6,500 万 | 8,640 万 | CH 舒适区；Doris 需 3BE |
+| 大 | 2,000/s | 51.8 亿 | ~6.5 亿 | 8,640 万（维度基数上升） | 两者都需集群 + 冷热分层 |
 
-| 查询形态（本仓库真实 SQL） | ClickHouse | Doris | 结论 |
-|---|---|---|---|
-| `SELECT … FROM trace_1m WHERE bucket_ms BETWEEN … GROUP BY …` | AggregatingMergeTree 直接读 | Aggregate Key 表直接读 | 平手 |
-| 精确 p95：`ROW_NUMBER() OVER (PARTITION BY … ORDER BY duration_ms)` | 支持；大分区内存压力 | 支持；窗口算子内存也需关注 | 平手（都要限窗口） |
-| `json_extract(attrs,'$.dify.app_id')` | `JSONExtractString` | `json_extract` / `VARIANT` | 语法改写，语义可行 |
-| `GROUP_CONCAT(DISTINCT models)` | `groupUniqArray` + `arrayStringConcat` | `group_concat(distinct …)` | 改写 |
-| `LIKE '%退款%'`（预览/名称搜索） | 全表扫（`%x%` 用不上跳数索引） | 倒排索引/NGRAM bloom（建表时声明；`%x%` 能否命中需实测） | Doris 潜在优，**必须 POC 验证** |
-| `EXISTS (SELECT 1 FROM eval_scores WHERE …)`（`score:` 过滤） | 半连接，CH 支持 | 支持；Unique 表 join 需注意 delete bitmap | 平手 |
-| 高并发 trace 详情（`WHERE trace_id = ?`） | 主键跳数 + `FINAL` | Unique Key 点查优化（2.1+ 预处理语句） | Doris 优 |
-| 30 天全量 breakdown（`SUM/COUNT` 扫描） | 强项（向量化 + 列存） | 强项，长扫描通常略慢 | CH 略优 |
-| TopN（hotspots、errors/top） | `ORDER BY … LIMIT` | 同 | 平手 |
-
-### 3.3 物化视图 / rollup
-
-| 方案 | ClickHouse | Doris |
-|---|---|---|
-| 写入即增量聚合 | `AggregatingMergeTree` + `MATERIALIZED VIEW`（本仓已用，`schema/single.sql`） | **Aggregate Key 模型本身就是写入时按 key 合并**；经典 rollup 物化视图（物化索引）也在导入时同步维护。异步 MV（2.1+）才是「定时/手动刷新」 |
-| 本仓库的替代路径 | — | 应用层自己写 `metrics_1m/trace_1m/...`（SQLite 已是这么做的：`rollupMinute()`），Doris 只需作为「宽表 + 聚合键」承接；**这条路径可行且不依赖 Doris MV** |
-| 查询加速（rollup index） | projection | Doris rollup / MV 查询改写（版本相关） |
-
-#### 3.3.1 更正：Doris 的聚合模型确实能承担 rollup（上一版本表述过窄）
-
-Doris 有**三种**与 rollup 相关的能力，容易混为一谈：
-
-| 机制 | 语义 | 能否替代我们的 rollup |
-|---|---|---|
-| **Aggregate Key 表**（聚合模型） | 表定义 `SUM/MIN/MAX/REPLACE/HLL_UNION/BITMAP_UNION…`，导入时对相同 key 的行做合并 | **能**。等价于 `AggregatingMergeTree` 的「写入即合并」，延迟是导入级 |
-| **经典物化视图（rollup index）** | 建表时声明的上卷视图，**导入时同步维护**，查询自动改写 | **能**（需按目标版本验证查询改写是否命中）|
-| **异步物化视图**（2.1+） | 手动/定时刷新，类似「定时跑一条 INSERT SELECT」 | 不能用于「刚写入即可见」 |
-
-因此本仓库的 `metrics_1m`（`cnt/errors/sum_dur/sum_in/sum_out/cost` + 16 个延迟直方图桶）
-**完全可以**建成 Doris Aggregate Key 表，甚至可以让应用继续写「已按批次聚合的行」——
-求和可交换结合，分批写与逐条写结果一致（这正是 SQLite `rollupMinute()` 的做法）。
-
-但它**不能**替我们解决下面四件事（这些才是仍需应用层代码的部分）：
-
-1. **去重**：聚合模型对重复 key 是「相加」，OTLP 重复投递会被**重复计数**（本仓靠 spans 的
-   `INSERT OR IGNORE (trace_id, span_id)` 去重）。所以必须先落到去重层（Unique Key 明细表），
-   再从去重后的数据生成 rollup；不能把原始 span 直接往聚合表里灌。
-2. **精确百分位**：聚合模型只能存 `SUM` 或近似分位（`QUANTILE_UNION`/`percentile_approx`，版本相关），
-   而本仓 p95 是「最近秩」精确值（`exactP95Traces` 用窗口函数）。两种做法：存 16 桶直方图（成本可控、
-   与现口径一致），或小窗口回明细精算——**都需要应用层决定，不是建表能解决的**。
-3. **更正/删除**：聚合模型无法「减掉」一条旧数据；误入库的 token 无法修正，保留策略与
-   批量删链路需要走 `DELETE`/分区 DROP（聚合表上的 DELETE 能力需按目标版本验证）。
-   本仓的 `batch.DeleteTraces` 要级联删 spans/eval_scores/annotations，**跨表删除在聚合模型下更绕**。
-4. **重算/回填**：某一分钟的 rollup 算错（或改了口径）需要「先删该桶再重算」；聚合表支持
-   按 key 覆盖吗？不支持减法。要么按分区/桶 DELETE 后重导，要么维护可重算的明细源。
-
-**结论修正**：Doris 的聚合模型在「写入即聚合」上与 CH 等价，**不需要**因为 Doris 而放弃预聚合；
-需要应用层保留的是「去重 → 聚合 → 精确分位/更正/回填/删除」这条链路，而不是聚合本身。
-
-### 3.4 运维与部署
-
-| 项 | ClickHouse | Doris |
-|---|---|---|
-| 进程 | 单进程（`clickhouse-server`） | FE（Java）+ BE（C++），生产建议 3FE + 3BE |
-| 最小内存 | 本仓实测容器 ~700 MB（3.5 GB 机器可临时跑） | FE 官方建议 8 GB 起、BE 16 GB 起；单机 docker 体验版通常也要 4 GB+（需实测目标版本） |
-| 元数据 | 本地/ ZooKeeper / Keeper | FE 元数据（BDBJE）+ 可选 Journal |
-| 扩容 | 分片 + 副本（ReplicatedMergeTree） | 分区/分桶 + 副本，扩 BE 后需 rebalance |
-| 备份 | `BACKUP`/`FREEZE` | `BACKUP`（2.x）/ `EXPORT` |
-| 监控 | `system.*` 表丰富 | FE/BE metrics + audit log |
-| 生态 | OTel Collector 官方 exporter；Grafana 官方 datasource；Langfuse/SigNoz 默认 CH | MySQL 协议（任何 MySQL 客户端）；Grafana 插件；无官方 OTel exporter（需自研或用 Stream Load/Routine Load） |
-
-**对本项目的直接影响**：
-- 开发机 3.5 GB：Doris 单机（FE+BE）大概率跑不起来；意味着**开发/演示仍只能 SQLite**，Doris 只能在有资源的测试/生产环境验证——「开发即生产同构」的收益消失。
-- `docker compose up` 一键部署：要从 2 个服务（obs + ch）变成 3 个（obs + FE + BE），且 FE 需要 JVM 参数、BE 需要目录权限/内存锁配置，部署文档与 CI 复杂度上升。
+**Doris 特有的写入压力公式**（B 级，需实测）：Unique Key MoW 每次导入会为「被覆盖的 key」
+生成删除位图；若同一 span 重复投递率 `p`、批量 `B` 行，则额外版本数 ≈ `B×(1+p)`。
+`p` 高（重试多）时，Doris 的 compaction 压力明显高于 CH 的 Replacing（后者只做后台合并、不维护逐行位图）。
 
 ---
 
-## 4. 迁移成本估算（按本仓库代码量）
+## 4. 表级建模矩阵（若选 Doris）
 
-| 工作项 | 依据 | 估算 |
-|---|---|---|
-| Doris store 骨架（连接、Stream Load/INSERT、批量写入、错误重试） | 现有 `clickhouse/clickhouse.go` 15 个方法 | 2 人日 |
-| Schema（28 张表 → Doris 模型选型：Unique/Aggregate/Duplicate + 分区 + 分桶） | `schema/single.sql` 339 行 + SQLite 28 表 | 3 人日 |
-| 写入路径（spans 幂等、traces/sessions 跨批累加、rollup 写入、事务替代） | §2.4 缺口 + `rollup.go` | 4 人日 |
-| 读路径平移（82 个接口方法；窗口函数/json/like/group_concat 改写） | `clickhouse` 109 方法 ≈ 3,224 行 | 8 人日 |
-| 评估/告警/运维对象（eval、problems、alerts、audit、prompts、datasets） | `eval.go` 21 + `ops.go` 35 方法 | 4 人日 |
-| 双后端测试（等价性套件 + `run-all-ch.sh` 类似脚本） | 现有 `schema_test.go`、`span_columns_test.go` | 3 人日 |
-| 部署（docker compose、FE/BE 参数、备份、监控） | `docs/deploy.md` | 2 人日 |
-| **小计** | | **≈ 26 人日** |
-| 30% 风险缓冲（Doris 版本差异、性能不达标返工） | | **≈ 34 人日（约 7 周 / 1 人）** |
-
-> 对比：把现有 CH 实现修到「完全正确 + 全覆盖」大约需要 **5–8 人日**（§2.4 的跨批聚合 + `SpanSeries` + mutation 语义对齐）。
-
----
-
-## 5. 资源、成本与组织因素
-
-| 因素 | ClickHouse | Doris |
-|---|---|---|
-| 机器成本（生产最小可用） | 2–3 台 8C32G 可起步 | 3FE（8C16G）+ 3BE（16C64G）为常见起点；磁盘另计 |
-| 人力 | 本仓已有实现与 DDL，改动小 | 需要熟悉 Doris 数据模型/compaction/导入的工程师 |
-| 公司现状 | 未知（本仓曾支持，后被停用） | 若公司已有 Doris 平台/规范，边际成本显著下降 |
-| 多引擎 | CH 只做可观测 | Doris 可同时承担报表/数仓/联邦查询，**这是它最大的组织价值** |
-| 许可 | Apache-2.0 | Apache-2.0（SelectDB 提供商业支持） |
-
-**客观判断**：如果只看「这个产品需要什么」，CH 更合适；如果看「公司在用什么」，Doris 可能更合适。这两个结论并不矛盾，取决于组织约束——这正是必须先问清 §12 的原因。
-
----
-
-## 6. 风险登记表
-
-| # | 风险 | 概率 | 影响 | 缓解 |
+| 表 | Doris 模型 | Key | 分区 | 关键风险/说明 |
 |---|---|---|---|---|
-| R1 | Doris Unique Key MoW 写放大导致 OTLP 高峰写入延迟 | 中 | 高 | 攒批（≥1k rows/批）、压测 5k spans/s、监控 compaction score |
-| R2 | 开发机 3.5 GB 跑不起 FE+BE，开发/演示只能 SQLite，双后端漂移 | 高 | 中 | 明确「Doris 只在测试/生产验证」；保留 SQLite 作为默认与 CI 后端 |
-| R3 | 跨批次 trace 聚合在 Doris 上同样写错（继承 §2.4 缺口） | 高 | 高 | 改为「明细 + 读时聚合」或引入聚合中间表；写等价性测试 |
-| R4 | 删除/保留策略在 Doris 上产生大量删除版本，查询变慢 | 中 | 中 | 按天分区 + `DROP PARTITION` 为主，避免逐行 DELETE |
-| R5 | `LIKE '%x%'` 搜索没有预期加速 | 中 | 中 | POC 建倒排/NGRAM 索引实测；不达标就接受全扫或改用预览字段前缀索引 |
-| R6 | 误用**异步 MV** 做 rollup 导致「刚写入不可见」 | 中 | 中 | 用 Aggregate Key 表或经典 rollup MV（导入时同步）；异步 MV 只做离线报表 |
-| R7 | 版本差异（2.0/2.1/3.0 的 VARIANT、事务、DELETE 行为） | 高 | 中 | 锁定目标版本，POC 内逐条验证 §3 的能力 |
-| R8 | 生态缺口：无官方 OTel exporter，接入需自研 | 高 | 低 | OTLP 仍进 obs 应用，由应用写 Doris（不经 exporter） |
-| R9 | 运维能力不足导致集群不稳（FE 元数据、compaction、副本） | 中 | 高 | 必须有 Doris 专职运维或商业支持，否则不选 |
-| R10 | 迁移期间两套后端口径不一致，排障结论互相打脸 | 高 | 中 | 双跑对比套件（同数据集同查询，逐条比数），不达标不切流 |
-| R11 | 生产回滚成本（切回 CH/SQLite 需要数据迁移） | 中 | 高 | 双写期 + 可回放的原始 OTLP/明细归档；切流前演练回滚 |
-| R12 | 团队认知成本（Doris 数据模型与 CH 差异大） | 中 | 中 | 文档 + 2 次内部分享；代码里保留 SQLite/CH 两套可读实现 |
+| `spans` | **Unique Key (MoW)** | `(tenant, trace_id, span_id)` | 按 `start_ms` 天 | 去重靠 key；`attrs` 用 `VARIANT`/JSON；`LIKE` 搜索需倒排索引 |
+| `traces` | Unique Key | `(tenant, trace_id)` | 天 | **不能累加**：跨批合并需读改写（§6）；或用 Aggregate Key + 查询时 SUM（改读模型） |
+| `sessions` | Unique Key | `(tenant, session_id)` | 天 | 同上 |
+| `metrics_1m` | **Aggregate Key** | 维度列 | 天 | `SUM` 列 + 16 个直方图桶；导入即合并；**必须来自去重后的数据** |
+| `trace_1m` | Aggregate Key | 维度列 | 天 | 同上 |
+| `tool_1m` / `error_1m` / `edge_1m` | Aggregate Key | 维度列 | 天 | `error_1m` 的 `sample_trace` 用 `REPLACE`/`MIN` |
+| `rollup_minute` | Unique Key | `bucket_ms` | 无 | 水位；upsert 覆盖 |
+| `eval_scores` | Unique Key（自增 id 需换） | `(id)` 或 `(run_id, trace_id, evaluator)` | 天 | `INTEGER PRIMARY KEY AUTOINCREMENT` 在 Doris 用 `AUTO_INCREMENT`（B）；删除按 id |
+| `eval_runs` | Unique Key | `id` | 天 | 状态更新 |
+| `problems` | Unique Key | `id` | 无/天 | 状态/指派/忽略时间更新；`events` JSON 追加（读改写） |
+| `alert_*` | Unique Key | `id` | 无 | CRUD；`alert_deliveries` 追加 |
+| `object_tags` | Unique Key | `(target_type,target_id,tag)` | 无 | 幂等插入（`INSERT IGNORE` 语义需验证） |
+| `audit_log` | Duplicate Key（追加） | — | 天 | 只追加；LIKE 搜索 |
+| `ai_*` | Duplicate/Unique | id | 天 | 追加为主 |
+| `meta` | Unique Key | `k` | 无 | 单点 KV |
+
+> 结论：**没有任何一张表必须用「异步 MV」**；rollup 用 Aggregate Key 即可，
+> 明细与业务对象用 Unique Key，审计用 Duplicate Key。
 
 ---
 
-## 7. 「不换」也有代价：现状的问题清单
+## 5. Doris 能力清单（22 项，逐项给验证方式）
 
-1. **CH 后端未完成**：`SpanSeries` 未实现、跨批聚合有缺口、mutation 删除语义与 SQLite 不一致（§2.4）。
-2. **双后端漂移**：`run-all-ch.sh` 与 SQLite 套件不是同一套断言集，等价性没有 CI 门禁。
-3. **SQLite 单机上限**：写入 > 数千 spans/s 或明细 > 数亿行时，`LIKE`/窗口函数会明显退化（本仓已有 90 天护栏、`clampRaw` 等补丁）。
-4. **CH 在开发机不可用**：3.5 GB 限制是真实的工程约束，不解决就只能「开发 SQLite、生产 CH」。
+> 标记 B 的项都必须在 POC 用目标版本实测，不能凭文档下结论。
 
-> 因此「换 Doris」不是唯一解；把 CH 修好 + 补等价性门禁，可能是投入产出比最高的路径。
-
----
-
-## 8. 如果要选 Doris：POC 设计与退出准则（必须先做）
-
-### 8.1 数据与负载
-
-| 项 | 建议值 |
-|---|---|
-| spans | 1 亿行（30 天 × 约 38 span/s ≈ 1 亿） |
-| traces | 1,000 万行 |
-| rollup | 30 天 × 1440 分钟 × 维度基数（约 50 万行） |
-| 写入 | 5,000 spans/s 持续 30 分钟；批次 500–2,000 行 |
-| 查询 | 下表 12 条，各 30 次，记录 P50/P95 |
-
-### 8.2 必测查询（来自本仓库真实路径）
-
-1. `/api/v1/overview?from=24h`（trace_1m 聚合）
-2. `/api/v1/series?from=7d&step=5m`（分桶曲线）
-3. `/api/v1/breakdown?field=model&scope=span`（span 维度聚合）
-4. `/api/v1/breakdown?scope=trace&field=app`（trace 维度 + 精确 p95）
-5. `/api/v1/traces?query=service:x status:error&from=7d`（列表 + 总数）
-6. `/api/v1/traces/{id}`（trace 详情，点查 + span 列表）
-7. `/api/v1/sessions?from=7d&app=...`（会话聚合）
-8. `/api/v1/agents?from=7d`（智能体清单，distinct + p95）
-9. `/api/v1/evaluations/scores?from=7d`（评分列表 + 过滤）
-10. `score:` DSL（`EXISTS eval_scores` 半连接）
-11. 全文搜索 `q=退款`（`LIKE '%退款%'`，验证倒排索引是否生效）
-12. `/api/v1/query signal=spans groupBy=model`（span 级时序）
-
-### 8.3 通过准则（全部满足才继续）
-
-- 写入：5k spans/s 下 P99 写入延迟 < 2s，30 分钟内无 compaction 积压告警；
-- 查询：上述 12 条 P95 均 ≤ 现 CH 同数据集的 **1.5 倍**，且第 6/8/10 条不劣于 CH；
-- 正确性：与 SQLite 小数据集逐字段对账（复用 `gt-check` / `api-ui-consumer` 的断言）；
-- 资源：单机 BE 内存 ≤ 8 GB 时可承载 1 亿 spans（否则部署成本翻倍）；
-- 运维：一次「删 10 万条旧 trace」的保留任务在 5 分钟内完成且不影响查询。
-
-### 8.4 明确不做的事
-
-- 不用 Doris **异步 MV** 做实时 rollup；用 Aggregate Key 表/经典 rollup MV（§3.3.1），并保留应用层的去重、精确分位与回填逻辑；
-- 不在开发机 3.5 GB 上跑 Doris 作为默认；
-- 不在 POC 通过前改生产 compose/文档的默认后端。
+| # | 能力 | 本仓库用在哪 | 结论 | 证据/验证 |
+|---|---|---|---|---|
+| 1 | Aggregate Key 模型（导入合并） | 5 张 rollup | 支持 | B；POC：写两批同 key，验证 SUM 累加 |
+| 2 | 经典 rollup 物化视图（导入同步维护） | 可替代 rollup 表 | 支持 | B；POC：explain 看是否命中 |
+| 3 | 异步物化视图（刷新） | 不用于实时 rollup | 支持但不适用 | B |
+| 4 | Unique Key Merge-on-Write | spans/traces/eval… | 支持 | B；POC：重复写入去重 + 写 P99 |
+| 5 | Unique Key 部分列更新 | problems 状态、alerts 状态 | 支持（版本相关） | B |
+| 6 | sequence 列（乱序写入） | 迟到 span | 支持 | B |
+| 7 | UPDATE（Unique） | eval/problems/alerts | 支持（Aggregate 不支持） | B |
+| 8 | DELETE（Unique） | 保留策略、批量删链路 | 支持（Delete 谓词） | B；POC：删 10 万 trace 的耗时 |
+| 9 | DELETE（Aggregate/Duplicate） | rollup 重算 | 受限/需分区删 | B；POC 必须验证 |
+| 10 | 动态分区 + 保留（TTL） | 30/7 天保留 | 支持 | B；确认是按分区 DROP |
+| 11 | 精确/近似分位 | p95/p99 | `percentile*`；精确最近秩需应用层 | B |
+| 12 | 窗口函数 | 16 处 p95/分页 | 支持 | B；大分区内存需测 |
+| 13 | JSON / VARIANT | attrs、metadata | 支持 | B；`json_extract` 语法改写 |
+| 14 | 倒排索引 / NGRAM bloom | `LIKE '%退款%'` | 支持（命中率需测） | B；POC 必测 `%x%` |
+| 15 | `GROUP_CONCAT(DISTINCT)` | models/tools | 支持 | B |
+| 16 | CTE / EXISTS 半连接 | 评分过滤 | 支持 | B |
+| 17 | 多语句事务 | spans+traces+sessions | 版本相关 | B；若不支持，改「先明细后异步物化」 |
+| 18 | Stream Load / Routine Load / INSERT | 写入通道 | 支持 | B |
+| 19 | 点查优化（trace 详情） | `WHERE trace_id=?` | 支持（2.1+ 更强） | B |
+| 20 | 备份/恢复 | 运维 | 支持 | B |
+| 21 | MySQL 协议 | BI 直连 | 支持 | A/B |
+| 22 | 与 OTel Collector 集成 | OTLP 入口 | **无官方 exporter** | A（生态事实）；本仓由应用写入，问题不大 |
 
 ---
 
-## 9. 决策建议（分场景）
+## 6. 写入路径深挖：5 条不变量
 
-| 场景 | 建议 | 理由 |
-|---|---|---|
-| A. 只有这个产品、无既有 Doris 集群 | **保留 SQLite 默认 + 修好 CH 作为生产后端** | 投入最小（5–8 人日），生态最贴合 |
-| B. 公司已有 Doris 集群/规范，要求统一引擎 | **可以选 Doris**，但按 §8 先 POC；接受「开发用 SQLite、生产用 Doris」的双栈 | 组织收益（一个引擎覆盖报表/数仓）大于技术差异 |
-| C. 写入/更新以「频繁删改」为主（合规删除、标注/评分高频回写） | **Doris 更合适**（Unique Key 轻量更新/删除） | CH mutation 是已知痛点 |
-| D. 需要 MySQL 协议直连做 BI/自助分析 | **Doris 更合适** | MySQL 协议 + 联邦查询 |
-| E. 追求最低运维成本/单容器部署 | **CH 或 SQLite** | Doris 至少 FE+BE，资源与运维门槛更高 |
-| F. 团队没有 Doris 运维经验且无商业支持 | **不要选 Doris** | 集群故障（FE 元数据/compaction）会直接打穿可观测平台 |
+| 不变量 | 语义 | SQLite 实现 | Doris 落地 | 风险 |
+|---|---|---|---|---|
+| INV-1 幂等 | 同一 span 重复投递不重复计数 | `INSERT OR IGNORE`（唯一索引） | spans 用 Unique Key；**聚合表必须从去重后数据生成** | 直接把原始 span 灌 Aggregate 表 → 重复 SUM（高危） |
+| INV-2 累加 | 同 trace 跨批 span 合并 | `ON CONFLICT DO UPDATE SET x=x+excluded.x` | Unique Key 不能加；需 ①读改写 ②或 Aggregate Key + 查询 SUM ③或 Flink/定时合并 | 现有 CH 已在此出错（§2.5-1） |
+| INV-3 级联删除 | 删 trace 同时删 spans/scores/annotations | 同库多条 DELETE（事务） | 跨表无事务；需先删子表再删主表，失败可重试（幂等） | 中途失败产生孤儿行；需补偿任务 |
+| INV-4 可重放 | 同一批数据重放结果一致 | 幂等 upsert 保证 | Unique Key + sequence 保证；Aggregate 表重放会翻倍 | rollup 重放必须先删桶 |
+| INV-5 即时可见 | 写入后列表/概览立刻可见 | 同步事务 | Unique 表立即可见；Aggregate 表导入后可见；异步 MV 不可 | 最近 1 分钟仍需 tail 逻辑 |
 
-**综合建议（当前信息下）**：走 A；同时把「Doris POC」作为独立技术预研（2 周、1 人），产出一页对比数据；只有 POC 达标且公司层面有 Doris 运维能力时，再进入迁移。
+**三种「累加」方案对比**（INV-2）：
 
----
+| 方案 | 写入成本 | 读成本 | 正确性 | 评价 |
+|---|---|---|---|---|
+| A. 读改写（SELECT 现有行 + merge + UPDATE） | 每批 1 次点查 + 1 次写 | 低 | 正确（需并发控制/重试） | 与 SQLite 语义最接近；Doris 点查强，可行 |
+| B. Aggregate Key 明细（spans 按 trace 维度聚合） | 低（导入合并） | 查询需 SUM，列表页变重 | 正确（求和可交换） | 会改变读模型，与现接口返回「一行一 trace」冲突 |
+| C. 异步合并任务（Flink/定时 SQL） | 低 | 低 | 最终一致（秒~分钟级） | 引入新组件，违背「单二进制」 |
 
-## 10. 若选 Doris 的落地路线（阶段化，可回滚）
-
-| 阶段 | 内容 | 出口条件 |
-|---|---|---|
-| P0（1 周） | Doris 单机（测试机 ≥16 GB）搭起来；建 `spans/traces/metrics_1m/...` DDL（Unique/Aggregate Key） | 能写入 100 万 spans 并查回 |
-| P1（1 周） | 写路径：Stream Load/INSERT 批量、幂等、跨批聚合修正；rollup 写入 | 与 SQLite 对账：20 条链路/120 评分/28 表计数一致 |
-| P2（2 周） | 读路径平移 82 个方法；`LIKE`/窗口/JSON 改写 | `gt-check` 50/50 在 Doris 后端通过 |
-| P3（1 周） | 双跑（同一 OTLP 同时写 SQLite+CH+Doris 或离线回放），跑 §8.2 的 12 条查询 | P95 ≤ CH×1.5，结果逐字段一致 |
-| P4（1 周） | 运维：分区/TTL/DELETE、备份、监控、告警 | 保留任务 5 分钟内完成、有监控看板 |
-| P5（1 周） | 灰度切流（按 env/tenant 切 10%→50%→100%）+ 回滚演练 | 一周无数据口径事故 |
-| 合计 | **≈ 7 周（1 人）**，若并行 2 人约 4 周 | — |
-
-回滚方案：保留原始 OTLP 明细归档（或双写期数据），切回 CH/SQLite 时按 `trace_id` 回放；接口层通过 `storage.driver` 配置切换，无需改前端。
+> 本仓现状（SQLite）是 A；CH 实现「以为是 C 但没做」，才丢数。若迁 Doris，推荐 A（点查优势），
+> 并把「同 trace 合并」做成带重试的幂等步骤。
 
 ---
 
-## 11. 需要先确认的问题（不做假设）
+## 7. 读路径深挖（12 条真实查询）
 
-1. 公司 Doris 的**版本**（2.0 / 2.1 / 3.0）与集群规模（FE/BE 数量、内存、磁盘）？
-2. 是否有**专职 Doris 运维**或 SelectDB 商业支持？SLA 是多少？
-3. 生产预期的**写入速率与保留期**（spans/s、天数是 30 还是 90/180）？
-4. 是否有**合规删除**需求（按用户/租户物理删除）？频率多少？
-5. 是否必须使用 **MySQL 协议**（BI 直连）？现有 BI 工具清单？
-6. 是否接受「开发 SQLite / 生产 Doris」的双栈（开发机无法跑 Doris）？
-7. 是否允许在迁移期**双写/双跑**（额外 30–50% 存储与写入成本）？
-8. 统一引擎的组织收益（报表/数仓复用）能否量化？如果只是「这个产品用」，收益不足以覆盖 7 周迁移。
+| # | 查询 | 现实现 | Doris 改写要点 | 性能敏感点 |
+|---|---|---|---|---|
+| 1 | `/overview` | rollup SUM + 分位覆盖 | 同（Aggregate 表） | 分位覆盖回明细的窗口 |
+| 2 | `/overview series` | `trace_1m` 分桶 | 同 | 长窗口分桶数 |
+| 3 | `/breakdown?field=model` | metrics_1m + kind 过滤 | 同 | 维度基数 |
+| 4 | `/breakdown?scope=trace` | trace 明细窗口函数 | `row_number()` 改写 | 24h 明细扫描 |
+| 5 | `/traces` 列表 | traces + LIKE + 分页 | LIKE/倒排；`ORDER BY start_ms DESC LIMIT` | 深翻页（OFFSET 大） |
+| 6 | `/traces/{id}` | traces + spans 点查 | Unique Key 点查 | `FINAL` 成本在 Doris 消失 |
+| 7 | `/sessions` | sessions + 反查 traces | 反查改 JOIN/EXISTS | `session_id IN (SELECT…)` |
+| 8 | `/agents` | traces 聚合 + 窗口 p95 | 同 | distinct 计数 |
+| 9 | `/evaluations/scores` | eval_scores + 过滤 | Unique/普通表 | 时间倒序索引 |
+| 10 | `score:` 过滤 | `EXISTS eval_scores` | 半连接 | 大 trace 集合 |
+| 11 | 全文搜索 | 3 列 `LIKE '%x%'` | 倒排/NGRAM（POC 验证） | 未命中索引 = 全扫 |
+| 12 | `signal=spans` 时序 | metrics_1m 分桶 + 多指标 | 同 | 分组数 × 桶数 |
+
+> 读路径整体判断：**80% 可平移**，真正要改的是 4（窗口）、5/11（搜索）、10（半连接）与分页语义。
 
 ---
 
-## 附录 A：本仓库实际依赖的 SQL 能力清单（带位置）
+## 8. 运维深挖
 
-| 能力 | 位置（示例） |
-|---|---|
-| 幂等写入 | `sqlite/sqlite.go`（`INSERT OR IGNORE`，3 处） |
-| 累加 upsert | `sqlite/sqlite.go`（`upsertTraceSQL` 的 `span_count = traces.span_count + excluded.span_count`） |
-| 精确 p95（窗口函数） | `sqlite/rollup.go` `exactP95`、`exactP95Traces`、`sqlite/analytics.go` |
-| JSON 属性读取 | `sqlite/rollup.go`（`dify.app_id` 回填）、`sqlite/expr.go` |
-| 聚合串 | `sqlite/applications.go`（`GROUP_CONCAT(DISTINCT models)`） |
-| 全文/子串搜索 | `api/query_traces.go`（name/input_preview/output_preview 的 `LIKE`） |
-| 评分过滤半连接 | `api/query_traces.go`（`score:` → `EXISTS eval_scores`） |
-| 删除/保留 | `sqlite/retention.go`、`sqlite/batch.go`（`DeleteTraces` 级联 spans/eval_scores/annotations） |
-| 事务（spans+traces+sessions） | `sqlite/sqlite.go` `InsertSpans` |
-| 90 天护栏 / raw 回退 | `api/api.go` `parseRange`、`clampRaw` |
+| 主题 | CH 现状 | Doris 需要 | 风险 |
+|---|---|---|---|
+| 保留 | 表 TTL + 列级 TTL（preview 7 天） | 动态分区 + `DROP PARTITION`；列级 TTL 需应用层清空 | 内容保留与元数据保留不同步 |
+| 删除 | `ALTER DELETE` mutation | `DELETE FROM`（Unique）/分区删 | 聚合表删除能力（#9）待验证 |
+| compaction | 后台 merge，可观测 `system.merges` | base/cumulative compaction；MoW 删除位图 | 写入放大/版本堆积 |
+| 备份 | `BACKUP` | `BACKUP`/`EXPORT` | 恢复演练 |
+| 扩容 | 加分片/副本 | 加 BE + rebalance | 数据倾斜（按 trace_id hash 可能倾斜） |
+| 监控 | system 表 | FE/BE metrics + audit | 缺现成看板 |
+| 升级 | 单二进制替换 | FE/BE 滚动升级，元数据兼容 | 版本锁定策略 |
 
-## 附录 B：Doris DDL 草案（示意，POC 用）
+---
+
+## 9. 迁移成本（分组，人日）
+
+| 组 | 方法数 | 内容 | 人日 |
+|---|---|---|---|
+| 写入 | 1（InsertSpans）+ rollup 6 | 幂等/累加/事务替代/rollup 写入 | 6 |
+| 读-列表/详情 | 约 20 | traces/spans/sessions/facets/search | 8 |
+| 读-聚合 | 约 18 | overview/series/breakdown/agents/SLO | 7 |
+| 评估 | 12 | scores/runs/series/delete | 3 |
+| 运维对象 | 约 20 | problems/alerts/audit/ai_*/tags | 5 |
+| Schema | 22 表 | 模型/分区/索引/类型/自增 | 4 |
+| 测试与双跑 | — | 等价性套件 + 基准脚本 | 5 |
+| 部署/文档 | — | compose、FE/BE 参数、备份监控 | 3 |
+| **核心合计** | | | **41** |
+| POC（前置） | — | §11 | 10 |
+| **总计（含 25% 缓冲）** | | | **≈ 64 人日（约 13 周 / 1 人，2 人约 7 周）** |
+
+> v1 的 26 人日低估了「读路径方法数与运维对象」；本版按接口 82 个逐组重算。
+
+---
+
+## 10. 风险登记（20 条，摘录关键）
+
+| # | 风险 | 概率 | 影响 | 验证/缓解 |
+|---|---|---|---|---|
+| R1 | MoW 写放大导致写入 P99 超标 | 中 | 高 | POC 5k/s；攒批 ≥1k |
+| R2 | 聚合表无法 DELETE → 回填/更正困难 | 中 | 高 | POC 验证 #9；设计「删分区重算」 |
+| R3 | INV-2 累加在 Doris 上写错 | 高 | 高 | 采用读改写方案 + 等价性测试 |
+| R4 | 跨表级联删除产生孤儿 | 高 | 中 | 补偿任务 + 幂等删除 |
+| R5 | LIKE 搜索未命中倒排，退化为全扫 | 中 | 中 | POC 用真实中文语料 |
+| R6 | 开发机无法跑 Doris → 双栈漂移 | 高 | 中 | 固定「SQLite 开发 + Doris 测试/生产」，CI 跑 SQLite |
+| R7 | 版本差异（事务/VARIANT/删除/分位） | 高 | 中 | 锁定版本；能力清单逐项打勾 |
+| R8 | 无官方 OTel exporter | 高 | 低 | 应用写入，不经 exporter |
+| R9 | 运维能力不足（FE 元数据/compaction） | 中 | 高 | 要么有专职，要么不选 |
+| R10 | 双跑期间口径不一致 | 高 | 中 | 同数据集逐字段对账 |
+| R11 | 回滚成本（数据反向迁移） | 中 | 高 | 双写 + 原始 OTLP 归档 + 演练 |
+| R12 | 分桶键选择导致数据倾斜 | 中 | 中 | 按 trace_id hash + 监控 |
+| R13 | 自增 id 语义差异（eval_scores id） | 中 | 低 | 改 UUID 或 Doris AUTO_INCREMENT |
+| R14 | 事务缺失导致「半写入」可见 | 中 | 中 | 先写明细，物化异步；接口容忍 |
+| R15 | 内存/磁盘成本超预算 | 中 | 中 | 容量公式 + 实测 |
+| R16 | 团队学习曲线拖慢迭代 | 中 | 中 | 文档/分享；保留 SQLite 参考实现 |
+| R17 | 动态分区配置错误导致数据可见性异常 | 低 | 高 | POC 演练 |
+| R18 | 备份恢复未演练 | 中 | 高 | POC 内做一次恢复 |
+| R19 | 聚合表 schema 变更（加维度）成本 | 中 | 中 | 版本化 + 重建演练 |
+| R20 | 与 GitHub 上游/内部平台版本不匹配 | 低 | 中 | 版本矩阵 |
+
+---
+
+## 11. POC 协议（10 人日，先于任何迁移）
+
+**数据**：1 亿 spans / 1000 万 traces / 30 天 rollup；用本仓 `demo-dataset.py` 扩参生成（保证字段分布真实：
+9–14 span/链路、~5% 错误、多模型、attrs 含 dify metadata）。
+
+**负载**：
+- 写入：5,000 spans/s × 30 min，批次 500/1000/2000 三档；
+- 查询：§7 的 12 条，各 30 次（含 3 次预热，取 P50/P95）；
+- 并发：列表/详情 20 并发 × 5 分钟，观察 P99 与错误率。
+
+**指标**：写入 P99、导入可见延迟、查询 P50/P95、compaction score、BE 内存峰值、磁盘放大比、
+删除 10 万 trace 的耗时、备份/恢复耗时。
+
+**正确性**：同一份数据分别进 SQLite（小样本）与 Doris，逐字段对账（复用 `gt-check` 与
+`api-ui-consumer` 的断言）；对 INV-1~5 各写一个用例。
+
+**退出准则（全部满足才继续）**：
+1. 写入 P99 < 2s（5k/s）；
+2. 12 条查询 P95 ≤ 现 CH 同数据 × 1.5，且 #6/#8/#10 不劣于 CH；
+3. INV-1~5 全部通过；
+4. 单 BE ≤ 8GB 可承载 1 亿 spans；
+5. 删 10 万 trace < 5 分钟且不影响查询；
+6. 备份 + 恢复到新集群可用。
+
+**失败即停止**：任一条不满足，回到「修好 CH」路线（5–8 人日）。
+
+---
+
+## 12. 加权决策矩阵
+
+权重与打分（1–5，5 最好）。两种组织前提分别打分：
+
+| 维度 | 权重 | 无 Doris 基础：CH | 无 Doris 基础：Doris | 有 Doris 基础：CH | 有 Doris 基础：Doris |
+|---|---|---|---|---|---|
+| 写入吞吐/放大 | 15% | 5 | 3 | 5 | 3.5 |
+| 查询性能（12 条） | 15% | 4.5 | 4 | 4.5 | 4 |
+| 更新/删除能力 | 10% | 2.5 | 4.5 | 2.5 | 4.5 |
+| 聚合/rollup | 10% | 5 | 4.5 | 5 | 4.5 |
+| 资源与部署 | 15% | 4 | 2 | 4 | 3 |
+| 生态（可观测） | 10% | 5 | 2.5 | 5 | 3 |
+| 运维能力匹配 | 10% | 3 | 2 | 3 | 5 |
+| 迁移成本 | 15% | 4（修 CH 即可） | 1.5 | 4 | 3 |
+| **加权总分** | 100% | **4.18** | **2.96** | **4.18** | **3.55** |
+
+> 结论：只有在「已有 Doris 基础」时 Doris 才接近 CH（3.55 vs 4.18）；没有基础时差距明显。
+> 若把「统一引擎的组织收益」单独加权（本表未计入，因为它不是产品需求），结论可能反转——
+> 这属于组织决策，不是技术结论。
+
+---
+
+## 13. 建议与路线
+
+1. **立即**（5–8 人日）：修 CH 的 4 个缺口（跨批累加、SpanSeries、删除语义、等价性门禁）。
+2. **并行**（10 人日）：按 §11 做 Doris POC（独立环境，不动默认后端）。
+3. **决策门**：POC 六条准则全过 + 组织确认「Doris 有运维/SLA」→ 进入迁移（§9，≈41 人日）；
+   否则维持 CH。
+4. **无论选谁**：保留应用层 rollup 与「明细去重 → 聚合」链路；把 INV-1~5 写成测试，
+   作为后端实现的准入条件。
+
+---
+
+## 附录 A：82 个接口方法 → 能力依赖（分组）
+
+| 组 | 方法 | 依赖能力 | Doris 影响 |
+|---|---|---|---|
+| 写入 | InsertSpans | 事务、幂等、累加 | 需重构（§6） |
+| 链路 | ListTraces/GetTrace/ListSpans/SpansByTraceIDs/TraceDistribution | 点查、LIKE、窗口 | 低 |
+| 聚合 | Overview/Series/Breakdown/TracesBreakdown/SpanSeries/Agents/AgentBreakdown/Facets/TracesFacets/Facet/Analytics/SLO/Applications/ObservedServiceSystems | rollup、窗口、distinct、JSON | 中 |
+| 会话 | ListSessions/SessionTraces | 反查、聚合 | 低 |
+| 评估 | SaveEvalRun/EvalRuns/SaveEvalScores/EvalSeries*/EvalScores*/ScoresForTrace/EvalScoreByID/DeleteEvalScore/EvalStats/RecentScores/TracesForEval* | 追加、按 id 删、时间索引 | 低 |
+| 告警/问题 | AlertRules*/Alerts*/Channels*/Silences*/SaveWebhookDelivery/ListWebhookDeliveries/UpsertProblem/SetProblem*/AppendProblemEvent/CloseStaleProblems | CRUD、状态更新、事件追加 | 中（更新语义） |
+| 运维 | Prune/PruneKeep/Rollup/RepairGaps/RefreshRecent/BackfillErrors/RollupLag/VerifyRollup | 批量删、批处理 | 中（删除能力） |
+| AI 审计 | SaveAIInvestigation/GetAIInvestigation/ListAIInvestigations/RecordAITokenSpend/AITokenSpendByCaller/AIQualityStats | 追加、聚合 | 低 |
+| 其他 | AppendAudit/AuditLog/TableStats/Close | 追加、系统表 | 低 |
+
+## 附录 B：DDL 草案（关键 4 张）
 
 ```sql
--- 明细：Unique Key 去重（写入即去重，读不需要 FINAL）
+-- 1) 明细去重层
 CREATE TABLE spans (
   tenant VARCHAR(64), env VARCHAR(32), trace_id VARCHAR(64), span_id VARCHAR(64),
   parent_id VARCHAR(64), session_id VARCHAR(128), user_id VARCHAR(128),
-  service VARCHAR(128), agent VARCHAR(128), app VARCHAR(128), system VARCHAR(128),
-  name VARCHAR(256), kind VARCHAR(32), span_kind VARCHAR(32),
-  start_ms BIGINT, end_ms BIGINT, duration_ms BIGINT,
-  status VARCHAR(16), error_type VARCHAR(128), error_msg VARCHAR(1024),
+  service VARCHAR(128), agent VARCHAR(128), agent_id VARCHAR(64), agent_type VARCHAR(32),
+  app VARCHAR(128), system VARCHAR(128), name VARCHAR(256), kind VARCHAR(32),
+  start_ms BIGINT, end_ms BIGINT, duration_ms BIGINT, status VARCHAR(16),
   model VARCHAR(128), input_tokens BIGINT, output_tokens BIGINT, cost_usd DOUBLE,
   tool_name VARCHAR(128), attrs JSON, input_preview VARCHAR(2048), output_preview VARCHAR(2048),
   ingested_ms BIGINT
 )
 UNIQUE KEY(tenant, trace_id, span_id)
+PARTITION BY RANGE(start_ms) ()
 DISTRIBUTED BY HASH(trace_id) BUCKETS 32
-PARTITION BY RANGE(start_ms) ()          -- 按天分区（POC 用动态分区）
-PROPERTIES (
-  "enable_unique_key_merge_on_write" = "true",
-  "compression" = "zstd",
-  "replication_num" = "1"
-);
+PROPERTIES ("enable_unique_key_merge_on_write"="true", "compression"="zstd", "replication_num"="1");
 
--- rollup：Aggregate Key（写入即按 key 合并，等价于 AggregatingMergeTree；
--- 注意：数据必须先经 spans 的 Unique Key 去重，否则重复投递会被 SUM 重复计数）
+-- 2) rollup（写入即合并；只接受去重后的数据）
 CREATE TABLE metrics_1m (
-  bucket_ms BIGINT, tenant VARCHAR(64), env VARCHAR(32), system VARCHAR(128),
-  app VARCHAR(128), service VARCHAR(128), agent VARCHAR(128), kind VARCHAR(32),
-  model VARCHAR(128), provider VARCHAR(64), prompt VARCHAR(128), status VARCHAR(16),
+  bucket_ms BIGINT, tenant VARCHAR(64), env VARCHAR(32), system VARCHAR(128), app VARCHAR(128),
+  service VARCHAR(128), agent VARCHAR(128), kind VARCHAR(32), model VARCHAR(128),
+  provider VARCHAR(64), prompt VARCHAR(128), status VARCHAR(16),
   cnt BIGINT SUM, errors BIGINT SUM, sum_dur BIGINT SUM,
   sum_in BIGINT SUM, sum_out BIGINT SUM, cost DOUBLE SUM,
-  p50_state VARCHAR(512) REPLACE_NULL, p95_state VARCHAR(512) REPLACE_NULL
+  h0 BIGINT SUM, h1 BIGINT SUM, h2 BIGINT SUM, h3 BIGINT SUM
+  -- … 16 个直方图桶，与 SQLite 同口径；p95 由桶计算，避免 percentile 插值差异
 )
 AGGREGATE KEY(bucket_ms, tenant, env, system, app, service, agent, kind, model, provider, prompt, status)
-DISTRIBUTED BY HASH(service) BUCKETS 8
-PARTITION BY RANGE(bucket_ms) ();
+PARTITION BY RANGE(bucket_ms) ()
+DISTRIBUTED BY HASH(service) BUCKETS 8;
+
+-- 3) trace 聚合（Unique Key 不能累加 → 采用读改写，见 §6 方案 A）
+CREATE TABLE traces (
+  tenant VARCHAR(64), trace_id VARCHAR(64), env VARCHAR(32), system VARCHAR(128),
+  service VARCHAR(128), agent VARCHAR(128), app VARCHAR(128), name VARCHAR(256),
+  session_id VARCHAR(128), user_id VARCHAR(128),
+  start_ms BIGINT, end_ms BIGINT, duration_ms BIGINT,
+  span_count BIGINT, error_count BIGINT, input_tokens BIGINT, output_tokens BIGINT,
+  cost_usd DOUBLE, status VARCHAR(16), models VARCHAR(512), tools VARCHAR(512), version BIGINT
+)
+UNIQUE KEY(tenant, trace_id) DISTRIBUTED BY HASH(trace_id) BUCKETS 16
+PROPERTIES ("enable_unique_key_merge_on_write"="true");
+
+-- 4) 评分（删除按 id；id 改 AUTO_INCREMENT 或 UUID）
+CREATE TABLE eval_scores (
+  id BIGINT AUTO_INCREMENT, run_id VARCHAR(64), trace_id VARCHAR(64), span_id VARCHAR(64),
+  evaluator VARCHAR(64), score DOUBLE, label VARCHAR(64), reasoning VARCHAR(4096),
+  source VARCHAR(16), ts_ms BIGINT, app VARCHAR(128), system VARCHAR(128), service VARCHAR(128)
+)
+UNIQUE KEY(id) DISTRIBUTED BY HASH(trace_id) BUCKETS 16;
 ```
-> 百分位在 Doris 用 `percentile`/`percentile_approx`；若要保持与现口径一致（最近秩），POC 阶段建议**应用层算好 p95 写进 rollup**，避免函数实现的插值差异。
 
-## 附录 C：现状 CH 后端待修项（与本决策并行）
+## 附录 C：本次修订记录（v1 → v2）
 
-1. `upsertTraces` 跨批累加（`clickhouse/traces.go`）——正确性 bug；
-2. `SpanSeries` 未实现（`clickhouse/read.go:1042`）；
-3. mutation 删除与 SQLite 同步语义差异（`retention.go`、`batch.go`、`eval.go`）；
-4. 缺「双后端等价性」CI 门禁（`run-all-ch.sh` 与主套件断言不一致）。
-
----
-
-**报告结论重申**：Doris 不是「更好的 ClickHouse」，而是另一种取舍（更新/删除/MySQL 生态更强，写入放大/资源/生态更弱）。在当前仓库与部署约束下，**建议先花 5–8 人日把 CH 修到可用，并把 Doris 作为 2 周 POC 评估；只有在组织已有 Doris 能力且 POC 五条准则全部达标时，才进入 7 周迁移**。
+| v1 错误 | 事实 | 影响 |
+|---|---|---|
+| 「Doris 没有写入即聚合，只有异步 MV」 | Aggregate Key 模型与经典 rollup MV 都是导入时合并 | 结论从「聚合能力不足」改为「聚合能力等价，风险在写放大与删除」 |
+| 未区分分析面（22 表/82 方法）与控制面（13 表/64 方法、独立 control.db） | 迁移只需分析面 | 成本从「整个产品」收敛到「分析面」 |
+| 成本 26 人日 | 漏算读路径方法数与运维对象 | 修正为 41 人日核心 + 10 人日 POC |
+| 未列能力清单 | 导致漏判 | 本版 §5 固化为 22 项，每项给验证方式 |
+| 未给不变量 | 幂等/累加/级联删除/重放/可见性未建模 | 本版 §6 固化为 INV-1~5，作为准入测试 |
