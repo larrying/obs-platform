@@ -86,6 +86,49 @@ func appName(spanAttrs, res map[string]any, agent, service string) string {
 	return service
 }
 
+// phoenixMeta 解析 OpenInference/Phoenix 的 `metadata` 属性（JSON 字符串）。
+//
+// Dify 的 Phoenix exporter（api/providers/trace/trace-arize-phoenix）把业务上下文全部塞在
+// 这个 JSON 里：app_id / app_name（= Dify 应用名，也就是用户看到的「智能体」）/
+// workspace_name / tenant_id / conversation_id / user_id / level / status_message。
+// 不解析它，Dify 的接入就只剩 span 名字，看不到业务对象。
+func phoenixMeta(spanAttrs map[string]any) map[string]any {
+	for _, k := range []string{"metadata", "llm.metadata"} {
+		switch v := spanAttrs[k].(type) {
+		case map[string]any:
+			return v
+		case string:
+			if strings.TrimSpace(v) == "" {
+				continue
+			}
+			var m map[string]any
+			if json.Unmarshal([]byte(v), &m) == nil {
+				return m
+			}
+		}
+	}
+	return nil
+}
+
+// metaStr 从 metadata 里取字符串（数字按十进制转字符串）。
+func metaStr(meta map[string]any, keys ...string) string {
+	for _, k := range keys {
+		switch v := meta[k].(type) {
+		case string:
+			if v != "" {
+				return v
+			}
+		case float64:
+			return strconv.FormatFloat(v, 'f', -1, 64)
+		case int64:
+			return strconv.FormatInt(v, 10)
+		case bool:
+			return strconv.FormatBool(v)
+		}
+	}
+	return ""
+}
+
 // systemName 取业务系统（S支付平台 / S动卡空间）。
 // 优先级：obs.system（显式覆盖）> service.namespace（OTel 标准）> sys。
 // 都缺失时留空，交给 service→system 映射表补齐；绝不从服务名猜测。
@@ -105,7 +148,10 @@ func buildSpan(sp rawSpan, res map[string]any, tenant, env string, now time.Time
 		TraceID:    sp.TraceID,
 		SpanID:     sp.SpanID,
 		ParentID:   sp.ParentID,
-		Service:    str(res, "service.name", "unknown"),
+		// Phoenix 的 resource 里没有 service.name，只有 openinference.project.name
+		// （Dify 的 project 名，例如 dify-application-platform-gudaofuwu）。
+		// 不回退的话 Dify 的数据会全部落在 unknown 服务下。
+		Service:    firstNonEmpty(str(res, "service.name", ""), str(res, "openinference.project.name", "")),
 		System:     systemName(res),
 		Agent:      agentName(sp.Attrs, res),
 		Name:       sp.Name,
@@ -132,6 +178,53 @@ func buildSpan(sp rawSpan, res map[string]any, tenant, env string, now time.Time
 	}
 	s.System = normalizeSystem(s.System)
 	applyGenAIAttrs(s)
+	// Phoenix/Dify：span 上还有一个 dify_project_name（根 span 才有）
+	if s.Service == "" {
+		s.Service = attrStr(s.Attrs, "dify_project_name")
+	}
+	if s.Service == "" {
+		s.Service = "unknown"
+	}
+	metaErr := false
+	if meta := phoenixMeta(s.Attrs); meta != nil {
+		// 陷阱：Dify 的**节点** span 里也有 app_name，但那是 node_execution.title（节点标题），
+		// 不是应用名。节点 metadata 带 node_id，根/实体 span 带 trace_entity_type——据此区分。
+		isNode := metaStr(meta, "node_id") != ""
+		// 智能体 = Dify 应用（app_name）；应用/服务 = Phoenix project（上面的 Service）。
+		if s.Agent == "" && !isNode {
+			s.Agent = metaStr(meta, "app_name", "app.name", "agent_name")
+		}
+		if s.SessionID == "" {
+			s.SessionID = metaStr(meta, "conversation_id", "trace_session_id", "conversation.id")
+		}
+		if s.UserID == "" {
+			s.UserID = metaStr(meta, "from_end_user_id", "end_user_id", "user_id", "from_account_id")
+		}
+		// 把这几个键提升成一等属性，前端属性页与 agents 聚合都用得到。
+		for _, kv := range []struct{ key, val string }{
+			{"dify.app_id", metaStr(meta, "app_id")},
+			{"dify.app_name", func() string {
+				if isNode {
+					return ""
+				}
+				return metaStr(meta, "app_name")
+			}()},
+			{"dify.workspace_name", metaStr(meta, "workspace_name")},
+			{"dify.trace_entity_type", metaStr(meta, "trace_entity_type")},
+		} {
+			if kv.val != "" {
+				s.Attrs[kv.key] = kv.val
+			}
+		}
+		// Dify 的失败同时写在 level / status 上：level=ERROR 是显式失败声明，
+		// 即使 span 的 status 是 OK（节点内部捕获后仍标记 error）也要按失败处理。
+		if lvl := strings.ToUpper(metaStr(meta, "level")); lvl == "ERROR" {
+			metaErr = true
+			if s.ErrorMsg == "" {
+				s.ErrorMsg = metaStr(meta, "status_message")
+			}
+		}
+	}
 	if s.StartMs == 0 {
 		s.StartMs = now.UnixMilli()
 	}
@@ -171,6 +264,10 @@ func buildSpan(sp rawSpan, res map[string]any, tenant, env string, now time.Time
 			s.Status = model.StatusError
 			break
 		}
+	}
+	// metadata 显式声明失败：span status 已是 OK 也要标红（Dify 节点内部捕获异常时如此）
+	if metaErr && s.Status != model.StatusError {
+		s.Status = model.StatusError
 	}
 	s.Normalize(now)
 	return s

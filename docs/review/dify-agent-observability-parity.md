@@ -225,3 +225,93 @@ Dify→Phoenix 的 trace 里，我们当前只按通用 OTel/Phoenix 语义解�
 3. **趋势检测 / 堆栈分析** 两个菜单的具体功能与页面（最好再截两张图）。
 4. **导出格式与字段**（CSV？Excel？是否含输入/输出全文）。
 5. **"成功率 100%（无流量）"** 是保持他们的显示，还是按我们的口径显示 `—`（我建议后者，避免误判）。
+
+---
+
+## 八、Dify → Phoenix 源码核对（`langgenius/dify@1.17.1`）
+
+已读源码：
+`api/providers/trace/trace-arize-phoenix/src/dify_trace_arize_phoenix/arize_phoenix_trace.py`（1580 行）
++ `api/core/ops/ops_trace_manager.py` + `api/core/ops/entities/trace_entity.py`。
+
+### 8.1 真实属性合同（决定我们能不能看到"应用/智能体/会话/用户"）
+
+| 层 | 属性 | 值/说明 |
+|---|---|---|
+| resource | `openinference.project.name` | Phoenix project。**没有 `service.name`** —— 他们的「AI 应用」= 这个值（`dify-application-platform-*`）|
+| resource | `model_id` | 同 project 名（冗余）|
+| 根 span | `dify_project_name` | project 名 |
+| 根 span | `dify_trace_id` | Dify 内部 trace id |
+| span | `openinference.span.kind` | `CHAIN`（根/节点）/ `LLM` / `TOOL` / `RETRIEVER` / `AGENT` |
+| span | `input.value` / `output.value` + `input.mime_type` / `output.mime_type` | 输入输出，JSON 或 TEXT |
+| span | `session.id` | 会话：`conversation_id` → 父 workflow_run_id → 本 workflow_run_id 依次兜底 |
+| span | `metadata`（**JSON 字符串**） | 业务上下文，见下表 |
+| LLM span | `llm.model_name`、`llm.provider`、`llm.token_count.prompt/completion/total`、`llm.input_messages.*`、`llm.invocation_parameters` | token 只在 >0 时写 |
+| TOOL span | `tool.name`、`tool.parameters` | |
+| 节点 span | `dify.node.execution_id/loop_id/loop_index/iteration_id/iteration_index` | 循环/迭代定位 |
+| 合成包装 span | `dify.wrapper.synthetic/type/index/container_execution_id` | 迭代容器的占位 span |
+
+`metadata` 里的键（`ops_trace_manager.py`）：
+
+```
+app_id, app_name(= Dify 应用名 → 他们 UI 的「智能体」), workspace_name(= Dify 租户名),
+tenant_id, conversation_id, trace_session_id, workflow_run_id, message_id,
+from_end_user_id, from_account_id, user_id, status, level, status_message,
+trace_entity_type(workflow|message|tool|...), total_tokens, prompt_tokens, completion_tokens
+```
+
+**两个必须知道的坑**：
+
+1. **`app_name` / `workspace_name` 只在企业遥测开关打开时才有值**（`is_enterprise_telemetry_enabled()`），
+   否则是空串。所以"智能体名称"必须能回退到 `app_id`（我们侧再用注册表/命名规则补名），不能假设非空。
+2. **节点 span 的 `metadata.app_name` 是 `node_execution.title`（节点标题），不是应用名**。
+   识别方法：节点 metadata 有 `node_id`，根/实体 span 有 `trace_entity_type`。读错会把"LLM 节点"当智能体。
+
+### 8.2 根 span 命名（决定"类型"与层级还原）
+
+| 场景 | 根 span 名 | 形态 |
+|---|---|---|
+| 工作流 | `workflow_<workflow_run_id>` | 子 span = 节点 `<node_type>_<节点标题>` |
+| 对话/Agent 应用 | `message` | 子 span = `llm`（一次回答一条）+ tool/retriever |
+| 内容审核 / 建议问题 / 数据集检索 / 生成标题 | `moderation` / `suggested_question` / `dataset_retrieval` / `generate_name` | 独立 trace |
+| 兜底 | `Dify` | |
+
+→ **`type` 可以确定性推导**：`workflow_*` → `workflow`；`message` + `conversation_id` → `chatflow`；
+有 `AGENT` kind 子 span → `agent`。不需要额外字段。
+
+### 8.3 我们已对齐 / 本轮已补
+
+| 能力 | 状态 |
+|---|---|
+| OpenInference span kind（LLM/TOOL/RETRIEVER/AGENT/CHAIN/EMBEDDING） | ✅ 原有 |
+| `input.value`/`output.value` → 输入输出预览 | ✅ 原有 |
+| `llm.model_name`、`llm.token_count.*`、`tool.name` | ✅ 原有 |
+| `session.id` → 会话 | ✅ 原有 |
+| **`openinference.project.name` → service/app 兜底** | ✅ **本轮新增**（否则全落 `unknown`）|
+| **`dify_project_name` → service 兜底** | ✅ 本轮新增 |
+| **`metadata` JSON → 智能体名/会话/用户/错误/`dify.*` 属性** | ✅ 本轮新增（含"节点 app_name 是标题"防护）|
+| **`level=ERROR` 覆盖 span status=OK** | ✅ 本轮新增（Dify 节点内部捕获异常时 status 仍是 OK）|
+| 智能体清单 API（`/agents`）与类型聚合 | ⬜ 待做（P0）|
+| `app_name` 为空时的 `app_id → 名称` 注册表回退 | ⬜ 待做（P0，依赖企业遥测是否开启）|
+
+### 8.4 端到端实测（本地）
+
+按上述真实形态构造一条 Dify/Phoenix OTLP/JSON 推到 `:14320/v1/traces`，`/api/v1/traces` 回读：
+
+```
+service  = dify-application-platform-gudaofuwu   ← resource openinference.project.name
+app      = dify-application-platform-gudaofuwu
+agent    = 5G_企微话术推荐（20260918_1）          ← metadata.app_name
+session  = conv-dify-77                          ← metadata.conversation_id
+user     = ht_kzx                                ← metadata.from_end_user_id
+tokens   = 420 / 80                              ← llm.token_count.prompt/completion
+model    = qwen38-27b-bw100-znzs
+```
+
+单测：`TestDifyPhoenixMetadata`、`TestPhoenixProjectNameFallback`（`server/internal/ingest/semconv_test.go`）。
+
+### 8.5 仍建议向对方确认的一点
+
+他们 UI 的「智能体类型」显示 `advanced-chat`（智能体 tab）与 `Chatflow`（会话/链路 tab）并存，
+而 Phoenix 侧没有显式的 app mode 字段（除非企业遥测 metadata 带 `app_mode`）。我们打算按 8.2 的根 span 推导，
+展示名统一映射（`advanced-chat`/`chatflow` → 对话流，`workflow` → 工作流），需要对方确认这个映射是否符合业务预期。

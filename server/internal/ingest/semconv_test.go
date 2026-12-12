@@ -337,3 +337,55 @@ func TestLangfuseUsageDetails(t *testing.T) {
 		t.Fatalf("usage_details 覆盖了规范键: %d/%d, want 120/30", s3.InputTokens, s3.OutputTokens)
 	}
 }
+
+// Dify → Phoenix（OpenInference）真实形态：业务上下文几乎全在 metadata JSON 里。
+// 取自 api/providers/trace/trace-arize-phoenix：workflow/message 根 span 的
+// metadata={app_id,app_name,workspace_name,tenant_id,conversation_id,user_id,level,...}
+func TestDifyPhoenixMetadata(t *testing.T) {
+	meta := `{"app_id":"54bf212a","app_name":"5G_企微话术推荐（20260918_1）","workspace_name":"支付平台",` +
+		`"tenant_id":"t1","conversation_id":"conv-9","from_end_user_id":"ht_user_kzx",` +
+		`"level":"ERROR","status_message":"workflow node failed","trace_entity_type":"workflow"}`
+	attrs := map[string]any{
+		"openinference.span.kind": "CHAIN",
+		"session.id":              "sess-from-attr",
+		"metadata":                meta,
+		"input.value":             `{"query":"查账单"}`,
+		"output.value":            `{"answer":"您好"}`,
+	}
+	sp := parseOne(t, attrs, 1, nil)
+	if sp.Agent != "5G_企微话术推荐（20260918_1）" {
+		t.Fatalf("agent = %q, want Dify app_name", sp.Agent)
+	}
+	if sp.SessionID != "sess-from-attr" { // 属性优先，metadata 只做兜底
+		t.Fatalf("session = %q", sp.SessionID)
+	}
+	if sp.UserID != "ht_user_kzx" {
+		t.Fatalf("user = %q", sp.UserID)
+	}
+	if sp.Status != model.StatusError || sp.ErrorMsg != "workflow node failed" {
+		t.Fatalf("status = %v msg=%q", sp.Status, sp.ErrorMsg)
+	}
+	if sp.Attrs["dify.app_id"] != "54bf212a" || sp.Attrs["dify.workspace_name"] != "支付平台" {
+		t.Fatalf("dify attrs = %v", sp.Attrs)
+	}
+	if sp.App != "svc" { // workspace 不该顶替 app：应用仍按 project/service 归并
+		t.Fatalf("app = %q", sp.App)
+	}
+}
+
+// 只有 resource 上没有 service.name 时，才用 openinference.project.name 兜底。
+func TestPhoenixProjectNameFallback(t *testing.T) {
+	body := []byte(`{"resourceSpans":[{"resource":{"attributes":[
+		{"key":"openinference.project.name","value":{"stringValue":"dify-application-platform-gudaofuwu"}}]},
+		"scopeSpans":[{"spans":[{"traceId":"11111111111111111111111111111111","spanId":"aaaaaaaaaaaaaaa1",
+		"name":"workflow_wr1","kind":1,"startTimeUnixNano":"1000000000","endTimeUnixNano":"2000000000",
+		"attributes":[{"key":"dify_project_name","value":{"stringValue":"dify-application-platform-gudaofuwu"}}],
+		"status":{"code":1}}]}]}]}`)
+	spans, err := ParseOTLPJSON(body, "default", "prod", time.Now())
+	if err != nil || len(spans) != 1 {
+		t.Fatalf("parse: %v %d", err, len(spans))
+	}
+	if got := spans[0].Service; got != "dify-application-platform-gudaofuwu" {
+		t.Fatalf("service = %q, want project name", got)
+	}
+}
