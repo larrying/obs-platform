@@ -9,7 +9,10 @@ export interface AOverview {
   by_kind?: Row[]; by_model?: Row[]; by_tool?: Row[]; by_status?: Row[];
 }
 export interface ATrace {
-  trace_id: string; service: string; agent: string; app?: string; system?: string; name: string; session_id: string; user_id: string;
+  trace_id: string; service: string; agent: string;
+  /** 智能体类型（workflow/chatflow/agent）：对齐 Dify 监控截图的类型列 */
+  agent_type?: string;
+  app?: string; system?: string; name: string; session_id: string; user_id: string;
   preview_in?: string; preview_out?: string;
   start_ms: number; end_ms: number; duration_ms: number; span_count: number; error_count: number;
   input_tokens: number; output_tokens: number; cost_usd: number; status: string; models?: string[]; tools?: string[];
@@ -135,6 +138,10 @@ export interface ASlo {
 export interface ASession {
   session_id: string; user_id: string; agent: string; start_ms: number; end_ms: number; turns: number;
   traces: number; error_count: number; input_tokens: number; output_tokens: number; cost_usd: number; satisfaction: number;
+  /** 智能体类型（workflow/chatflow/agent）：对齐 Dify 监控截图的类型列；会话里没有智能体信息时为空串 */
+  type?: string;
+  /** 会话状态（normal/error）：后端由 error_count 派生，一条失败链路即 error */
+  status?: string;
 }
 // 会话筛选（服务端过滤，作用在会话聚合行上）。空字段不上送 = 不筛。
 // offset 是分页游标：/sessions 没有 nextCursor，用 total + offset 翻页。

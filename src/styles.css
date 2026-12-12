@@ -1168,3 +1168,77 @@ html[data-switching]::before {
 .sg-chip-btn { height: 22px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: 11px; font-size: 11px; color: var(--t2); background: var(--surface); }
 .sg-chip-btn:hover { color: var(--t1); border-color: var(--accent); }
 .sg-chip-btn.on { color: var(--accent); border-color: var(--accent); background: var(--sel-bg); font-weight: 600; }
+
+/* ============================================================================
+   窄屏适配（≤1180px）
+   起因：左栏 240 + 分面 260（var(--w-facet)）之后，1180px 下内容区只剩 ~680px、
+   1100px 下只剩 ~600px，出现三处挤压：卡片标题/副标题互相顶、KPI 网格掉列、
+   表格列被压到互相遮字；顶栏则是控件被 flex 压窄后 nowrap 文字溢出。
+   这里只写「不换行错位 + 可滚动」，宽屏（>1180px）规则一条不动。
+   ========================================================================== */
+@media (max-width: 1180px) {
+  /* 卡片头：宽屏是固定 40px + 副标题单行省略（见 .card-head / .card-head > .card-sub）；
+     窄屏让高度自适应，副标题最多两行，标题仍是单行（.card-head > .card-title 的 nowrap 不动）。
+     不改成 flex-wrap，是为了让右侧控件继续留在标题同一行。
+     限定在有副标题的卡片头（:has）：无副标题的头部（包括 .sg-page 在 sig.css 里定的 32px）不受影响。 */
+  .card-head:has(> .card-sub) { height: auto; min-height: 40px; padding: 6px 12px; }
+  .card-head:has(> .card-sub) > .card-sub {
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+    white-space: normal; line-height: 1.35; overflow: hidden; text-overflow: clip;
+  }
+  /* KPI：最小卡片宽 180 → 160（.kpis 基类的 minmax(180px, 1fr)），
+     ~600px 内容区里一行能放下 3 张而不是 2 张，数值不再被挤到换行。 */
+  .kpis { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); }
+  /* 表格：.tbl 是 width:100%，单元格又是 nowrap + 省略号，容器一变窄列就被压到互相遮字；
+     给 .tbl-wrap 里的表一个可读下限，不够宽时由 .tbl-wrap 的 overflow:auto 横向滚动。
+     只作用于 .tbl-wrap 直系表格：卡片里裸摆的 <table className="tbl">（如混淆矩阵，
+     ConfusionPanel 用 inline tableLayout:fixed）不参与，避免撑破卡片。 */
+  .tbl-wrap > .tbl { min-width: 720px; }
+  /* 顶栏：只隐藏说明性文字（「环境」「系统」两个 label 前缀、当前用户名 admin），
+     下拉与按钮等可点控件全部保留；时间标签用 truncate，max-w-260px 在窄屏太宽，收到 140px。 */
+  .envpick > span, .syspick > span, .topbar-user { display: none; }
+  .topbar .timerange > span { max-width: 140px; }
+  /* 顶栏不换行错位的根因是控件可被压缩（.btn 里是 nowrap 文字，压窄就溢出按钮）：
+     品牌与右侧控件不再参与收缩，多出来的宽度交给面包屑（其容器已 overflow:hidden）。
+     同时收紧间距、给两个下拉更小的 max-width，让 1024 宽也放得下（估计值 ~895px）。 */
+  .brand { flex: 0 0 auto; white-space: nowrap; }
+  .topbar-right > * { flex: 0 0 auto; }
+  .topbar { padding: 0 8px; gap: 4px; }
+  .topbar-right { gap: 6px; }
+  .topbar .syspick select, .topbar .envpick select { max-width: 120px; }
+  /* 链路页「聚合」工具条（.sg-toolbar 基类是 flex-wrap:nowrap，见 sig.css:40）：
+     1100px 下子项被压到互相叠字（实测「聚合」竖排、两段说明叠在一起）。窄屏允许换行，
+     说明文字保持单行不拆词；高度改为由内容决定。 */
+  .sg-toolbar { flex-wrap: wrap; height: auto; min-height: 40px; padding: 4px 12px; row-gap: 4px; }
+  .sg-toolbar .sg-sub { white-space: nowrap; }
+}
+
+/* ============================================================================
+   深色主题补缺
+   上面 758 行的 [data-theme="dark"] 组只覆盖到「基类写在它之前」的选择器；
+   .trp-*（1019 行起）、.timerange（1012）、.tbl thead th（171）这些基类定义在后，
+   所以补在文件末尾才能稳定命中。色值一律取已有 token，不新增色值；
+   已逐条核对无需改动的项见交付说明（.card/.kpi/.empty/.modal/.drawer/.chip/.pill/
+   .seg button/.input:focus 的基类本身就只用 token，深色自动跟随）。
+   ========================================================================== */
+/* 时间范围面板：基类写死浅色投影 rgba(0,0,0,.16)，深色下投在深底上等于没有浮层；
+   换成专为浮层准备的 --shadow-2（深色是 .55 黑）。 */
+[data-theme="dark"] .trp { box-shadow: 0 12px 32px var(--shadow-2); }
+/* 预设项/日历格 hover 用 --surface-2，深色下与面板底 --surface 只差 1.11:1，悬停没有反馈；
+   与已修的 [data-theme="dark"] .btn:hover 一样提到 --surface-3。
+   :not(.on)/:not(.in)/:not(.edge) 是必须的：这条选择器比 .trp-item.on / .trp-day.in /
+   .trp-day.edge 多一个属性选择器，不加排除会让「已选中的预设 / 已选中的日期」在悬停时
+   丢掉选中底色。 */
+[data-theme="dark"] .trp-item:hover:not(.on),
+[data-theme="dark"] .trp-day:hover:not(.in):not(.edge) { background: var(--surface-3); }
+/* 区间端点日期是 --primary 填充 + #fff 字，深色主色 #4da3ff 上白字只有 2.4:1；
+   沿用已有的 [data-theme="dark"] .seg button.on 做法，用 page 底当主色面上的前景字。 */
+[data-theme="dark"] .trp-day.edge { color: var(--page); }
+/* 顶栏时间范围触发器 hover 同样是 --surface-2，深色下与常态底几乎同色，点了看不出响应。 */
+[data-theme="dark"] .timerange:hover { background: var(--surface-3); }
+/* 表头排序 hover 的底色就是表头常态底（--surface-2），深色下 hover 只剩文字变色；
+   提一档让整格有反馈。 */
+[data-theme="dark"] .tbl thead th.sortable:hover { background: var(--surface-3); }
+/* 表头底 --surface-2 与卡片底 --surface 只差 1.11:1，深色下主要靠底部边框认出表头，
+   把它从分栏线 --line 提到控件边 --line-2。 */
+[data-theme="dark"] .tbl thead th { border-bottom-color: var(--line-2); }

@@ -3,7 +3,9 @@ import { useEffect, useState } from 'react';
 import { agentApi, type ASession } from '../data/agentApi';
 import { useNavigate } from 'react-router-dom';
 import { EntityChip } from '../components/EntityChip';
-import { Card, type Col, Empty, ErrorState, Kpi, PageWrap, SkeletonRows, Table, TimeRange, TitleRow, nf, pct, ts, usd } from '../ui';
+// 类型文案与链路列表共用同一份映射（定义在链路列定义里），避免两页各写一套导致文案漂移
+import { agentTypeLabel } from '../components/traces/TraceTableView';
+import { Card, type Col, Empty, ErrorState, Kpi, PageWrap, Pill, SkeletonRows, Table, TimeRange, TitleRow, nf, pct, ts, usd } from '../ui';
 
 // 一页 50 行：服务端按 start_ms DESC 返回，翻页用 offset（/sessions 没有 nextCursor）。
 const PAGE_SIZE = 50;
@@ -20,6 +22,15 @@ const SESSION_COLS: Col<ASession>[] = [
   ) },
   { key: 'user_id', label: '用户' },
   { key: 'agent', label: 'Agent' },
+  // 对齐 Dify 监控截图的类型/状态列：类型是智能体的编排形态（workflow/chatflow/agent，空值 —），
+  // 状态是会话级派生值：正常（绿）/ 异常（红）。两列都不提供排序箭头——
+  // 服务端 /sessions 固定按 start_ms DESC 返回，没有按类型/状态的排序白名单。
+  { key: 'type', label: '类型', render: r => agentTypeLabel(r.type) },
+  { key: 'status', label: '状态', render: r => (
+    r.status === 'normal' ? <Pill state="ok">正常</Pill>
+      : r.status === 'error' ? <Pill state="bad">异常</Pill>
+      : <span className="dim">—</span>
+  ) },
   { key: 'turns', label: '轮次', right: true, sortable: true },
   { key: 'traces', label: '链路', right: true, sortable: true },
   { key: 'error_count', label: '错误', right: true, render: r => (r.error_count ? <span style={{ color: 'var(--bad)', fontWeight: 700 }}>{r.error_count}</span> : '0') },

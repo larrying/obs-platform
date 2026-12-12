@@ -232,6 +232,11 @@ func buildSpan(sp rawSpan, res map[string]any, tenant, env string, now time.Time
 			}
 		}
 	}
+	// 没有 metadata 的方言（纯 OTel / gt 数据集）也要能从 span kind / 名字推导类型：
+	// agentTypeFromMeta 只在 metadata 非空时才被调用，会让 kind=agent 的 span 类型为空。
+	if s.AgentType == "" {
+		s.AgentType = agentTypeFromMeta(nil, s)
+	}
 	if s.StartMs == 0 {
 		s.StartMs = now.UnixMilli()
 	}

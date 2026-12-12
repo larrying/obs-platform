@@ -32,7 +32,8 @@ function TreeButton({ label, title, testid, level, active, count, onClick }: {
       onClick={onClick}>
       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
       <span className="spacer" />
-      <span className="dim" style={{ fontSize: 10 }}>{count}</span>
+      {/* 数字不参与收缩：窄栏里名字被省略时，数字和它后面的按钮之间仍保持固定间距 */}
+      <span className="dim" style={{ fontSize: 10, flex: '0 0 auto', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{count}</span>
     </button>
   );
 }
@@ -40,7 +41,7 @@ function TreeButton({ label, title, testid, level, active, count, onClick }: {
 function MiniButton({ label, title, testid, onClick }: { label: string; title: string; testid: string; onClick: () => void }) {
   return (
     <button className="btn btn-ghost" data-testid={testid} title={title}
-      style={{ height: 20, padding: '0 4px', fontSize: 11, color: 'var(--t3)' }} onClick={onClick}>
+      style={{ height: 20, padding: '0 4px', fontSize: 11, color: 'var(--t3)', flex: '0 0 auto', whiteSpace: 'nowrap' }} onClick={onClick}>
       {label}
     </button>
   );
@@ -89,18 +90,19 @@ function FolderTree({ kind, label, state, keys, sel, busy, onSelect, onSave }: {
 
   return (
     <div data-testid="fd-tree" data-kind={kind}>
-      <div className="row" style={{ gap: 2, padding: '2px 2px 2px 0' }}>
-        <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--t3)' }}>{label}</span>
+      {/* 标题行：名字不换行、不收缩，「+ 新建」固定靠右 —— 两棵树之间不会挤到同一行 */}
+      <div className="row" style={{ gap: 6, padding: '2px 2px 2px 0' }}>
+        <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--t3)', flex: '0 0 auto', whiteSpace: 'nowrap' }}>{label}</span>
         <span className="spacer" />
         <MiniButton testid="fd-new" label="+ 新建" title={`新建${label}一级文件夹`} onClick={() => addFolder()} />
       </div>
-      <div className="row" style={{ gap: 2 }} data-testid="fd-row" data-folder={FOLDER_NONE}>
+      <div className="row" style={{ gap: 4 }} data-testid="fd-row" data-folder={FOLDER_NONE}>
         <TreeButton testid="fd-node" label="未归类" level={0} active={active(FOLDER_NONE)} count={countLoose()}
           onClick={() => onSelect({ kind, id: FOLDER_NONE })} />
       </div>
       {folders.filter(f => !f.parent_id).map(top => (
         <div key={top.id}>
-          <div className="row" style={{ gap: 2 }} data-testid="fd-row" data-folder={top.id}>
+          <div className="row" style={{ gap: 4 }} data-testid="fd-row" data-folder={top.id}>
             <TreeButton testid="fd-node" label={top.name} level={0} active={active(top.id)} count={countTree(top.id)}
               onClick={() => onSelect({ kind, id: top.id })} />
             <MiniButton testid="fd-new-child" label="+" title="在这个文件夹下新建二级文件夹" onClick={() => addFolder(top)} />
@@ -108,7 +110,7 @@ function FolderTree({ kind, label, state, keys, sel, busy, onSelect, onSave }: {
             <MiniButton testid="fd-delete" label="删" title="删除（条目回未归类）" onClick={() => removeFolder(top)} />
           </div>
           {folders.filter(f => f.parent_id === top.id).map(kid => (
-            <div key={kid.id} className="row" style={{ gap: 2 }} data-testid="fd-row" data-folder={kid.id}>
+            <div key={kid.id} className="row" style={{ gap: 4 }} data-testid="fd-row" data-folder={kid.id}>
               <TreeButton testid="fd-node" label={kid.name} level={1} active={active(kid.id)} count={countOwn(kid.id)}
                 onClick={() => onSelect({ kind, id: kid.id })} />
               <MiniButton testid="fd-rename" label="改" title="重命名" onClick={() => renameFolder(kid)} />
@@ -118,7 +120,9 @@ function FolderTree({ kind, label, state, keys, sel, busy, onSelect, onSave }: {
         </div>
       ))}
       {folders.length === 0 && (
-        <div className="dim" style={{ fontSize: 11, padding: '4px 6px' }}>还没有文件夹：点「+ 新建」建一个</div>
+        <div className="dim" style={{ fontSize: 11, lineHeight: 1.6, padding: '4px 6px', wordBreak: 'keep-all' }}>
+          还没有文件夹 · 用 + 新建 创建一个
+        </div>
       )}
       {busy && <div className="dim" style={{ fontSize: 11, padding: '0 6px' }}>保存中…</div>}
     </div>

@@ -361,7 +361,12 @@ export function Table<T extends object>({ cols, rows, onRow, dense, logs, rowTon
   activeIndex?: number;
   /** 'sg' = 挂 sig.css 的 SigNoz 皮肤类；不传时 DOM 与样式和以前完全一致 */
   skin?: 'sg';
-  /** 固定列宽（key → width），渲染成 <colgroup>：SigNoz 的表格列宽不随内容跳动。 */
+  /**
+   * 固定列宽（key → width，数字按 px、字符串原样如 '22%'）。
+   * 传入时渲染 <colgroup> 并给 table 加 table-layout:fixed：列宽不再由内容长短决定
+   * （内容长的列会把别的列挤窄）。没传 widths 的表保持原来的 auto 布局。
+   * 没写进 widths 的列（含 rowActions / selectable 列）仍按 auto 处理。
+   */
   widths?: Record<string, number | string>;
 }) {
   const sg = (cls: string) => (skin === 'sg' ? ' ' + cls : '');
@@ -388,7 +393,17 @@ export function Table<T extends object>({ cols, rows, onRow, dense, logs, rowTon
 
   return (
     <div className="tbl-wrap">
-      <table className={'tbl' + (dense ? ' dense' : '') + (logs ? ' logs' : '') + sg('sg-table')}>
+      <table className={'tbl' + (dense ? ' dense' : '') + (logs ? ' logs' : '') + sg('sg-table')}
+        style={widths ? { tableLayout: 'fixed' } : undefined}>
+        {widths && (
+          <colgroup>
+            {/* 列顺序必须与下面的 th/td 一致：selectable 的勾选列在最前 */}
+            {selectable && <col style={{ width: 32 }} />}
+            {cols.map(c => <col key={c.key} style={{ width: widths[c.key] }} />)}
+            {/* 动作列不在 widths 里：宽度交给剩余的 auto 列吸收（剩下的百分比/像素都给它） */}
+            {rowActions && <col />}
+          </colgroup>
+        )}
         <thead><tr>
           {selectable && <th style={{ width: 32 }}><input type="checkbox" readOnly checked={!!selected && selected.size === rows.length && rows.length > 0} onClick={() => rows.forEach((_, i) => onSelect?.(i, !(selected && selected.size === rows.length)))} /></th>}
           {cols.map(c => {
@@ -403,7 +418,8 @@ export function Table<T extends object>({ cols, rows, onRow, dense, logs, rowTon
               </th>
             );
           })}
-          {rowActions && <th className="actions-col" />}
+          {/* fixed 布局下 .tbl th.actions-col 的 72px 会把行内操作挤到裁掉：固定列宽时改回 auto，让它吃剩余宽度 */}
+          {rowActions && <th className="actions-col" style={widths ? { width: 'auto' } : undefined} />}
         </tr></thead>
         <tbody>
           {sorted.length === 0 && (

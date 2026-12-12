@@ -528,9 +528,15 @@ export default function Quality() {
       <TabRow tabs={[['evals', '评估器', evs.length], ['scores', '评分记录', scores.length], ['prompts', 'Prompt 与实验', prompts.length + exps.length]]} value={mergedTab ? 'prompts' : tab} onChange={setTab} />
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
         {mergedTab && (
-          <div className="seg" style={{ marginBottom: 10 }} role="tablist" aria-label="Prompt 与实验">
-            <button className={subTab === 'prompts' ? 'on' : ''} onClick={() => setTab('prompts')}>Prompt 版本</button>
-            <button className={subTab === 'experiments' ? 'on' : ''} onClick={() => setTab('experiments')}>实验与数据集</button>
+          <div className="row" style={{ gap: 8, marginBottom: 10 }}>
+            <div className="seg" role="tablist" aria-label="Prompt 与实验">
+              <button className={subTab === 'prompts' ? 'on' : ''} onClick={() => setTab('prompts')}>Prompt 版本</button>
+              <button className={subTab === 'experiments' ? 'on' : ''} onClick={() => setTab('experiments')}>实验与数据集</button>
+            </div>
+            {/* 上面的 tab 计数是 prompts + exps 的和，看不出构成；这里拆开写，tab 本身视觉不变 */}
+            <span className="dim" style={{ fontSize: 11 }}>
+              含 {prompts.length} 个 Prompt + {exps.length} 个实验
+            </span>
           </div>
         )}
         {tab === 'evals' && stats.length > 0 && (
@@ -856,18 +862,26 @@ export default function Quality() {
                   ) : (
                   <Table<APromptVersionRelease> dense
                     rowTone={r => (linkedVersion && r.name === linkedPrompt && r.version === linkedVersion ? 'ok' : undefined)}
+                    // 列宽固定（table-layout:fixed + colgroup）：名称不再被内容长的列挤窄，
+                    // labels / label 指向 / commit / tags 长期为空也不占掉大块留白。
+                    // 百分比合计 68%：行尾动作列吃剩下的 32%（约 360px）——它要放
+                    // 「归属下拉 + 设为生产版本 + label」三个控件，给的 22% 会让下拉和按钮叠在一起。
+                    // 64% 那版则是动作列 36%、tags 只剩 7%（两个标签竖着堆、行被撑高）。
+                    widths={{
+                      name: '16%', version: '6%', labels: '11%', label_evidence: '12%', commit: '15%', tags: '8%',
+                    }}
                     cols={[
-                      { key: 'name', label: '名称', render: r => <span className="mono">{r.name}</span> },
+                      { key: 'name', label: '名称', render: r => <span className="mono" title={r.name}>{r.name}</span> },
                       { key: 'version', label: '版本', render: r => <Pill state="plain">{r.version}</Pill> },
                       { key: 'labels', label: 'labels', render: r => ((r.labels ?? []).length
-                        ? <span className="row" style={{ gap: 4, flexWrap: 'wrap' }}>{(r.labels ?? []).map(l => <LabelChip key={l} label={l} />)}</span>
+                        ? <span className="row" style={{ gap: 4, flexWrap: 'wrap' }} title={(r.labels ?? []).join('、')}>{(r.labels ?? []).map(l => <LabelChip key={l} label={l} />)}</span>
                         : <span className="dim">—</span>) },
                       { key: 'label_evidence', label: 'label 指向', render: r => <LabelEvidence labels={r.labels} version={r.version} created_ms={r.created_ms} /> },
                       { key: 'commit', label: 'commit message', render: r => (r.commit_message
                         ? <span title={r.commit_message}>{r.commit_message.length > 40 ? r.commit_message.slice(0, 40) + '…' : r.commit_message}</span>
                         : <span className="dim">—</span>) },
                       { key: 'tags', label: 'tags', render: r => ((r.tags ?? []).length
-                        ? <span className="row" style={{ gap: 4, flexWrap: 'wrap' }}>{(r.tags ?? []).map(t => <Pill key={t} state="plain">{t}</Pill>)}</span>
+                        ? <span className="row" style={{ gap: 4, flexWrap: 'wrap' }} title={(r.tags ?? []).join('、')}>{(r.tags ?? []).map(t => <Pill key={t} state="plain">{t}</Pill>)}</span>
                         : <span className="dim">—</span>) },
                     ]}
                     rows={shownVersions}
