@@ -1,0 +1,227 @@
+# Dify + Phoenix 智能体监控（1212_1~7）功能拆解与覆盖分析
+
+> 对象：公司内部「云服务平台 › 全链路监控 2.0 › LLM › 智能体监控」现有实现（Dify 经 Phoenix 产出 trace）。
+> 目标：新平台**覆盖住**这些能力（已有真实用户），不要求像素级一致，但字段、口径、下钻路径不能少。
+> 数据来自 7 张截图，逐张记录字段级信息；下文所有"现状"均对应本仓代码/接口实测。
+
+---
+
+## 一、逐图拆解
+
+### 图 1｜AI 应用概览（`/pm-frontend/ai-application`）
+
+**页面结构**：左侧一级菜单 `LLM › 智能体监控（AI应用概览 / 模型监控）+ 分析（趋势检测 / 堆栈分析）`；
+顶栏 **系统选择器**（"5 AI原生应用开发平台"）+ **绝对时间区间**（2026-12-11 13:44 ~ 16:44）+ `label=30m`（聚合粒度）+ 浅色主题。
+
+**概览 KPI（6 个）**：会话数 83 · 调用量 163 · 活跃智能体数 24 · 活跃应用数 11 · 总Token数 303,889 · 平均调用耗时(s) 53.76。
+
+**AI 应用列表**（共 105 条，10/页，可按应用名搜索）：
+
+| 列 | 示例 | 口径备注 |
+|---|---|---|
+| AI应用名称 | `dify-application-platform-gudaofuwu` | 看起来是 Dify 工作区/平台级应用 |
+| 来源 | `dify` | 接入源，暗示未来可多源（phoenix/langfuse）|
+| 智能体数量 | 187 | 该应用下注册的智能体总数 |
+| 活跃智能体数量 | 0 | 窗口内有调用的去重数 |
+| 调用量 | 3 | trace 数 |
+| 平均调用耗时(s) | 1.99 | **单位是秒**，2 位小数 |
+| 请求调用成功率(%) | 33.33 | 成功 trace / 总 trace；无流量时显示 100（有歧义）|
+| 总Token数 | 0 | 输入+输出 |
+
+### 图 2｜智能体监控详情 › 概览（应用 `dify-admin2`）
+
+顶部应用下拉 + `ALL`（智能体多选）过滤器；6 个 tab：**概览 / 智能体 / 会话分析 / 链路分析 / 模型分析 / 工具分析**。
+
+**8 个 KPI**：总请求量 23 · 平均耗时/s 17.35 · 错误量 1 · 模型调用总量 30 · 模型调用平均耗时/s 9.92 · 模型调用错误量 – · Token总量 84,194 · 会话数 8。
+
+**8 张折线图（2 列）**：
+
+1. 请求量（按 30m 桶）
+2. token数量（**输入 Token / 输出 Token / 总 Token 三条线**）
+3. 请求成功率（%）
+4. 请求平均耗时（s）
+5. 模型调用次数
+6. 模型调用耗时（s）
+7. 模型调用错误次数
+8. 模型调用成功率（%）
+
+关键词：**"请求"与"模型调用"两层口径平行展示**；成功率与错误次数都分两层。
+
+### 图 3｜智能体 tab
+
+搜索框「请输入智能体名称搜索」+ 表格（共 107 条）：
+
+智能体ID（uuid）· 智能体名称（`IPCC_ZNZS_QWIJHLT(20261030_1)`、`5G_企微话术推荐（20260918_1）`）· 智能体类型（`advanced-chat` / `workflow`）· 请求调用量 · 请求调用错误量 · token总量 · 平均耗时(s) · 请求调用成功率(%)。
+
+→ **智能体是一等实体**：有 ID、名称、类型、自己的指标；应用 = 智能体的容器。
+
+### 图 4｜会话分析 tab
+
+过滤器：`请选择类型` / `选择查询字段` / `请输入查询值` / `请输入智能体名称` + **导出**按钮。
+
+列：会话ID · 智能体名称 · 类型（Chatflow）· 创建时间 · 耗时(s) · 输入Token · 输出Token · 总Token · **执行用户**（`ht_fengliya_kzx`）· **Traces**（该会话下的链路条数，1~5）· 状态（正常/异常）。
+
+### 图 5｜链路分析 tab
+
+同款过滤器 + 导出；共 23 条。
+
+列：智能体名称（可点进链路详情）· 类型（Workflow / Chatflow）· 会话ID · **输入**（截断文本；Workflow 显示"开始时间: …"，Chatflow 显示用户原话"你好""客户：查账单"）· **输出**（`{"answer":"您好，请问有什么…"}` / `{"knowledge":...}` 截断 JSON）· 调用时间 · 耗时(s) · 输入Token · 输出Token · 总Token · 状态。
+
+### 图 6｜模型分析 tab
+
+KPI：模型调用次数 30 · 模型调用平均耗时/s 9.92 · 模型调用错误次数 0 · Token总量 84,194。
+
+图：模型调用次数 / 模型调用耗时 / 模型调用错误次数 / 模型调用成功率（与概览里的 4 张同源）。
+
+**Top5 排行（横向条形）**：模型调用次数排行、模型调用平均耗时排行（s）、模型Token消耗排行。
+
+**模型调用统计表**：模型名称（`qwen38-27b-bw100-znzs` 等）· 调用量 · 错误数 · Token消耗 · 平均耗时(s) · 输入Token · 输出Token。
+
+### 图 7｜智能体 tab + 智能体筛选下拉
+
+顶部 `ALL` 下拉是多选智能体名称列表（`IPCC_ZNZS_QWIJHLT(20261030_1)`、`5G_企微话术推荐（20260918_1）`…）。
+→ 过滤器是**实体多选**，不是字符串搜索。
+
+---
+
+## 二、他们的产品模型（推断 + 截图证据）
+
+```
+来源 source (dify)
+└─ 应用 app        dify-application-platform-gudaofuwu   ← 工作区/平台级
+   └─ 智能体 agent  IPCC_ZNZS_QWIJHLT(20261030_1)  type=advanced-chat|workflow|chatflow
+      └─ 会话 session  e6def628-41e2-…   执行用户 ht_fengliya_kzx
+         └─ 链路 trace  (23 traces / 8 sessions，一个会话多条链路)
+            └─ span：模型调用 / 工具调用 / 知识检索 / 工作流节点
+```
+
+要点：
+
+1. **"应用"不是业务应用，是 Dify 平台/工作区分组**；真正的业务对象是**智能体**。术语与我们现有 `app`（= 业务应用/服务）正好错位，接入时必须显式映射。
+2. **类型枚举不统一**：智能体 tab 写 `advanced-chat`，会话/链路 tab 写 `Chatflow`——同一件事两种词。我们落地时定义一套枚举 + 展示名映射。
+3. **两层指标平行**：请求层（trace）与模型调用层（LLM span）各自有量/耗时/错误/成功率。
+4. **"活跃"= 窗口内调用量 > 0 的去重实体数**（187 个智能体里只有 0 个活跃，说明大量"僵尸机器人"——这个指标本身很有价值）。
+5. **耗时单位是秒**（17.35s），我们是毫秒；导出/对齐时要注意。
+
+---
+
+## 三、功能清单与现状对照
+
+| # | 功能 | 他们（截图证据） | 我们现状 | 差距 |
+|---|---|---|---|---|
+| F1 | AI 应用清单 + 概览 KPI | 图 1 | `/applications` + `applications.tsx`（requests/errors/error_rate/p95/tokens/cost/models/evals），页面有 4 个 KPI | ◐ 缺 **会话数、活跃智能体数、平均耗时、成功率** 4 列；缺"来源"维度；无分页（全量渲染）|
+| F2 | 应用详情页（6 tab） | 图 2–6 | **没有 LLM 应用详情页**（只有 APM 服务详情 `/apps/:name`）| ❌ 需要新建 `/llm/apps/:app` |
+| F3 | 请求层 4 图（量/成功率/耗时/错误） | 图 2 | `/overview` series（traces/spans/errors/tokens/cost），`Traces` 页有聚合栏 | ◐ 有量/耗时/错误，**成功率曲线**与 30m 粒度选择需补 |
+| F4 | Token 三分（输入/输出/总） | 图 2 | trace/session 有 input/output；overview 只有 `tokens` 合计 | ◐ series 需加 in/out |
+| F5 | 模型层 4 图（量/耗时/错误/成功率） | 图 2、6 | `/overview.by_model` 有量/耗时；**无模型调用错误数与成功率的时序** | ❌ |
+| F6 | 智能体清单（ID/名称/类型/量/错误/token/耗时/成功率） | 图 3 | 只有 trace 上的 `agent` 字符串；无清单、无类型、无聚合 | ❌ **最大缺口** |
+| F7 | 智能体多选过滤器 | 图 7 | 搜索 DSL `agent:`；无实体下拉 | ◐ |
+| F8 | 会话列表（类型/耗时/in-out token/用户/Traces 数/状态） | 图 4 | `/sessions`（session_id, user_id, agent, turns, traces, error_count, input/output_tokens, cost, satisfaction）+ `/sessions` 页 | ◐ 缺 **类型、状态、创建时间列、导出**；缺字段-值查询组合 |
+| F9 | 链路列表（输入/输出预览 + token + 状态） | 图 5 | `/traces?preview=1`（input/output_preview + tokens + status）+ `Traces` 页 + `TracePeek` | ◐ 缺 **类型列、会话ID列、导出** |
+| F10 | 模型分析页（KPI + 4 图 + 3 个 Top5 + 统计表） | 图 6 | `/models` 页 + `/breakdown?field=model`（count/errors/avg_ms/p95/tokens/cost） | ◐ 无 Top5 排行图；无 in/out token 拆分；成功率/错误率列需补 |
+| F11 | 工具分析 tab | tab 存在（未截内容） | `/overview.by_tool` + `Traces` 的 tool 过滤 | ◐ 无独立工具清单页（量/错误/耗时/成功率/Top5）|
+| F12 | 活跃度指标 | 图 1 活跃应用/智能体 | 无 | ❌ |
+| F13 | 导出（会话/链路/模型统计） | 图 4、5 导出按钮 | 只有批量任务导出链路（`/batch` trace_export）| ◐ 缺会话/模型统计导出 |
+| F14 | 列排序 + 10/页分页 | 图 1、3、4、5 | 链路/会话有分页；应用清单无 | ◐ |
+| F15 | 字段-值查询构造器 | 图 4、5（选择查询字段 + 值） | 自由 DSL 搜索 + 范围选择 | ◐ 对新手不如下拉友好 |
+| F16 | 趋势检测 | 左侧菜单 | 无（有 `/problems` 异常与告警）| ❌ 内容未知，需确认 |
+| F17 | 堆栈分析 | 左侧菜单 | 日志 patterns / 异常三层 | ◐ 内容未知 |
+
+**已超出他们、不要丢的能力**：评估闭环（评分维度/按分筛链路/评估器作业/评分告警）、标注队列、Prompt 版本与 label、Playground 对比、数据集/实验、成本与定价、SLA/SLO、告警 webhook 自动化。
+
+---
+
+## 四、必须补的数据模型（否则 F6/F1/F10 做不出来）
+
+### 4.1 智能体实体
+
+```
+agent { id(=dify app id / uuid), name, type, source, app, system, env, first_seen_ms, last_seen_ms }
+```
+- `type` 枚举：`chatflow | workflow | agent-chat | advanced-chat | text-generation`（Dify 侧值域），展示名映射：`advanced-chat → Chatflow`。
+- `source`：`dify | langfuse | phoenix | otel`（"来源"列）。
+- 聚合指标（按窗口现算，不落库）：requests, errors, success_rate, avg_ms, p95_ms, tokens_in, tokens_out, tokens, sessions, active。
+
+### 4.2 属性映射（需真实样本确认）
+
+Dify→Phoenix 的 trace 里，我们当前只按通用 OTel/Phoenix 语义解析。要拿到"智能体 ID/名称/类型"，需要确认实际属性键，候选：
+
+| 目标字段 | 候选属性 |
+|---|---|
+| agent.id | `dify.app_id`、`dify.app.id`、`app_id` |
+| agent.name | `dify.app_name`、`dify.app.name` |
+| agent.type | `dify.app_type`、`dify.app.mode`、`dify.app.type` |
+| session | `dify.conversation_id`、`session.id` |
+| user | `dify.user_id`、`enduser.id` |
+| app（工作区级） | `dify.tenant_id`、`service.name`（`dify-application-platform-*`） |
+
+**需要一条真实 dify→phoenix 的 trace JSON（或测试环境地址）**来定稿；定稿后只改 `internal/ingest` 的映射表 + 一份 fixture，不影响其它方言。
+
+### 4.3 口径定义（写进 API 文档，避免"成功率 100% 但其实没流量"）
+
+- `requests` = 窗口内 trace 数；`errors` = 有 error span 的 trace 数（与现有 error_rate 一致）。
+- `success_rate` = (requests - errors)/requests；**requests=0 时返回 null，不返回 100**。
+- 模型层：`model_calls` = kind∈{llm,emb,rerank} 的 span 数；`model_errors` = 其中 status=error 的数量；`model_success_rate` 同式。
+- `active_agents` = 窗口内 requests>0 的智能体去重数；`active_apps` 同理。
+- 耗时对外提供 `avg_ms`/`p95_ms`，页面按需显示秒。
+
+---
+
+## 五、接口与页面落地建议
+
+### 接口（全部只读，沿用现有 `from/to + system/env`）
+
+1. `GET /api/v1/agents`：`from,to,app,type,source,q,active_only,limit,offset`
+   → `{agents:[{id,name,type,source,app,system,env,requests,errors,success_rate,tokens_in,tokens_out,tokens,avg_ms,p95_ms,sessions,last_seen_ms,active}], total}`
+2. `GET /api/v1/agents/{id}`：同上单条 + `series[]`（请求/耗时/错误/成功率/模型调用）。
+3. `GET /api/v1/applications` 增列：`agent_count, active_agents, sessions, avg_ms, success_rate, source`。
+4. `GET /api/v1/overview` 增 `scope=app|agent` 与 series 指标：`traces, errors, success_rate, avg_ms, tokens_in, tokens_out, model_calls, model_errors, model_success_rate, model_avg_ms`。
+5. `GET /api/v1/models/stats`（或在 `/breakdown` 增 `tokens_in/tokens_out/errors/success_rate`）：`{models:[{name, calls, errors, success_rate, avg_ms, p95_ms, tokens_in, tokens_out, tokens, cost_usd}], total}`。
+6. `GET /api/v1/tools/stats`：同上（工具名、调用量、错误、耗时、成功率）。
+7. `GET /api/v1/sessions` 增列：`type, status, duration_ms, traces`（已有）；`GET /api/v1/exports/{sessions|traces|models}?format=csv`。
+
+### 页面
+
+- `/llm/apps`：应用清单补 6 列 + 活跃开关 + 搜索 + 分页。
+- **`/llm/apps/:app`（新建）**：6 tab = 概览 / 智能体 / 会话 / 链路 / 模型 / 工具（复用现有组件：概览图用 `series`、会话/链路直接复用列表、模型与工具用新统计接口）。
+- `/agents`（新建，或作为应用详情的 tab 独立成页）：智能体清单 + 多选过滤 + 排序/分页 + 点击进"智能体详情"（= 应用详情页加上 agent 过滤）。
+- `/models`：补 3 个 Top5 排行 + in/out token 列 + 成功率。
+- 会话/链路列表：加类型、状态、导出、字段-值查询构造器（保持 DSL，加下拉帮助）。
+
+### 验收（可手算）
+
+1. 智能体清单 `Σrequests` = `/traces?query=kind:llm` 的 `total`（同窗口同范围）。
+2. 应用行 `sessions` = `/sessions?service=` 去重后条数。
+3. `active_agents` = `agents` 里 `requests>0` 的条数。
+4. 模型行 `tokens_in+tokens_out` = `/breakdown?field=model` 的 `tokens`。
+5. `success_rate` 与 `errors/requests` 互补（误差 <0.01）。
+6. 无流量时 `success_rate = null`（不是 100）。
+
+---
+
+## 六、分期建议
+
+**P0（覆盖"已有人用"的日常路径，约 4 天）**
+1. Dify 属性映射 + fixture（智能体 ID/名称/类型/会话/用户）——先要样本。
+2. `/api/v1/agents` + 清单页 + 应用详情 6 tab 骨架（概览/智能体/会话/链路/模型/工具）。
+3. `/applications` 补 6 列 + 活跃开关；`overview` 补 token 三分与模型层 4 指标。
+4. `/models` 补 Top5 + in/out；会话/链路加类型/状态/导出。
+
+**P1（体验对齐，约 3 天）**
+5. 字段-值查询构造器（下拉 + 输入值，底层仍生成 DSL）。
+6. 工具分析（清单 + Top5）。
+7. 智能体多选下拉（实体选择，带搜索/最近使用）。
+
+**P2（他们菜单里有、内容未截）**
+8. 趋势检测：先在 `/problems` 上做"突增/突降"卡片（复用 rollup 对比窗口）。
+9. 堆栈分析：复用日志 patterns + 异常三层聚合，按 trace 归并错误堆栈。
+
+---
+
+## 七、需要确认的 5 个问题
+
+1. **"应用"与"智能体"的准确定义**：`dify-application-platform-*` 是工作区/租户，`智能体` 是 Dify App？类型枚举的完整值域是什么（advanced-chat/workflow/chatflow/text-generation/agent-chat）？
+2. **能否给一条真实 Dify→Phoenix trace JSON**（或测试环境 OTLP 地址 + token），用于锁定属性键与类型枚举；否则映射只能靠猜。
+3. **趋势检测 / 堆栈分析** 两个菜单的具体功能与页面（最好再截两张图）。
+4. **导出格式与字段**（CSV？Excel？是否含输入/输出全文）。
+5. **"成功率 100%（无流量）"** 是保持他们的显示，还是按我们的口径显示 `—`（我建议后者，避免误判）。
