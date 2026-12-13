@@ -161,62 +161,6 @@ export const DOMAINS: Record<string, DomainSpec> = {
   },
 };
 
-export interface LogRow { id: string; ts: number; level: 'INFO' | 'WARN' | 'ERROR'; service: string; pod: string; traceId: string; body: string; source: 'obs' }
-
-const TPL: [LogRow['level'], string][] = [
-  ['INFO', 'handled GET /api/v1/orders in {ms}ms status=200'],
-  ['INFO', 'user={u} action=create_order order=o_{n}'],
-  ['WARN', 'slow query SELECT orders WHERE user_id=? took {ms}ms'],
-  ['WARN', 'connection pool waiting=12 max=100'],
-  ['ERROR', 'upstream pay-gateway failed: deadline exceeded after {ms}ms'],
-  ['ERROR', 'redis GET user:cache:{n} failed: i/o timeout'],
-];
-
-/** 日志：行与直方图同源（直方图=按分钟统计这些行），避免"200 条却有 400 峰值"。 */
-export function logs(win: string, n?: number): LogRow[] {
-  const mins = WINDOW_MIN[win] ?? 60;
-  n = n ?? Math.min(2400, Math.max(40, mins * 3));
-  const out: LogRow[] = [];
-  for (let i = 0; i < n; i++) {
-    const r = hash('log' + win + i);
-    const bucket = Math.floor(r * mins);                       // 均匀撒在窗口内
-    const ts = Date.now() - bucket * 60000 - Math.floor(hash('s' + i) * 59000);
-    const levelPick = hash('lv' + i);
-    const level: LogRow['level'] = levelPick > 0.88 ? 'ERROR' : levelPick > 0.66 ? 'WARN' : 'INFO';
-    const tpls = TPL.filter(t => t[0] === level);
-    const body = tpls[Math.floor(hash('t' + i) * tpls.length)][1]
-      .replace('{ms}', String(20 + Math.floor(hash('m' + i) * 900)))
-      .replace('{u}', 'u_' + (10000 + Math.floor(hash('u' + i) * 9000)))
-      .replace('{n}', String(Math.floor(hash('o' + i) * 1e6)));
-    out.push({
-      id: 'log-' + i, ts, level,
-      service: ['cs-agent', 'dev-assistant', 'sales-copilot'][Math.floor(hash('sv' + i) * 3)],
-      pod: 'pod-' + Math.floor(hash('p' + i) * 12),
-      traceId: hash('tr' + i) > 0.35 ? Array.from({ length: 32 }, (_, k) => '0123456789abcdef'[Math.floor(hash('x' + i + k) * 16)]).join('') : '',
-      body, source: 'obs',
-    });
-  }
-  return out.sort((a, b) => b.ts - a.ts);
-}
-
-export function logHistogram(rows: LogRow[]): { ts: number; value: number; errors: number }[] {
-  const m = new Map<number, { value: number; errors: number }>();
-  // 桶宽随跨度自适应：7 天仍按 1 分钟切会变成几千根 1px 细线（图看起来像噪点）。
-  const span = rows.length > 1 ? Math.max(...rows.map(r => r.ts)) - Math.min(...rows.map(r => r.ts)) : 3600_000;
-  const bucket = span > 3 * 86400_000 ? 3600_000        // >3 天 → 1 小时
-    : span > 86400_000 ? 900_000                        // >1 天 → 15 分钟
-      : span > 6 * 3600_000 ? 300_000                   // >6 小时 → 5 分钟
-        : 60_000;
-  for (const r of rows) {
-    const k = Math.floor(r.ts / bucket) * bucket;
-    const cur = m.get(k) ?? { value: 0, errors: 0 };
-    cur.value += 1;
-    if (r.level === 'ERROR') cur.errors += 1;
-    m.set(k, cur);
-  }
-  return [...m.entries()].sort((a, b) => a[0] - b[0]).map(([ts, v]) => ({ ts, ...v }));
-}
-
 /**
  * 服务 → 外部依赖（数据库/中间件实例）。
  * 真实环境由链路 span 的 db.namespace / peer.service / net.peer.name 推导；
@@ -240,11 +184,3 @@ export const SERVICE_DEPS: Record<string, { kind: 'db' | 'middleware'; instance:
   ],
 };
 
-/**
- * 日志模板归一：长 hex（trace/pod id）→ <id>，所有数字（含 640ms、u_10032）→ <n>。
- * 之前只替换"独立数字"，640ms 里的 640 不被替换，导致同一条日志裂成多个"模式"。
- */
-export const templateOf = (body: string) =>
-  String(body)
-    .replace(/\b[0-9a-f]{8,}\b/gi, '<id>')
-    .replace(/\d+(\.\d+)?/g, '<n>');

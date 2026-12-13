@@ -8,7 +8,7 @@ const PAGES=[
  ['概览','/'],['LLM 应用','/apps?type=llm'],['LLM 链路','/llm/traces'],['会话','/sessions'],
  ['评估','/quality?tab=evals'],['Prompt 管理','/quality?tab=prompts'],['实验','/quality?tab=experiments'],['标注队列','/annotations'],
  ['服务','/apps'],['链路','/traces'],['服务地图','/topology'],['错误追踪','/problems'],
- ['日志探索','/logs'],['日志模式','/logs/patterns'],
+ ['日志探索','/logs'],
  ['指标探索','/metrics'],['主机','/hosts'],['容器','/containers'],['数据库','/databases'],['中间件','/middleware'],
  ['监控器','/alerts'],['SLO','/slo'],['告警投递','/alerts?tab=channels'],['事件','/events'],
  ['接入与数据源','/datasources'],['成本与用量','/cost'],['存储与保留','/platform/storage'],['访问与审计','/platform/access'],

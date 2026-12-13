@@ -38,7 +38,7 @@ const GROUPS: { title: string; icon: 'grid' | 'layers' | 'search' | 'gear'; item
     ['/topology', '服务地图'],
     ['/problems', '异常'],
   ] },
-  { title: '日志', icon: 'search', items: [['/logs', '日志'], ['/logs/patterns', '模式']] },
+  { title: '日志', icon: 'search', items: [['/logs', '日志']] },
   // 指标 = 查询工具；基础设施 = 资源清单（Datadog 也是两条独立 L1，
   // 用"和"把两者拼在一条会让用户说不清这个分组是干嘛的）
   { title: '指标', icon: 'search', items: [['/metrics', '指标']] },
@@ -87,7 +87,7 @@ const PATH_ALIAS: Record<string, string> = { '/overview': '/', '/metric': '/metr
 
 // 当前路由命中的侧栏项：面包屑与「当前分组高亮」共用同一条判定，
 // 否则会出现「左栏高亮服务、面包屑写着 LLM 应用」这种自相矛盾。
-// 同一组里多个入口互为前缀（/logs 与 /logs/patterns），取路径最长的那一条。
+// 同一组里多个入口互为前缀时，取路径最长的那一条。
 function findNavHit(path: string, q: URLSearchParams): { group: (typeof GROUPS)[number]; label: string; to: string; path: string } | null {
   path = PATH_ALIAS[path] ?? path;
   let best: { group: (typeof GROUPS)[number]; label: string; to: string; path: string } | null = null;
@@ -294,7 +294,6 @@ export default function Shell() {
     { group: '页面', label: '服务地图', hint: '/topology', run: () => nav('/topology') },
     { group: '页面', label: '错误追踪', hint: '/problems', run: () => nav('/problems') },
     { group: '页面', label: '日志探索', hint: '/logs', run: () => nav('/logs') },
-    { group: '页面', label: '日志模式', hint: '/logs/patterns', run: () => nav('/logs/patterns') },
     { group: '页面', label: '指标探索', hint: '/metrics', run: () => nav('/metrics') },
     { group: '页面', label: '主机', hint: '/hosts', run: () => nav('/hosts') },
     { group: '页面', label: '容器', hint: '/containers', run: () => nav('/containers') },

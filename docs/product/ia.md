@@ -14,7 +14,7 @@
 | 概览 | 概览 | 与 Datadog Dashboards/Overview 对应 |
 | **LLM 可观测** | LLM 链路 / 会话 / 话题聚类 / 评估 / Prompt / 实验 / 标注队列 | 对应 Datadog LLM Observability（Traces / Sessions / Clusters / Evaluations / Prompts / Experiments / Annotation Queues） |
 | APM | 链路探索 / 服务 / 服务地图 / 错误追踪 | 对应 Datadog APM（Traces / Services / Service Map / Error Tracking） |
-| 日志 | 日志探索 / 模式 / 管道 | 对应 Logs（Explorer / Patterns / Pipelines） |
+| 日志 | 日志探索 / 管道 | 对应 Logs（Explorer / Pipelines） |
 | 指标 | 指标探索 | 对应 Metrics Explorer（数据源：Prometheus） |
 | 基础设施 | 主机 / 容器 | 对应 Infrastructure（Hosts / Containers） |
 | 告警 | 监控器 / 事件 / 静默 / 通知渠道 | Datadog 叫 Monitors + Events；「告警」只是其中一种状态 |
@@ -41,11 +41,11 @@
 - 已知未做：span 级列表（按 kind 切换）、Improve Playground 复现。
 
 **rv2（非 LLM 页 UI）**
-- 已修：Chart 支持 area/bar，Metrics Explorer 的图型切换与 PromQL 标签过滤真正生效（过滤不到就空图，不假装有数据）；Log Explorer 直方图刷选、模式/事务真出分组表、列选择；Events 改成按 kind/service/source 堆叠的时间线 + 分组条 + 对象可跳；Containers 加分面与详情页（CPU/内存/进程/日志 tab）；/metric 改成真正的指标探索页。
+- 已修：Chart 支持 area/bar，Metrics Explorer 的图型切换与 PromQL 标签过滤真正生效（过滤不到就空图，不假装有数据）；Log Explorer 直方图刷选、事务真出分组表、列选择；Events 改成按 kind/service/source 堆叠的时间线 + 分组条 + 对象可跳；Containers 加分面与详情页（CPU/内存/进程/日志 tab）；/metric 改成真正的指标探索页。
 - 已知未做：hosts 仍是简化列表；日志三页仍是 mock。
 
 **rv3（收尾）**
-- 已修：日志页读 URL 的 `q`（从模式页跳转生效）、示例日志不再提供假的「打开链路」（点了必 404）、概览在聚合覆盖不足时显式标注「聚合覆盖 Xh/Yh，明细以链路页为准」、指标空序列不再显示 Infinity、帮助改成站内弹窗、成本/用量重复菜单合并。
+- 已修：日志页读 URL 的 `q`（从服务页/容器页跳转生效）、示例日志不再提供假的「打开链路」（点了必 404）、概览在聚合覆盖不足时显式标注「聚合覆盖 Xh/Yh，明细以链路页为准」、指标空序列不再显示 Infinity、帮助改成站内弹窗、成本/用量重复菜单合并。
 
 ## 导航层级（2026-11 调整）
 
@@ -132,9 +132,7 @@ APM
 
 | 问题 | 修法 |
 |---|---|
-| 日志「分组」写“点一行收窄”，点了无反应 | 模式行 → `?pattern=<模板>`（与模式页同一 `templateOf` 函数过滤）；事务行 → `?trace=<id>`；顶部出现可清除的过滤 chip |
-| 模式页 → 日志探索必空 | 下钻改为传模板（不再截 30 字符做子串匹配）；模板归一修好（`640ms` 也归一成 `<n>ms`），同一条日志不再裂成多条模式 |
-| 日志/管道筛选不进 URL | 日志 `win/q/group/idx/pattern/trace`、管道 `tab` 全部走 `useUrlState` / `useHashTab` |
+| 日志/管道筛选不进 URL | 日志 `win/q/group/idx/trace`、管道 `tab` 全部走 `useUrlState` / `useHashTab` |
 | 链路页 20 行 ID 全 0 | 显示后 12 位 + 全文 tooltip |
 | 链路分面“共 N 个 span”是各组均值 | 分面已是 trace 口径，改为「N 条链路 · 与表格同口径」 |
 | 无 LLM 的窗口仍显示 Agent/成本列 | 按数据裁剪：没有模型调用就不显示 Agent / 成本列 |

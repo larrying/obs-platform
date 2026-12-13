@@ -74,8 +74,7 @@ const PAGE_META: Record<string, { title: string; actions: [string, string][] }> 
   sessions: { title: '会话', actions: [['看 LLM 链路', '/llm/traces'], ['看评估', '/quality']] },
   agent: { title: 'Agent', actions: [['看 LLM 链路', '/llm/traces'], ['看会话', '/sessions']] },
   annotations: { title: '标注队列', actions: [['去 LLM 链路挑样本', '/llm/traces'], ['看评分记录', '/quality?tab=scores']] },
-  logs: { title: '日志探索', actions: [['看日志模式', '/logs/patterns'], ['看服务', '/apps']] },
-  'logs/patterns': { title: '日志模式', actions: [['回日志探索', '/logs'], ['看数据源', '/datasources']] },
+  logs: { title: '日志探索', actions: [['看服务', '/apps'], ['看指标', '/metrics']] },
   metrics: { title: '指标探索', actions: [['看主机', '/hosts'], ['看成本', '/cost']] },
   hosts: { title: '主机', actions: [['看容器', '/containers'], ['看指标', '/metrics']] },
   containers: { title: '容器', actions: [['看主机', '/hosts'], ['看日志', '/logs']] },
@@ -459,7 +458,7 @@ export default function Copilot() {
     return '';
   };
 
-  // 先按完整路由（llm/traces、logs/patterns）匹配，再退回一级段（traces、problems）
+  // 先按完整路由（llm/traces、quality?tab=evals）匹配，再退回一级段（traces、problems）
   const base = PAGE_META[ctx.route] ?? PAGE_META[ctx.kind || 'overview'] ?? { title: ctx.route, actions: [] as [string, string][] };
   // LLM 应用与普通服务共用一个路由，标题按 ?type= 区分
   const isLLMTraces = ctx.kind === 'traces' && /kind\s*:\s*llm|kind%3Allm/i.test(ctx.filter);

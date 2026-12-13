@@ -84,9 +84,8 @@ export default function Logs() {
     from: '',
     to: '',
     activeId: '',
-    // 兼容既有跨页深链：/logs?q=<文本>（服务页/容器页/模式页）与 /logs?pattern=…
+    // 兼容既有跨页深链：/logs?q=<文本>（服务页/容器页）
     q: '',
-    pattern: '',
     // facets 侧栏展开状态：'' = 没指定（用 localStorage），'0' 收起，'1' 展开
     facets: '',
     // 可见列：逗号分隔的列名（空 = 用当前视图的默认列，见 LOG_VIEW_DEFAULT_COLUMNS）
@@ -433,21 +432,6 @@ export default function Logs() {
         onOpenHelp={() => setHelpOpen(true)}
         inputRef={inputRef}
       />
-
-      {u.pattern ? (
-        <div className="flex items-center gap-2 border-b border-warn/40 bg-warn/10 px-4 py-1.5 text-note text-warn">
-          <span>
-            链接里的 <span className="font-mono">pattern</span> 来自「模式」页，本期日志浏览器不按模板过滤；当前展示的是该时间窗内的全部日志。
-          </span>
-          <button
-            type="button"
-            className="sg-link ml-auto text-primary hover:underline"
-            onClick={() => setU({ pattern: '' })}
-          >
-            知道了
-          </button>
-        </div>
-      ) : null}
 
       {dataReady && error ? <ErrorBanner failure={error} onRetry={() => setRunTick(t => t + 1)} /> : null}
 

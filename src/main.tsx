@@ -38,7 +38,6 @@ import Annotations from './pages/annotations';
 import DataSources from './pages/datasources';
 import Events from './pages/events';
 import Containers from './pages/containers';
-import LogPatterns from './pages/logpatterns';
 import Playground from './pages/playground';
 import Monitors from './pages/monitors';
 
@@ -69,7 +68,6 @@ const router = createHashRouter([
       { path: 'llm/traces', element: <LlmTracesRedirect /> },
       { path: 'llm/onboarding', element: <LLMOnboarding /> },
       { path: 'logs', element: <Logs /> },
-      { path: 'logs/patterns', element: <LogPatterns /> },
       { path: 'annotations', element: <Annotations /> },
       { path: 'datasources', element: <DataSources /> },
       { path: 'events', element: <Events /> },
