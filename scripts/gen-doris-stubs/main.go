@@ -84,7 +84,7 @@ var errNotImplemented = errors.New("doris: 该接口尚未实现（P1 骨架，�
 `)
 	implemented := map[string]bool{
 		"Close": true, "InsertSpans": true, "Rollup": true, "RefreshRecent": true, "RollupLag": true,
-		"ListTraces": true, "ListSpans": true, "SpansByTraceIDs": true, "GetTrace": true, "RepairGaps": true,
+		"ListTraces": true, "ListSpans": true, "SpansByTraceIDs": true, "GetTrace": true, "RepairGaps": true, "TraceDistribution": true, "Edges": true, "TopErrors": true, "ListSessions": true, "SessionTraces": true, "Facets": true, "TracesFacets": true, "Facet": true,
 	}
 	for _, m := range it.Methods.List {
 		if len(m.Names) == 0 {

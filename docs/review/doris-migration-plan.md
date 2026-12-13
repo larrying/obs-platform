@@ -232,7 +232,11 @@ API ──► store.Store ──► doris.DB ───────────�
   响应带 `next_cursor`（最后一页可能多给一个空页，后续用 limit+1 收敛）
 - ✅ RepairGaps / 水位：`meta.rollup_watermark` 独立水位；缺口回拨；`RollupLag` 不再假健康；
   `RefreshRecent` 错误落日志；rollup 从 `wm+60s` 开始、每张表删完立刻插
-- ⏳ TraceDistribution/Edges/TopErrors、会话、分面
+- ✅ TraceDistribution（16 桶）：本地实测 200
+- ✅ Edges / TopErrors：拓扑页返回 tool/model 边；错误聚类 SQL 已实现
+- ✅ ListSessions / SessionTraces：namespace/service/app 通过 traces 反查，本地实测 200
+- ✅ Facets / TracesFacets / Facet：span 10 字段、trace 6 字段，本地实测 200
+- ⏳ 分面 outlier 标记、Facet 的 `(unknown)`/哨兵与 SQLite 细节对齐
 
 ### P4 读-聚合（7）
 

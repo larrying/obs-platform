@@ -48,26 +48,6 @@ func (x *DB) AgentBreakdown(ctx context.Context, f store.Filter) ([]model.Breakd
 	return z0, errNotImplemented
 }
 
-func (x *DB) Facets(ctx context.Context, f store.Filter) ([]store.Facet, error) {
-	var z0 []store.Facet
-	return z0, errNotImplemented
-}
-
-func (x *DB) TracesFacets(ctx context.Context, f store.Filter) ([]store.Facet, error) {
-	var z0 []store.Facet
-	return z0, errNotImplemented
-}
-
-func (x *DB) TraceDistribution(ctx context.Context, f store.Filter) ([]store.HistBucket, error) {
-	var z0 []store.HistBucket
-	return z0, errNotImplemented
-}
-
-func (x *DB) Facet(ctx context.Context, f store.Filter, field string) (store.Facet, error) {
-	var z0 store.Facet
-	return z0, errNotImplemented
-}
-
 func (x *DB) Analytics(ctx context.Context, f store.Filter, dims []string, metric string) ([]model.BreakdownRow, error) {
 	var z0 []model.BreakdownRow
 	return z0, errNotImplemented
@@ -75,17 +55,6 @@ func (x *DB) Analytics(ctx context.Context, f store.Filter, dims []string, metri
 
 func (x *DB) SLO(ctx context.Context, f store.Filter, target float64) (*model.SLOStatus, error) {
 	var z0 *model.SLOStatus
-	return z0, errNotImplemented
-}
-
-func (x *DB) ListSessions(ctx context.Context, f store.Filter) ([]model.Session, int64, error) {
-	var z0 []model.Session
-	var z1 int64
-	return z0, z1, errNotImplemented
-}
-
-func (x *DB) SessionTraces(ctx context.Context, tenant string, sessionID string, f store.Filter) ([]model.TraceSummary, error) {
-	var z0 []model.TraceSummary
 	return z0, errNotImplemented
 }
 
@@ -163,16 +132,6 @@ func (x *DB) EvalStats(ctx context.Context, fromMs int64, system string) ([]stor
 
 func (x *DB) RecentScores(ctx context.Context, limit int) ([]store.EvalScore, error) {
 	var z0 []store.EvalScore
-	return z0, errNotImplemented
-}
-
-func (x *DB) Edges(ctx context.Context, f store.Filter) ([]store.Edge, error) {
-	var z0 []store.Edge
-	return z0, errNotImplemented
-}
-
-func (x *DB) TopErrors(ctx context.Context, f store.Filter, limit int) ([]store.ErrorGroup, error) {
-	var z0 []store.ErrorGroup
 	return z0, errNotImplemented
 }
 
