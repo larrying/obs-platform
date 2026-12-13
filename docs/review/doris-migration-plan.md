@@ -432,6 +432,65 @@ Series/Breakdown 的 rollup 路径读 `b0..b15` 求和 → Go 端插值；≤24h
 一句话：**加流式聚合把「写」补齐到 SigNoz 水平；「查」还要靠 p95 降级策略 + 成本护栏
 两个组件才真正对齐超大规模。**
 
+
+## 11.2 术语决策：业务系统层级的命名（2026-12-13 讨论记录）
+
+> 用户提议：把 `system` 改名为 `namespace`，与 OTel 标准对齐。
+> **结论：采纳"挂靠标准属性"，但对外名用 `namespace` 有三处冲突风险；建议对外名
+> `namespace` 与 OTel 语义做显式声明，或选 `domain`。** 下面是完整权衡记录。
+
+### `namespace` 的利弊
+
+利：
+1. 数据来源本来就是 OTel 标准 `service.namespace`（Stable 属性，Recommended 级）——
+   挂靠它比 `obs.system` 私有键正当；接入方零配置（很多 SDK/中间件已默认填 k8s namespace）。
+2. 比 `system` 少撞车：`system` 在 OTel 里有 `gen_ai.system` / `db.system` / `rpc.system` /
+   `messaging.system` 一族强保留词，且我们库里同时有 `system` 列与 `gen_ai_system` 列，
+   字面一样含义完全不同。
+
+弊（三处冲突，都有现成例子）：
+1. **基础设施域已占用**：`GET /api/v1/infra/containers?namespace=` 是 k8s namespace
+   （infra_api.go:159）——同一个平台里两个 `namespace` 含义不同（业务分组 vs K8s 命名空间）。
+2. **k8s namespace 本身是 resource 属性** `k8s.namespace.name`，摄入时进了 attrs；
+   用户在属性搜索里查 `k8s.namespace.name` 时会遇到"另一个 namespace"，容易混淆。
+3. **OTel 官方语义是"服务名前缀"不是"业务系统"**：`service.namespace` 的 Note 原文
+   （otel-go v1.40.0 attribute_group.go:14331-14350）——
+   "A string value having a meaning that helps to distinguish a group of services, for example
+   **the team name that owns a group of services**. `service.name` is expected to be unique
+   within the same namespace."
+   即官方把它定义为**服务的分组前缀**（例如团队名），不是"业务系统/产品线"这种高阶实体。
+   我们把它当顶层单选维度属于**借义扩展**——可用，但要在文档里声明，不能说"与 OTel 语义一致"。
+
+### 对照候选
+
+| 候选 | 与 OTel 关系 | 冲突 | 结论 |
+|---|---|---|---|
+| `system`（现状） | 无标准；`obs.system` 私有 | `gen_ai.system` 一族撞车 | 改 |
+| **`namespace`（用户提议）** | 数据源 = `service.namespace`（标准） | k8s namespace 撞车（infra 已用）；官方语义是"服务分组"非"业务系统" | 可用，需声明 |
+| `domain` | 无标准锚点 | 少撞车；"业务域"贴切 | 备选 |
+| `org` / `team` | `service.namespace` Note 用 team 举例 | 语义偏团队而非产品线 | 备选 |
+
+### 落地方案（无论选哪个名）
+
+1. **数据来源锚点不变**：`obs.system`（显式覆盖）> `service.namespace` > `sys`。
+   改名后 `obs.system` 仍长期兼容（旧 agent 不用改）。
+2. **迁移面**：DB 列（spans/traces/sessions/metrics_1m/trace_1m/edge_1m）、API 字段、
+   URL 参数 `?system=`→`?namespace=`、前端 localStorage、注册表（systems → namespaces）、
+   文档与 spec——一次性迁移，数据可随时重建所以无回填问题。
+3. **`infra/containers?namespace=` 不动**：k8s 语义独立保留；文档里区分
+   "业务 namespace（AI/链路域）" 与 "k8s namespace（基础设施域）"。
+4. **注册表 id**：借机把 `sys_<sha1>` 换成 slug + aliases（改名不换 id）。
+5. **OTel 语义声明**写进接入文档："本平台的 namespace 对应 service.namespace（服务分组），
+   用作业务系统/产品线的顶层分组维度"。
+
+### 主会话倾向
+
+- 若团队对"业务系统=服务分组"的解读没有分歧 → **采纳 `namespace`**（用户提议），
+  标准锚点 + 语义声明两条都做；
+- 若担心与 k8s namespace 的混淆（ infra 页是常驻页面）→ 用 `domain`，
+  数据来源仍挂 `service.namespace`，只是对外字段名不叫 namespace。
+
+
 ---
 
 ## 12. 启动顺序
