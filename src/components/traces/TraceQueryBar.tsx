@@ -34,7 +34,7 @@ export type TracePanel = 'list' | 'table' | 'timeseries' | 'flame';
 export const TRACE_PANELS: { id: TracePanel; label: string; hint: string }[] = [
   { id: 'table', label: '表格', hint: '可配列 + 服务端排序（点列头），列选择写进 URL ?cols=' },
   { id: 'list', label: '列表', hint: '卡片视图：每条链路一张卡，入口信息更集中（同屏条数少于表格）' },
-  { id: 'timeseries', label: '时序', hint: '按 service/system/status 分组的耗时 p95 与条数，点桶下钻时间' },
+  { id: 'timeseries', label: '时序', hint: '按 service/namespace/status 分组的耗时 p95 与条数，点桶下钻时间' },
   { id: 'flame', label: '火焰图', hint: '选中链路的火焰图（复用链路详情的同一组件）' },
 ];
 
@@ -98,7 +98,7 @@ const FIELD_HINTS: { insert: string; hint: string }[] = [
   { insert: 'cost:>0.01', hint: '成本大于（美元）' },
   { insert: 'tokens:>1000', hint: 'token 总数大于' },
   { insert: 'score:>=0.8', hint: '按评分筛链路（可写评估器名）' },
-  { insert: '@db.system:', hint: 'span 属性：数据库类型' },
+  { insert: '@db.namespace:', hint: 'span 属性：数据库类型' },
   { insert: '@peer.service:', hint: 'span 属性：外部调用目标' },
   { insert: '@http.status_code:500', hint: 'span 属性：HTTP 状态码' },
 ];

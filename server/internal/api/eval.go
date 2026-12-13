@@ -24,7 +24,7 @@ func (s *Server) handleEvaluationsPage(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	stats, _ := s.st.EvalStats(ctx, time.Now().Add(-30*24*time.Hour).UnixMilli(), r.URL.Query().Get("system"))
+	stats, _ := s.st.EvalStats(ctx, time.Now().Add(-30*24*time.Hour).UnixMilli(), r.URL.Query().Get("namespace"))
 	recent, _ := s.st.RecentScores(ctx, 30)
 	if runs == nil {
 		runs = []store.EvalRun{}
@@ -571,7 +571,7 @@ func (s *Server) handleEvalScores(w http.ResponseWriter, r *http.Request) {
 		fromMs, toMs = f.FromMs, f.ToMs
 	}
 	scores, err := s.st.EvalScores(r.Context(), ev, failed, fromMs, toMs, limit,
-		r.URL.Query().Get("app"), r.URL.Query().Get("system"), r.URL.Query().Get("service"))
+		r.URL.Query().Get("app"), r.URL.Query().Get("namespace"), r.URL.Query().Get("service"))
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -580,6 +580,6 @@ func (s *Server) handleEvalScores(w http.ResponseWriter, r *http.Request) {
 		scores = []store.EvalScore{}
 	}
 	total, _ := s.st.EvalScoresCount(r.Context(), fromMs, toMs,
-		r.URL.Query().Get("app"), r.URL.Query().Get("system"), r.URL.Query().Get("service"))
+		r.URL.Query().Get("app"), r.URL.Query().Get("namespace"), r.URL.Query().Get("service"))
 	writeJSON(w, 200, map[string]any{"scores": scores, "total": total, "evaluator": ev, "failed_only": failed})
 }

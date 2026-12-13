@@ -220,7 +220,7 @@
 | --- | --- | --- | --- |
 | 列表数据源 | `container/InfraMonitoringHostsV2/Hosts.tsx:78`（列表）、`:137`（详情单条） | `listHosts(POST /api/v2/infra_monitoring/hosts)`，body：`{start,end,limit,offset,filter:{expression,filterByStatus},groupBy,orderBy}`（`Hosts.tsx:78`~`:105`；DTO `sigNoz.schemas.ts:10388`） |  |
 | 响应形态 | `Hosts.tsx:107`~`:112` | `type === grouped_list \| list`；`records/total/endTimeBeforeRetention/warning` |  |
-| 左侧 QuickFilters | `Hosts.tsx:227`、`InfraMonitoringHostsV2/utils.tsx:73` `getHostsQuickFiltersConfig()` | 3 个 checkbox 过滤：Host Name（`host.name`）、OS Type（`os.type`）、Environment（`deployment.environment`）；聚合参考指标 `system.cpu.load_average.15m` |  |
+| 左侧 QuickFilters | `Hosts.tsx:227`、`InfraMonitoringHostsV2/utils.tsx:73` `getHostsQuickFiltersConfig()` | 3 个 checkbox 过滤：Host Name（`host.name`）、OS Type（`os.type`）、Environment（`deployment.environment`）；聚合参考指标 `namespace.cpu.load_average.15m` |  |
 | 状态过滤 | `Hosts.tsx:250`（`<StatusFilter />`）、`StatusFilter.tsx:22` | `active / inactive`（DTO `InframonitoringtypesHostStatusDTO`） |  |
 | 列表容器 | `Hosts.tsx:248` `<K8sBaseList>` | 与 K8s 共用（见 §2.3） |  |
 | 列定义 | `InfraMonitoringHostsV2/table.config.tsx:84` `hostColumnsConfig` | 7 列：`hostGroup`（分组首列，可展开，`:86`）、`host.name`（Hostname，`:102`）、`status`（`:122`）、`cpu`（`:166`）、`memory`（`:195`，文案 "Memory Usage (WSS)"）、`disk_usage`（`:226`）、`wait`（`:256`，IOWait%）、`load15`（`:283`，Load Avg 15min） |  |
@@ -381,7 +381,7 @@
 | `/api/v2/dashboards/{id}/clone` | POST | 克隆（`:1388`） |  |
 | `/api/v2/dashboards/{id}/lock` | POST + DELETE | 锁定/解锁（`:1467`、`:1546`） |  |
 | `/api/v2/dashboards/{id}/migrate` | POST | V1→V2 迁移（`:1625`） |  |
-| `/api/v2/dashboards/system/{name}` | GET | 系统内置面板（`:1704`） |  |
+| `/api/v2/dashboards/namespace/{name}` | GET | 系统内置面板（`:1704`） |  |
 | `/api/v2/public/dashboards/{id}` | GET | 公开仪表盘（`:1806`） |  |
 | `/api/v2/public/dashboards/{id}/panels/{key}/query_range` | POST | 公开面板取数（`:1910`） |  |
 | `/api/v2/users/me/dashboards` | GET | 个人化列表（含 pin，`:2032`） |  |

@@ -11,8 +11,8 @@ func (s *Server) handleApplications(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// ?system= 是应用清单的常用筛选（系统是应用上面的层级）
-	if v := r.URL.Query().Get("system"); v != "" && f.System == "" {
-		f.System = v
+	if v := r.URL.Query().Get("namespace"); v != "" && f.Namespace == "" {
+		f.Namespace = v
 	}
 	apps, err := s.st.Applications(r.Context(), f)
 	if err != nil {

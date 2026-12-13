@@ -3,15 +3,15 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { agentApi, type AApplication } from '../data/agentApi';
-import { sysName, useSystems } from '../data/systems';
+import { namespaceName, useNamespaces } from '../data/namespaces';
 import { errText, useUrlState, useGlobalWin } from '../hooks';
 import { Card, Empty, ErrorState, Kpi, NextSteps, PageWrap, Pill, SkeletonRows, Table, TimeRange, TitleRow, ms, nf, pct, usd } from '../ui';
 
 export default function Applications() {
-  useSystems(); // 订阅系统注册表：加载完成后把 id 渲染成中文名
+  useNamespaces(); // 订阅系统注册表：加载完成后把 id 渲染成中文名
   const nav = useNavigate();
   const [sp] = useSearchParams();
-  const sysParam = sp.get('system') ?? '';
+  const sysParam = sp.get('namespace') ?? '';
   const [gwin] = useGlobalWin('6h');
   const [u, setU] = useUrlState({ win: gwin, service: '' });
   const win = u.win;
@@ -82,7 +82,7 @@ export default function Applications() {
               // LLM 链路 = 统一链路页 + filter（app: 就是 ml_app，chips 里能显示、能改）
               onRow={r => nav('/traces?panel=table&filter=' + encodeURIComponent(`kind:llm app:${r.app}`))}
               cols={[
-                { key: 'system', label: '系统', render: r => <span className="dim">{sysName(r.system)}</span> },
+                { key: 'namespace', label: '系统', render: r => <span className="dim">{namespaceName(r.namespace)}</span> },
                 { key: 'app', label: '应用', render: r => <b className="mono">{r.app}</b> },
                 { key: 'services', label: '所属服务', render: r => <span className="dim">{(r.services ?? []).slice(0, 2).join(', ') || '—'}</span> },
                 { key: 'requests', label: '调用', right: true, sortable: true, render: r => nf(r.requests) },

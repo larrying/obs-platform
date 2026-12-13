@@ -15,8 +15,8 @@ const edgeKey = (e: AMapEdge) => e.from + '>' + e.to;
 export default function Topology() {
   const nav = useNavigate();
   const [sp] = useSearchParams();
-  // 系统作用域的唯一真源是顶栏（写进 ?system=）；页面只读，不重复给选择器
-  const system = sp.get('system') ?? '';
+  // 系统作用域的唯一真源是顶栏（写进 ?namespace=）；页面只读，不重复给选择器
+  const namespace = sp.get('namespace') ?? '';
   const [winObj, setWinObj] = useUrlState({ win: '6h' });
   const win = winObj.win;
   const setWin = (v: string) => setWinObj({ win: v });
@@ -164,7 +164,7 @@ export default function Topology() {
         minReq={minReq} onMinReq={setMinReq}
         errorsOnly={errorsOnly} onErrorsOnly={setErrorsOnly}
         showSelfTest={showSelfTest} onShowSelfTest={setShowSelfTest}
-        system={system}
+        namespace={namespace}
         shown={nodes.length} total={allNodes.length} edges={edges.length}
         filtered={filtered} onResetFilters={resetFilters}
       />

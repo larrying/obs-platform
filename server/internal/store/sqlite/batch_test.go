@@ -130,10 +130,10 @@ func TestScoreIDsInWindowAndDeleteByIDs(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now().UnixMilli()
 	if err := db.SaveEvalScores(ctx, []store.EvalScore{
-		{RunID: "run1", TraceID: "t1", Evaluator: "correctness", Score: 0.1, Source: "judge", TsMs: now - 5000, System: "S1"},
-		{RunID: "run1", TraceID: "t2", Evaluator: "correctness", Score: 0.2, Source: "judge", TsMs: now - 4000, System: "S1"},
-		{RunID: "run1", TraceID: "t3", Evaluator: "helpfulness", Score: 0.9, Source: "judge", TsMs: now - 3000, System: "S1"},
-		{RunID: "run1", TraceID: "t4", Evaluator: "correctness", Score: 0.9, Source: "judge", TsMs: now - 600_000, System: "S1"},
+		{RunID: "run1", TraceID: "t1", Evaluator: "correctness", Score: 0.1, Source: "judge", TsMs: now - 5000, Namespace: "S1"},
+		{RunID: "run1", TraceID: "t2", Evaluator: "correctness", Score: 0.2, Source: "judge", TsMs: now - 4000, Namespace: "S1"},
+		{RunID: "run1", TraceID: "t3", Evaluator: "helpfulness", Score: 0.9, Source: "judge", TsMs: now - 3000, Namespace: "S1"},
+		{RunID: "run1", TraceID: "t4", Evaluator: "correctness", Score: 0.9, Source: "judge", TsMs: now - 600_000, Namespace: "S1"},
 	}); err != nil {
 		t.Fatalf("save scores: %v", err)
 	}

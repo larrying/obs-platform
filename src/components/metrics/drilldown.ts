@@ -23,11 +23,11 @@ export interface DrillLink {
 }
 
 /** 链路筛选认的标签，按优先级取第一个存在的：服务最具体，模型次之，供应商标识最后。 */
-const TRACE_LABELS = ['service', 'model', 'gen_ai.system'] as const;
+const TRACE_LABELS = ['service', 'model', 'gen_ai.namespace'] as const;
 type TraceLabel = (typeof TRACE_LABELS)[number];
 
-/** Prometheus 标签名不允许点号：OTel 的 `gen_ai.system` 落到指标上通常叫 `gen_ai_system`。 */
-const TRACE_LABEL_ALIAS: Record<string, TraceLabel> = { gen_ai_system: 'gen_ai.system' };
+/** Prometheus 标签名不允许点号：OTel 的 `gen_ai.namespace` 落到指标上通常叫 `gen_ai_system`。 */
+const TRACE_LABEL_ALIAS: Record<string, TraceLabel> = { gen_ai_namespace: 'gen_ai.namespace' };
 
 function readLabel(labels: Record<string, string>, want: TraceLabel): string {
   if (labels[want]) return labels[want];
@@ -39,7 +39,7 @@ function readLabel(labels: Record<string, string>, want: TraceLabel): string {
 
 /**
  * 链路 DSL 的取值字面量规则只有一份（traceFilter.chipsToTraceDsl）：这里借它对 service 的
- * 取值拿「加了引号的字面量」，再换成 gen_ai.system——该字段在后端 traceFilterFields 里支持，
+ * 取值拿「加了引号的字面量」，再换成 gen_ai.namespace——该字段在后端 traceFilterFields 里支持，
  * 但不在前端 chips 白名单，chipsToTraceDsl 的类型不接受它。
  */
 function traceValue(value: string): string {
@@ -65,14 +65,14 @@ export function traceDrill(labels: Record<string, string>, range?: DrillRange | 
     if (!value) continue;
     const bad = traceChipValueError(value);
     if (bad) return { href: null, title: `无法按 ${label} 查链路：${bad}` };
-    const filter = label === 'gen_ai.system' ? `gen_ai.system:${traceValue(value)}` : chipsToTraceDsl([{ field: label, value }]);
+    const filter = label === 'gen_ai.namespace' ? `gen_ai.namespace:${traceValue(value)}` : chipsToTraceDsl([{ field: label, value }]);
     return { href: drillHref('/traces', filter, range), title: `查链路 · ${label}:${value}` };
   }
   return {
     href: null,
     title: Object.keys(labels).length === 0
       ? NO_LABELS_TRACE
-      : '该序列的标签里没有 service / model / gen_ai.system：指标拿不到 trace 维度，无法映射成链路筛选',
+      : '该序列的标签里没有 service / model / gen_ai.namespace：指标拿不到 trace 维度，无法映射成链路筛选',
   };
 }
 

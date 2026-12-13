@@ -219,7 +219,7 @@ export function logHistogram(rows: LogRow[]): { ts: number; value: number; error
 
 /**
  * 服务 → 外部依赖（数据库/中间件实例）。
- * 真实环境由链路 span 的 db.system / peer.service / net.peer.name 推导；
+ * 真实环境由链路 span 的 db.namespace / peer.service / net.peer.name 推导；
  * 这里先给一份示例，保证 APM 服务详情能跳到基础设施。
  */
 export const SERVICE_DEPS: Record<string, { kind: 'db' | 'middleware'; instance: string; type: string; ops: number; p95: string; errors: number }[]> = {

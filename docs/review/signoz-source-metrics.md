@@ -449,7 +449,7 @@ cursor 编解码：`base64(ms)`（`SIG/pkg/querier/builder_query.go:662-673`）�
 | 手段 | 有/无 | 证据 |
 |---|---|---|
 | **skip index** | **大量使用**：`idx_trace_id`(tokenbf)、`idx_span_id`(tokenbf)、`idx_duration`(minmax)、`idx_name`(ngrambf)、`idx_kind`(minmax)、`idx_http_route/url/host/method`(bloom)、`idx_timestamp`(minmax)、`idx_rpc_method`(bloom)、`idx_response_statusCode`(set)、`idx_status_code_string`(set)、`idx_kind_string`(set)、`attributes_string_idx_key/val`(tokenbf/ngrambf)、`attributes_number_idx_key/val`、`attributes_bool_idx_key`、`resources_string_idx_key/val` | `COL/.../traces_migrations.go:102-125`；后续追加 `attributes_paths_tokenbf` 等：`:1220-1231` |
-| **物化列（MATERIALIZED）** | **有**：`resource_string_service$$name`、`attribute_string_http$$route`、`..._messaging$$system/-operation`、`..._db$$system`、`..._rpc$$system/-service/-method`、`..._peer$$service`，均为 `DEFAULT resources_string['service.name']` 形式（CH 会物化成独立列） | `COL/.../traces_migrations.go:53-66` |
+| **物化列（MATERIALIZED）** | **有**：`resource_string_service$$name`、`attribute_string_http$$route`、`..._messaging$$namespace/-operation`、`..._db$$namespace`、`..._rpc$$namespace/-service/-method`、`..._peer$$service`，均为 `DEFAULT resources_string['service.name']` 形式（CH 会物化成独立列） | `COL/.../traces_migrations.go:53-66` |
 | **ALIAS 兼容列** | 有（`serviceName`、`durationNano`、`hasError`… 映射到新列） | `COL/.../traces_migrations.go:75-98` |
 | **PROJECTION** | **未找到**（全仓 grep `PROJECTION` 在 schema migrator 中零命中） | — |
 | **表引擎/分区** | `MergeTree`，`PARTITION BY toDate(timestamp)`，`ORDER BY (ts_bucket_start, resource_fingerprint, has_error, name, timestamp)`，`TTL 1296000s(15d)` | `COL/.../traces_migrations.go:126-135` |

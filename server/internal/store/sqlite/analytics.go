@@ -1,11 +1,11 @@
 package sqlite
 
 import (
-	"time"
 	"context"
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/obsplatform/obs/server/internal/model"
 	"github.com/obsplatform/obs/server/internal/store"
@@ -239,11 +239,11 @@ func sortRowsByMetric(rows []model.BreakdownRow, metric string) {
 // numbers dilute error rates on services with many child spans.
 func (d *DB) TracesBreakdown(ctx context.Context, f store.Filter, field string, limit int) ([]model.BreakdownRow, error) {
 	d.ensureRollup(ctx, f.ToMs)
-	// system 不在 trace_1m 里（rollup 未加该维度），直接走 traces 明细，
+	// namespace 不在 trace_1m 里（rollup 未加该维度），直接走 traces 明细，
 	// 口径与 /applications 一致（链路级，不是 span 级）。
-	if field == "system" {
+	if field == "namespace" {
 		w, args := whereTraces(f)
-		q := fmt.Sprintf(`SELECT COALESCE(NULLIF(system,''),'(unknown)') k, COUNT(*),
+		q := fmt.Sprintf(`SELECT COALESCE(NULLIF(namespace,''),'(unknown)') k, COUNT(*),
 			SUM(CASE WHEN error_count>0 THEN 1 ELSE 0 END), COALESCE(SUM(duration_ms),0),
 			SUM(input_tokens), SUM(output_tokens), SUM(cost_usd), %s
 			FROM traces WHERE %s GROUP BY k ORDER BY 2 DESC LIMIT 100`,
@@ -513,7 +513,6 @@ func (d *DB) analyticsRaw(ctx context.Context, f store.Filter, dims []string, me
 	return out, rows.Err()
 }
 
-
 // Agents 聚合「智能体」维度的清单数据（trace 口径，与链路页/应用页一致）：
 //   - requests/errors/tokens/耗时/会话：从 traces 表（一条链路一行）
 //   - type：由根 span 名推导（Dify：workflow_<run_id> / message / tool / conversation）
@@ -529,7 +528,7 @@ func (d *DB) Agents(ctx context.Context, f store.Filter, typ, q string, includeU
 	// 智能体 = 「应用 + 名称」的组合：同名 agent 出现在两个应用下必须是两行，
 	// 否则两个应用的量会被合并成一行。
 	inner := `SELECT MAX(agent_id) id, COALESCE(MAX(NULLIF(agent,'')),'(unknown)') name,
-		COALESCE(NULLIF(app,''),service) app, MAX(system) system, MAX(env) env,
+		COALESCE(NULLIF(app,''),service) app, MAX(namespace) namespace, MAX(env) env,
 		COUNT(*) requests, SUM(CASE WHEN error_count>0 THEN 1 ELSE 0 END) errors,
 		COALESCE(SUM(input_tokens),0) tin, COALESCE(SUM(output_tokens),0) tout,
 		COALESCE(SUM(duration_ms),0) dur,
@@ -542,7 +541,7 @@ func (d *DB) Agents(ctx context.Context, f store.Filter, typ, q string, includeU
 	typeCol := `CASE WHEN wf > 0 THEN 'workflow' WHEN msg > 0 THEN 'chatflow' WHEN ag > 0 THEN 'agent' ELSE '' END`
 	like := "%" + q + "%"
 	// total 用窗口函数一次拿到（COUNT(*) OVER ()），避免 count 与分页两套参数错位。
-	sqlQ := `SELECT COALESCE(id,''), name, app, system, env, requests, errors, tin, tout, dur, sessions, last_ms,
+	sqlQ := `SELECT COALESCE(id,''), name, app, namespace, env, requests, errors, tin, tout, dur, sessions, last_ms,
 		` + typeCol + ` type, active, COUNT(*) OVER () total FROM (` + inner + `) x
 		WHERE (? = '' OR ` + typeCol + ` = ?) AND (? = '' OR name LIKE ? OR app LIKE ?)
 		AND (? = 1 OR name <> '(unknown)')
@@ -566,7 +565,7 @@ func (d *DB) Agents(ctx context.Context, f store.Filter, typ, q string, includeU
 		var a store.AgentSummary
 		var sumDur int64
 		var active int64
-		if err := rows.Scan(&a.ID, &a.Name, &a.App, &a.System, &a.Env, &a.Requests, &a.Errors,
+		if err := rows.Scan(&a.ID, &a.Name, &a.App, &a.Namespace, &a.Env, &a.Requests, &a.Errors,
 			&a.TokensIn, &a.TokensOut, &sumDur, &a.Sessions, &a.LastSeenMs, &a.Type, &active, &total); err != nil {
 			return nil, 0, err
 		}
@@ -640,7 +639,7 @@ func (d *DB) agentP95(ctx context.Context, f store.Filter) (map[string]float64, 
 var spanSeriesDims = map[string]string{
 	"model": "model", "agent": "agent", "kind": "kind", "service": "service",
 	"provider": "provider", "prompt": "prompt", "status": "status",
-	"system": "system", "env": "env", "tenant": "tenant",
+	"namespace": "namespace", "env": "env", "tenant": "tenant",
 }
 
 // SpanSeries 按 step 分桶聚合 span 级指标（模型/智能体/工具四张图的数据源）。
@@ -659,7 +658,7 @@ func (d *DB) SpanSeries(ctx context.Context, f store.Filter, groupBy []string, s
 	for _, g := range groupBy {
 		c, ok := spanSeriesDims[strings.ToLower(g)]
 		if !ok {
-			return nil, fmt.Errorf("unsupported span groupBy %q（可选 model/agent/kind/service/provider/prompt/status/system/env/tenant/tool）", g)
+			return nil, fmt.Errorf("unsupported span groupBy %q（可选 model/agent/kind/service/provider/prompt/status/namespace/env/tenant/tool）", g)
 		}
 		cols = append(cols, c)
 	}

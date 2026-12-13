@@ -30,7 +30,7 @@ if (tid) {
 }
 
 // A2：group_by 五个维度都能返回 points
-for (const g of ['evaluator', 'model', 'prompt_version', 'app', 'system', 'all']) {
+for (const g of ['evaluator', 'model', 'prompt_version', 'app', 'namespace', 'all']) {
   const r = await api(`/evaluations/series?from=6h&group_by=${g}`);
   chk(`A2 group_by=${g} 可用`, r.code === 200 && Array.isArray(r.body?.points), JSON.stringify(r.body).slice(0, 100));
 }

@@ -2,7 +2,7 @@
 
 > 日期：2026-12-12　脚本：`scripts/test/doris-poc.sh`（可对集群复跑）
 > 环境：apache/doris:all-in-one-4.1.5，Docker `--memory=2100m`，`FE_HEAP=640m`，
-> `BE mem_limit=1200M`，关页缓存/自动 compaction，`sys_mem_available_low_water_mark=32M`。
+> `BE mem_limit=1200M`，关页缓存/自动 compaction，`ns_mem_available_low_water_mark=32M`。
 > 目的：先验证「会否决方案」的四项，再决定是否写 `store.Store`。
 
 ---

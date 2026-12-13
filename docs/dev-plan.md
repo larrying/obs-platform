@@ -16,7 +16,7 @@
 |---|---|---|---|
 | 链路摄入 | ✅ OTLP HTTP/gRPC、三方言别名层 | — | OTEL / Phoenix(OpenInference) / Langfuse |
 | 链路列表/详情 | ✅ traces/facets/breakdown/analytics/series | ✅ | 瀑布（虚拟滚动）、Span 列表、**统计**、**火焰图**、评估、健康基线；键盘快捷键；服务过滤 |
-| 应用（ml_app） | ✅ applications/cost | ✅ | (system, app) 复合键 |
+| 应用（ml_app） | ✅ applications/cost | ✅ | (namespace, app) 复合键 |
 | 会话 | ✅ sessions/sessions/{id}（含 previews） | ✅ | 列表 + 详情 + **对话视图**（已修活） |
 | 话题聚类 | ⛔ 已下线（前端三菜单 + 后端 patterns/topic-rules 一并删除；待「AI 自动话题发现」重做） | — | 关键词表由人维护，口径是 span 不是链路 |
 | 评估 | ✅ evaluations/scores/evaluator-configs/run | ✅ | 6 个内置规则评估器（threshold 可调） |
@@ -44,7 +44,7 @@
 **验收**：扩展 `scripts/test/dialect-check.py` → 每方言 +8 条断言（token/成本/预览/文档数/标签）；单测 `semconv_test.go` 各 +1。
 
 ### D2 · 摄入调试入口（对齐 Langfuse 的「接入自检」）｜0.5 人日
-现在有 `/api/v1/ingest/selftest` 但没有 UI 呈现「干跑」：粘贴一段 JSON → 展示解析后的 span 字段（kind/model/token/preview/app/system）。
+现在有 `/api/v1/ingest/selftest` 但没有 UI 呈现「干跑」：粘贴一段 JSON → 展示解析后的 span 字段（kind/model/token/preview/app/namespace）。
 **验收**：`/llm/onboarding` 新增「粘贴样本解析」区块，ui 断言 5 条。
 
 ### D3 · 方言兼容性矩阵页（文档化，防止对接方踩坑）｜0.5 人日
@@ -181,7 +181,7 @@ A8 评论 · M3 公式 · M4 Watchdog · M5 透视+散点 · M6 燃尽 · openap
 | 项 | 车道 | 说明 |
 |---|---|---|
 | A13 Span 级人工评分 | ✅ | `GET/POST/DELETE /api/v1/scores`；数值/分类/布尔三量表，分类按 categories 顺序线性归一；span「评分」tab 有表单，human 行可删 |
-| A2 补分组 | ✅ | `group_by=evaluator\|all\|model\|prompt_version\|app\|system`（双后端） |
+| A2 补分组 | ✅ | `group_by=evaluator\|all\|model\|prompt_version\|app\|namespace`（双后端） |
 | A11 监控器 | ✅ | 配置存 JSON setting；`/run` 返回 `{matched,n,scored,errors,took_ms}`，按评估器粒度去重 |
 | A5 Playground | ✅ | `/llm/playground`：Prompt 版本 + `{{var}}` → 真跑模型，返回 output/latency/usage/cost |
 | X2 合并实验 tab | ✅ | 4 tab → 3 tab（Prompt 与实验合并），`?tab=prompts\|experiments` 旧链接仍可直达 |
@@ -194,5 +194,5 @@ A10 Trace Graph（DAG）。
 ```
 gt-check 53 · acc-check 33 · edge-check 12 · dialect-check 32
 semconv-equiv 13 · semconv-equiv2 44 · ui-eval 12
-UI 14 套（nav/llm/eval/ann/time/system/flows/flows2/apm/logs/infra/theme/svc/ai/ux-audit）
+UI 14 套（nav/llm/eval/ann/time/namespace/flows/flows2/apm/logs/infra/theme/svc/ai/ux-audit）
 ```

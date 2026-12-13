@@ -84,7 +84,7 @@ func (s *Server) handleAIInvestigate(w http.ResponseWriter, r *http.Request) {
 	}
 	maxSteps := 6
 	msgs := []ai.Message{
-		{Role: "system", Content: aiAgentSystemPrompt},
+		{Role: "namespace", Content: aiAgentSystemPrompt},
 		{Role: "user", Content: "上下文包：\n" + mustJSON(pack) + "\n\n请开始分析：先给候选假设，必要时调用工具验证，最后输出 JSON。"},
 	}
 	tools := s.aiTools(pack)

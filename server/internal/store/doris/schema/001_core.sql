@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS `spans` (
   `span_id` VARCHAR(64) NOT NULL,
   `start_ms` BIGINT NOT NULL,
   `env` VARCHAR(32) NOT NULL DEFAULT 'prod',
-  `system` VARCHAR(64) NOT NULL DEFAULT '',
+  `namespace` VARCHAR(64) NOT NULL DEFAULT '',
   `team` VARCHAR(64) NOT NULL DEFAULT '',
   `parent_id` VARCHAR(64) NOT NULL DEFAULT '',
   `session_id` VARCHAR(128) NOT NULL DEFAULT '',
@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS `traces` (
   `tenant` VARCHAR(64) NOT NULL,
   `trace_id` VARCHAR(64) NOT NULL,
   `env` VARCHAR(32) NOT NULL DEFAULT 'prod',
-  `system` VARCHAR(64) NOT NULL DEFAULT '',
+  `namespace` VARCHAR(64) NOT NULL DEFAULT '',
   `team` VARCHAR(64) NOT NULL DEFAULT '',
   `service` VARCHAR(128) NOT NULL DEFAULT '',
   `agent` VARCHAR(255) NOT NULL DEFAULT '',
@@ -117,7 +117,7 @@ CREATE TABLE IF NOT EXISTS metrics_1m (
   bucket_ms BIGINT NOT NULL,
   tenant VARCHAR(64) NOT NULL,
   env VARCHAR(32) NOT NULL,
-  `system` VARCHAR(64) NOT NULL,
+  `namespace` VARCHAR(64) NOT NULL,
   service VARCHAR(128) NOT NULL,
   agent VARCHAR(255) NOT NULL,
   kind VARCHAR(32) NOT NULL,
@@ -135,14 +135,14 @@ CREATE TABLE IF NOT EXISTS metrics_1m (
   b4 BIGINT SUM, b5 BIGINT SUM, b6 BIGINT SUM, b7 BIGINT SUM,
   b8 BIGINT SUM, b9 BIGINT SUM, b10 BIGINT SUM, b11 BIGINT SUM,
   b12 BIGINT SUM, b13 BIGINT SUM, b14 BIGINT SUM, b15 BIGINT SUM
-) AGGREGATE KEY(`bucket_ms`, `tenant`, `env`, `system`, `service`, `agent`, `kind`, `model`, `provider`, `prompt`, `status`)
+) AGGREGATE KEY(`bucket_ms`, `tenant`, `env`, `namespace`, `service`, `agent`, `kind`, `model`, `provider`, `prompt`, `status`)
 DISTRIBUTED BY HASH(service) BUCKETS 4;
 
 CREATE TABLE IF NOT EXISTS trace_1m (
   bucket_ms BIGINT NOT NULL,
   tenant VARCHAR(64) NOT NULL,
   env VARCHAR(32) NOT NULL,
-  `system` VARCHAR(64) NOT NULL,
+  `namespace` VARCHAR(64) NOT NULL,
   service VARCHAR(128) NOT NULL,
   status VARCHAR(16) NOT NULL,
   cnt BIGINT SUM,
@@ -155,7 +155,7 @@ CREATE TABLE IF NOT EXISTS trace_1m (
   b4 BIGINT SUM, b5 BIGINT SUM, b6 BIGINT SUM, b7 BIGINT SUM,
   b8 BIGINT SUM, b9 BIGINT SUM, b10 BIGINT SUM, b11 BIGINT SUM,
   b12 BIGINT SUM, b13 BIGINT SUM, b14 BIGINT SUM, b15 BIGINT SUM
-) AGGREGATE KEY(`bucket_ms`, `tenant`, `env`, `system`, `service`, `status`)
+) AGGREGATE KEY(`bucket_ms`, `tenant`, `env`, `namespace`, `service`, `status`)
 DISTRIBUTED BY HASH(service) BUCKETS 4;
 
 CREATE TABLE IF NOT EXISTS tool_1m (

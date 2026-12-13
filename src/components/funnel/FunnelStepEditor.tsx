@@ -1,6 +1,6 @@
 // 步骤编辑器（顶部工具条一行 40px）：每步一个 name + filter 输入 + 删除，右侧「运行」。
 //
-// 几何按 docs/design-system.md §6 的 .sg-toolbar（min-height 40、8px gap、底边线）：
+// 几何按 docs/design-namespace.md §6 的 .sg-toolbar（min-height 40、8px gap、底边线）：
 // 一屏之内不换行，步骤多了在这条内横向滚动 —— 换行会把工具条撑成两行，
 // 下面漏斗区的可用高度就随步骤数变化（实测 8 步时少 40px）。
 //

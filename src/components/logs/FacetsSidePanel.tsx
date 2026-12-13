@@ -1,6 +1,6 @@
 // P1/P2 的左侧 facets 侧栏：字段 → 取值 + 条数，点值即叠加过滤条件。
 //
-// 交互出处：SigNoz LogsExplorer 左侧栏 + Langfuse 的计数式筛选（docs/design-system.md §3.2）。
+// 交互出处：SigNoz LogsExplorer 左侧栏 + Langfuse 的计数式筛选（docs/design-namespace.md §3.2）。
 // 我们的取舍：
 //   · 取值按钮**只**调用页面已有的 applyChips 路径（logs.tsx 里同一个函数），
 //     侧栏不自己拼 DSL —— 否则 chips、表达式输入框、URL 会出现第三套真值；

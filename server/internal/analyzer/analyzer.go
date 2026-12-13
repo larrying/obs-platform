@@ -13,8 +13,8 @@ import (
 	"math"
 	"os"
 	"sort"
-	"sync"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/obsplatform/obs/server/internal/model"
@@ -128,7 +128,7 @@ func (a *Analyzer) scan(ctx context.Context) {
 				toolNames = append(toolNames, tf.tool)
 				impacted = append(impacted, store.ImpactedEntity{
 					ID: "tool:" + tf.tool, Type: "tool", Name: tf.tool,
-					Issue: fmt.Sprintf("失败率 %.0f%%（%d/%d）", tf.rate, tf.errors, tf.count),
+					Issue:  fmt.Sprintf("失败率 %.0f%%（%d/%d）", tf.rate, tf.errors, tf.count),
 					Events: tf.errors, ErrorRate: math.Round(tf.rate*10) / 10,
 				})
 			}
@@ -335,19 +335,19 @@ func (a *Analyzer) emit(ctx context.Context, rule, scope, severity, title, cause
 		Events:     string(events),
 		DurationMs: 0,
 		Frequent:   1,
-		ID:        fmt.Sprintf("%s:%s", rule, scope),
-		Tenant:    "default",
-		Service:   scope,
-		Title:     title,
-		Severity:  severity,
-		Status:    "open",
-		RootCause: cause,
-		Impact:    impact,
-		Evidence:  string(ev),
+		ID:         fmt.Sprintf("%s:%s", rule, scope),
+		Tenant:     "default",
+		Service:    scope,
+		Title:      title,
+		Severity:   severity,
+		Status:     "open",
+		RootCause:  cause,
+		Impact:     impact,
+		Evidence:   string(ev),
 		Suggestion: suggestion,
-		FirstMs:   now.UnixMilli(),
-		LastMs:    now.UnixMilli(),
-		Count:     int64(count),
+		FirstMs:    now.UnixMilli(),
+		LastMs:     now.UnixMilli(),
+		Count:      int64(count),
 	}
 	if err := a.st.UpsertProblem(ctx, p); err != nil {
 		log.Printf("analyzer: upsert problem: %v", err)

@@ -50,7 +50,7 @@ const apiQuery = async body => {
 };
 const urlState = () =>
   b.ev(`(()=>{const q=new URLSearchParams(location.hash.split('?')[1]||'');return {
-    hash: location.hash, panel: q.get('panel'), filter: q.get('filter'), system: q.get('system'),
+    hash: location.hash, panel: q.get('panel'), filter: q.get('filter'), namespace: q.get('namespace'),
     from: q.get('from'), to: q.get('to'), cols: q.get('cols'), sort: q.get('sort'), dir: q.get('dir'),
     group: q.get('group'), step: q.get('step'), trace: q.get('trace'),
   };})()`);
@@ -76,18 +76,18 @@ if (!probeRows.length) {
   b.close();
   process.exit(1);
 }
-const system = probeRows[0].system || '';
+const system = probeRows[0].namespace || '';
 // 前后各留 1 分钟：桶要对齐，且链路不能压在窗口边界上
 const from = Math.min(...probeRows.map(r => r.start_ms)) - 60_000;
 const to = Math.max(...probeRows.map(r => r.end_ms || r.start_ms)) + 60_000;
 const service = probeRows[0].service;
-/** 顶栏「系统」作用域折算成 DSL 里的 system: 条件（与 ApmTraceExplorer 的 withSystemScope 同一条规则）。 */
+/** 顶栏「系统」作用域折算成 DSL 里的 namespace: 条件（与 ApmTraceExplorer 的 withSystemScope 同一条规则）。 */
 const scoped = filter => {
   if (!system) return filter;
-  if (/(^|\s|\()-?system:/.test(filter)) return filter;
-  return filter ? `system:${system} ${filter}` : `system:${system}`;
+  if (/(^|\s|\()-?namespace:/.test(filter)) return filter;
+  return filter ? `namespace:${system} ${filter}` : `namespace:${system}`;
 };
-const baseQs = `system=${encodeURIComponent(system)}&from=${from}&to=${to}`;
+const baseQs = `namespace=${encodeURIComponent(system)}&from=${from}&to=${to}`;
 
 // ---------------------------------------------------------------------------
 // 1 · List：每条链路一张卡；命中数 = 接口 rows.total
@@ -161,8 +161,8 @@ for (const view of ['table', 'timeseries', 'flame', 'list']) {
   await sleep(1800);
   const st = await urlState();
   // 默认值不写进 URL（链接保持短）：panel 缺省就是 table（Langfuse/SigNoz 都是表格优先），dir 缺省就是 desc
-  viewHops.push({ view, panel: st.panel ?? 'table', filter: st.filter, from: st.from, to: st.to, system: st.system });
-  if ((st.panel ?? 'table') !== view || st.filter !== filter || st.from !== String(from) || st.to !== String(to) || st.system !== system) stable = false;
+  viewHops.push({ view, panel: st.panel ?? 'table', filter: st.filter, from: st.from, to: st.to, namespace: st.namespace });
+  if ((st.panel ?? 'table') !== view || st.filter !== filter || st.from !== String(from) || st.to !== String(to) || st.namespace !== system) stable = false;
 }
 chk('四视图切换不重置查询条件（filter/from/to/system 原样保留）', stable, JSON.stringify(viewHops));
 

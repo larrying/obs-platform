@@ -94,8 +94,8 @@ func (x *DB) Applications(ctx context.Context, f store.Filter) ([]store.AppStat,
 	return z0, errNotImplemented
 }
 
-func (x *DB) ObservedServiceSystems(ctx context.Context, f store.Filter) ([]store.SvcSys, error) {
-	var z0 []store.SvcSys
+func (x *DB) ObservedServiceNamespaces(ctx context.Context, f store.Filter) ([]store.SvcNamespace, error) {
+	var z0 []store.SvcNamespace
 	return z0, errNotImplemented
 }
 
@@ -132,12 +132,12 @@ func (x *DB) EvalSeriesByGroup(ctx context.Context, fromMs int64, toMs int64, st
 	return z0, errNotImplemented
 }
 
-func (x *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, fromMs int64, toMs int64, limit int, app string, system string, service string) ([]store.EvalScore, error) {
+func (x *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, fromMs int64, toMs int64, limit int, app string, namespace string, service string) ([]store.EvalScore, error) {
 	var z0 []store.EvalScore
 	return z0, errNotImplemented
 }
 
-func (x *DB) EvalScoresCount(ctx context.Context, fromMs int64, toMs int64, app string, system string, service string) (int64, error) {
+func (x *DB) EvalScoresCount(ctx context.Context, fromMs int64, toMs int64, app string, namespace string, service string) (int64, error) {
 	var z0 int64
 	return z0, errNotImplemented
 }
@@ -156,7 +156,7 @@ func (x *DB) DeleteEvalScore(ctx context.Context, s store.EvalScore) error {
 	return errNotImplemented
 }
 
-func (x *DB) EvalStats(ctx context.Context, fromMs int64, system string) ([]store.EvalEvaluatorStat, error) {
+func (x *DB) EvalStats(ctx context.Context, fromMs int64, namespace string) ([]store.EvalEvaluatorStat, error) {
 	var z0 []store.EvalEvaluatorStat
 	return z0, errNotImplemented
 }

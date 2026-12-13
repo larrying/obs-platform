@@ -208,7 +208,7 @@
 | 结果 3 | 功能全部通过：**Unique Key 重复写入去重（2→1 行）**、**Aggregate Key 两批合并（2+3=5，errors 1）**、**DELETE 生效（1→0）**、**VARIANT 取 `payload['dify']['app_id']='a123'`**；容器 1.37GiB/1.56GiB，宿主剩 ~750MB |
 | 尝试 4（30%） | 容器 1600m + `mem_limit = 30%`（=480MB/软限 432MB）→ 启动正常、建表正常（首次撞 BE 磁盘上报延迟，等 20s），但**所有 INSERT 被 `MEM_ALLOC_FAILED` 拒绝**（BE 基线 RSS 672–682MB > 480MB） |
 | 尝试 5（绝对值，成功） | 容器 1600m + `BE_CONFIG_EXTRA='mem_limit = 900M'`（绝对值，绕开百分比在小容器里被压到基线以下）→ 去重/Aggregate/DELETE/VARIANT **全部通过**，容器 1.39GiB/1.56GiB，宿主剩 ~656MB |
-| 尝试 6（进一步压缩） | 容器 **1400m** + `FE_HEAP=384m` + BE 调优（`mem_limit=900M`、关页缓存、关自动 compaction、scanner 线程 2、`sys_mem_available_low_water_mark_bytes=32M`） | 全功能通过（去重/Aggregate/DELETE/VARIANT）；容器 1.31GiB/1.37GiB，宿主剩 ~717MB |
+| 尝试 6（进一步压缩） | 容器 **1400m** + `FE_HEAP=384m` + BE 调优（`mem_limit=900M`、关页缓存、关自动 compaction、scanner 线程 2、`ns_mem_available_low_water_mark_bytes=32M`） | 全功能通过（去重/Aggregate/DELETE/VARIANT）；容器 1.31GiB/1.37GiB，宿主剩 ~717MB |
 | 尝试 7（极限） | 容器 1200m + `FE_HEAP=448m` + BE 640M | **容器 OOMKilled**（`docker inspect` OOMKilled=true），BE 启动即退出 |
 | 判断 | **本机最小可用 = 容器 1.4 GB（FE 384m + BE 900M + 调优）**；再低会 OOM。FE 的 RSS 地板 ~520MB（heap 384 与 640 差别很小），BE 地板 ~600–745MB，所以 1.2 GB 以下不可行。日常开发建议「按需启停」，不要常驻 |
 

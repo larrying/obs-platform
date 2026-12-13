@@ -14,7 +14,7 @@ import { SKELETON_DELAY_MS, toApiFailure, type ApiFailure } from '../logs/useLog
 export interface TraceRow {
   tenant: string;
   env: string;
-  system: string;
+  namespace: string;
   trace_id: string;
   service: string;
   agent: string;
@@ -292,10 +292,10 @@ export function stepFor(spanMs: number): string {
   return '6h';
 }
 
-/** 顶栏「系统」作用域：URL 的 ?system= 是定义域，查询时折算成 DSL 里的 system: 条件。 */
-export function withSystemScope(filter: string, system: string): string {
-  if (!system) return filter;
-  if (/(^|\s|\()-?system:/.test(filter)) return filter;
-  const scope = `system:${/^[\w.\-*]+$/.test(system) ? system : `"${system.replace(/"/g, '')}"`}`;
+/** 顶栏「系统」作用域：URL 的 ?namespace= 是定义域，查询时折算成 DSL 里的 namespace: 条件。 */
+export function withNamespaceScope(filter: string, namespace: string): string {
+  if (!namespace) return filter;
+  if (/(^|\s|\()-?namespace:/.test(filter)) return filter;
+  const scope = `namespace:${/^[\w.\-*]+$/.test(namespace) ? namespace : `"${namespace.replace(/"/g, '')}"`}`;
   return filter ? `${scope} ${filter}` : scope;
 }

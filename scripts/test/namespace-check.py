@@ -17,7 +17,7 @@ def chk(name, ok, detail=""):
 
 
 def systems():
-    return {x["name"]: x["id"] for x in get("/systems")["systems"]}
+    return {x["name"]: x["id"] for x in get("/namespaces")["namespaces"]}
 
 
 def get(path):
@@ -60,14 +60,14 @@ LEGACY = "legacy-svc-" + RUN
 SHARED = "shared-app-" + RUN
 
 # 1) 映射表兜底：legacy 服务不报 service.namespace，靠平台映射补齐
-post("/service-systems", {"service": LEGACY, "system": "S历史系统"})
+post("/service-namespaces", {"service": LEGACY, "namespace": "S历史系统"})
 code, tid = send(LEGACY, {}, "legacy-app", "legacy")
 time.sleep(4)
 row = get(f"/traces?from=15m&limit=50&query={urllib.parse.quote('trace:' + tid)}")["traces"]
 chk("上报成功（legacy 服务）", code == 200, code)
 sid = systems().get("S历史系统", "")
-chk("映射表兜底：system 被补成 S历史系统", bool(row) and row[0].get("system") == sid,
-    row[0].get("system") if row else "no trace")
+chk("映射表兜底：system 被补成 S历史系统", bool(row) and row[0].get("namespace") == sid,
+    row[0].get("namespace") if row else "no trace")
 
 # 2) 同名应用跨系统：两个系统各一条 shared-app，必须分行
 send("pay-svc-" + RUN, {"service.namespace": "S支付平台"}, SHARED, "pay")
@@ -75,17 +75,17 @@ send("card-svc-" + RUN, {"service.namespace": "S动卡空间"}, SHARED, "card")
 time.sleep(4)
 apps = get("/applications?from=15m")["applications"]
 shared = [a for a in apps if a["app"] == SHARED]
-chk("同名应用跨系统拆成两行", len(shared) == 2, [(a.get("system"), a["app"], a["requests"]) for a in shared])
+chk("同名应用跨系统拆成两行", len(shared) == 2, [(a.get("namespace"), a["app"], a["requests"]) for a in shared])
 ids = systems()
 chk("两行的系统各自正确",
-    sorted(a.get("system") for a in shared) == sorted([ids.get("S支付平台"), ids.get("S动卡空间")]),
-    [a.get("system") for a in shared])
-pay_only = get("/applications?from=15m&system=" + urllib.parse.quote(ids.get("S支付平台", "")))["applications"]
-chk("按系统过滤后只剩该系统", pay_only and all(a.get("system") == ids.get("S支付平台") for a in pay_only),
-    [a.get("system") for a in pay_only])
+    sorted(a.get("namespace") for a in shared) == sorted([ids.get("S支付平台"), ids.get("S动卡空间")]),
+    [a.get("namespace") for a in shared])
+pay_only = get("/applications?from=15m&namespace=" + urllib.parse.quote(ids.get("S支付平台", "")))["applications"]
+chk("按系统过滤后只剩该系统", pay_only and all(a.get("namespace") == ids.get("S支付平台") for a in pay_only),
+    [a.get("namespace") for a in pay_only])
 
 # 3) 清理映射，避免影响后续手测
-post("/service-systems", {"service": LEGACY, "delete": True})
+post("/service-namespaces", {"service": LEGACY, "delete": True})
 
 bad = [n for n, ok in res if not ok]
 print(f"\n{len(res)-len(bad)}/{len(res)} passed" + ("" if not bad else "\nFAILED: " + ", ".join(bad)))

@@ -205,7 +205,7 @@ API ──► store.Store ──► doris.DB ───────────�
 ### P1 骨架（✅ 2026-12-12 完成）
 
 驱动 + `OBS_STORAGE=doris` + `OBS_DORIS_DSN`；`doris.DB{Open,Ping,Close,ApplySchema}`；
-内嵌核心 DDL（meta/spans/traces/sessions/rollup_minute，标识符全部反引号，`system` 是 Doris 保留字）；
+内嵌核心 DDL（meta/spans/traces/sessions/rollup_minute，标识符全部反引号，`namespace` 是 Doris 保留字）；
 82 个接口由 `scripts/gen-doris-stubs/main.go` 生成占位实现，未实现时返回
 `doris: 该接口尚未实现`（不再 panic）。
 
@@ -413,7 +413,7 @@ Series/Breakdown 的 rollup 路径读 `b0..b15` 求和 → Go 端插值；≤24h
 `agg_max_days`（聚合默认 90 天）。
 
 超限时返回 400 + 中文建议（抄 SigNoz 的 `WithSuggestions` 交互）：
-「该查询预计扫描 ~N 行，超过上限 M；请缩小时间窗（当前 X 天）或加 service/system 过滤」。
+「该查询预计扫描 ~N 行，超过上限 M；请缩小时间窗（当前 X 天）或加 service/namespace 过滤」。
 | 3 | 接入侧基数治理 | collector 采样/过滤/高基数看门狗（writer.go:116-141，阈值 25000） | 没有它先爆的是维度组合数而不是存储 | 高基数看门狗（distinct > 25000 的 key 不进聚合维度）+ 维度上限 + overflow 桶 |
 
 两点我们天然优于 SigNoz：**p95 口径**（最近秩精确 vs quantile 近似）与**指标-trace 单源一致性**
@@ -435,7 +435,7 @@ Series/Breakdown 的 rollup 路径读 `b0..b15` 求和 → Go 端插值；≤24h
 
 ## 11.2 术语决策：业务系统层级的命名（2026-12-13 讨论记录）
 
-> 用户提议：把 `system` 改名为 `namespace`，与 OTel 标准对齐。
+> 用户提议：把 `namespace` 改名为 `namespace`，与 OTel 标准对齐。
 > **结论：采纳"挂靠标准属性"，但对外名用 `namespace` 有三处冲突风险；建议对外名
 > `namespace` 与 OTel 语义做显式声明，或选 `domain`。** 下面是完整权衡记录。
 
@@ -443,9 +443,9 @@ Series/Breakdown 的 rollup 路径读 `b0..b15` 求和 → Go 端插值；≤24h
 
 利：
 1. 数据来源本来就是 OTel 标准 `service.namespace`（Stable 属性，Recommended 级）——
-   挂靠它比 `obs.system` 私有键正当；接入方零配置（很多 SDK/中间件已默认填 k8s namespace）。
-2. 比 `system` 少撞车：`system` 在 OTel 里有 `gen_ai.system` / `db.system` / `rpc.system` /
-   `messaging.system` 一族强保留词，且我们库里同时有 `system` 列与 `gen_ai_system` 列，
+   挂靠它比 `obs.namespace` 私有键正当；接入方零配置（很多 SDK/中间件已默认填 k8s namespace）。
+2. 比 `namespace` 少撞车：`namespace` 在 OTel 里有 `gen_ai.system` / `db.system` / `rpc.system` /
+   `messaging.system` 一族强保留词，且我们库里同时有 `namespace` 列与 `gen_ai_system` 列，
    字面一样含义完全不同。
 
 弊（三处冲突，都有现成例子）：
@@ -465,30 +465,37 @@ Series/Breakdown 的 rollup 路径读 `b0..b15` 求和 → Go 端插值；≤24h
 
 | 候选 | 与 OTel 关系 | 冲突 | 结论 |
 |---|---|---|---|
-| `system`（现状） | 无标准；`obs.system` 私有 | `gen_ai.system` 一族撞车 | 改 |
+| `namespace`（现状） | 无标准；`obs.namespace` 私有 | `gen_ai.system` 一族撞车 | 改 |
 | **`namespace`（用户提议）** | 数据源 = `service.namespace`（标准） | k8s namespace 撞车（infra 已用）；官方语义是"服务分组"非"业务系统" | 可用，需声明 |
 | `domain` | 无标准锚点 | 少撞车；"业务域"贴切 | 备选 |
 | `org` / `team` | `service.namespace` Note 用 team 举例 | 语义偏团队而非产品线 | 备选 |
 
 ### 落地方案（无论选哪个名）
 
-1. **数据来源锚点不变**：`obs.system`（显式覆盖）> `service.namespace` > `sys`。
-   改名后 `obs.system` 仍长期兼容（旧 agent 不用改）。
+1. **数据来源锚点不变**：`obs.namespace`（显式覆盖）> `service.namespace` > `sys`。
+   改名后 `obs.namespace` 仍长期兼容（旧 agent 不用改）。
 2. **迁移面**：DB 列（spans/traces/sessions/metrics_1m/trace_1m/edge_1m）、API 字段、
-   URL 参数 `?system=`→`?namespace=`、前端 localStorage、注册表（systems → namespaces）、
+   URL 参数 `?namespace=`→`?namespace=`、前端 localStorage、注册表（systems → namespaces）、
    文档与 spec——一次性迁移，数据可随时重建所以无回填问题。
 3. **`infra/containers?namespace=` 不动**：k8s 语义独立保留；文档里区分
    "业务 namespace（AI/链路域）" 与 "k8s namespace（基础设施域）"。
-4. **注册表 id**：借机把 `sys_<sha1>` 换成 slug + aliases（改名不换 id）。
+4. **注册表 id**：借机把 `ns_<sha1>` 换成 slug + aliases（改名不换 id）。
 5. **OTel 语义声明**写进接入文档："本平台的 namespace 对应 service.namespace（服务分组），
    用作业务系统/产品线的顶层分组维度"。
 
-### 主会话倾向
+### 决策（2026-12-13）：采纳 `namespace`，全量重命名已执行
 
-- 若团队对"业务系统=服务分组"的解读没有分歧 → **采纳 `namespace`**（用户提议），
-  标准锚点 + 语义声明两条都做；
-- 若担心与 k8s namespace 的混淆（ infra 页是常驻页面）→ 用 `domain`，
-  数据来源仍挂 `service.namespace`，只是对外字段名不叫 namespace。
+- 用户拍板：`system` → `namespace`，包括 DB 列、API 字段/参数、前端、单测、回归脚本、文档；
+  不考虑历史数据（新库直接重建）。
+- 数据来源优先级维持：`obs.namespace`（显式覆盖）> `service.namespace`（OTel 标准）> `sys`；
+  旧键 `obs.system` 不再消费（全量切换，无需兼容）。
+- 注册表 id 前缀 `sys_` → `ns_`；API `/systems` → `/namespaces`、
+  `/service-systems` → `/service-namespaces`。
+- 语义声明已写入本文档：本平台的 namespace 对应 OTel `service.namespace`（服务分组），
+  用作业务系统/产品线的顶层分组维度；infra 页的 k8s namespace 是另一个概念。
+- 顺带修复两个真实 bug：① namespace 缓存把「name→id」与「service→namespace」共用同一个
+  map 字段，导致映射表从未生效；② ingest 在映射之前就兜底「默认系统」，
+  使空 namespace 永远走不到映射表。两处修复后 `namespace-check` 5/5。
 
 
 
@@ -518,10 +525,10 @@ Development 稳定级，语义是"**客户端或服务端埋点所识别的 GenA
 
 1. 摄入兼容保持不变：`gen_ai.provider.name` > `gen_ai.system`（旧名）> `llm.provider`（OpenLLMetry）
    （otlp.go:343），旧 SDK 数据继续可读；
-2. §11.2 的命名撞车分析修正表述：`system` 撞的不是"现行标准 gen_ai.system"，
+2. §11.2 的命名撞车分析修正表述：`namespace` 撞的不是"现行标准 gen_ai.system"，
    而是"**GenAI 废弃别名 gen_ai.system（存量广泛）+ db/rpc/messaging.system 一族现行标准**"；
-   结论不变——`system` 这个词在我们平台里与观测语义重叠过多，改名收益成立；
-3. 长期动作：迁移到 `namespace`/`domain` 后，暴露给用户的字段名里不再出现裸词 `system`，
+   结论不变——`namespace` 这个词在我们平台里与观测语义重叠过多，改名收益成立；
+3. 长期动作：迁移到 `namespace`/`domain` 后，暴露给用户的字段名里不再出现裸词 `namespace`，
    `gen_ai_*`（provider 列）保持 OTel 名，避免任何混淆。
 
 ---

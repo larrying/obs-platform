@@ -98,7 +98,7 @@ const funnelWindow = 10 * 60_000
 // mkFunnelSpan 造一个「属于某条 trace、某服务」的 span。
 func mkFunnelSpan(traceID, spanID, service string, startMs int64) *model.Span {
 	return &model.Span{
-		Tenant: "default", Env: "prod", System: "S支付平台",
+		Tenant: "default", Env: "prod", Namespace: "S支付平台",
 		TraceID: traceID, SpanID: spanID,
 		Service: service, Name: service + " op",
 		Kind:    model.KindAgent,
@@ -111,7 +111,7 @@ func mkFunnelSpan(traceID, spanID, service string, startMs int64) *model.Span {
 // funnelTrace 造一条链路汇总行（漏斗只读它的 trace_id / start_ms / 展示字段）。
 func funnelTrace(id string, startMs int64) model.TraceSummary {
 	return model.TraceSummary{
-		Tenant: "default", Env: "prod", System: "S支付平台",
+		Tenant: "default", Env: "prod", Namespace: "S支付平台",
 		TraceID:    id,
 		Service:    "api-gateway",
 		StartMs:    startMs,

@@ -90,7 +90,7 @@ func (j *Judge) Score(ctx context.Context, system, user string) (float64, string
 	body, _ := json.Marshal(chatReq{
 		Model: j.cfg.Model,
 		Messages: []chatMsg{
-			{Role: "system", Content: system},
+			{Role: "namespace", Content: system},
 			{Role: "user", Content: user},
 		},
 		Temperature: j.cfg.Temperature,

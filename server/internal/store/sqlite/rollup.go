@@ -128,13 +128,13 @@ func (d *DB) rollupMinute(ctx context.Context, from, to int64) error {
 		return err
 	}
 	spansSQL := fmt.Sprintf(`
-INSERT INTO metrics_1m (bucket_ms, tenant, env, system, service, agent, kind, model, provider, prompt, status,
+INSERT INTO metrics_1m (bucket_ms, tenant, env, namespace, service, agent, kind, model, provider, prompt, status,
   cnt, errors, sum_dur, sum_in, sum_out, cost, %s)
-SELECT ?, tenant, env, system, service, agent, kind, model, gen_ai_system, prompt_name, status,
+SELECT ?, tenant, env, namespace, service, agent, kind, model, gen_ai_system, prompt_name, status,
   COUNT(*), SUM(CASE WHEN status='error' THEN 1 ELSE 0 END),
   SUM(duration_ms), SUM(input_tokens), SUM(output_tokens), SUM(cost_usd), %s
 FROM spans WHERE start_ms >= ? AND start_ms < ?
-GROUP BY tenant, env, system, service, agent, kind, model, gen_ai_system, prompt_name, status`,
+GROUP BY tenant, env, namespace, service, agent, kind, model, gen_ai_system, prompt_name, status`,
 		histCols, histSelect(""))
 	if _, err := tx.ExecContext(ctx, spansSQL, from, from, to); err != nil {
 		return fmt.Errorf("rollup spans %d: %w", from, err)
@@ -144,12 +144,12 @@ GROUP BY tenant, env, system, service, agent, kind, model, gen_ai_system, prompt
 		return err
 	}
 	traceSQL := fmt.Sprintf(`
-INSERT INTO trace_1m (bucket_ms, tenant, env, system, service, status, cnt, errors, sum_in, sum_out, sum_dur, cost, %s)
-SELECT ?, tenant, env, system, service, status, COUNT(*),
+INSERT INTO trace_1m (bucket_ms, tenant, env, namespace, service, status, cnt, errors, sum_in, sum_out, sum_dur, cost, %s)
+SELECT ?, tenant, env, namespace, service, status, COUNT(*),
   SUM(CASE WHEN error_count > 0 THEN 1 ELSE 0 END),
   SUM(input_tokens), SUM(output_tokens), SUM(duration_ms), SUM(cost_usd), %s
 FROM traces WHERE start_ms >= ? AND start_ms < ?
-GROUP BY tenant, env, system, service, status`, histCols, histSelect(""))
+GROUP BY tenant, env, namespace, service, status`, histCols, histSelect(""))
 	if _, err := tx.ExecContext(ctx, traceSQL, from, from, to); err != nil {
 		return fmt.Errorf("rollup traces %d: %w", from, err)
 	}
@@ -852,13 +852,13 @@ func rollupWhere(f store.Filter) (string, []any) {
 		c = append(c, "env = ?")
 		a = append(a, f.Env)
 	}
-	if f.System != "" {
-		if f.System == "-" {
-			c = append(c, "COALESCE(system,'') = ?")
+	if f.Namespace != "" {
+		if f.Namespace == "-" {
+			c = append(c, "COALESCE(namespace,'') = ?")
 			a = append(a, "")
 		} else {
-			c = append(c, "system = ?")
-			a = append(a, f.System)
+			c = append(c, "namespace = ?")
+			a = append(a, f.Namespace)
 		}
 	}
 	if f.Service != "" {
@@ -1060,13 +1060,13 @@ func traceRollupWhere(f store.Filter) (string, []any) {
 		c = append(c, "env = ?")
 		a = append(a, f.Env)
 	}
-	if f.System != "" {
-		if f.System == "-" {
-			c = append(c, "COALESCE(system,'') = ?")
+	if f.Namespace != "" {
+		if f.Namespace == "-" {
+			c = append(c, "COALESCE(namespace,'') = ?")
 			a = append(a, "")
 		} else {
-			c = append(c, "system = ?")
-			a = append(a, f.System)
+			c = append(c, "namespace = ?")
+			a = append(a, f.Namespace)
 		}
 	}
 	if f.Service != "" {
@@ -1103,7 +1103,7 @@ var errRollupUnsupported = errors.New("rollup: unsupported expression")
 var rollupColumns = map[string]string{
 	"model": "model", "service": "service", "kind": "kind", "status": "status",
 	"tenant": "tenant", "env": "env", "provider": "provider", "prompt": "prompt", "agent": "agent",
-	"system": "system",
+	"namespace": "namespace",
 }
 
 func (d *DB) breakdownRollup(ctx context.Context, f store.Filter, field string) ([]model.BreakdownRow, bool) {
@@ -1592,7 +1592,7 @@ func fieldCond(field string, alias string) (string, []any) {
 // （3 个 span/链路），这正是用户报的“计算不准确”。
 func (d *DB) TracesFacets(ctx context.Context, f store.Filter) ([]store.Facet, error) {
 	w, args := whereTraces(f)
-	q := `SELECT service, COALESCE(NULLIF(system,''),'-'), COALESCE(NULLIF(app,''), service), agent, env, status, models, tools FROM traces WHERE ` + w + ` LIMIT 200000`
+	q := `SELECT service, COALESCE(NULLIF(namespace,''),'-'), COALESCE(NULLIF(app,''), service), agent, env, status, models, tools FROM traces WHERE ` + w + ` LIMIT 200000`
 	rows, err := d.r.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
@@ -1600,7 +1600,7 @@ func (d *DB) TracesFacets(ctx context.Context, f store.Filter) ([]store.Facet, e
 	defer rows.Close()
 
 	type item struct{ count, errors int64 }
-	dims := []string{"service", "system", "app", "agent", "env", "status", "model", "tool"}
+	dims := []string{"service", "namespace", "app", "agent", "env", "status", "model", "tool"}
 	acc := make(map[string]map[string]*item, len(dims))
 	for _, d0 := range dims {
 		acc[d0] = map[string]*item{}
@@ -1627,7 +1627,7 @@ func (d *DB) TracesFacets(ctx context.Context, f store.Filter) ([]store.Facet, e
 		}
 		isErr := status == "error"
 		add("service", svc, isErr)
-		add("system", sysName, isErr)
+		add("namespace", sysName, isErr)
 		add("app", app, isErr)
 		add("agent", agent, isErr)
 		add("env", env, isErr)
@@ -1665,7 +1665,7 @@ func (d *DB) TracesFacets(ctx context.Context, f store.Filter) ([]store.Facet, e
 func (d *DB) exactAvgTraces(ctx context.Context, f store.Filter, field string) (map[string]float64, error) {
 	col, ok := map[string]string{
 		"service": "service", "env": "env", "status": "status",
-		"tenant": "tenant", "app": "app", "agent": "agent", "system": "system",
+		"tenant": "tenant", "app": "app", "agent": "agent", "namespace": "namespace",
 	}[field]
 	if !ok {
 		return nil, fmt.Errorf("unsupported trace breakdown field %q", field)

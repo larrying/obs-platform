@@ -29,9 +29,9 @@ var ErrTagLimit = errors.New("too many tags on one object")
 type Filter struct {
 	Tenant string
 	Env    string
-	// System 是业务系统（S支付平台…），与 service/app 是不同的维度。
-	System string
-	Team   string
+	// Namespace 是命名空间（S支付平台…），与 service/app 是不同的维度。
+	Namespace string
+	Team      string
 
 	Service string
 	Agent   string
@@ -218,13 +218,13 @@ type FacetItem struct {
 // TableStat is used by the platform view to show storage growth.
 // AppStat 是一个 LLM 应用（ml_app）的请求级统计。
 type AppStat struct {
-	System       string   `json:"system"`
-	App          string   `json:"app"`
-	Requests     int64    `json:"requests"`
-	Errors       int64    `json:"errors"`
-	ErrorRate    float64  `json:"error_rate"`
-	P95          float64  `json:"p95"`
-	AvgMs        float64  `json:"avg_ms"`
+	Namespace string  `json:"namespace"`
+	App       string  `json:"app"`
+	Requests  int64   `json:"requests"`
+	Errors    int64   `json:"errors"`
+	ErrorRate float64 `json:"error_rate"`
+	P95       float64 `json:"p95"`
+	AvgMs     float64 `json:"avg_ms"`
 	// 会话数 / 智能体数 / 活跃智能体数 / 输入输出拆分：应用概览页（图 1）
 	// 与模型页需要的列，全部从同一批 traces 派生，避免页面各自再算一遍。
 	Sessions     int64    `json:"sessions"`
@@ -436,7 +436,7 @@ func EvalGroupColumn(groupBy string) (string, bool) {
 	switch groupBy {
 	case "evaluator", "all":
 		return "evaluator", true
-	case "model", "prompt_version", "app", "system":
+	case "model", "prompt_version", "app", "namespace":
 		return groupBy, true
 	}
 	return "", false
@@ -536,8 +536,8 @@ type Store interface {
 
 	// Applications 按应用（ml_app）聚合请求级指标 + 评估通过率。
 	Applications(ctx context.Context, f Filter) ([]AppStat, error)
-	// ObservedServiceSystems 观测到的 service → system 归属（链路口径）。
-	ObservedServiceSystems(ctx context.Context, f Filter) ([]SvcSys, error)
+	// ObservedServiceNamespaces 观测到的 service → namespace 归属（链路口径）。
+	ObservedServiceNamespaces(ctx context.Context, f Filter) ([]SvcNamespace, error)
 
 	// Platform.
 	TableStats(ctx context.Context) ([]TableStat, error)
@@ -700,11 +700,11 @@ var BreakdownFields = map[string]string{
 }
 
 // PruneReport is what `obs prune` (and the retention worker) reports.
-// SvcSys 是“某个服务在某个系统下”的观测结果。
-type SvcSys struct {
-	Service  string `json:"service"`
-	System   string `json:"system"`
-	Requests int64  `json:"requests"`
+// SvcNamespace 是“某个服务在某个系统下”的观测结果。
+type SvcNamespace struct {
+	Service   string `json:"service"`
+	Namespace string `json:"namespace"`
+	Requests  int64  `json:"requests"`
 }
 
 type PruneReport struct {
@@ -739,7 +739,7 @@ type AlertHistoryQuery struct {
 // AlertHistoryRow 是一行告警历史。
 //
 // alerts 表存的是「当前态 + 起止时间」，没有 service/system/env 列，也没有
-// 独立的事件表：Service/System/Env 取自命中规则的 scope（可为空），
+// 独立的事件表：Service/Namespace/Env 取自命中规则的 scope（可为空），
 // ResolvedMs 就是 ended_ms（未结束为 0，绝不按“现在”推算恢复时间）。
 type AlertHistoryRow struct {
 	ID         string `json:"id"`
@@ -748,7 +748,7 @@ type AlertHistoryRow struct {
 	Severity   string `json:"severity"`
 	Status     string `json:"status"`
 	Service    string `json:"service"`
-	System     string `json:"system"`
+	Namespace  string `json:"namespace"`
 	Env        string `json:"env"`
 	StartedMs  int64  `json:"started_ms"`
 	ResolvedMs int64  `json:"resolved_ms"`
@@ -769,14 +769,13 @@ type WebhookDelivery struct {
 	Payload     string `json:"payload,omitempty"`
 }
 
-
 // AgentSummary 是「智能体清单」的一行（Dify 侧 = 一个 Dify 应用）。
 type AgentSummary struct {
 	ID          string  `json:"id"`
 	Name        string  `json:"name"`
 	Type        string  `json:"type"` // workflow | chatflow | agent | ""
 	App         string  `json:"app"`
-	System      string  `json:"system"`
+	Namespace   string  `json:"namespace"`
 	Env         string  `json:"env"`
 	Requests    int64   `json:"requests"`
 	Errors      int64   `json:"errors"`
@@ -790,7 +789,6 @@ type AgentSummary struct {
 	LastSeenMs  int64   `json:"last_seen_ms"`
 	Active      bool    `json:"active"`
 }
-
 
 // SpanSeriesRow 是 span 级时间序列的一个分桶。
 type SpanSeriesRow struct {

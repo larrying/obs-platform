@@ -28,21 +28,21 @@ type Hypothesis struct {
 
 // RootCause is the automatic diagnosis for a window (problem or alert).
 type RootCause struct {
-	FromMs     int64        `json:"from_ms"`
-	ToMs       int64        `json:"to_ms"`
-	Symptom    string       `json:"symptom"`
-	Category   string       `json:"category"`
-	Severity   string       `json:"severity"`
-	Summary    string       `json:"summary"`
-	RootEntity *EntityRef   `json:"root_entity"`
-	Path       []PathNode   `json:"path"`
+	FromMs     int64                `json:"from_ms"`
+	ToMs       int64                `json:"to_ms"`
+	Symptom    string               `json:"symptom"`
+	Category   string               `json:"category"`
+	Severity   string               `json:"severity"`
+	Summary    string               `json:"summary"`
+	RootEntity *EntityRef           `json:"root_entity"`
+	Path       []PathNode           `json:"path"`
 	Impact     []ImpactedEntityView `json:"impact"`
 	Baseline   *BaselineSeries      `json:"baseline"`
 	Requests   int64                `json:"requests"`
 	Errors     int64                `json:"errors"`
-	Hypotheses []Hypothesis `json:"hypotheses"`
-	FirstBad   *FirstBad    `json:"first_bad"`
-	Drills     []Drill      `json:"drills"`
+	Hypotheses []Hypothesis         `json:"hypotheses"`
+	FirstBad   *FirstBad            `json:"first_bad"`
+	Drills     []Drill              `json:"drills"`
 }
 
 type FirstBad struct {
@@ -354,9 +354,9 @@ func (s *Server) rootCauseUncached(ctx context.Context, f store.Filter) RootCaus
 			continue
 		}
 		modelHyps = append(modelHyps, Hypothesis{
-			Kind:  "model_latency",
-			Title: fmt.Sprintf("模型 %s 变慢：P95 %.1fs（上周期 %.1fs）", m.Key, m.P95/1000, p.P95/1000),
-			Detail: fmt.Sprintf("%d 次调用；平均 %.1fs；成本 %.2f USD", m.Count, m.AvgMs/1000, m.CostUSD),
+			Kind:       "model_latency",
+			Title:      fmt.Sprintf("模型 %s 变慢：P95 %.1fs（上周期 %.1fs）", m.Key, m.P95/1000, p.P95/1000),
+			Detail:     fmt.Sprintf("%d 次调用；平均 %.1fs；成本 %.2f USD", m.Count, m.AvgMs/1000, m.CostUSD),
 			Confidence: clamp01(0.4 + (m.P95-p.P95)/10000),
 			Evidence: map[string]any{"model": m.Key, "p95_ms": m.P95, "baseline_p95_ms": p.P95,
 				"count": m.Count, "cost_usd": m.CostUSD},

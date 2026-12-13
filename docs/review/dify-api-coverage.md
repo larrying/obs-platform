@@ -40,7 +40,7 @@
 | 每应用成功率 | ✅ | `applications.error_rate`（百分数，`100-error_rate`）|
 | 每应用 Token | ✅ | `applications.tokens` |
 
-**证据**：`/overview` 返回键实测无 `avg_ms`；`/applications` 首行键 = `system, app, requests, errors, error_rate, p95, tokens, cost_usd, services, models, evals, eval_passed, eval_pass_rate`；`/breakdown?field=app` → `400 unsupported trace breakdown field "app"`。
+**证据**：`/overview` 返回键实测无 `avg_ms`；`/applications` 首行键 = `namespace, app, requests, errors, error_rate, p95, tokens, cost_usd, services, models, evals, eval_passed, eval_pass_rate`；`/breakdown?field=app` → `400 unsupported trace breakdown field "app"`。
 
 ## 图 2｜应用详情 · 概览（9✅ / 2◐ / 5❌）
 

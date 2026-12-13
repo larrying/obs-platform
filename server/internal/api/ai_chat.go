@@ -273,7 +273,7 @@ func (s *Server) runChat(ctx context.Context, w http.ResponseWriter, r *http.Req
 
 	// Compact history: the panel is session-only, so a few turns is enough.
 	var msgs []ai.Message
-	msgs = append(msgs, ai.Message{Role: "system", Content: aiChatSystemPrompt})
+	msgs = append(msgs, ai.Message{Role: "namespace", Content: aiChatSystemPrompt})
 	msgs = append(msgs, ai.Message{Role: "user", Content: "当前页面上下文：\n" + mustJSON(map[string]any{
 		"route": req.Route, "filter": req.Query,
 		"window": map[string]int64{"from_ms": f.FromMs, "to_ms": f.ToMs},

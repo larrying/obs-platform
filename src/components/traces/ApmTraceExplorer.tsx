@@ -18,7 +18,7 @@ import { absLabel, winLabel, winToRange } from '../../ui';
 import { FacetsSidePanel } from '../logs/FacetsSidePanel';
 import { Link } from 'react-router-dom';
 import { persistFacetsCollapsed, readFacetsCollapsed } from '../../data/facets';
-import { agentApi, currentSystem, type AScore, type ATraceDetail } from '../../data/agentApi';
+import { agentApi, currentNamespace, type AScore, type ATraceDetail } from '../../data/agentApi';
 import { errText } from '../../hooks';
 import { toast } from '../../ui';
 import { TraceQueryBar, type TracePanel } from './TraceQueryBar';
@@ -40,7 +40,7 @@ import {
   stepFor,
   traceSeriesSum,
   useTraceQuery,
-  withSystemScope,
+  withNamespaceScope,
   type TraceQueryParams,
   type TraceRow,
   type TraceSeries,
@@ -49,11 +49,11 @@ import {
 
 /** 链路页的 facets 字段：只放后端 traces filter 真支持的（operation/peer.service 会 400）。 */
 // 与后端 store.TracesFacets 的维度同名；计数是「链路条数」（不是 span 数）
-const TRACE_FACET_FIELDS = ['service', 'status', 'system', 'agent', 'app', 'model', 'env'] as const;
+const TRACE_FACET_FIELDS = ['service', 'status', 'namespace', 'agent', 'app', 'model', 'env'] as const;
 const TRACE_FACET_LABEL: Record<(typeof TRACE_FACET_FIELDS)[number], string> = {
   service: '服务',
   status: '状态',
-  system: '业务系统',
+  namespace: '业务系统',
   agent: 'Agent',
   app: '应用',
   model: '模型',
@@ -179,8 +179,8 @@ export default function ApmTraceExplorer() {
   const chips: TraceChip[] = parsed.ok ? parsed.chips : [];
   const chipsEditable = parsed.ok && parsed.represented;
   // 与顶栏同一顺序：URL → localStorage → 空。两边读同一个值，口径才一致。
-  const systemScope = sp.get('system') ?? currentSystem();
-  const effectiveFilter = parsed.ok ? withSystemScope(parsed.dsl, systemScope) : '';
+  const namespaceScope = sp.get('namespace') ?? currentNamespace();
+  const effectiveFilter = parsed.ok ? withNamespaceScope(parsed.dsl, namespaceScope) : '';
 
   const rowsLimit = panel === 'table' ? TRACE_ROWS_MAX : 200;
   const rowsParams: TraceQueryParams | null =
@@ -249,7 +249,7 @@ export default function ApmTraceExplorer() {
     const pick = (f: (r: TraceRow) => string) => [...new Set(rows.map(f).filter(Boolean))].slice(0, 20);
     return {
       service: pick(r => r.service),
-      system: pick(r => r.system),
+      namespace: pick(r => r.namespace),
       agent: pick(r => r.agent),
       app: pick(r => r.app),
       status: pick(r => r.status),
@@ -298,7 +298,7 @@ export default function ApmTraceExplorer() {
     if (!llmView) return DEFAULT_TRACE_COLS;
     // LLM 视图默认多带 模型 / Token / 成本 / Agent / 应用 / 会话（这些是 LLM 排障要看的第一屏）
     // 默认列对齐 Langfuse 的 trace 列表（Name / Input / Output / Model / Tokens / Cost / Session）：
-    // 其余维度（agent/app/system/env/user）在「列」里按需打开，避免 14 列挤成一排省略号。
+    // 其余维度（agent/app/namespace/env/user）在「列」里按需打开，避免 14 列挤成一排省略号。
     const extra = ['io', 'models', 'tokens', 'cost_usd', 'session_id'];
     return [...DEFAULT_TRACE_COLS, ...extra.filter(k => TRACE_COL_KEYS.includes(k))];
   }, [llmView]);
@@ -574,7 +574,7 @@ export default function ApmTraceExplorer() {
             <Link to="/llm/apps" className="sg-link shrink-0 whitespace-nowrap text-note" data-testid="traces-back-llm">← 回 LLM 应用</Link>
           </>
         ) : null}
-        {systemScope ? <Badge variant="muted" className="shrink-0 whitespace-nowrap">系统 {systemScope}</Badge> : null}
+        {namespaceScope ? <Badge variant="muted" className="shrink-0 whitespace-nowrap">命名空间 {namespaceScope}</Badge> : null}
         <span className="sg-sub ml-auto hidden truncate text-note text-t3 xl:inline">
           顶栏是时间窗默认值；下钻/固定区间会写进 URL（from/to）
         </span>

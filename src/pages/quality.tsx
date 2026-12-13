@@ -307,7 +307,7 @@ function toPassRateSeries(points: EvalSeriesPoint[]): { name: string; points: Me
 export default function Quality() {
   const nav = useNavigate();
   const [spQ] = useSearchParams();
-  const systemParam = spQ.get('system') ?? '';
+  const systemParam = spQ.get('namespace') ?? '';
   const [winObj, setWinObj] = useUrlState({ win: '24h' });
   const win = winObj.win;
   const setWin = (v: string) => setWinObj({ win: v });

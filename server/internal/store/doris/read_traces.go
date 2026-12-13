@@ -36,7 +36,7 @@ func (d *DB) ListTraces(ctx context.Context, f store.Filter) ([]model.TraceSumma
 	case "duration_ms", "cost_usd", "start_ms":
 		order = "`" + f.OrderBy + "`"
 	}
-	q := "SELECT `tenant`,`env`,`system`,`trace_id`,`service`,`agent`,`agent_id`,`agent_type`," +
+	q := "SELECT `tenant`,`env`,`namespace`,`trace_id`,`service`,`agent`,`agent_id`,`agent_type`," +
 		"COALESCE(NULLIF(`app`,''),`service`),`name`,`session_id`,`user_id`,`start_ms`,`end_ms`,`duration_ms`," +
 		"`span_count`,`error_count`,`input_tokens`,`output_tokens`,`cost_usd`,`status`,`models`,`tools` " +
 		"FROM `traces` WHERE " + w + " ORDER BY " + order + " " + dir +
@@ -51,7 +51,7 @@ func (d *DB) ListTraces(ctx context.Context, f store.Filter) ([]model.TraceSumma
 	for rows.Next() {
 		var t model.TraceSummary
 		var status, models, tools string
-		if err := rows.Scan(&t.Tenant, &t.Env, &t.System, &t.TraceID, &t.Service, &t.Agent, &t.AgentID,
+		if err := rows.Scan(&t.Tenant, &t.Env, &t.Namespace, &t.TraceID, &t.Service, &t.Agent, &t.AgentID,
 			&t.AgentType, &t.App, &t.Name, &t.SessionID, &t.UserID, &t.StartMs, &t.EndMs, &t.DurationMs,
 			&t.SpanCount, &t.ErrorCount, &t.InputTokens, &t.OutputTokens, &t.CostUSD, &status, &models, &tools); err != nil {
 			return nil, 0, fmt.Errorf("doris: scan trace: %w", err)
@@ -129,7 +129,7 @@ func (d *DB) ListSpans(ctx context.Context, f store.Filter) ([]*model.Span, int6
 	if f.Desc {
 		dir = "DESC"
 	}
-	q := "SELECT `tenant`,`env`,`system`,`trace_id`,`span_id`,`parent_id`,`session_id`,`user_id`," +
+	q := "SELECT `tenant`,`env`,`namespace`,`trace_id`,`span_id`,`parent_id`,`session_id`,`user_id`," +
 		"`service`,`agent`,`agent_id`,`agent_type`,`app`,`name`,`kind`,`span_kind`,`start_ms`,`end_ms`,`duration_ms`," +
 		"`status`,`error_type`,`error_msg`,`gen_ai_system`,`model`,`input_tokens`,`output_tokens`,`cost_usd`," +
 		"`finish_reason`,`tool_name`,`prompt_name`,`prompt_version`,`retry_count`,`cache_hit`,`attrs`," +
@@ -145,7 +145,7 @@ func (d *DB) ListSpans(ctx context.Context, f store.Filter) ([]*model.Span, int6
 		s := &model.Span{}
 		var status, kind, attrs, events string
 		var cacheHit int
-		if err := rows.Scan(&s.Tenant, &s.Env, &s.System, &s.TraceID, &s.SpanID, &s.ParentID, &s.SessionID,
+		if err := rows.Scan(&s.Tenant, &s.Env, &s.Namespace, &s.TraceID, &s.SpanID, &s.ParentID, &s.SessionID,
 			&s.UserID, &s.Service, &s.Agent, &s.AgentID, &s.AgentType, &s.App, &s.Name, &kind, &s.SpanKind,
 			&s.StartMs, &s.EndMs, &s.DurationMs, &status, &s.ErrorType, &s.ErrorMsg, &s.GenAISystem,
 			&s.Model, &s.InputTokens, &s.OutputTokens, &s.CostUSD, &s.FinishReason, &s.ToolName,
@@ -243,7 +243,7 @@ func (d *DB) GetTrace(ctx context.Context, tenant, traceID string) (*model.Trace
 		if s.IsRoot() {
 			sum.Service, sum.Agent, sum.Name = s.Service, s.Agent, s.Name
 			sum.SessionID, sum.UserID, sum.Env = s.SessionID, s.UserID, s.Env
-			sum.Tenant, sum.System, sum.App = s.Tenant, s.System, s.App
+			sum.Tenant, sum.Namespace, sum.App = s.Tenant, s.Namespace, s.App
 			sum.AgentID, sum.AgentType = s.AgentID, s.AgentType
 		}
 		if s.Model != "" {

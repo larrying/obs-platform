@@ -101,14 +101,14 @@ func (n *Notifier) sendOne(ctx context.Context, c store.Channel, r *store.AlertR
 		return n.post(ctx, c.Config["url"], "application/json", b)
 	case "wecom":
 		payload := map[string]any{
-			"msgtype": "markdown",
+			"msgtype":  "markdown",
 			"markdown": map[string]string{"content": fmt.Sprintf("**%s**\n%s", title, body)},
 		}
 		b, _ := json.Marshal(payload)
 		return n.post(ctx, c.Config["url"], "application/json", b)
 	case "dingtalk":
 		payload := map[string]any{
-			"msgtype": "markdown",
+			"msgtype":  "markdown",
 			"markdown": map[string]string{"title": title, "text": fmt.Sprintf("### %s\n%s", title, body)},
 		}
 		b, _ := json.Marshal(payload)

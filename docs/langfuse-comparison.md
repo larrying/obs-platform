@@ -53,7 +53,7 @@
 |---|---|---|
 | `scores`（评分录入/列表/过滤） | ✅ | 规则+模型+人工；按评估器/应用/系统过滤 |
 | `score-configs` | ✅ | 三种量表 + 阈值 + 启停（A1） |
-| `score-analytics` | ◐ | 有趋势（按 evaluator/model/prompt_version/app/system 分组，A2）；**缺"分数分布/按评估器对比/采样说明"等分析面板** |
+| `score-analytics` | ◐ | 有趋势（按 evaluator/model/prompt_version/app/namespace 分组，A2）；**缺"分数分布/按评估器对比/采样说明"等分析面板** |
 | `scores-chart-view` | ✗ | 没有"把评分图保存成图表卡片" |
 | `evals`（评估模板 + 配置 + 日志） | ✗ | **最大结构性差距**：见下节 |
 | `annotation-queues` | ✅ | 队列/进度条/指派/批量入队 |
@@ -73,7 +73,7 @@
 | Langfuse 特性 | 我们 | 差异细节 |
 |---|---|---|
 | `models`（12 组件） | ◐ | 价目表可编辑（A9）；**缺模型定义规则（match pattern）、单价单位（per token/per 1k）、克隆、组织级共享** |
-| 成本归因 | ✅ | 按 model/agent/service/app/system 分摊 + 自消耗成本（judge/助手 token 记账） |
+| 成本归因 | ✅ | 按 model/agent/service/app/namespace 分摊 + 自消耗成本（judge/助手 token 记账） |
 | `organization-usage` | ✗ | 无（单租户） |
 
 ### 2.5 告警与自动化
@@ -107,7 +107,7 @@
 
 | 能力 | 说明 |
 |---|---|
-| **业务系统维度（system）** | 从 `service.namespace` / 映射表派生，顶栏强制单选；Langfuse 只有 project + tag |
+| **业务系统维度（namespace）** | 从 `service.namespace` / 映射表派生，顶栏强制单选；Langfuse 只有 project + tag |
 | **多环境路由（env）** | 门户把请求代理到 dev/test/prod 实例，切环境=换数据源 |
 | **三方言别名层** | OTel `gen_ai.*` / Phoenix `openinference.*` / Langfuse v3 都能接，且等价性有 44+13 条断言 |
 | **摄入干跑** | `POST /ingest/parse` 用真实解码器预览落库字段（Langfuse 只有 SDK 接入向导） |

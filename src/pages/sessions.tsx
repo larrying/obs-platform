@@ -16,8 +16,8 @@ type SessionSort = { key: string; dir: 'asc' | 'desc' } | null;
 const SESSION_COLS: Col<ASession>[] = [
   { key: 'session_id', label: '会话 ID', render: r => (
     // 整行仍可点进详情；芯片自己 stopPropagation，点芯片只走它自己的 href
-    // （同一个 会话详情页，但会把 system/env/时间窗带到目标 URL，链接可分享）。
-    // 会话聚合行里没有 app / system 字段（ASession 不返回），所以这里没有应用芯片。
+    // （同一个 会话详情页，但会把 namespace/env/时间窗带到目标 URL，链接可分享）。
+    // 会话聚合行里没有 app / namespace 字段（ASession 不返回），所以这里没有应用芯片。
     <span onClick={e => e.stopPropagation()}><EntityChip kind="session" id={r.session_id} /></span>
   ) },
   { key: 'user_id', label: '用户' },

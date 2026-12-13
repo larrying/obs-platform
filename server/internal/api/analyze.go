@@ -16,21 +16,21 @@ import (
 // analysis (Dynatrace): it ranks dimensions by how much they explain the
 // change, so the operator can narrow down with one click.
 type DimDelta struct {
-	Key          string  `json:"key"`
-	Count        int64   `json:"count"`
-	Errors       int64   `json:"errors"`
-	ErrorRate    float64 `json:"error_rate"`
-	P95          float64 `json:"p95"`
-	Cost         float64 `json:"cost"`
-	BaseCount    int64   `json:"base_count"`
-	BaseErrRate  float64 `json:"base_error_rate"`
-	BaseP95      float64 `json:"base_p95"`
-	ErrDelta     float64 `json:"err_delta"`    // percentage points
-	P95Delta     float64 `json:"p95_delta"`    // ms
-	CostDelta    float64 `json:"cost_delta"`   // USD
-	Impact       float64 `json:"impact"`       // ranking score
-	NewGroup     bool    `json:"new_group"`
-	Suggestion   string  `json:"suggestion"`
+	Key         string  `json:"key"`
+	Count       int64   `json:"count"`
+	Errors      int64   `json:"errors"`
+	ErrorRate   float64 `json:"error_rate"`
+	P95         float64 `json:"p95"`
+	Cost        float64 `json:"cost"`
+	BaseCount   int64   `json:"base_count"`
+	BaseErrRate float64 `json:"base_error_rate"`
+	BaseP95     float64 `json:"base_p95"`
+	ErrDelta    float64 `json:"err_delta"`  // percentage points
+	P95Delta    float64 `json:"p95_delta"`  // ms
+	CostDelta   float64 `json:"cost_delta"` // USD
+	Impact      float64 `json:"impact"`     // ranking score
+	NewGroup    bool    `json:"new_group"`
+	Suggestion  string  `json:"suggestion"`
 }
 
 type DimResult struct {

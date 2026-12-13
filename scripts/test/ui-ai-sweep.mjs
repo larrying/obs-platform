@@ -17,10 +17,10 @@ await b.call('browser_resize', { width: 1440, height: 900 });
 // 必须先落在同源页面，localStorage 才有归属域（about:blank 上 setItem 会被丢弃）
 await b.nav(B + '/#/');
 await sleep(800);
-const systems = (await api('/systems?env=test')).systems;
+const systems = (await api('/namespaces?env=test')).namespaces;
 const SYS = systems.find(s => s.name === 'S支付平台') || systems[0];
-await b.ev(`(()=>{localStorage.setItem('obs:env','test'); localStorage.setItem('obs:system', ${JSON.stringify(SYS.id)}); localStorage.setItem('obs:win','6h'); return 1})()`);
-const scope = `env=test&system=${SYS.id}`;
+await b.ev(`(()=>{localStorage.setItem('obs:env','test'); localStorage.setItem('obs:namespace', ${JSON.stringify(SYS.id)}); localStorage.setItem('obs:win','6h'); return 1})()`);
+const scope = `env=test&namespace=${SYS.id}`;
 const llm = await api(`/traces?from=6h&limit=500&query=${encodeURIComponent('kind:llm')}&${scope}`);
 const apps = (await api(`/applications?from=6h&${scope}`)).applications.filter(a => (a.models || []).length || a.tokens > 0);
 

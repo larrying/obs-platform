@@ -289,7 +289,7 @@ chk('/api/v1/agents：返回 agents 数组 + total/limit/offset',
     and isinstance(ag.get('limit'), int) and isinstance(ag.get('offset'), int), (st, list(ag) if isinstance(ag, dict) else ag))
 if ags:
     a0 = ags[0]
-    need = ('name', 'type', 'app', 'system', 'env', 'requests', 'errors', 'success_rate',
+    need = ('name', 'type', 'app', 'namespace', 'env', 'requests', 'errors', 'success_rate',
             'tokens_in', 'tokens_out', 'tokens', 'avg_ms', 'p95_ms', 'sessions', 'last_seen_ms', 'active')
     chk('/api/v1/agents：行字段齐全（画清单所需）', all(k in a0 for k in need), [k for k in need if k not in a0])
     chk('/api/v1/agents：tokens = tokens_in + tokens_out 且 success_rate 自洽',

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agentApi, type ACost, type Row, type SeriesPoint } from '../data/agentApi';
 import { errText, useGlobalWin } from '../hooks';
-import { sysName, useSystems } from '../data/systems';
+import { namespaceName, useNamespaces } from '../data/namespaces';
 import { modelApi, type ModelDocument } from '../components/models/modelApi';
 import { Card, Chart, Empty, ErrorState, Kpi, NextSteps, PageWrap, pct, Pill, SkeletonRows, Table, TimeRange, TitleRow, nf, ts, usd, winToRange, winLabel, toast } from '../ui';
 
@@ -18,7 +18,7 @@ const SOURCE_USAGE = [
 ];
 
 export default function Cost() {
-  useSystems(); // 订阅系统注册表：加载完成后把 id 渲染成中文名
+  useNamespaces(); // 订阅系统注册表：加载完成后把 id 渲染成中文名
   const nav = useNavigate();
   const [win, setWin] = useGlobalWin('6h');
   // 价目表编辑（A9）：接口已有 POST /prices，页面此前只读。
@@ -52,9 +52,9 @@ export default function Cost() {
     if (!full) return [];
     if (dim === '应用') return (full.by_app ?? []).map(a => ({
       // 应用主键是 (系统, 应用)：只显示 app 会分不清两个系统里的同名应用
-      key: a.system ? `${sysName(a.system)} / ${a.app}` : a.app,
+      key: a.namespace ? `${namespaceName(a.namespace)} / ${a.app}` : a.app,
       count: a.requests, errors: a.errors, avg_ms: 0, p95: a.p95, tokens: a.tokens, cost_usd: a.cost_usd, share: 0 } as Row));
-    if (dim === '系统') return (full.by_system ?? []).map(x => ({ ...x, key: sysName(x.key), share: 0 } as Row));
+    if (dim === '系统') return (full.by_namespace ?? []).map(x => ({ ...x, key: namespaceName(x.key), share: 0 } as Row));
     if (dim === '模型') return full.by_model ?? [];
     if (dim === '服务') return full.by_service ?? full.by_model ?? [];
     return full.by_agent ?? [];

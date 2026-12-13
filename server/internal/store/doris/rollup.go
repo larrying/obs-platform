@@ -107,25 +107,25 @@ func (d *DB) rollupBucket(ctx context.Context, bucket int64) error {
 	}
 
 	metricsSQL := fmt.Sprintf(
-		"INSERT INTO `metrics_1m` (`bucket_ms`,`tenant`,`env`,`system`,`service`,`agent`,`kind`,`model`,`provider`,`prompt`,`status`,"+
+		"INSERT INTO `metrics_1m` (`bucket_ms`,`tenant`,`env`,`namespace`,`service`,`agent`,`kind`,`model`,`provider`,`prompt`,`status`,"+
 			"`cnt`,`errors`,`sum_dur`,`sum_in`,`sum_out`,`cost`,"+histCols+") "+
-			"SELECT %d, `tenant`,`env`,`system`,`service`,`agent`,`kind`,`model`,`gen_ai_system`,`prompt_name`,`status`,"+
+			"SELECT %d, `tenant`,`env`,`namespace`,`service`,`agent`,`kind`,`model`,`gen_ai_system`,`prompt_name`,`status`,"+
 			"COUNT(*), SUM(CASE WHEN `status`='error' THEN 1 ELSE 0 END), "+
 			"SUM(`duration_ms`), SUM(`input_tokens`), SUM(`output_tokens`), SUM(`cost_usd`), "+
 			"%s FROM `spans` WHERE `start_ms` >= %d AND `start_ms` < %d "+
-			"GROUP BY `tenant`,`env`,`system`,`service`,`agent`,`kind`,`model`,`gen_ai_system`,`prompt_name`,`status`",
+			"GROUP BY `tenant`,`env`,`namespace`,`service`,`agent`,`kind`,`model`,`gen_ai_system`,`prompt_name`,`status`",
 		bucket, histColumns("`duration_ms`"), bucket, to)
 	if _, err := d.db.ExecContext(ctx, metricsSQL); err != nil {
 		return fmt.Errorf("doris: rollup metrics_1m: %w", err)
 	}
 
 	traceSQL := fmt.Sprintf(
-		"INSERT INTO `trace_1m` (`bucket_ms`,`tenant`,`env`,`system`,`service`,`status`,`cnt`,`errors`,`sum_in`,`sum_out`,`sum_dur`,`cost`,"+histCols+") "+
-			"SELECT %d, `tenant`,`env`,`system`,`service`,`status`,"+
+		"INSERT INTO `trace_1m` (`bucket_ms`,`tenant`,`env`,`namespace`,`service`,`status`,`cnt`,`errors`,`sum_in`,`sum_out`,`sum_dur`,`cost`,"+histCols+") "+
+			"SELECT %d, `tenant`,`env`,`namespace`,`service`,`status`,"+
 			"COUNT(*), SUM(CASE WHEN `error_count` > 0 THEN 1 ELSE 0 END), "+
 			"SUM(`input_tokens`), SUM(`output_tokens`), SUM(`duration_ms`), SUM(`cost_usd`), "+
 			"%s FROM `traces` WHERE `start_ms` >= %d AND `start_ms` < %d "+
-			"GROUP BY `tenant`,`env`,`system`,`service`,`status`",
+			"GROUP BY `tenant`,`env`,`namespace`,`service`,`status`",
 		bucket, histColumns("`duration_ms`"), bucket, to)
 	if _, err := d.db.ExecContext(ctx, traceSQL); err != nil {
 		return fmt.Errorf("doris: rollup trace_1m: %w", err)

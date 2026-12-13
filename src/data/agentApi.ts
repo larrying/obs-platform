@@ -12,7 +12,7 @@ export interface ATrace {
   trace_id: string; service: string; agent: string;
   /** 智能体类型（workflow/chatflow/agent）：对齐 Dify 监控截图的类型列 */
   agent_type?: string;
-  app?: string; system?: string; name: string; session_id: string; user_id: string;
+  app?: string; namespace?: string; name: string; session_id: string; user_id: string;
   preview_in?: string; preview_out?: string;
   start_ms: number; end_ms: number; duration_ms: number; span_count: number; error_count: number;
   input_tokens: number; output_tokens: number; cost_usd: number; status: string; models?: string[]; tools?: string[];
@@ -110,9 +110,9 @@ export interface AExperiment {
   variants?: { id: string; name: string; pass_rate?: number; count?: number }[];
 }
 export interface ACost {
-  by_system?: { key: string; count: number; errors: number; tokens: number; cost_usd: number }[];
+  by_namespace?: { key: string; count: number; errors: number; tokens: number; cost_usd: number }[];
   by_service?: Row[];
-  by_app?: { app: string; system?: string; requests: number; errors: number; p95: number; tokens: number; cost_usd: number }[];
+  by_app?: { app: string; namespace?: string; requests: number; errors: number; p95: number; tokens: number; cost_usd: number }[];
   total_cost_usd: number;
   by_agent: Row[]; by_model: Row[]; by_team: Row[]; by_tenant: Row[];
   price_table: Record<string, [number, number]>;
@@ -180,11 +180,11 @@ const BASE = '/api/v1';
 // 多环境门户：选中某个环境后，所有 API 请求自动带 ?env=，
 // 由门户转发到该环境的实例（三个环境网络隔离、数据互不可见）。
 // 系统作用域：和 env 一样随每个请求下发，避免逐页手工透传漏掉
-export function currentSystem(): string {
-  try { return localStorage.getItem('obs:system') || ''; } catch { return ''; }
+export function currentNamespace(): string {
+  try { return localStorage.getItem('obs:namespace') || ''; } catch { return ''; }
 }
-export function setCurrentSystem(v: string) {
-  try { if (v) localStorage.setItem('obs:system', v); else localStorage.removeItem('obs:system'); } catch { /* ignore */ }
+export function setCurrentNamespace(v: string) {
+  try { if (v) localStorage.setItem('obs:namespace', v); else localStorage.removeItem('obs:namespace'); } catch { /* ignore */ }
 }
 
 export function currentEnv(): string {
@@ -197,8 +197,8 @@ function withEnv(path: string): string {
   const parts: string[] = [];
   const e = currentEnv();
   if (e) parts.push(`env=${encodeURIComponent(e)}`);
-  const sys = currentSystem();
-  if (sys) parts.push(`system=${encodeURIComponent(sys)}`);
+  const sys = currentNamespace();
+  if (sys) parts.push(`namespace=${encodeURIComponent(sys)}`);
   if (!parts.length) return BASE + path;
   return `${BASE}${path}${path.includes('?') ? '&' : '?'}${parts.join('&')}`;
 }
@@ -213,9 +213,9 @@ async function del<T>(path: string, params: Record<string, string | number> = {}
   const qs = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]));
   const env = currentEnv();
   if (env) qs.set('env', env);
-  const sys = currentSystem();
-  // 页面自己已经指定 system 时以页面为准，避免出现 ?system=A&system=B（服务端只认第一个）
-  if (sys && !qs.has('system')) qs.set('system', sys);
+  const sys = currentNamespace();
+  // 页面自己已经指定 namespace 时以页面为准，避免出现 ?namespace=A&namespace=B（服务端只认第一个）
+  if (sys && !qs.has('namespace')) qs.set('namespace', sys);
   const res = await fetch(`${BASE}${path}?${qs}`, { method: 'DELETE' });
   if (!res.ok) throw new Error(`${res.status} ${(await res.text()).slice(0, 160)}`);
   return (await res.json().catch(() => ({}))) as T;
@@ -244,9 +244,9 @@ async function get<T>(path: string, params: Record<string, string | number> = {}
   const qs = new URLSearchParams(Object.entries(merged).map(([k, v]) => [k, String(v)]));
   const env = currentEnv();
   if (env) qs.set('env', env);
-  const sys = currentSystem();
-  // 页面自己已经指定 system 时以页面为准，避免出现 ?system=A&system=B（服务端只认第一个）
-  if (sys && !qs.has('system')) qs.set('system', sys);
+  const sys = currentNamespace();
+  // 页面自己已经指定 namespace 时以页面为准，避免出现 ?namespace=A&namespace=B（服务端只认第一个）
+  if (sys && !qs.has('namespace')) qs.set('namespace', sys);
   // no-store：自动刷新必须真的走网络。之前命中了浏览器的启发式缓存，
   // 页面每 10s 打一次“假请求”，KPI 永远是旧的。
   const res = await fetch(`${BASE}${path}?${qs}`, { headers: { Accept: 'application/json' }, cache: 'no-store' });
@@ -285,7 +285,7 @@ export interface AAnnotationBatchResult { enqueued: number; skipped: number }
 
 export interface AApplication {
   app: string;
-  system?: string; requests: number; errors: number; error_rate: number; p95: number;
+  namespace?: string; requests: number; errors: number; error_rate: number; p95: number;
   tokens: number; cost_usd: number; services?: string[]; models?: string[];
   evals: number; eval_passed: number; eval_pass_rate: number;
 }
@@ -348,14 +348,14 @@ export const agentApi = {
     post<unknown>('/datasets', { name, from_ms: opts.fromMs, to_ms: opts.toMs, limit: opts.limit, query: opts.query ?? '' }),
   traceOf: (from: string, service: string, limit = 40) => get<{ total: number; traces: ATrace[] }>('/traces', { from, service, limit }),
   alerts: (from: string) => get<{ alerts: AAlert[] }>('/alerts', { from }),
-  evaluators: (from: string, system?: string) => get<{ evaluators: AEvaluator[]; stats: { evaluator: string; count: number; passed: number; avg_score: number }[] }>('/evaluations', { from, ...(system ? { system } : {}) }),
+  evaluators: (from: string, namespace?: string) => get<{ evaluators: AEvaluator[]; stats: { evaluator: string; count: number; passed: number; avg_score: number }[] }>('/evaluations', { from, ...(namespace ? { namespace } : {}) }),
   setEvaluatorConfig: (name: string, enabled: boolean, threshold: number) =>
     post<{ evaluators: AEvaluator[] }>('/evaluator-configs', { name, enabled, threshold }),
   // limit=500（后端上限）：窗口内超过 100 条时不能只显示前 100 还不说
-  scores: (from: string, app?: string, system?: string) => get<{ scores: AScore[]; total?: number }>('/evaluations/scores', { from, limit: 500, ...(app ? { app } : {}), ...(system ? { system } : {}) }),
+  scores: (from: string, app?: string, namespace?: string) => get<{ scores: AScore[]; total?: number }>('/evaluations/scores', { from, limit: 500, ...(app ? { app } : {}), ...(namespace ? { namespace } : {}) }),
   // LLM 应用清单（ml_app 维度）
-  applications: (from: string, system?: string) => get<{ applications: AApplication[] }>('/applications', { from, ...(system ? { system } : {}) }),
-  observedServiceSystems: (from: string) => get<{ observed: { service: string; system: string; requests: number }[] }>('/service-systems', { observed: 1, from }),
+  applications: (from: string, namespace?: string) => get<{ applications: AApplication[] }>('/applications', { from, ...(namespace ? { namespace } : {}) }),
+  observedServiceNamespaces: (from: string) => get<{ observed: { service: string; namespace: string; requests: number }[] }>('/service-namespaces', { observed: 1, from }),
   // 服务类型（落库）：LLM 应用 vs 普通服务，与所选时间窗无关
   serviceTypes: () => get<{ services: AServiceType[] }>('/service-types'),
   setServiceType: (name: string, type: 'llm' | 'standard') => post<{ ok: boolean }>('/service-types', { name, type }),
@@ -386,7 +386,7 @@ export const agentApi = {
   // scope=trace：链路列表的分面按“链路”计数，数字与列表行数一致
   facets: (from: string, query = '', scope: 'span' | 'trace' = 'span') =>
     get<{ facets: AFacet[] }>('/facets', { from, ...(query ? { query } : {}), ...(scope === 'trace' ? { scope: 'trace' } : {}) }),
-  tracesQuery: (from: string, query: string, limit = 60, offset = 0, range?: { from: number; to: number } | null, sort?: { key: string; dir: 'asc' | 'desc' } | null, preview = false, system?: string) => get<{ total: number; traces: ATrace[] }>('/traces', { ...(query ? { query } : {}), ...(system ? { system } : {}), ...(range ? { from: Math.round(range.from), to: Math.round(range.to) } : { from }), limit, offset, ...(sort ? { order: sort.key, desc: sort.dir === 'desc' ? 1 : 0 } : {}), ...(preview ? { preview: 1 } : {}) }) as Promise<{ total: number; traces: ATrace[] }>,
+  tracesQuery: (from: string, query: string, limit = 60, offset = 0, range?: { from: number; to: number } | null, sort?: { key: string; dir: 'asc' | 'desc' } | null, preview = false, namespace?: string) => get<{ total: number; traces: ATrace[] }>('/traces', { ...(query ? { query } : {}), ...(namespace ? { namespace } : {}), ...(range ? { from: Math.round(range.from), to: Math.round(range.to) } : { from }), limit, offset, ...(sort ? { order: sort.key, desc: sort.dir === 'desc' ? 1 : 0 } : {}), ...(preview ? { preview: 1 } : {}) }) as Promise<{ total: number; traces: ATrace[] }>,
   session: (id: string, from = '168h') => get<{ session_id: string; traces: ATrace[] }>(`/sessions/${id}`, { from }),
   pipeline: () => get<APipeline>('/platform/pipeline'),
   catalog: () => get<{ agent: Row[]; model: Row[]; prompt: Row[]; service: Row[]; tool: Row[] }>('/platform/catalog'),

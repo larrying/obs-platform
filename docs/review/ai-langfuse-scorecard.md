@@ -46,7 +46,7 @@
 
 1. **APM 与 AI 同页**：服务详情里能看外部调用、DB 调用、SLO，再切到 LLM；Langfuse 只有 LLM 侧。
 2. **告警出口**：我们已经有规则 + 投递 + SLO，Langfuse 的 monitors 更偏阈值，没有燃烧率概念。
-3. **多环境门户**：prod/test 双实例切换、系统作用域（`(system, app)` 主键），Langfuse 是项目维度。
+3. **多环境门户**：prod/test 双实例切换、系统作用域（`(namespace, app)` 主键），Langfuse 是项目维度。
 4. **PII 脱敏在摄入链路里**：写库前替换并记录 `obs.pii_redacted`；Langfuse 没有等价物。
 5. **API 契约 spec-first**：OpenAPI 3.1 是唯一真源、Swagger 可交互，Langfuse 是 tRPC + 公共 API 两套。
 

@@ -33,7 +33,7 @@ const mono = (v: ReactNode) => <span className="sg-mono">{v}</span>;
 // 每列的目标宽度（px）。表格是 auto layout，不给宽度时 14 列会被均分，
 // 结果每格都是「llm-…」「22:…」。给了宽度后按内容伸缩，超宽时横向滚动。
 const COL_W: Record<string, number> = {
-  trace_id: 132, service: 140, name: 160, agent: 90, agent_type: 84, app: 120, system: 120, env: 72,
+  trace_id: 132, service: 140, name: 160, agent: 90, agent_type: 84, app: 120, namespace: 120, env: 72,
   session_id: 100, status: 72, duration_ms: 84, span_count: 68, error_count: 64,
   models: 140, io: 340, user_id: 92, score: 92, cost_usd: 84, tokens: 100, start_ms: 116, tags: 150,
 };
@@ -72,7 +72,7 @@ export const TRACE_COLUMNS: TraceColumn[] = [
   // 类型列：对齐 Dify 监控截图的类型列，只展示不参与筛选（后端没有按 agent_type 过滤的条件）。
   { key: 'agent_type', label: '类型', render: r => mono(agentTypeLabel(r.agent_type)) },
   { key: 'app', label: '应用', render: r => mono(r.app || '—') },
-  { key: 'system', label: '系统', render: r => mono(r.system || '—') },
+  { key: 'namespace', label: '系统', render: r => mono(r.namespace || '—') },
   { key: 'env', label: '环境', render: r => mono(r.env || '—') },
   { key: 'session_id', label: '会话', render: r => mono(r.session_id ? `…${r.session_id.slice(-8)}` : '—') },
   { key: 'status', label: '状态', render: r => (r.status === 'ok' || !r.status ? <Badge variant="muted">ok</Badge> : <Badge variant="bad">{r.status}</Badge>) },

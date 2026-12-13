@@ -39,13 +39,13 @@ const (
 )
 
 type facetsRequest struct {
-	Signal string   `json:"signal"` // 目前只有 logs
-	From   int64    `json:"from"`   // ms epoch，含
-	To     int64    `json:"to"`     // ms epoch，不含
-	Filter string   `json:"filter"` // 与 /api/v1/query 同一套过滤 DSL
-	Service string  `json:"service"` // 便捷参数：等价于 filter 里追加 service:<值>（与链路页同一口径）
-	Fields []string `json:"fields"` // 字段名，按请求顺序出列；空=默认白名单前 5
-	Limit  int      `json:"limit"`  // 每个字段返回多少个值（默认 5）
+	Signal  string   `json:"signal"`  // 目前只有 logs
+	From    int64    `json:"from"`    // ms epoch，含
+	To      int64    `json:"to"`      // ms epoch，不含
+	Filter  string   `json:"filter"`  // 与 /api/v1/query 同一套过滤 DSL
+	Service string   `json:"service"` // 便捷参数：等价于 filter 里追加 service:<值>（与链路页同一口径）
+	Fields  []string `json:"fields"`  // 字段名，按请求顺序出列；空=默认白名单前 5
+	Limit   int      `json:"limit"`   // 每个字段返回多少个值（默认 5）
 }
 
 // facetsValue 是某个字段的一个取值及其命中行数。
@@ -259,9 +259,8 @@ func writeFacetsErr(w http.ResponseWriter, err error) {
 	writeErr(w, http.StatusInternalServerError, "分类统计失败："+err.Error())
 }
 
-
 // traceFacetFields 是链路侧栏允许的字段（与 store.TracesFacets 的维度同名）。
-var traceFacetFields = []string{"service", "system", "app", "agent", "env", "status", "model", "tool"}
+var traceFacetFields = []string{"service", "namespace", "app", "agent", "env", "status", "model", "tool"}
 
 // handleTracesFacets 给链路页的 facets 侧栏提供数据。
 // 口径：一个取值 count = 命中该取值的**链路条数**（与列表行数一致），不是 span 数。

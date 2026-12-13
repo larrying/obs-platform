@@ -104,7 +104,7 @@
 | facets 不支持时左栏变成整块红色 501 错误，占 260px | `FacetsSidePanel` 检测到 404/405/501 时**自动收起**（保留 20px 竖条 + 展开按钮） | `review/r3e-traces.png` 左栏消失，正文占满 |
 | 卡片式列表：两行内容 + 圆角外框 + gap，首屏只有 6 条 | 改成 **SigNoz 紧凑行**：单行、无外框、仅底部分隔线，行高 64→**40**，首屏 **16 条** | 同上 |
 | 查询条占两行（提示行 + 筛选行） | 提示文案进 placeholder/title；「+ 筛选」并入 chips 行 | 查询区 1 行 + chips 行 |
-| **系统作用域口径不一致**（顶栏「S会员中心」但列表是动卡空间数据） | 根因①：默认系统只在 select 里、没写进 URL；②页面 `sp.get('system') ?? currentSystem()` 回退 localStorage。改为：顶栏显式「全部系统」为默认，页面**只认 URL** | 顶栏「全部系统」+ 列表 80 条跨 5 系统，一致 |
+| **系统作用域口径不一致**（顶栏「S会员中心」但列表是动卡空间数据） | 根因①：默认系统只在 select 里、没写进 URL；②页面 `sp.get('namespace') ?? currentSystem()` 回退 localStorage。改为：顶栏显式「全部系统」为默认，页面**只认 URL** | 顶栏「全部系统」+ 列表 80 条跨 5 系统，一致 |
 
 顺带：演示数据新增 `scripts/demo/keepalive.sh`（每 10 分钟检查 6h 内是否有链路，没有就补），解决"隔夜页面全空"。
 
@@ -134,8 +134,8 @@
 
 | 套件 | 条数 | 根因 | 下一步 |
 |---|---|---|---|
-| `ui-system` | 1 | 首次进入链路页时 shell 写默认系统发生在首次查询之后，页面已按"无 system"取了全量（20 行），随后不重取 | 让 `ApmTraceExplorer` 在 `systemScope` 变化时强制重取（依赖里加 systemScope），或页面在 shell 未就绪前不发起查询 |
-| `ui-env` | 4 | 多环境门户（:18790/:18791）代理相关；本次改动涉及 URL/popstate，需单独排查是否代理请求把 system 写进了上游 URL | 单独跑 env-check + ui-env 抓请求 |
+| `ui-namespace` | 1 | 首次进入链路页时 shell 写默认系统发生在首次查询之后，页面已按"无 namespace"取了全量（20 行），随后不重取 | 让 `ApmTraceExplorer` 在 `systemScope` 变化时强制重取（依赖里加 systemScope），或页面在 shell 未就绪前不发起查询 |
+| `ui-env` | 4 | 多环境门户（:18790/:18791）代理相关；本次改动涉及 URL/popstate，需单独排查是否代理请求把 namespace 写进了上游 URL | 单独跑 env-check + ui-env 抓请求 |
 | 数据污染 | — | 手动跑套件前没 `--fresh`，shared-app 等写入会让"20 条"变 23/30 | 一律 `run-all.sh --fresh` 或先 `. scripts/_fresh.sh; fresh_reset` |
 
 ### 已知假数字修复（R4–R6 期间）

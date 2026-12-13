@@ -1,4 +1,4 @@
-// Timeseries 视图：按 service / system / status 分组，画「耗时 p95」与「链路条数」两条曲线，
+// Timeseries 视图：按 service / namespace / status 分组，画「耗时 p95」与「链路条数」两条曲线，
 // 点任意桶把时间范围固定到该桶（写进 URL 的 from/to，可再点「跟随顶栏」恢复）。
 //
 // 数字口径（query_traces.go）：series 与 scalar 是同一个聚合函数的两种形状，所以
@@ -9,7 +9,7 @@ import type { MetricSeries } from '../../types';
 import type { TraceSeries } from './traceQuery';
 
 // model 是 LLM 排障的主视角（按模型看成本/错误），由后端 traces series 的 groupBy 支持。
-export const TRACE_GROUPS = ['service', 'system', 'status', 'model'] as const;
+export const TRACE_GROUPS = ['service', 'namespace', 'status', 'model'] as const;
 export type TraceGroup = (typeof TRACE_GROUPS)[number];
 
 export const TRACE_STEPS = ['1m', '5m', '15m', '1h', '6h'] as const;

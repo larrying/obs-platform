@@ -9,15 +9,15 @@ import (
 // Verdict is the structured output. Every claim must cite a ref that exists in
 // the ContextPack; the API rejects verdicts that do not.
 type Verdict struct {
-	Verdict    string      `json:"verdict"` // root_cause|contributing|inconclusive
-	Confidence float64     `json:"confidence"`
-	Headline   string      `json:"headline"`
-	RootCause  *RootCause  `json:"root_cause,omitempty"`
-	Impact     string      `json:"impact,omitempty"`
-	Hypotheses []Hypothesis `json:"hypotheses"`
-	NextActions []Action   `json:"next_actions"`
-	Unknowns   []string    `json:"unknowns"`
-	Citations  []Citation  `json:"citations"`
+	Verdict     string       `json:"verdict"` // root_cause|contributing|inconclusive
+	Confidence  float64      `json:"confidence"`
+	Headline    string       `json:"headline"`
+	RootCause   *RootCause   `json:"root_cause,omitempty"`
+	Impact      string       `json:"impact,omitempty"`
+	Hypotheses  []Hypothesis `json:"hypotheses"`
+	NextActions []Action     `json:"next_actions"`
+	Unknowns    []string     `json:"unknowns"`
+	Citations   []Citation   `json:"citations"`
 }
 
 type RootCause struct {

@@ -9,14 +9,14 @@ const api=async(p)=>{const r=await fetch(B+'/api/v1'+p);return await r.json();};
 const text=()=>b.ev('document.body.innerText');
 
 // 系统是强制单选作用域：这里固定看 S支付平台（12 条链路 / 2 错误 / 1800 token）
-const SYSID=(await api('/systems')).systems.find(x=>x.name==='S支付平台')?.id || '';
+const SYSID=(await api('/namespaces')).namespaces.find(x=>x.name==='S支付平台')?.id || '';
 const SYS=SYSID;
 // localStorage 必须写到目标 origin 上：先打开页面再写，否则写到 about:blank
 await b.nav(B+'/#/'); await sleep(1500);
-await b.ev(`localStorage.setItem('obs:system', ${JSON.stringify(SYSID)})`);
-const ov=(await api('/overview?from=6h&system='+encodeURIComponent(SYS))).overview;
+await b.ev(`localStorage.setItem('obs:namespace', ${JSON.stringify(SYSID)})`);
+const ov=(await api('/overview?from=6h&namespace='+encodeURIComponent(SYS))).overview;
 // 1) 概览
-await b.nav(B+'/#/?system='+encodeURIComponent(SYS));
+await b.nav(B+'/#/?namespace='+encodeURIComponent(SYS));
 // 概览页同时拉 /overview、/series、/breakdown，数据没回来时只画出第一张卡（可用性）。
 // 固定 sleep 会偶发断言在"半渲染"状态上 —— 这里轮询等 KPI 区出现「链路」。
 let t='';
@@ -49,7 +49,7 @@ chk('LLM 视图默认列含 模型 / Token / 成本',
   ['模型', 'Token', '成本'].every(h => tableHeads.some(x => x.startsWith(h))), JSON.stringify(tableHeads));
 // 命中数 = 接口（同一系统 + kind:llm）
 // 命中数 = 接口 total（用文本包含判断，避免 number 解析链上的偶发空值）
-const llmApi = await api('/traces?from=6h&limit=1&system=' + encodeURIComponent(SYS) + '&query=' + encodeURIComponent('kind:llm'));
+const llmApi = await api('/traces?from=6h&limit=1&namespace=' + encodeURIComponent(SYS) + '&query=' + encodeURIComponent('kind:llm'));
 let llmHitText = '';
 for (let i = 0; i < 50; i++) {
   llmHitText = String(await b.ev(`(document.querySelector('[data-testid="traces-hit-count"]')||{}).innerText||''`));
@@ -92,7 +92,7 @@ chk('会话表 成本非 0', (sessCost||[]).every(v=>v && v!=='$0.0000'), JSON.s
 await b.nav(B+'/#/quality?tab=evals'); await sleep(2500);
 const qTxt=await text();
 // 与接口对齐（库里可能有多批数据，不写死 120）
-const scApi=(await api('/evaluations/scores?from=6h&limit=1&system='+encodeURIComponent(SYS)));
+const scApi=(await api('/evaluations/scores?from=6h&limit=1&namespace='+encodeURIComponent(SYS)));
 chk('评估条数与接口一致', qTxt.includes(`${scApi.total} 条评分`), `ui=${qTxt.match(/\d+ 条评分/g)?.join()} api=${scApi.total}`);
 
 // 7) LLM 视图与 APM 是同一实现：四视图齐全、切换视图保留 filter

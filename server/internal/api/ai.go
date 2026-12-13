@@ -428,7 +428,7 @@ func (s *Server) aiPackTrace(ctx context.Context, traceID string) (*aiPack, erro
 			break
 		}
 		spans = append(spans, map[string]any{
-			"ref": pack.ref("span:" + traceID + ":" + sp.SpanID),
+			"ref":  pack.ref("span:" + traceID + ":" + sp.SpanID),
 			"name": sp.Name, "kind": sp.Kind, "service": sp.Service, "status": sp.Status,
 			"start_ms": sp.StartMs, "duration_ms": sp.DurationMs,
 			"self_ms": d.SelfTimeMs[sp.SpanID],

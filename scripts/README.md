@@ -18,7 +18,7 @@
 
 | 目录 | 内容 |
 |---|---|
-| `test/` | 回归套件：`ui-*.mjs`（18 套）、`gt-check.py`、`gt-dataset.py`、`system-check.py`、`env-check.sh`、`e2e-llm.*` |
+| `test/` | 回归套件：`ui-*.mjs`（18 套）、`gt-check.py`、`gt-dataset.py`、`namespace-check.py`、`env-check.sh`、`e2e-llm.*` |
 | `demo/` | 造数/演示：`demo-dataset.py`、`send-span.py`、`portal-demo.sh`、`test-env.sh` |
 
 新增套件请放 `test/`，`import { start } from '../pwlib.mjs'`；新增造数工具放 `demo/`。

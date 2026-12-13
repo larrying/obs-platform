@@ -154,7 +154,7 @@ gt-check / acc-check / edge-check / dialect-check / semconv-equiv*
 
 ## 数据漂移
 
-`ui-plan5`/`ui-plan4` 会写入 `shared-app-<ts>` 之类的额外链路，跑完会污染 `ui-llm`/`ui-system` 的计数断言。
+`ui-plan5`/`ui-plan4` 会写入 `shared-app-<ts>` 之类的额外链路，跑完会污染 `ui-llm`/`ui-namespace` 的计数断言。
 **顺序上把这类套件排最后，或整体加 `--fresh`**；不要为了变绿去放宽计数。
 
 ## 指标页（ui-metrics）—— 真实数据版
@@ -288,8 +288,8 @@ exit 0
 | `ui-metrics` | 指标页 | **自起 mock Prometheus（:19099）+ 两个临时实例（:18733 配、:18734 不配）** |
 | `ui-infra` | 基础设施四页 | **未配 PROM_URL 时应显示 503 降级，且不得出现假数字** |
 | `ui-entity` | 实体芯片跨信号跳转 | 需 6h 内有链路数据（1h 会空） |
-| `ui-time` / `ui-theme` / `ui-flows*` / `ui-annotations` / `ui-ai-model` / `ui-copilot*` / `ui-ux-audit` / `ui-service-types` / `ui-system` | 交互/主题/流程/审计 | 部分会写数据（排在前面） |
-| `system-check` / `env-check` / `ui-env` | 系统维度与多环境门户 | env-check 起 18790/18791，ui-env 需要 18792（缺失时自愈启动） |
+| `ui-time` / `ui-theme` / `ui-flows*` / `ui-annotations` / `ui-ai-model` / `ui-copilot*` / `ui-ux-audit` / `ui-service-types` / `ui-namespace` | 交互/主题/流程/审计 | 部分会写数据（排在前面） |
+| `namespace-check` / `env-check` / `ui-env` | 命名空间维度与多环境门户 | env-check 起 18790/18791，ui-env 需要 18792（缺失时自愈启动） |
 
 ### 已知不稳定与对策
 

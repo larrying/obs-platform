@@ -209,7 +209,7 @@ func splitCSV(s string) []string {
 	return out
 }
 
-// alertHistorySelect 的列顺序与 scanAlertHistory 一致。alerts 表没有 service/system/env，
+// alertHistorySelect 的列顺序与 scanAlertHistory 一致。alerts 表没有 service/namespace/env，
 // 它们只能来自命中规则的 scope（规则被删了就是空串，不猜）。
 const alertHistorySelect = `SELECT a.id, COALESCE(a.rule_id,''),
 	COALESCE(NULLIF(a.rule_name,''), r.name, ''), a.severity, a.status,
@@ -227,7 +227,7 @@ func scanAlertHistory(rows *sql.Rows) ([]store.AlertHistoryRow, error) {
 		}
 		var m map[string]string
 		if json.Unmarshal([]byte(scope), &m) == nil {
-			h.Service, h.System, h.Env = m["service"], m["system"], m["env"]
+			h.Service, h.Namespace, h.Env = m["service"], m["namespace"], m["env"]
 		}
 		out = append(out, h)
 	}

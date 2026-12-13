@@ -6,8 +6,8 @@ import Copilot from './components/Copilot';
 import { setTheme, TimeRange, useTheme } from './ui';
 import { IcChevron, IcCommand, IcGear, IcGrid, IcHelp, IcLayers, IcMoon, IcSearch, IcSun } from './icons';
 import { refreshNow, setAutoRefresh, useAutoRefreshSetting, useGlobalWin } from './hooks';
-import { currentEnv, currentSystem, setCurrentEnv, setCurrentSystem } from './data/agentApi';
-import { useSystems } from './data/systems';
+import { currentEnv, currentNamespace, setCurrentEnv, setCurrentNamespace } from './data/agentApi';
+import { useNamespaces } from './data/namespaces';
 
 // 左栏两级：L1 = 可折叠分组（带图标与计数），L2 = 分组内的页面。
 // 只有当前路由所在组默认展开，其余收起 —— 30 项全平铺时看不出层级。
@@ -146,11 +146,11 @@ export default function Shell() {
   // 顶栏是时间范围的唯一真源（B+）：页面里只显示只读标签
   const [winTop, setWinTop] = useGlobalWin('6h');
   const loc = useLocation();
-  // 全局「系统」作用域：写进 ?system=，页面按需消费（应用清单/链路查询/成本）
+  // 全局「系统」作用域：写进 ?namespace=，页面按需消费（应用清单/链路查询/成本）
   const sp0 = new URLSearchParams(loc.search);
-  const sysSel = sp0.get('system') ?? '';
-  const allSystems = useSystems();
-  const [sysUnknown, setSysUnknown] = useState(false);
+  const nsSel = sp0.get('namespace') ?? '';
+  const allNamespaces = useNamespaces();
+  const [nsUnknown, setNsUnknown] = useState(false);
   const [envs, setEnvs] = useState<{ name: string; reachable: boolean; local: boolean; latency_ms: number }[]>([]);
   // 每次渲染都读 localStorage：另一个标签页切了环境后再点回来也能同步
   const curEnv = (() => { try { return localStorage.getItem('obs:env') || ''; } catch { return ''; } })();
@@ -163,10 +163,10 @@ export default function Shell() {
   useEffect(() => {
     let alive = true;
     // 选项来自系统注册表（id + 中文名）；默认选中量最大的系统，
-    // 不允许“全部系统”，否则跨系统求和会算不准。
+    // 不允许“全部系统”，否则跨命名空间求和会算不准。
     // 落地页是 LLM 相关时按 kind:llm 计数选默认，避免选中“APM 量大但无 LLM 调用”的系统导致首屏空页。
     // 「LLM 落地页」也包括合并后的统一链路页：/#/traces?filter=kind:llm（LLM 链路入口）。
-    // 否则切环境后会按「总链路数」挑系统，挑中一个没有 LLM 调用的系统 → 首屏 0 条。
+    // 否则切环境后会按「总链路数」挑命名空间，挑中一个没有 LLM 调用的系统 → 首屏 0 条。
     const h = location.hash || '';
     const llmLand = /^#\/(llm|sessions|cost)/.test(h) ||
       (/^#\/traces/.test(h) && /kind(%3A|:)\s*llm/i.test(decodeURIComponent(h).replace(/%3A/gi, ':')));
@@ -176,19 +176,19 @@ export default function Shell() {
       .then(r => r.json())
       .then(j => {
         if (!alive) return;
-        const g = (j.facets ?? []).find((f: { field: string }) => f.field === 'system');
+        const g = (j.facets ?? []).find((f: { field: string }) => f.field === 'namespace');
         // 必须按计数降序：facets 返回的顺序不是稳定的，直接取 items[0] 可能选中
         // 一个 0 条的系统（切到 test 环境后实测首屏 0 条）。
         const items = ((g?.items ?? []) as { value: string; count: number }[])
           .slice().sort((a, b) => b.count - a.count);
-        setSysUnknown(items.some(i => i.value === '-' || i.value === ''));
-        // 系统作用域的真源顺序：URL 的 ?system= → localStorage 的当前系统 → 第一个系统。
+        setNsUnknown(items.some(i => i.value === '-' || i.value === ''));
+        // 命名空间作用域的真源顺序：URL 的 ?namespace= → localStorage 的当前系统 → 第一个系统。
         // 顶栏 select 与页面查询读的是同一个顺序，所以不会"顶栏 A、数据全量"。
         //
         // 首次访问（两边都没有）时，把第一个系统**写进 localStorage** 并 reload 一次：
         // 只写不刷的话，页面首帧已经按"全量"查过了，之后不会自己重取（实测 20 行 vs 8 行）。
-        if (!sp0.get('system') && !currentSystem() && items.length) {
-          setCurrentSystem(items[0].value);
+        if (!sp0.get('namespace') && !currentNamespace() && items.length) {
+          setCurrentNamespace(items[0].value);
           location.reload();
           return;
         }
@@ -205,21 +205,21 @@ export default function Shell() {
       }
     } catch { /* ignore */ }
   }, []);
-  const setSys = (v: string) => {
-    if (v === sysSel) return;
-    setCurrentSystem(v);
+  const setNs = (v: string) => {
+    if (v === nsSel) return;
+    setCurrentNamespace(v);
     // 本项目是 hash 路由：查询串在 #/ 之后，不能写 location.search。
     const [hpath, hq] = (location.hash || '#/').split('?');
     const q = new URLSearchParams(hq || '');
-    // 只改 system：?win= 与其它参数原样保留，否则切系统会偷偷把时间窗口拉回默认
-    if (v) q.set('system', v); else q.delete('system');
+    // 只改 namespace：?win= 与其它参数原样保留，否则切命名空间会偷偷把时间窗口拉回默认
+    if (v) q.set('namespace', v); else q.delete('namespace');
     const next = `${hpath}${q.toString() ? '?' + q.toString() : ''}`;
     // 系统是“作用域”，换作用域等于换一次数据视图：整页重取。
     // U11：整页 reload 无法避免（data router 的 navigate 在 select onChange 下不生效，见 known-issues），
     // 但可以把“闪白”变成“有意的切换态”：先盖上遮罩（含系统名）+ 记住滚动位置，重载后恢复。
     history.replaceState(null, '', location.pathname + location.search + next);
     try { sessionStorage.setItem('obs:restoreScroll', String(window.scrollY || 0)); } catch { /* ignore */ }
-    const label = allSystems.find(x => x.id === v)?.name || (v === '-' ? '未归属系统' : v);
+    const label = allNamespaces.find(x => x.id === v)?.name || (v === '-' ? '未归属命名空间' : v);
     document.documentElement.setAttribute('data-switching', label);
     // 让浏览器先绘制一次遮罩，再跳转
     requestAnimationFrame(() => requestAnimationFrame(() => location.reload()));
@@ -437,13 +437,13 @@ export default function Shell() {
               disabled={envs.length <= 1}
               onChange={e => {
                 setCurrentEnv(e.target.value);
-                // 换环境后原来的系统作用域可能在新环境不存在（id 是按名字派生的），
+                // 换环境后原来的命名空间作用域可能在新环境不存在（id 是按名字派生的），
                 // 直接清掉，让新环境自动选到自己的系统 —— 避免“切过去一片空白”。
-                try { localStorage.removeItem('obs:system'); } catch { /* ignore */ }
-                // URL 里也要去掉 system，否则页面会拿旧环境的系统 id 去查新环境（空列表）
+                try { localStorage.removeItem('obs:namespace'); } catch { /* ignore */ }
+                // URL 里也要去掉 namespace，否则页面会拿旧环境的系统 id 去查新环境（空列表）
                 const [hp, hq] = (location.hash || '#/').split('?');
                 const q = new URLSearchParams(hq || '');
-                q.delete('system');
+                q.delete('namespace');
                 const nh = `${hp}${q.toString() ? '?' + q.toString() : ''}`;
                 history.replaceState(null, '', location.pathname + location.search + nh);
                 location.reload();
@@ -456,16 +456,16 @@ export default function Shell() {
               ))}
             </select>
           </label>
-          <label className="syspick" title="业务系统作用域（来自 service.namespace / obs.system）">
-            <span>系统</span>
-            <select value={sysSel || currentSystem() || (allSystems[0]?.id ?? '')} onChange={e => setSys(e.target.value)} data-testid="sys-pick">
-              {/* 系统是强制单选（跨系统求和会算不准，见 docs/design-system.md）。
+          <label className="nspick" title="命名空间作用域（来自 service.namespace / obs.namespace）">
+            <span>命名空间</span>
+            <select value={nsSel || currentNamespace() || (allNamespaces[0]?.id ?? '')} onChange={e => setNs(e.target.value)} data-testid="namespace-pick">
+              {/* 命名空间是强制单选（跨命名空间求和会算不准，见 docs/design-system.md）。
                   默认选中第一个系统，并在初始化时把它写进 URL，避免"顶栏显示 A、页面查全量"。 */}
-              {!allSystems.length && <option value="">（没有系统数据）</option>}
-              {allSystems.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
-              {sysUnknown && <option value="-">未归属系统</option>}
-              {/* URL 里的未知 id：显示「未知系统」而不是裸 id，避免误当成合法选项 */}
-              {sysSel && sysSel !== '-' && !allSystems.some(x => x.id === sysSel) && <option value={sysSel}>未知系统（{sysSel}）</option>}
+              {!allNamespaces.length && <option value="">（没有命名空间数据）</option>}
+              {allNamespaces.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
+              {nsUnknown && <option value="-">未归属命名空间</option>}
+              {/* URL 里的未知 id：显示「未知命名空间」而不是裸 id，避免误当成合法选项 */}
+              {nsSel && nsSel !== '-' && !allNamespaces.some(x => x.id === nsSel) && <option value={nsSel}>未知命名空间（{nsSel}）</option>}
             </select>
           </label>
           <span className="topbar-sep" aria-hidden="true" />

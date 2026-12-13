@@ -113,7 +113,9 @@ func (s *Server) handleDocs(w http.ResponseWriter, r *http.Request) {
 			// build.txt 形如 "sha-MM-DD HH:MM"：整串参与版本，空格换成 '-'，
 			// 否则每次构建的版本号都一样，浏览器永远取旧脚本。
 			v = strings.NewReplacer(" ", "-", ":", "").Replace(strings.TrimSpace(string(b)))
-			if v == "" { v = "dev" }
+			if v == "" {
+				v = "dev"
+			}
 		}
 		_, _ = w.Write([]byte(strings.ReplaceAll(string(page), "__V__", v)))
 		return
@@ -178,7 +180,7 @@ const docsHTML = `<!doctype html>
 <div class="hdr">
   <div>
     <h1>Obs Platform · API Reference</h1>
-    <div class="sub">链路口径 / 日志 DSL / PromQL 直通 · p95 为最近秩 · system 传 sys_xxx · env 是路由不是过滤</div>
+    <div class="sub">链路口径 / 日志 DSL / PromQL 直通 · p95 为最近秩 · namespace 传 ns_xxx · env 是路由不是过滤</div>
   </div>
   <div class="links">
     <span class="tok" title="只存在本机浏览器，用于 Try it out 的 X-Obs-Token">

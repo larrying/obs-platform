@@ -61,7 +61,7 @@ POST /v1/agent/chat            server  http.status_code
 ## 本轮顺带修掉的两个真问题
 
 1. **统一链路页不认环境**：`packages/data` 的 `apiFetch` 没有把 `?env=` 带上，切到测试环境后
-   `/traces`、`/logs`、`/metrics` 仍然打 prod → 永远是 0 条。已在该 client 里统一补 `env` + `system`
+   `/traces`、`/logs`、`/metrics` 仍然打 prod → 永远是 0 条。已在该 client 里统一补 `env` + `namespace`
    （`scopeParams()`），页面不用各自记。
 2. **LLM 应用清单混进标准服务**：`/llm/apps` 直接展示 `/api/v1/applications` 的全部行，
    标准服务的 app 回落成服务名后被当成「LLM 应用」。现在按「有模型或 token > 0」过滤。

@@ -49,7 +49,7 @@ async function pickRealIds() {
   const t = (q.rows ?? [])[0];
   if (!t?.trace_id) return null;
   const det = await fetch(`${B}/api/v1/traces/${encodeURIComponent(t.trace_id)}`).then(r => r.json());
-  return { traceId: t.trace_id, spanId: (det.spans ?? [])[0]?.span_id ?? '', system: t.system ?? '', env: t.env ?? '' };
+  return { traceId: t.trace_id, spanId: (det.spans ?? [])[0]?.span_id ?? '', namespace: t.namespace ?? '', env: t.env ?? '' };
 }
 
 const ids = await pickRealIds();
@@ -90,7 +90,7 @@ if (install.err) {
   process.exit(1);
 }
 
-const scope = `from=${from}&to=${to}&system=${encodeURIComponent(ids.system)}&env=${encodeURIComponent(ids.env)}`;
+const scope = `from=${from}&to=${to}&namespace=${encodeURIComponent(ids.namespace)}&env=${encodeURIComponent(ids.env)}`;
 const logsUrl = `${B}/#/logs?panel=list&${scope}&entitymock=1`;
 
 /** 页内轮询：直到 fn 返回真值或超时（返回最后一次的值）。
@@ -130,7 +130,7 @@ const hashState = () =>
     return {
       hash: location.hash,
       path: location.hash.split('?')[0],
-      system: q.get('system') || '',
+      namespace: q.get('namespace') || '',
       env: q.get('env') || '',
       from: q.get('from') || '',
       to: q.get('to') || '',
@@ -204,9 +204,9 @@ await b.ev(`(()=>{ document.querySelector('[data-testid="entity-chip-trace-link"
 await waitHash('#/trace/' + ids.traceId);
 const s5 = await hashState();
 chk('点击链路芯片 → hash 跳到 #/trace/ 且保留 system/env/时间窗',
-  s5.path === '#/trace/' + ids.traceId && s5.system === ids.system && s5.env === ids.env &&
+  s5.path === '#/trace/' + ids.traceId && s5.namespace === ids.namespace && s5.env === ids.env &&
     s5.from === String(from) && s5.to === String(to),
-  JSON.stringify({ path: s5.path, system: s5.system, env: s5.env, from: s5.from, to: s5.to }));
+  JSON.stringify({ path: s5.path, namespace: s5.namespace, env: s5.env, from: s5.from, to: s5.to }));
 
 // ---------------------------------------------------------------------------
 // 6 · 点 Span 芯片 → #/trace/<trace_id>?span=<span_id>（同样保留作用域）
@@ -220,8 +220,8 @@ await waitHash('#/trace/' + ids.traceId);
 await until(`new URLSearchParams(location.hash.split('?')[1]||'').get('span')`);
 const s6 = await hashState();
 chk('点击 Span 芯片 → hash 带 ?span= 且保留 system/env',
-  s6.path === '#/trace/' + ids.traceId && s6.span === ids.spanId && s6.system === ids.system && s6.env === ids.env,
-  JSON.stringify({ path: s6.path, span: s6.span, system: s6.system, env: s6.env }));
+  s6.path === '#/trace/' + ids.traceId && s6.span === ids.spanId && s6.namespace === ids.namespace && s6.env === ids.env,
+  JSON.stringify({ path: s6.path, span: s6.span, namespace: s6.namespace, env: s6.env }));
 
 // ---------------------------------------------------------------------------
 // 7 · trace_id/span_id 缺失：不给可点链接，点了不导航（不制造 404 死链）

@@ -15,7 +15,7 @@
 - `run()` 支持逐套件超时（默认仍 900s），`timeout` 杀掉（rc=124）记为失败；`bad` 模式识别 `ERROR ` 前缀
   （原来 ui-contrast 整页未渲染只打 ERROR 会被判绿）。
 - `ui-annotations-flow` 进入 UI 套件循环（ui-annotations 之后）；`ui-contrast` 独立 `timeout 1200`
-  （18 次导航 × 45s 上限），放在 UI 区尾部、`system-check` 之前（只读不灌数据）。
+  （18 次导航 × 45s 上限），放在 UI 区尾部、`namespace-check` 之前（只读不灌数据）。
 - `docs/testing.md` 新增两节：标注队列 E2E（30 断言、幂等与数据副作用）、对比度量化
   （阈值正文 4.5 / 次要 3.0，FAIL 即 exit 1，如何提阈值）。
 

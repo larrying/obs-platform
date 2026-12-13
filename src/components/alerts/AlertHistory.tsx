@@ -13,7 +13,7 @@ import {
 
 export interface AAlertHistory {
   id: string; rule_id: string; rule_name: string; severity: string; status: string;
-  service: string; system: string; env: string;
+  service: string; namespace: string; env: string;
   started_ms: number; resolved_ms: number; message: string;
 }
 

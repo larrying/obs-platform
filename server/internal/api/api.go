@@ -54,13 +54,13 @@ type Server struct {
 	engine          *alert.Engine
 	notifier        *alert.Notifier
 	eval            *eval.Worker
-	rcCache         sync.Map     // key -> cachedRootCause
-	srcTests        sync.Map     // data source id -> last test result
-	sysCache        systemCache  // service → system 映射（10s 缓存）
-	envState        envState     // 多环境门户：上游可达性缓存
-	respCache       sync.Map     // url -> cachedPayload (dashboard aggregates)
-	respCacheSize   atomic.Int64 // 条目数（近似）
-	respCacheBytes  atomic.Int64 // 已缓存字节数（序列化后）
+	rcCache         sync.Map       // key -> cachedRootCause
+	srcTests        sync.Map       // data source id -> last test result
+	nsCache         namespaceCache // service → namespace 映射（10s 缓存）
+	envState        envState       // 多环境门户：上游可达性缓存
+	respCache       sync.Map       // url -> cachedPayload (dashboard aggregates)
+	respCacheSize   atomic.Int64   // 条目数（近似）
+	respCacheBytes  atomic.Int64   // 已缓存字节数（序列化后）
 	ai              *ai.Client
 	aiDeep          *ai.Client
 	ctl             *control.Store
@@ -701,11 +701,11 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/agents", s.handleAgents)
 	s.mux.HandleFunc("GET /api/v1/applications", s.handleApplications)
 	s.mux.HandleFunc("GET /api/v1/envs", s.handleEnvs)
-	s.mux.HandleFunc("GET /api/v1/systems", s.handleSystems)
+	s.mux.HandleFunc("GET /api/v1/namespaces", s.handleNamespaces)
 	s.mux.HandleFunc("GET /api/v1/service-apps", s.handleServiceApps)
 	s.mux.HandleFunc("POST /api/v1/service-apps", s.handleServiceApps)
-	s.mux.HandleFunc("GET /api/v1/service-systems", s.handleServiceSystems)
-	s.mux.HandleFunc("POST /api/v1/service-systems", s.handleServiceSystems)
+	s.mux.HandleFunc("GET /api/v1/service-namespaces", s.handleServiceNamespaces)
+	s.mux.HandleFunc("POST /api/v1/service-namespaces", s.handleServiceNamespaces)
 	s.mux.HandleFunc("GET /api/v1/service-types", s.handleServiceTypes)
 	s.mux.HandleFunc("POST /api/v1/service-types", s.handleServiceTypes)
 	// P0-1 评估模板（仅 LLM-as-judge）
@@ -987,8 +987,8 @@ func (s *Server) filter(r *http.Request) (store.Filter, error) {
 			f.Status = val
 		case "env":
 			f.Env = val
-		case "system":
-			f.System = val
+		case "namespace":
+			f.Namespace = val
 		case "user":
 			f.UserID = val
 		case "session":
@@ -1008,7 +1008,7 @@ func (s *Server) filter(r *http.Request) (store.Filter, error) {
 	}{
 		{"service", &f.Service}, {"app", &f.App}, {"tool", &f.Tool}, {"model", &f.Model},
 		{"kind", &f.Kind}, {"status", &f.Status}, {"agent", &f.Agent}, {"env", &f.Env},
-		{"system", &f.System},
+		{"namespace", &f.Namespace},
 	} {
 		if v := r.URL.Query().Get(kv.name); v != "" {
 			*kv.dst = v

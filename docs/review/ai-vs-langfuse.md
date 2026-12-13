@@ -43,7 +43,7 @@ Langfuse **没有「LLM 应用」这一页，也没有 app 这个一等维度**�
 - Tracing 表格里把「应用归属」表达成 `metadata` / `release` / `version` / `tags` 列（`TracesTable.tsx:1121-1145` Version、`1147-1173` Release、`951-975` Tags、`976-1020` Metadata）；
 - 环境列 `Environment`（`TracesTable.tsx:945-950`）。
 
-我方多出来的东西是实打实的：应用是 resource 层派生的一等列（`otlp.go:75-87` 的 `appName`：`ml_app` → `gen_ai.app.name` → fallback service），页面按 `(system, app)` 聚合（`server/internal/store/sqlite/applications.go:16-25`）。缺的是：没有「应用详情/趋势」——行点击直接跳 `/traces?...filter=kind:llm app:X`（`applications.tsx:77`），Langfuse 的对应动作是「按 metadata 过滤后进表格或用 dashboard widget 看趋势」。
+我方多出来的东西是实打实的：应用是 resource 层派生的一等列（`otlp.go:75-87` 的 `appName`：`ml_app` → `gen_ai.app.name` → fallback service），页面按 `(namespace, app)` 聚合（`server/internal/store/sqlite/applications.go:16-25`）。缺的是：没有「应用详情/趋势」——行点击直接跳 `/traces?...filter=kind:llm app:X`（`applications.tsx:77`），Langfuse 的对应动作是「按 metadata 过滤后进表格或用 dashboard widget 看趋势」。
 
 **2) 交互差异**
 - 行点击：整页跳到链路表（`applications.tsx:77`）；Langfuse 表格行点击是**打开 peek 抽屉**（`TracesTable.tsx:1332-1340` + `1691-1693`），页面不丢。
@@ -63,7 +63,7 @@ Langfuse **没有「LLM 应用」这一页，也没有 app 这个一等维度**�
 - OTel 方言：`ml_app` 缺失时 `app = service.name`（`otlp.go:75-87`），页面**有内容**，但「应用」退化成「服务」，与 APM 的服务列表重复。
 - Langfuse 方言：不采纳 project，`app` 同样退化为 service（`llmonboarding.tsx:41` 的方言表已如实写出）。
 - 时间窗默认 6h（`hooks.ts:15` `useGlobalWin('6h')`），只灌一条刚发的 trace 大概率在窗内，OK。
-- 真正缺口：默认成本表只有 13 条（`config.go:327-345`），未知模型落 `default`，成本有数但不可信；`system` 为空时行仍显示（`sysName('')` 展示为空串），没有「未归属」的明确提示。
+- 真正缺口：默认成本表只有 13 条（`config.go:327-345`），未知模型落 `default`，成本有数但不可信；`namespace` 为空时行仍显示（`sysName('')` 展示为空串），没有「未归属」的明确提示。
 
 **6) 建议（≤3）**
 1. **P1 / 4h**：`applications.tsx` 增加「未归属应用」聚合行与明确空态文案（`app='' → '未上报 ml_app（当前按 service 归集）'`），并在 KPI 上标注 p95 的 24h 截断（改 `store/sqlite/applications.go:49` 或前端 foot 文案）。
@@ -601,7 +601,7 @@ Langfuse 的接入是**强制门**而不是一个页面：
 - `features/setup/components/TracesSetupOnboardingCard.tsx:31-34`：甚至给了一条「安装 Langfuse AI skill」的命令，把手把手做到极致；
 - `features/sdk-version/hooks/useProjectSdkVersionInfo.ts`：检测上报的 SDK 版本，用于提示版本过旧。
 
-我方 `llmonboarding.tsx` 424 行：三步说明 + **三方言对照矩阵**（`DIALECTS`，24 行 × 5 列，逐键写明「哪门方言发哪个键 → 落到平台哪个字段」）+ 「明确不采纳」表 + Python/Java/Go/curl 四段可复制代码 + **干跑解析器**（`DryRun` 调 `/api/v1/ingest/parse`，把粘进来的 OTLP JSON 按真实解码器解一遍，列出 kind/model/token/app/system/session/status）。
+我方 `llmonboarding.tsx` 424 行：三步说明 + **三方言对照矩阵**（`DIALECTS`，24 行 × 5 列，逐键写明「哪门方言发哪个键 → 落到平台哪个字段」）+ 「明确不采纳」表 + Python/Java/Go/curl 四段可复制代码 + **干跑解析器**（`DryRun` 调 `/api/v1/ingest/parse`，把粘进来的 OTLP JSON 按真实解码器解一遍，列出 kind/model/token/app/namespace/session/status）。
 - 我方多出：三方言矩阵、干跑自检、「不采纳清单」。这三样是**明显优于 Langfuse**的部分，Langfuse 只有分步代码片段。
 - 我方缺：① 不是一个「门」，只是菜单项（`shell.tsx:64`），用户可以先看空页面；② 没有「自动检测接入状态」（`/api/v1/ingest/parse` 只是干跑，不检查线上是否已有数据）；③ 没有 SDK 版本检测；④ 没有 API key 概念（我方是 OTLP 端点直收，无需 key）。
 

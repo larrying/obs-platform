@@ -56,7 +56,7 @@ LLM/标准服务类型切换（`apps.tsx:22`、`122-132`）、排序下拉 + 升
 行内 LLM 徽标直达 LLM 应用清单（`ServiceTable.tsx:39-41`）。这些 SigNoz 都没有。
 
 **我们缺**：列级 filter dropdown（只有顶部单框 `apps.tsx:111` 对 `name` 做 contains）、分页/虚拟滚动（一次渲染 `ROW_CAP=200` 行，
-`apps.tsx:20`）、可拖拽列宽（我们是固定 `widths`，`ServiceTable.tsx:28`）、`ResourceAttributesFilter` 式维度过滤（我们用顶栏 `system/env`）。
+`apps.tsx:20`）、可拖拽列宽（我们是固定 `widths`，`ServiceTable.tsx:28`）、`ResourceAttributesFilter` 式维度过滤（我们用顶栏 `namespace/env`）。
 
 ### 2) 交互差异
 
@@ -147,7 +147,7 @@ SigNoz 反而有一处坑：若 `USE_SPAN_METRICS` 打开但 `signoz-otel-collec
 - **QueryBuilder**：SigNoz 服务详情**不暴露** QueryBuilder，图表由 `getWidgetQueryBuilder` 预生成 widget（`ServiceOverview.tsx:60-81`），
   用户在图表 header 只能「View / Create Alert」（`constant.ts:26` `MENU_ITEMS`）。我们同样不可改查询，但有「链路 / 日志 / LLM 应用」三个跳转（`service.tsx:65-77`），
   比 SigNoz 的「View Logs/Traces」按钮少一个「带时间戳」的精度。
-- **QuickFilters**：SigNoz 在页面顶部放 `ResourceAttributesFilter`（`MetricsApplication.tsx:54`）；我们用顶栏 `system/env`。
+- **QuickFilters**：SigNoz 在页面顶部放 `ResourceAttributesFilter`（`MetricsApplication.tsx:54`）；我们用顶栏 `namespace/env`。
 - **列设置**：两边都无。
 - **时间选择**：SigNoz 支持「图内刷选」形成第二时间入口（且会写进 URL）；我们刻意只留顶栏，页面里没有第二入口 —— 这是我们的设计取舍，但与 SigNoz 手感不同。
 
@@ -230,7 +230,7 @@ SigNoz 反而有一处坑：若 `USE_SPAN_METRICS` 打开但 `signoz-otel-collec
   我们的 `TraceListView` 是 `<button>`（`TraceListView.tsx:20-23`），中键点不出新标签页。
 - **视图切换**：我们写 `?panel=`（`ApmTraceExplorer.tsx:84-99`），切视图不动 filter/时间（`ApmTraceExplorer.tsx` 头注释，`:19-24`）；
   SigNoz 写 `panelTypes` 并在切视图时重置 groupBy/orderBy（`hooks/useHandleExplorerTabChange.ts`，未逐行核对）。
-- **QuickFilters vs facets**：SigNoz 是**动态字段 + 保存视图**；我们是**固定 5 个字段**（service/status/system/agent/app，`ApmTraceExplorer.tsx:44-52`）
+- **QuickFilters vs facets**：SigNoz 是**动态字段 + 保存视图**；我们是**固定 5 个字段**（service/status/namespace/agent/app，`ApmTraceExplorer.tsx:44-52`）
   的 `FacetsSidePanel`。**关键问题**：后端的 facets 只支持 `signal=logs`，`signal=traces` 直接返回 400
   （`server/internal/api/facets.go:85-88`：「signal=traces 的多字段分类统计尚未接入（正在接）」）。
   也就是链路页的侧栏**点得到、但拿不到数据**；前端注释里把它写成「501」（`ApmTraceExplorer.tsx:494-496`），与后端实际状态码不一致。
@@ -436,7 +436,7 @@ SigNoz 同样可用，且它的 Color by 在只有 `service.name` 时会退化�
 - **三类实体**（服务 / 工具 / 模型），SigNoz 只有服务。
 
 **我们缺**：
-- **资源属性过滤**（SigNoz 有 `ResourceAttributesFilter`，我们只跟随顶栏 `?system=`，`topology.tsx:23-24`）；
+- **资源属性过滤**（SigNoz 有 `ResourceAttributesFilter`，我们只跟随顶栏 `?namespace=`，`topology.tsx:23-24`）；
 - **节点大小/边粗细映射到流量**（我们节点固定尺寸，边宽只有 3 档，`geometry.ts` `edgeTiers`）；
 - **力导向的"自动聚团"**——这是取舍而非缺陷，不列为缺口。
 

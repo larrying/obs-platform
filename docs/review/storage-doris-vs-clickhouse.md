@@ -39,7 +39,7 @@
 3. **范围边界（v1 未说清，重要）**：
    - `store.Store` 只管**分析面**（22 张表：spans/traces/sessions/rollups/eval/problems/alerts/audit…）；
    - **控制面**是独立 SQLite 文件 `data/control.db`（`server/internal/control/store.go`，64 个方法、
-     13 张表：prompts/datasets/experiments/settings/evaluator_configs/dashboards/slos/systems/
+     13 张表：prompts/datasets/experiments/settings/evaluator_configs/dashboards/slos/namespaces/
      annotation_items 等）。**迁移 Doris 不需要动控制面**，除非要求「所有数据进 Doris」。
    - SQLite analytics schema 里还有 6 张**死表**（`prompts/datasets/dataset_items/experiments/
      api_keys/tenants`，代码零引用）——迁移前应删除，不应作为迁移范围。
@@ -246,10 +246,10 @@
 |---|---|---|---|
 | 保留 | 表 TTL + 列级 TTL（preview 7 天） | 动态分区 + `DROP PARTITION`；列级 TTL 需应用层清空 | 内容保留与元数据保留不同步 |
 | 删除 | `ALTER DELETE` mutation | `DELETE FROM`（Unique）/分区删 | 聚合表删除能力（#9）待验证 |
-| compaction | 后台 merge，可观测 `system.merges` | base/cumulative compaction；MoW 删除位图 | 写入放大/版本堆积 |
+| compaction | 后台 merge，可观测 `namespace.merges` | base/cumulative compaction；MoW 删除位图 | 写入放大/版本堆积 |
 | 备份 | `BACKUP` | `BACKUP`/`EXPORT` | 恢复演练 |
 | 扩容 | 加分片/副本 | 加 BE + rebalance | 数据倾斜（按 trace_id hash 可能倾斜） |
-| 监控 | system 表 | FE/BE metrics + audit | 缺现成看板 |
+| 监控 | namespace 表 | FE/BE metrics + audit | 缺现成看板 |
 | 升级 | 单二进制替换 | FE/BE 滚动升级，元数据兼容 | 版本锁定策略 |
 
 ---
@@ -384,7 +384,7 @@ CREATE TABLE spans (
   tenant VARCHAR(64), env VARCHAR(32), trace_id VARCHAR(64), span_id VARCHAR(64),
   parent_id VARCHAR(64), session_id VARCHAR(128), user_id VARCHAR(128),
   service VARCHAR(128), agent VARCHAR(128), agent_id VARCHAR(64), agent_type VARCHAR(32),
-  app VARCHAR(128), system VARCHAR(128), name VARCHAR(256), kind VARCHAR(32),
+  app VARCHAR(128), namespace VARCHAR(128), name VARCHAR(256), kind VARCHAR(32),
   start_ms BIGINT, end_ms BIGINT, duration_ms BIGINT, status VARCHAR(16),
   model VARCHAR(128), input_tokens BIGINT, output_tokens BIGINT, cost_usd DOUBLE,
   tool_name VARCHAR(128), attrs JSON, input_preview VARCHAR(2048), output_preview VARCHAR(2048),
@@ -397,7 +397,7 @@ PROPERTIES ("enable_unique_key_merge_on_write"="true", "compression"="zstd", "re
 
 -- 2) rollup（写入即合并；只接受去重后的数据）
 CREATE TABLE metrics_1m (
-  bucket_ms BIGINT, tenant VARCHAR(64), env VARCHAR(32), system VARCHAR(128), app VARCHAR(128),
+  bucket_ms BIGINT, tenant VARCHAR(64), env VARCHAR(32), namespace VARCHAR(128), app VARCHAR(128),
   service VARCHAR(128), agent VARCHAR(128), kind VARCHAR(32), model VARCHAR(128),
   provider VARCHAR(64), prompt VARCHAR(128), status VARCHAR(16),
   cnt BIGINT SUM, errors BIGINT SUM, sum_dur BIGINT SUM,
@@ -405,13 +405,13 @@ CREATE TABLE metrics_1m (
   h0 BIGINT SUM, h1 BIGINT SUM, h2 BIGINT SUM, h3 BIGINT SUM
   -- … 16 个直方图桶，与 SQLite 同口径；p95 由桶计算，避免 percentile 插值差异
 )
-AGGREGATE KEY(bucket_ms, tenant, env, system, app, service, agent, kind, model, provider, prompt, status)
+AGGREGATE KEY(bucket_ms, tenant, env, namespace, app, service, agent, kind, model, provider, prompt, status)
 PARTITION BY RANGE(bucket_ms) ()
 DISTRIBUTED BY HASH(service) BUCKETS 8;
 
 -- 3) trace 聚合（Unique Key 不能累加 → 采用读改写，见 §6 方案 A）
 CREATE TABLE traces (
-  tenant VARCHAR(64), trace_id VARCHAR(64), env VARCHAR(32), system VARCHAR(128),
+  tenant VARCHAR(64), trace_id VARCHAR(64), env VARCHAR(32), namespace VARCHAR(128),
   service VARCHAR(128), agent VARCHAR(128), app VARCHAR(128), name VARCHAR(256),
   session_id VARCHAR(128), user_id VARCHAR(128),
   start_ms BIGINT, end_ms BIGINT, duration_ms BIGINT,
@@ -425,7 +425,7 @@ PROPERTIES ("enable_unique_key_merge_on_write"="true");
 CREATE TABLE eval_scores (
   id BIGINT AUTO_INCREMENT, run_id VARCHAR(64), trace_id VARCHAR(64), span_id VARCHAR(64),
   evaluator VARCHAR(64), score DOUBLE, label VARCHAR(64), reasoning VARCHAR(4096),
-  source VARCHAR(16), ts_ms BIGINT, app VARCHAR(128), system VARCHAR(128), service VARCHAR(128)
+  source VARCHAR(16), ts_ms BIGINT, app VARCHAR(128), namespace VARCHAR(128), service VARCHAR(128)
 )
 UNIQUE KEY(id) DISTRIBUTED BY HASH(trace_id) BUCKETS 16;
 ```

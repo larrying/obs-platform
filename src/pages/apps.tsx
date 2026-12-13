@@ -1,8 +1,8 @@
 // 服务列表（/apps）：对齐 SigNoz 的 Services 列表，末尾保留融合体独有的 LLM 调用/成本列。
 //
-// 版式取舍（docs/design-system.md §4）：本页**不放 KPI 卡**——行内已经有请求数/错误率/P95，
+// 版式取舍（docs/design-namespace.md §4）：本页**不放 KPI 卡**——行内已经有请求数/错误率/P95，
 // 大卡只会把「一屏 30 行」压到 20 行。顶部只留三件事：搜索、排序、类型切换。
-// 时间范围与 system/env 由顶栏负责，页内不再给第二个入口。
+// 时间范围与 namespace/env 由顶栏负责，页内不再给第二个入口。
 //
 // 数字口径：请求数/错误率/P95/成本来自 /breakdown?scope=trace（请求级，不被子 span 稀释），
 // LLM 调用来自 /analytics?group_by=service,model，依赖数来自 /servicemap，最后出现来自

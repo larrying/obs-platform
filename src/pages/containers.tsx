@@ -14,7 +14,7 @@
 // 就见到表头；表头 32、行 28（见 ContainerTable.tsx）；透视与散点合并成一张面板里的两个
 // ≤260px 紧凑区块，不再各自套一张带标题 + 副标题的大卡片。
 //
-// 四态（docs/design-system.md §3.4）：
+// 四态（docs/design-namespace.md §3.4）：
 //   骨架屏（>800ms 才出现）/ 一行黄条错误（503 = 指标数据源未配置：请设置 PROM_URL，保留上次结果）/
 //   一行空态（一个可执行动作）/ 正常。接口没上线（404）时也只报错，不填占位数据。
 import { useEffect, useMemo, useState, type ReactNode } from 'react';

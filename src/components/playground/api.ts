@@ -2,7 +2,7 @@
 // 这两条路径还没进 agentApi.ts，所以页面直接 fetch：错误一律解析后端
 // {"error":"中文原因"} 并抛成 `状态码 + 原因`，页面 errText() 抹掉状态码后原样显示，
 // 不要只 toast 一句“失败”。
-import { currentEnv, currentSystem } from '../../data/agentApi';
+import { currentEnv, currentNamespace } from '../../data/agentApi';
 
 /** 一次调用的模型参数：对比的一列 = 预设里存的一行 */
 export interface PlaygroundRunIn { model?: string; temperature?: number; max_tokens?: number }
@@ -32,13 +32,13 @@ export interface PlaygroundPresetInput {
 
 const BASE = '/api/v1';
 
-// env / system 跟随全局选择：多环境门户靠这两个查询参数转发到对应实例
+// env / namespace 跟随全局选择：多环境门户靠这两个查询参数转发到对应实例
 function withScope(path: string): string {
   const qs = new URLSearchParams();
   const env = currentEnv();
   if (env) qs.set('env', env);
-  const sys = currentSystem();
-  if (sys) qs.set('system', sys);
+  const sys = currentNamespace();
+  if (sys) qs.set('namespace', sys);
   const q = qs.toString();
   return `${BASE}${path}${q ? `?${q}` : ''}`;
 }

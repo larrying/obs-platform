@@ -200,7 +200,7 @@ function Markdown({ text }: { text: string }) {
 // ---------- 气泡 ----------
 const ROLE_LABEL: Record<string, string> = {
   user: 'user', human: 'user', assistant: 'assistant', ai: 'assistant', model: 'assistant', bot: 'assistant',
-  system: 'system', developer: 'system', tool: 'tool', function: 'tool',
+  namespace: 'namespace', developer: 'namespace', tool: 'tool', function: 'tool',
 };
 
 function roleKind(role: string): 'user' | 'assistant' | 'other' {

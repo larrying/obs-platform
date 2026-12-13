@@ -52,7 +52,7 @@ restart_main(){
 
 python3 scripts/test/gt-check.py "$B" >/tmp/gt.log 2>&1 && echo "gt-check               $(tail -1 /tmp/gt.log)" || { echo "gt-check               FAIL"; fail=$((fail+1)); }
 i=0
-for f in ui-nav ui-nav-groups ui-llm ui-apm ui-apm-traces ui-apm-services ui-apm-errors ui-entity ui-infra ui-logs ui-facets ui-metrics ui-time ui-flows ui-flows2 ui-annotations ui-annotations-flow ui-theme ui-ai-model ui-copilot ui-copilot-entry ui-copilot-pro ui-ux-audit ui-service-types ui-system ui-eval-loop ui-batch-labels-pg ui-wave2 ui-wave3 ; do
+for f in ui-nav ui-nav-groups ui-llm ui-apm ui-apm-traces ui-apm-services ui-apm-errors ui-entity ui-infra ui-logs ui-facets ui-metrics ui-time ui-flows ui-flows2 ui-annotations ui-annotations-flow ui-theme ui-ai-model ui-copilot ui-copilot-entry ui-copilot-pro ui-ux-audit ui-service-types ui-namespace ui-eval-loop ui-batch-labels-pg ui-wave2 ui-wave3 ; do
   i=$((i+1))
   # 每 6 套重启一次主实例，把 30 分钟的热身内存清掉（见上方 restart_main 注释）
   # 每套件前都重启：obs 长跑 RSS 会涨到 1.5GB 被内核杀（根因见 known-issues），
@@ -64,9 +64,9 @@ done
 # 退出码 1 = 存在 FAIL（或整页没渲染出来）；阈值见 docs/testing.md「对比度量化」。
 reap; restart_main
 run ui-contrast 1200
-# 系统维度专项：会额外灌 3 条链路，必须放在所有断言「20 条」的套件之后
-printf '%-22s ' "system-check"
-if out=$(python3 scripts/test/system-check.py "$B" http://127.0.0.1:14320 2>&1); then
+# 命名空间维度专项：会额外灌 3 条链路，必须放在所有断言「20 条」的套件之后
+printf '%-22s ' "namespace-check"
+if out=$(python3 scripts/test/namespace-check.py "$B" http://127.0.0.1:14320 2>&1); then
   echo "$(echo "$out" | tail -1)"
 else
   echo "FAIL"; echo "$out" | grep -E "^FAIL" | head -4; fail=$((fail+1))

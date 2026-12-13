@@ -13,7 +13,7 @@ env = sys.argv[5] if len(sys.argv) > 5 else ""
 
 S = lambda v: {"stringValue": v}
 res_attrs = [{"key": "service.name", "value": S(service)}]
-if system:
+if namespace:
     res_attrs.append({"key": "service.namespace", "value": S(system)})
 if env:
     res_attrs.append({"key": "deployment.environment.name", "value": S(env)})

@@ -76,7 +76,7 @@ widget 类型：timeseries / query value / top list / heat map / distribution / 
 | 1 | 日志 | **时间分布图 + 日志侧栏** | 顶部加 60px 堆叠柱（按级别着色，随 facet 联动）；点日志行开右侧抽屉：完整属性表 / 上下文（前后各 10 行）/ 关联 trace 链接（mock 数据带 trace_id）。这是 Datadog 日志体验的核心 |
 | 2 | 日志 | **保存视图 / 新建告警 / 导出 CSV 真的可用**（mock 层实现：存 localStorage、导出真 CSV、告警跳告警页） | 现在按钮 disabled 是演示减分项 |
 | 3 | 指标 | **对比周期（Compare to）**：昨日同期 / 上周同期，双虚线叠加 | 领导最直观的「变好变坏」表达；Datadog/Grafana 标配 |
-| 4 | 基础设施 | **Host Map 格子图** | 六边形/矩形格子，按 CPU Fill、按系统 Group（复用我们已有的 system 维度！），点击下钻主机详情。视觉冲击力最强的演示件 |
+| 4 | 基础设施 | **Host Map 格子图** | 六边形/矩形格子，按 CPU Fill、按系统 Group（复用我们已有的 namespace 维度！），点击下钻主机详情。视觉冲击力最强的演示件 |
 | 5 | 事件 | **事件侧栏 + 与告警/问题关联** | 点事件看详情（属性+关联对象），「由告警触发」的可跳告警页 |
 
 ### P1 —— 质感提升（再 1–2 天）

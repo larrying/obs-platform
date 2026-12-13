@@ -7,7 +7,6 @@
 package main
 
 import (
-	"strings"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -19,6 +18,7 @@ import (
 	"os"
 	"os/signal"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -320,7 +320,7 @@ func (g *genConfig) trace(rng *rand.Rand, ts time.Time) []*model.Span {
 			Service: sc.service, Agent: sc.agent, Name: "tool." + toolName,
 			Kind: model.KindTool, ToolName: toolName,
 			StartMs: toolCursor.UnixMilli(), EndMs: toolCursor.Add(d).UnixMilli(),
-			Status: model.StatusOK,
+			Status:        model.StatusOK,
 			InputPreview:  fmt.Sprintf(`{"order_id":"2024110%d"}`, rng.Intn(9)),
 			OutputPreview: `{"status":"ok"}`,
 		}
@@ -348,7 +348,7 @@ func (g *genConfig) trace(rng *rand.Rand, ts time.Time) []*model.Span {
 			Tenant: "default", Env: "prod", TraceID: traceID, SpanID: hexID(8, rng),
 			ParentID: root.SpanID, SessionID: sessionID, UserID: userID,
 			Service: down.service, Agent: down.agent, Name: "rpc." + strings.ToLower(strings.ReplaceAll(sc.agent, "Agent", "")) + ".lookup",
-			Kind: model.KindChain,
+			Kind:    model.KindChain,
 			StartMs: toolCursor.UnixMilli(), EndMs: toolCursor.Add(d).UnixMilli(),
 			Status: model.StatusOK,
 			Attrs:  map[string]any{"rpc.target_service": down.service},

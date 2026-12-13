@@ -30,13 +30,13 @@ def get(path, **params):
         return json.load(r)
 
 # ---- 定位系统
-systems = get("/systems", env=ENV)["systems"]
+systems = get("/namespaces", env=ENV)["namespaces"]
 sysid = next((s["id"] for s in systems if s["name"] == SYSNAME), "")
 if not sysid:
     print(f"FAIL  找不到系统 {SYSNAME}（可选：{[s['name'] for s in systems]}）")
     sys.exit(1)
 
-SCOPE = {"env": ENV, "system": sysid}
+SCOPE = {"env": ENV, "namespace": sysid}
 W = "6h"
 
 # ---- 明细（一律 kind:llm：AI 可观测的口径）

@@ -17,7 +17,7 @@ import { ScoreDetailTable } from '../components/score-analytics/ScoreDetailTable
 
 export default function ScoreAnalytics() {
   const [sp] = useSearchParams();
-  const systemParam = sp.get('system') ?? '';
+  const systemParam = sp.get('namespace') ?? '';
   // win 跟随全局（顶栏是唯一真源）；评估器多选、A/B 与阈值都写进 URL，刷新/分享能还原
   const [u, setU] = useUrlState({ win: '6h', ev: '', a: '', b: '', t: String(DEFAULT_THRESHOLD) });
   const win = u.win;
@@ -34,7 +34,7 @@ export default function ScoreAnalytics() {
     let alive = true;
     setLoading(true);
     setErr('');
-    fetchScores(win, { system: systemParam || undefined })
+    fetchScores(win, { namespace: systemParam || undefined })
       .then(r => { if (!alive) return; setRows(r.scores); setTotal(r.total); })
       .catch(e => { if (alive) setErr(errText(e)); })
       .finally(() => { if (alive) setLoading(false); });

@@ -40,7 +40,7 @@ export function BatchTools({
     const job = await exp.run({ action: 'trace_export', trace_ids: ids });
     if (!job || job.status !== 'completed') return; // 失败原因由 error 就地展示
     toast(`已生成 ${job.done} 行 CSV${job.truncated ? '（超过 5000 行，已截断）' : ''}，开始下载…`);
-    // 下载地址带当前 env/system 作用域（与 apiFetch 的 scope 一致），门户才知道该转发到哪个实例
+    // 下载地址带当前 env/namespace 作用域（与 apiFetch 的 scope 一致），门户才知道该转发到哪个实例
     window.location.href = batchDownloadUrl(job.id);
   };
 

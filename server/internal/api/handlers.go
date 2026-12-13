@@ -506,7 +506,6 @@ func traceIDs(traces []model.TraceSummary, limit int) []string {
 	return out
 }
 
-
 func (s *Server) handleProblems(w http.ResponseWriter, r *http.Request) {
 	f, _ := s.filter(r)
 	// 以前这里重新拼了一个 Filter，只带 tenant/status/时间——service/env/system 全被丢掉，

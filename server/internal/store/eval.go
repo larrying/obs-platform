@@ -30,7 +30,7 @@ type EvalScore struct {
 	// 归因：一次评分要知道是哪个服务/模型/prompt 版本产出的，否则只能看总分
 	Service       string `json:"service"`
 	App           string `json:"app"`
-	System        string `json:"system"`
+	Namespace     string `json:"namespace"`
 	Agent         string `json:"agent"`
 	Model         string `json:"model"`
 	PromptVersion string `json:"prompt_version"`

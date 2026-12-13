@@ -90,8 +90,8 @@ chk('回填（time_scope）明确禁用，不放假选项', timeScopeOff === tru
 // 先保证有评分：跑一轮评估（最多 50 条未评分链路）
 await post('/evaluations/run', { limit: 50 });
 await sleep(1200);
-const sys = String(await b.ev(`localStorage.getItem('obs:system')||''`));
-const scope = sys ? '&system=' + encodeURIComponent(sys) : '';
+const sys = String(await b.ev(`localStorage.getItem('obs:namespace')||''`));
+const scope = sys ? '&namespace=' + encodeURIComponent(sys) : '';
 const withScore = await api('/traces?from=6h&limit=1&query=' + encodeURIComponent('score:>=0.5') + scope);
 const all = await api('/traces?from=6h&limit=1' + scope);
 chk('评分过滤生效（命中 ≤ 全量，且 >0）', withScore.total > 0 && withScore.total <= all.total,

@@ -1,4 +1,4 @@
-// 容器详情抽屉：点行不跳页，URL ?activeId= 可深链（docs/design-system.md §3.3）。
+// 容器详情抽屉：点行不跳页，URL ?activeId= 可深链（docs/design-namespace.md §3.3）。
 //
 // 抽屉里的「指标小图」= 横向条形对比，三条：本容器 / 同 namespace 中位数 / 全体中位数。
 // 数值全部由 /api/v1/infra/containers 当前返回的行现算（median 口径见 model.ts：

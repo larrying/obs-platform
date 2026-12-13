@@ -978,12 +978,12 @@ body.tv-mode .dash-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .qx:hover { border-color: var(--primary); color: var(--primary); }
 
 /* 顶栏：业务系统作用域选择器（不是筛选器，改 URL 后各页面按需消费） */
-.syspick { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--t3); }
-.syspick select {
+.nspick { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--t3); }
+.nspick select {
   height: 28px; border: 1px solid var(--line-2); border-radius: var(--r);
   background: var(--surface); color: var(--t1); font-size: 12px; padding: 0 6px; max-width: 180px;
 }
-.syspick select:hover { border-color: var(--primary); }
+.nspick select:hover { border-color: var(--primary); }
 
 /* 顶栏：环境切换器（切换 = 换数据源，不是过滤） */
 .envpick { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--t3); }
@@ -1084,7 +1084,7 @@ body.tv-mode .dash-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 /* ---------- 字体阶梯与控件尺寸统一（10/10.5/11/11.5 与 12/12.5/13 收敛） ---------- */
 :root { --fs-lg: 16px; --fs-body: 14px; --fs-ui: 12.5px; --fs-sm: 11px; --h-ctl: 30px; }
 /* 控件：按钮/分段/输入/下拉/时间选择器统一 30px + 12.5px */
-.btn, .seg, .select, select.btn, .syspick select, .envpick select, .timerange { height: var(--h-ctl); font-size: var(--fs-ui); }
+.btn, .seg, .select, select.btn, .nspick select, .envpick select, .timerange { height: var(--h-ctl); font-size: var(--fs-ui); }
 .seg button, .tab, .menu-item, .qx { font-size: var(--fs-ui); }
 .input { height: var(--h-ctl); font-size: var(--fs-ui); }
 .qbox input { font-size: var(--fs-body); }
@@ -1115,7 +1115,7 @@ body.tv-mode .dash-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 html { font-size: 15px; }
 body { font-size: 14.5px; line-height: 1.6; }
 /* 控件 */
-.btn, .seg, .select, select.btn, .syspick select, .envpick select, .timerange, .input { height: var(--h-ctl); font-size: var(--fs-ui); }
+.btn, .seg, .select, select.btn, .nspick select, .envpick select, .timerange, .input { height: var(--h-ctl); font-size: var(--fs-ui); }
 .seg button, .tab, .menu-item, .qx, .trp-item { font-size: var(--fs-ui); }
 .qbox input { font-size: var(--fs-body); }
 /* 表格：13px 是中文可读下限 */
@@ -1134,7 +1134,7 @@ body { font-size: 14.5px; line-height: 1.6; }
 /* 侧栏与顶栏 */
 .rail-l1 { font-size: 13.5px; }
 .rail-l2 { font-size: 13px; }
-.topbar-right .btn, .syspick select, .envpick select, .timerange { font-size: 13px; }
+.topbar-right .btn, .nspick select, .envpick select, .timerange { font-size: 13px; }
 
 /* U11：系统切换遮罩（替代整页 reload 的闪白）—— 有意的切换态，而不是白屏 */
 html[data-switching]::after {
@@ -1260,7 +1260,7 @@ html[data-switching]::before {
   }
   /* 顶栏：只隐藏说明性文字（「环境」「系统」两个 label 前缀、当前用户名 admin），
      下拉与按钮等可点控件全部保留；时间标签用 truncate，max-w-260px 在窄屏太宽，收到 140px。 */
-  .envpick > span, .syspick > span, .topbar-user { display: none; }
+  .envpick > span, .nspick > span, .topbar-user { display: none; }
   .topbar .timerange > span { max-width: 140px; }
   /* 顶栏不换行错位的根因是控件可被压缩（.btn 里是 nowrap 文字，压窄就溢出按钮）：
      品牌与右侧控件不再参与收缩，多出来的宽度交给面包屑（其容器已 overflow:hidden）。
@@ -1269,7 +1269,7 @@ html[data-switching]::before {
   .topbar-right > * { flex: 0 0 auto; }
   .topbar { padding: 0 8px; gap: 4px; }
   .topbar-right { gap: 6px; }
-  .topbar .syspick select, .topbar .envpick select { max-width: 120px; }
+  .topbar .nspick select, .topbar .envpick select { max-width: 120px; }
   /* 链路页「聚合」工具条（.sg-toolbar 基类是 flex-wrap:nowrap，见 sig.css:40）：
      1100px 下子项被压到互相叠字（实测「聚合」竖排、两段说明叠在一起）。窄屏允许换行，
      说明文字保持单行不拆词；高度改为由内容决定。 */

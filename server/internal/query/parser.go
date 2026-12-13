@@ -365,8 +365,8 @@ func canonical(f string) string {
 		return "tool"
 	case "status":
 		return "status"
-	case "system", "sys", "namespace", "biz", "domain":
-		return "system"
+	case "namespace", "ns", "sys", "biz", "domain":
+		return "namespace"
 	case "env", "environment":
 		return "env"
 	case "tenant":
@@ -508,8 +508,8 @@ func projectFlat(f *store.Filter) {
 			f.Status = l.Value
 		case "env":
 			f.Env = l.Value
-		case "system":
-			f.System = l.Value
+		case "namespace":
+			f.Namespace = l.Value
 		case "tenant":
 			f.Tenant = l.Value
 		case "team":

@@ -158,7 +158,7 @@ msgs = trace_block(T5, [
         "gen_ai.request.model": "gpt-4o", "gen_ai.usage.input_tokens": 50,
         # 真实 SDK 发的是 OTLP arrayValue + kvlistValue；这里按协议构造
         "gen_ai.input.messages": [{"kvlistValue": {"values": [
-            {"key": "role", "value": {"stringValue": "system"}}, {"key": "content", "value": {"stringValue": "你是客服"}}]}},
+            {"key": "role", "value": {"stringValue": "namespace"}}, {"key": "content", "value": {"stringValue": "你是客服"}}]}},
             {"kvlistValue": {"values": [
                 {"key": "role", "value": {"stringValue": "user"}}, {"key": "content", "value": {"stringValue": "我要退货，订单 123"}}]}}],
         "gen_ai.output.messages": [{"kvlistValue": {"values": [

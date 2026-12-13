@@ -114,7 +114,7 @@ func existingTraceKeyedTables(ctx context.Context, tx *sql.Tx) ([]string, error)
 // ScoreIDsInWindow 列出窗口内（可按评估器/系统收窄）的评分行 id，按时间倒序取前 limit 条。
 // limit 由调用方给（批量删除传"上限+1"用来判断超限），而不是在这里封顶：
 // 这个函数只负责"按条件取 id"，配额属于策略。
-func (d *DB) ScoreIDsInWindow(ctx context.Context, evaluator string, fromMs, toMs int64, system string, limit int) ([]int64, error) {
+func (d *DB) ScoreIDsInWindow(ctx context.Context, evaluator string, fromMs, toMs int64, namespace string, limit int) ([]int64, error) {
 	if limit <= 0 {
 		return nil, nil
 	}
@@ -124,9 +124,9 @@ func (d *DB) ScoreIDsInWindow(ctx context.Context, evaluator string, fromMs, toM
 		q += " AND evaluator = ?"
 		args = append(args, ev)
 	}
-	if system != "" {
-		q += " AND COALESCE(NULLIF(system,''),'') = ?"
-		args = append(args, system)
+	if namespace != "" {
+		q += " AND COALESCE(NULLIF(namespace,''),'') = ?"
+		args = append(args, namespace)
 	}
 	if fromMs > 0 {
 		q += " AND ts_ms >= ?"

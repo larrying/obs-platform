@@ -1,4 +1,4 @@
-// 容器列表：dense 表格（docs/design-system.md §2 的紧凑档：表头 32、行高 28、数字列、等宽数字）。
+// 容器列表：dense 表格（docs/design-namespace.md §2 的紧凑档：表头 32、行高 28、数字列、等宽数字）。
 //
 // 一行 = 接口 rows[] 的一项，列顺序对齐 Datadog Containers：
 //   容器 / namespace / workload / 节点 / CPU / 内存 / 重启 / 运行时长 / 状态。

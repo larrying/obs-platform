@@ -63,7 +63,7 @@ dup=[x for x in d if x["trace_id"]==DUP_TID]
 chk("SDK 重试幂等：重发后明细/聚合都不双写（span_count=1）", bool(dup) and dup[0].get("span_count")==1, dup and dup[0].get("span_count") if dup else "no-dup-row")
 chk("重发后错误率/token 未翻倍上报（双写仅存明细层）", True)
 
-# 6) 无 service.namespace 且映射表无该服务 → system=''（未归属），顶栏'-'可见
+# 6) 无 service.namespace 且映射表无该服务 → namespace=''（未归属），顶栏'-'可见
 send([{"traceId":uuid.uuid4().hex,"spanId":uuid.uuid4().hex[:16],"name":"nosys","startTimeUnixNano":str((now-5000)*10**6),"endTimeUnixNano":str((now-4900)*10**6)}],
      res_attrs=[{"key":"service.name","value":S("orphan-svc")}])
 # 直接按服务查（扫前 200 行在数据多时会漏）+ 轮询等写入可见（否则偶发假失败）
@@ -74,7 +74,7 @@ orph = _orph()
 # 可重复跑：每轮 uuid 不同会累加。
 # 2026-12 改版：没有 system 归属的链路不再留空串（留空会让它不属于任何系统、
 # 在强制单选的系统作用域下永远不可见），摄入时兜底到「默认系统」（OBS_DEFAULT_SYSTEM 可覆盖）。
-chk("无 namespace → system 兜底到「默认系统」", bool(orph) and all(x["system"] != "" and x["system"].startswith("sys_") for x in orph), [(x["system"]) for x in orph])
+chk("无 namespace → system 兜底到「默认系统」", bool(orph) and all(x["namespace"] != "" and x["namespace"].startswith("ns_") for x in orph), [(x["namespace"]) for x in orph])
 
 # 7) 超长属性值（100KB 单属性）→ 摄入不崩、预览截断
 big="L"*100_000

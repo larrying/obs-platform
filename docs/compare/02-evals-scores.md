@@ -56,7 +56,7 @@
 |---|---|---|
 | 评估器清单 | `server/internal/eval/evaluators.go:31-40` | `var Catalog = []CatalogEntry{…}` 8 条硬编码：`truncated/empty_answer/tool_failure/tool_args_invalid/pii_leak/latency`（rule，target=trace）+ `quality/hallucination`（llm，target=span，默认 disabled） |
 | 清单结构 | `evaluators.go:16-24` | `CatalogEntry{Name, Kind(rule\|llm), Target(span\|trace), Description, Threshold, Enabled}` —— 无 prompt、无 vars、无 outputDefinition、无 model、无 version |
-| LLM prompt | `evaluators.go:206-219` | `llmJudge{name, judge, system}`：`quality` 的 system 在 `:210`，`hallucination` 在 `:216`，都是 Go 字符串常量，**唯一**的"模板" |
+| LLM prompt | `evaluators.go:206-219` | `llmJudge{name, judge, namespace}`：`quality` 的 namespace 在 `:210`，`hallucination` 在 `:216`，都是 Go 字符串常量，**唯一**的"模板" |
 | 变量机制 | `evaluators.go:239-273`（`promptParts`） | 无 `{{var}}`、无 json path。固定三元组：`user` = 第一个 LLM span 的 `InputPreview`（截 800 字），`answer` = 最后一个 LLM span 的 `OutputPreview`（截 1200 字），`contextText` = 前 8 个 tool span 的 `ToolName → OutputPreview(300)`；拼成固定中文输入 `evaluators.go:230-231` |
 | 输出解析 | `server/internal/eval/judge.go:77-158` | `Judge.Score` → OpenAI 兼容 `/chat/completions`；`parseVerdict`（`:130-158`）容错 markdown fence/多余文本，字段只有 `{score,label,reason}`；`score>1` 视为百分制除以 100，钳到 [0,1]；`label` 空则 `labelFor(score)`（`:160-168`：≥0.85 good / ≥0.7 acceptable / ≥0.4 weak / 其余 bad） |
 | 分类输出 | — | **不存在**：LLM judge 只会返回 0–1 连续分；`scale.kind=categorical` 只影响 UI 与人工评分折算，自动评分永远给数值 |
@@ -77,7 +77,7 @@
 
 1. **让 prompt 可配（最小闭环，1 张表 + 3 处改动）**
    - 新表 `eval_templates(id TEXT PK, name TEXT, version INTEGER, kind TEXT /* llm|code */, prompt TEXT, vars TEXT /* json []string */, output_kind TEXT /* numeric|boolean|categorical */, score_desc TEXT, reasoning_desc TEXT, categories TEXT /* json */, allow_multi INTEGER, model TEXT, created_ms INTEGER)`（放 control store，与 `evaluator_configs` 同库：`server/internal/control/store.go:104`）。
-   - `server/internal/eval/evaluators.go:206-219`：`llmJudge.system` 由模板行拼装 —— `system = prompt + score_desc + reasoning_desc`，label 词表按 `output_kind` 从模板取（categorical 时用 `categories`）。
+   - `server/internal/eval/evaluators.go:206-219`：`llmJudge.system` 由模板行拼装 —— `namespace = prompt + score_desc + reasoning_desc`，label 词表按 `output_kind` 从模板取（categorical 时用 `categories`）。
    - `judge.parseVerdict`（`judge.go:130-158`）在 `output_kind=categorical` 时按 categories 校验 label，非法则回退 `labelFor`；`allow_multi` 时返回多条（需把 `Result` 拆成 `[]Result`）。
 2. **加 `{{var}}` 变量映射（复用现有 `Attrs`/`InputPreview`）**
    - 模板 `vars` + 映射 JSON `{var: "span.output" | "span.input" | "trace.attr.<k>" | "tool.output"}`；渲染函数替换 `evaluators.go:230-231` 的固定中文壳。
@@ -115,7 +115,7 @@
 | 运行时生效 | `server/internal/eval/config.go:24-45`、`worker.go:151-153` | `Enabled(name)` 跳过未启用评估器；`Threshold(name)` 决定 pass |
 | 采样 | `worker.go:26`、`:33-46`、`cmd/obs/main.go:161` | `Config.SamplePercent` 字段存在、`defaults()` 里校验，**但 `run()` 从不读取**（`grep SamplePercent` 只有 4 处，均在赋值/默认值）；`main.go:161` 硬编码 `SamplePercent: 100`；`EvalConfig`（`config.go:88-104`）里根本没有 `sample_percent` yaml 字段 |
 | 时间窗 | `worker.go:21-24`、`:142`、`:160-168` | 全局 `Lookback`（默认 15min）+"最近 3 分钟优先"双队列（`TracesForEvalFresh` + `TracesForEvalOldest`），注释 `worker.go:157-162` 说明"3 分钟以外没轮到的属于抽样丢弃" |
-| 目标过滤 | `evaluators.go:32-39` | 只有静态 `Target: "trace"` / `"span"`，**无按 service/app/system/kind 的过滤**；worker 只过滤"有 LLM 调用的 trace"（`worker.go:190-193` 通过 `len(tr.Models)==0` 判空） |
+| 目标过滤 | `evaluators.go:32-39` | 只有静态 `Target: "trace"` / `"span"`，**无按 service/app/namespace/kind 的过滤**；worker 只过滤"有 LLM 调用的 trace"（`worker.go:190-193` 通过 `len(tr.Models)==0` 判空） |
 | 暂停/回填 | — | 只有 `enabled` 二态，无 PAUSED、无 "只跑历史"（EXISTING）模式 |
 | 成本/命中预估 | — | 不存在（LLM judge 有日预算 `MaxPerDay`，`worker.go:300-315`，是预算不是预估） |
 
@@ -243,7 +243,7 @@
 | 能力 | 文件:行 | 说明 |
 |---|---|---|
 | 唯一分析端点 | `server/internal/api/eval.go:61-100`（`handleEvalSeries`） | `GET /api/v1/evaluations/series?group_by=&from=&to=&step_ms=` |
-| group_by 白名单 | `server/internal/store/store.go:413-424`（`EvalGroupColumn`） | `evaluator` \| `all` \| `model` \| `prompt_version` \| `app` \| **`system`**（六维）；`all` 复用 evaluator 列后在 `MergeEvalGroups` 折叠 |
+| group_by 白名单 | `server/internal/store/store.go:413-424`（`EvalGroupColumn`） | `evaluator` \| `all` \| `model` \| `prompt_version` \| `app` \| **`namespace`**（六维）；`all` 复用 evaluator 列后在 `MergeEvalGroups` 折叠 |
 | 分桶 SQL | `server/internal/store/sqlite/eval.go:529-557` | `SELECT (ts_ms/?)*? AS b, COALESCE(NULLIF(<col>,''),'(unknown)') AS k, COUNT(*), SUM(CASE WHEN score >= COALESCE(NULLIF(threshold,0),0.7) THEN 1 ELSE 0 END), SUM(score) FROM eval_scores WHERE ts_ms >= ? AND ts_ms < ? GROUP BY b,k ORDER BY b` |
 | 聚合口径 | 同上 + `store.go:426-469`（`MergeEvalGroups`/`fillEvalAvg`） | 每桶每 group 输出 `{key, count, passed, avg}`；`avg` 在 all 折叠时按 `sum(score)/count` 加权（`EvalGroupRow.Sum` 存在就是为了"不平均平均数"，`store.go:396-405`） |
 | step 下限 | `eval.go:79-90` | `step_ms` 最小 60s |
@@ -279,7 +279,7 @@
    - `GET /api/v1/evaluations/compare?a=&b=&join_key=trace_id`：按 `(trace_id, span_id)` 内连接两评估器分数，返回 `{matched, pearson, mae, agree_rate}`（`agree_rate` = 两阈值判定一致的占比，比 pearson 更贴合我们的 [0,1] 语义）。
    - 不要做 spearman/混淆矩阵/三套 bin —— `useScoreAnalyticsQuery.ts:87-130` 那套 binning 是为 Langfuse 的原生量表服务的，我们的分数已经在 [0,1]。
 3. **前端把 `group_by` 暴露出来（~20 行）**
-   - `quality.tsx:201` 现在硬编码 `group_by: 'evaluator'`；加一个下拉（`evaluator/model/prompt_version/app/system/all`）复用同一端点 + `toPassRateSeries`，即可获得 Langfuse `BreakdownSelect` 的核心能力。
+   - `quality.tsx:201` 现在硬编码 `group_by: 'evaluator'`；加一个下拉（`evaluator/model/prompt_version/app/namespace/all`）复用同一端点 + `toPassRateSeries`，即可获得 Langfuse `BreakdownSelect` 的核心能力。
 4. **不做**：采样披露（无采样）、加入仪表盘（我方 dashboard widget 体系不同）。
 
 ---
@@ -313,7 +313,7 @@
 | 提交载荷 | `manual_score.go:39-46` | `{trace_id, span_id, evaluator, score *float64, label, reasoning}` |
 | 校验 | `manual_score.go:51-86` | trace_id/evaluator 必填；评估器必须在 catalog 中（`manualEvaluator:181-188`）；`manualScoreValue:194-210` 按 scale 解析（label 优先）；trace 必须存在；span_id 必须属于该 trace |
 | 写入 | `manual_score.go:87-96` | `store.EvalScore{RunID:"manual", Source:"human", Threshold: ev.Threshold, Service/App/System/Agent/Model/PromptVersion: traceAttribution(...)}` |
-| 归因 | `manual_score.go:251-292`（`traceAttribution`） | 根 span 给 service/app/system/agent；被评 span（或最后一个 LLM span）给 model/prompt_version —— 与 worker 同规则（`worker.go:236-256`） |
+| 归因 | `manual_score.go:251-292`（`traceAttribution`） | 根 span 给 service/app/namespace/agent；被评 span（或最后一个 LLM span）给 model/prompt_version —— 与 worker 同规则（`worker.go:236-256`） |
 | 回读 id | `manual_score.go:100-111` | 为拿自增 id 回读 `ScoresForTrace` 并按 `(source,evaluator,ts_ms,span_id)` 匹配；注释说明"不要把回读结果整体覆盖回去" |
 | 删除 | `manual_score.go:140-175` | 只允许 `source=human`；ClickHouse 后端返回 501（`ErrEvalScoreNoID`） |
 | 前端表单 | `src/pages/trace.tsx:55-185`（`ManualScoreForm`） | 评估器下拉（显示 scale 类型）、numeric 滑块+数字、categorical 下拉、boolean 是/否按钮或下拉、备注输入（`maxLength={500}` 硬编码在 `trace.tsx:171`，但**后端无长度校验**，`manual_score.go:89` 只 `TrimSpace(body.Reasoning)`） |

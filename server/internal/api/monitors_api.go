@@ -49,9 +49,9 @@ const (
 // monitorLastResult 是最近一次 /run 的摘要，随监控器一起存进 setting（重启后还在）。
 type monitorLastResult struct {
 	Matched int `json:"matched"` // 过滤条件匹配到的链路数（含已评分被跳过的）
-	N      int `json:"n"`      // 本轮实际评估的链路数
-	Scored int `json:"scored"` // 写入的评分条数（一条链路 × 多个评估器）
-	Errors int `json:"errors"` // 失败次数（取链路失败 / 评估器报错）
+	N       int `json:"n"`       // 本轮实际评估的链路数
+	Scored  int `json:"scored"`  // 写入的评分条数（一条链路 × 多个评估器）
+	Errors  int `json:"errors"`  // 失败次数（取链路失败 / 评估器报错）
 }
 
 type monitor struct {
@@ -65,7 +65,7 @@ type monitor struct {
 	Evaluators   []string `json:"evaluators,omitempty"`
 
 	// 指标监控（kind=metric）
-	View             string   `json:"view,omitempty"` // traces | spans
+	View string `json:"view,omitempty"` // traces | spans
 	// 评分类指标（metric=score_avg / score_pass_rate）只看这个评估器的分；空=所有评估器
 	Evaluator        string   `json:"evaluator,omitempty"`
 	Metric           string   `json:"metric,omitempty"`
@@ -85,8 +85,10 @@ type monitor struct {
 
 // GET    /api/v1/monitors
 // POST   /api/v1/monitors  {kind?,name,query,every_minutes,evaluators,enabled,id?}
-//                         {kind:"metric",name,view,filter,metric,window_minutes,
-//                          alert_threshold,warning_threshold?,comparator,enabled}
+//
+//	{kind:"metric",name,view,filter,metric,window_minutes,
+//	 alert_threshold,warning_threshold?,comparator,enabled}
+//
 // DELETE /api/v1/monitors?id=
 //
 // POST 是整体替换而不是局部补丁：字段缺失按默认值落库（enabled=true、
@@ -472,7 +474,7 @@ func scoreTrace(ctx context.Context, runID string, ev eval.Evaluator, detail *mo
 		TsMs:    time.Now().UnixMilli(),
 		Service: tr.Service, Agent: tr.Agent, Model: modelName,
 		PromptVersion: promptVer, Threshold: eval.Threshold(res.Evaluator),
-		App: tr.App, System: tr.System,
+		App: tr.App, Namespace: tr.Namespace,
 	}, true, nil
 }
 

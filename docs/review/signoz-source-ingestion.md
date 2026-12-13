@@ -199,7 +199,7 @@ DDL：`traces_migrations.go:235-258` / `:259-272`。
 |---|---|---|---|
 | ① 扁平 Map | `attributes_string` / `attributes_number` / `attributes_bool`（`Map(LowCardinality(String), T)`） | 高频过滤/聚合，`mapKeys/mapValues` 上有 skip index；`value.Str()` 直接取，查询便宜 | `traces_migrations.go:32-34`、`writer.go:413-446`、`clickhouse_exporter_v3.go:198-257` |
 | ② 完整 JSON | `attributes`（`JSON`，`MaxDynamicPaths=0`）+ `resource`（`MaxDynamicPaths=100`）+ `scope`（结构化 JSON） | 保真原样嵌套结构，供新查询引擎做 JSON 路径裁剪，避免为每个新路径 ALTER TABLE | `traces_migrations.go:1183-1192`、`916-924`、`1065-1080` |
-| ③ 投影 DEFAULT 列 | `attribute_string_http$$route`、`attribute_string_db$$system`、`resource_string_service$$name` 等 9+ 个 | 让最常见维度变成真实列，可 `LowCardinality` + bloom index，避免每次 `map[...]` 取值 | `traces_migrations.go:41-63`、`:1368-1380`（gen_ai.request.model） |
+| ③ 投影 DEFAULT 列 | `attribute_string_http$$route`、`attribute_string_db$$namespace`、`resource_string_service$$name` 等 9+ 个 | 让最常见维度变成真实列，可 `LowCardinality` + bloom index，避免每次 `map[...]` 取值 | `traces_migrations.go:41-63`、`:1368-1380`（gen_ai.request.model） |
 | ④ 提升路径 JSON | `attributes_promoted`（`JSON`）+ `attributes_promoted_paths_tokenbf` 索引 | 用户按需"提升"的属性只存一份子集，带路径级 tokenbf，查询命中即裁剪 | `traces_migrations.go:1309-1328`、`1346-1355`、`writer.go:154-174`、`COL/utils/promoted.go:9-22` |
 
 **注意 ③ 是 `Default:` 而非 `MATERIALIZED`**（`traces_migrations.go:53-63` 全部是 `Default: "resources_string['service.name']"` 形式）。`MATERIALIZED` 属性在 `column.go:17,374,393-395` 有实现，但 traces 迁移**未使用**。差别在于：DEFAULT 列不改变"写入列清单"，写入侧不必列它（INSERT 只给 36 列），读时由表达式补齐；代价是每次读都要算表达式，且无法在 CSV/JSONEachRow 插入时省略以外的行为差异。
@@ -240,7 +240,7 @@ DDL：`traces_migrations.go:235-258` / `:259-272`。
 |---|---|---|---|---|
 | 1 | 主索引表 `MergeTree` + `ORDER BY` 无唯一键，重复靠上游不重试 | `traces_migrations.go:127-129` | `spans` 是 **Unique Key(MoW) `(tenant,trace_id,span_id)`** | **不可借鉴，我们更强**：我们天然幂等（INV-1，`doris-migration-plan.md:136`）；SigNoz 是"重试即重复" |
 | 2 | 一次写 5 张表（index/error/attrKV/attrKey/resource），3 goroutine | `writer.go:517-569,571-622` | 我们单写 `spans`，rollup 由读侧/微批派生 | **不可借鉴**：多表并发写入带来跨表不一致（tag 失败被吞）与 6 个 MV 写放大 |
-| 3 | 资源维度折叠成 `resource_fingerprint` 参与排序键 | `fingerprint.go:225-241`、`traces_migrations.go:129` | 我们有独立 `service/agent/app/system` 列 + `env` | **部分可借鉴**：不建议引入指纹（Doris 前缀索引靠 Key 列，`service` 已是列）；但"把高基数字符串折叠成哈希以利于前缀压缩"的思路可用于 `attrs` 之外的超宽标签 |
+| 3 | 资源维度折叠成 `resource_fingerprint` 参与排序键 | `fingerprint.go:225-241`、`traces_migrations.go:129` | 我们有独立 `service/agent/app/namespace` 列 + `env` | **部分可借鉴**：不建议引入指纹（Doris 前缀索引靠 Key 列，`service` 已是列）；但"把高基数字符串折叠成哈希以利于前缀压缩"的思路可用于 `attrs` 之外的超宽标签 |
 | 4 | `attributes` 用 CH `JSON` 类型 + 路径 tokenbf | `traces_migrations.go:1183-1192,1220-1229` | `attrs` VARIANT + NGRAM/倒排 | **可借鉴的是"双写"**：SigNoz 同时写扁平 Map 与完整 JSON。我们目前只有 VARIANT，**建议对 5-8 个高频维度额外建真实列**（等价于我们的 `attribute_string_*` 投影列），避免 VARIANT 每次解引用 |
 | 5 | 高频维度投影为 `DEFAULT` 表达式列（不是 MATERIALIZED） | `traces_migrations.go:41-63`、`column.go:17,393-395` | Doris 无 DEFAULT 表达式列，需在**应用侧写入**（我们的 ETL 层） | **需改造**：投影列必须由写入方算好，或建同步物化视图（Doris 支持但写入放大） |
 | 6 | 用户可"提升"属性到 `attributes_promoted` JSON + 路径索引 | `writer.go:154-174`、`traces_migrations.go:1306-1355`、`SRV/pkg/types/promotetypes/materialized.go:8-49` | 我们的"动态列/提升"未有实现；Doris 侧对应"加列 + 倒排索引"或"schema change" | **需改造，优先级低**：Doris 加列是轻量 schema change，可先做"手动加列 + 倒排"，不必做 JSON 子集列 |

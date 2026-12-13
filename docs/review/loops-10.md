@@ -43,7 +43,7 @@
 2. 两份审计都把这条列为 P0（Langfuse 的左侧 filter sidebar 是核心交互）。
 
 **改动**
-- `facets.go`：`case "traces"` 改为调用新 `handleTracesFacets`，走 `store.TracesFacets`（一次扫描 8 个维度），**计数口径 = 链路条数**（与列表行数一致，不是 span 数）；白名单 `service/system/app/agent/env/status/model/tool`，越界字段 400。
+- `facets.go`：`case "traces"` 改为调用新 `handleTracesFacets`，走 `store.TracesFacets`（一次扫描 8 个维度），**计数口径 = 链路条数**（与列表行数一致，不是 span 数）；白名单 `service/namespace/app/agent/env/status/model/tool`，越界字段 400。
 - 前端 `TRACE_FACET_FIELDS` 增加 `model` / `env`，修正「501」注释。
 - 把原来的「直接返回 501」单测换成真实 SQLite 端到端测试 `TestFacetsTracesCountsTraces`（两条 trace：service=2、model=1、非法字段 400）。
 
@@ -109,20 +109,20 @@
 ## R5 · AI 开箱即用：一条 OTel trace 进来之后
 
 **发现（真问题）**
-1. 用最小 OTLP（只有 `service.name`，没有 `obs.system` / `service.namespace`）灌一条 LLM 链路：数据**进库了**，但 `system` 是空串。而系统作用域强制单选、且页面按 system 过滤 → **默认视角永远看不到这条链路**，用户会以为接入失败。
-2. `/systems` 注册表也不会出现它。
+1. 用最小 OTLP（只有 `service.name`，没有 `obs.namespace` / `service.namespace`）灌一条 LLM 链路：数据**进库了**，但 `namespace` 是空串。而系统作用域强制单选、且页面按 namespace 过滤 → **默认视角永远看不到这条链路**，用户会以为接入失败。
+2. `/namespaces` 注册表也不会出现它。
 
 **改动**
-- `ingest/otlp.go` 新增 `normalizeSystem()`：`obs.system` → `service.namespace` → `sys` → `OBS_DEFAULT_SYSTEM` → `"默认系统"`。两个赋值点都过这个函数。
+- `ingest/otlp.go` 新增 `normalizeSystem()`：`obs.namespace` → `service.namespace` → `sys` → `OBS_DEFAULT_SYSTEM` → `"默认系统"`。两个赋值点都过这个函数。
 - 属性映射的 target 白名单与页面文案复核（`映射只影响展示与统计口径，不上传也不篡改原始属性`）。
 
 **证据**
 - 灌一条 `service.name=oob-svc`、`gen_ai.*` 全属性的 trace（脚本 `/tmp/oob.py`）后：
-  - `GET /api/v1/systems` → `["S动卡空间","S支付平台","dialect-sys","默认系统"]`（原本没有第 4 个）
+  - `GET /api/v1/namespaces` → `["S动卡空间","S支付平台","dialect-sys","默认系统"]`（原本没有第 4 个）
   - `GET /api/v1/traces?...&query=kind:llm` 里出现该 trace（`trace_id=a1b2c3d4…`）
   - `GET /api/v1/sessions` 里出现 `sess-oob`；`/api/v1/applications` 出现该应用；`/api/v1/patterns` 与 `/api/v1/evaluations/scores` 均有内容
 - 三方言解析：`python3 scripts/test/dialect-check.py` → **32/32 passed**（Phoenix / Langfuse / 旧版 OTel `gen_ai.prompt|completion`、`usage_details`、`completion_start_time`）
-- `ui-system` 11/11（新增系统不影响系统作用域断言）
+- `ui-namespace` 11/11（新增系统不影响系统作用域断言）
 
 **剩余风险**：`OBS_DEFAULT_SYSTEM` 是进程级默认，多租户下不合适；后续应支持「resource 属性 → 业务系统」的可配置映射（属性映射页天然可以承载）。
 
@@ -156,7 +156,7 @@
 ## R7 · APM 链路 Explorer（对标 SigNoz Trace Explorer）
 
 **发现**
-1. 时序视图的分组只有 service/system/status。LLM 排障最常用的「按模型看成本/错误」缺失，而 SigNoz 的 QB 支持按任意属性分组。
+1. 时序视图的分组只有 service/namespace/status。LLM 排障最常用的「按模型看成本/错误」缺失，而 SigNoz 的 QB 支持按任意属性分组。
 2. 已删除的「LLM 链路」页原本支持的 `group=model` 随页面一起消失（能力回退）。
 
 **改动**
@@ -219,7 +219,7 @@
 
 **执行**
 1. 类型与编译：`npx tsc --noEmit` → 0 error；`go build ./server/...` → ok；`go test ./server/...` → 全绿。
-2. UI 套件（`scripts/test/*.mjs`，`_fresh` 数据）：ui-llm 19/19、ui-apm 10/10、ui-apm-traces 25/25、ui-apm-services 18/18、ui-apm-errors 28/28、ui-attr-mapping 19/19、ui-nav 27/27、ui-flows 17/17、ui-flows2 17/17、ui-system 11/11、ui-facets 13/13、ui-time 12/12。
+2. UI 套件（`scripts/test/*.mjs`，`_fresh` 数据）：ui-llm 19/19、ui-apm 10/10、ui-apm-traces 25/25、ui-apm-services 18/18、ui-apm-errors 28/28、ui-attr-mapping 19/19、ui-nav 27/27、ui-flows 17/17、ui-flows2 17/17、ui-namespace 11/11、ui-facets 13/13、ui-time 12/12。
 3. 三方言与契约：`dialect-check.py` 32/32、`semconv-equiv*.py`、`logstore-contract.py`。
 4. 手算复核（沿用既有断言）：`gt-check.py` 53 条 —— 12 条链路 / 2 错误 = 16.67%、p95=2100ms、token 1800、成本与价目表一致。
 5. 开箱即用：见 R5 的 `/tmp/oob.py` 复跑（一条 trace → 系统/应用/会话/话题/评分全部有内容）。
@@ -244,4 +244,4 @@
 1. 大窗口（7d/90d）下 `TracesFacets` 的 20 万行截断无提示 → 侧栏可能少计。
 2. p95 口径已改为与窗口一致，但 7d 窗口的 p95 走 raw 查询，数据量大时变慢（有 `start_ms` 索引）。
 3. 多模型链路按主模型分组，成本归因误差（与 SigNoz span 级口径的差异）。
-4. 默认系统兜底会让「没打 system 的 trace」集中到「默认系统」，多系统团队需要尽快给出属性映射方案。
+4. 默认系统兜底会让「没打 namespace 的 trace」集中到「默认系统」，多系统团队需要尽快给出属性映射方案。

@@ -1,6 +1,6 @@
 // 链路漏斗（/traces/funnel）：多步漏斗 —— 每一步多少链路进入、转化率多少。
 //
-// 版式（docs/design-system.md §6）：
+// 版式（docs/design-namespace.md §6）：
 //   标题行（TitleRow）+ 工具条一行 40px（步骤编辑器 + 运行）
 //   + 主体两栏：左 = 横向漏斗条（宽按 count 比例），右 = 选中那一步的链路列表。
 //

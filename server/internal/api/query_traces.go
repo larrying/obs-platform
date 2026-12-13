@@ -60,7 +60,7 @@ const (
 	// traceScanPageSize 是聚合时的分页大小；store.Filter.Normalize 的上限是 1000。
 	traceScanPageSize = 1000
 	// traceScanMaxRows 是 series/scalar 单次聚合能扫的链路上限。与 platform 的
-	// ObservedServiceSystems（LIMIT 200000）同一量级：再大就该缩小时间窗了。
+	// ObservedServiceNamespaces（LIMIT 200000）同一量级：再大就该缩小时间窗了。
 	traceScanMaxRows = 200_000
 	// traceMaxBuckets 限制一条时间序列的点数：step 太小会生成上万点，图和响应都受不了。
 	traceMaxBuckets = 2000
@@ -96,7 +96,7 @@ var traceAggFields = []string{traceAggFieldDuration}
 
 // traceGroupNames 是 series 支持的分组维度，顺序即错误提示里的顺序。
 // 只取 TraceSummary 上真实存在的列：Rollup 里没有的维度硬查会静默变成 (unknown)。
-var traceGroupNames = []string{"service", "system", "env", "status", "tenant", "agent", "app"}
+var traceGroupNames = []string{"service", "namespace", "env", "status", "tenant", "agent", "app"}
 
 // traceFilterFields 是 filter DSL 里 traces 支持的字段名（含 query 包的同义写法）。
 //
@@ -106,7 +106,7 @@ var traceGroupNames = []string{"service", "system", "env", "status", "tenant", "
 var traceFilterFields = []string{
 	"service", "svc", "agent", "app", "ml_app", "application",
 	"kind", "span.kind", "model", "tool", "tool.name",
-	"status", "system", "sys", "namespace", "biz", "domain",
+	"status", "namespace", "sys", "namespace", "biz", "domain",
 	"env", "environment", "tenant", "team",
 	"user", "user.id", "enduser.id", "session", "session.id", "trace", "trace_id",
 	"name", "prompt", "prompt.name", "provider", "gen_ai.system", "finish_reason",
@@ -129,7 +129,7 @@ type queryTracesResponse struct {
 	// 只在这一屏的行范围内查（≤500），没有评分的链路不出现（不用 0 冒充）。
 	Scores map[string]any `json:"scores,omitempty"`
 	Total  int64          `json:"total"`
-	Stats  queryStats           `json:"stats"`
+	Stats  queryStats     `json:"stats"`
 }
 
 // normalize 把 nil 切片换成空切片：JSON 里始终是 []，前端不用判 undefined。
@@ -273,7 +273,9 @@ func (s *Server) queryTraceRows(w http.ResponseWriter, r *http.Request, req quer
 		}
 		if m, err := agg.ScoreSummaryForTraces(r.Context(), ids); err == nil && len(m) > 0 {
 			out := make(map[string]any, len(m))
-			for k, v := range m { out[k] = v }
+			for k, v := range m {
+				out[k] = v
+			}
 			resp.Scores = out
 		}
 	}
@@ -599,8 +601,8 @@ func traceGroupValue(field string, t model.TraceSummary) string {
 	}
 	var v string
 	switch field {
-	case "system":
-		v = t.System
+	case "namespace":
+		v = t.Namespace
 	case "env":
 		v = t.Env
 	case "status":

@@ -64,8 +64,8 @@ code=$(curl -s --max-time 10 -o /dev/null -w '%{http_code}' "http://127.0.0.1:18
 [ "$code" = "401" ] && ok "上游强制 X-Obs-Token（缺 token 401）" || bad "上游鉴权" "got=$code"
 
 # 审计：写操作必须记录作用在哪个环境（GET 本来就不审计）
-curl -s --max-time 10 -X POST "http://127.0.0.1:18791/api/v1/service-systems?env=dev" \
-  -H 'Content-Type: application/json' -d '{"service":"audit-probe-svc","system":"S支付平台"}' >/dev/null 2>&1
+curl -s --max-time 10 -X POST "http://127.0.0.1:18791/api/v1/service-namespaces?env=dev" \
+  -H 'Content-Type: application/json' -d '{"service":"audit-probe-svc","namespace":"S支付平台"}' >/dev/null 2>&1
 sleep 1
 # 写操作被代理到 dev，所以审计记录落在 dev 实例（这正是“环境隔离”的正确表现）
 aud=$(curl -s --max-time 10 -H "X-Obs-Token: devtok" "http://127.0.0.1:18790/api/v1/platform/audit?from=1h" | grep -c 'env=dev' || true)

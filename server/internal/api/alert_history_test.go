@@ -61,7 +61,7 @@ func TestAlertHistoryWindowAndSeverityFilter(t *testing.T) {
 	if err := st.SaveAlertRule(ctx, &store.AlertRule{ID: "rule_err", Tenant: "default",
 		Name: "错误率过高", Metric: "error_rate", Comparator: ">", Threshold: 15,
 		WindowS: 300, Severity: "critical", Enabled: true,
-		Scope: map[string]string{"service": "checkout-api", "system": "sys_pay", "env": "prod"}}); err != nil {
+		Scope: map[string]string{"service": "checkout-api", "namespace": "sys_pay", "env": "prod"}}); err != nil {
 		t.Fatalf("save rule: %v", err)
 	}
 	mk := func(id, ruleID, name, severity, status string, started, ended int64) {
@@ -92,8 +92,8 @@ func TestAlertHistoryWindowAndSeverityFilter(t *testing.T) {
 	if got := all.Items[1].Service; got != "checkout-api" {
 		t.Errorf("service = %q, want 规则 scope 里的 checkout-api", got)
 	}
-	if got := all.Items[1]; got.System != "sys_pay" || got.Env != "prod" {
-		t.Errorf("system/env = %q/%q, want sys_pay/prod", got.System, got.Env)
+	if got := all.Items[1]; got.Namespace != "sys_pay" || got.Env != "prod" {
+		t.Errorf("system/env = %q/%q, want sys_pay/prod", got.Namespace, got.Env)
 	}
 
 	// 时间窗：只留最近 15 分钟 → 2 条

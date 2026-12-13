@@ -59,12 +59,12 @@ type Event struct {
 type Span struct {
 	Tenant string `json:"tenant"`
 	Env    string `json:"env"`
-	// System 是业务系统（如「S支付平台」「S动卡空间」），来自 obs.system /
-	// service.namespace / sys，缺失时由 service→system 映射表补齐。
-	System   string `json:"system"`
-	TraceID  string `json:"trace_id"`
-	SpanID   string `json:"span_id"`
-	ParentID string `json:"parent_span_id"`
+	// Namespace 是命名空间（如「S支付平台」「S动卡空间」），来自 obs.namespace /
+	// service.namespace / sys，缺失时由 service→namespace 映射表补齐。
+	Namespace string `json:"namespace"`
+	TraceID   string `json:"trace_id"`
+	SpanID    string `json:"span_id"`
+	ParentID  string `json:"parent_span_id"`
 
 	SessionID string `json:"session_id"`
 	UserID    string `json:"user_id"`
@@ -187,7 +187,7 @@ func (s *Span) Normalize(now time.Time) {
 type TraceSummary struct {
 	Tenant       string   `json:"tenant"`
 	Env          string   `json:"env"`
-	System       string   `json:"system"`
+	Namespace    string   `json:"namespace"`
 	TraceID      string   `json:"trace_id"`
 	Service      string   `json:"service"`
 	Agent        string   `json:"agent"`
@@ -229,10 +229,10 @@ type TraceDetail struct {
 
 // Session aggregates multi-turn interaction for business analysis.
 type Session struct {
-	Tenant       string  `json:"tenant"`
-	SessionID    string  `json:"session_id"`
-	UserID       string  `json:"user_id"`
-	Agent        string  `json:"agent"`
+	Tenant    string `json:"tenant"`
+	SessionID string `json:"session_id"`
+	UserID    string `json:"user_id"`
+	Agent     string `json:"agent"`
 	// Type 是智能体类型（workflow/chatflow/agent）；Status 由 error_count 派生
 	// （一个会话里只要有一条链路报错就是 error）。
 	Type         string  `json:"type"`
@@ -271,9 +271,9 @@ type Overview struct {
 	Sessions int64 `json:"sessions"`
 	// Errors = failed traces (trace level); SpanErrors = failed spans. Mixing
 	// them produced a 77% "error rate" on a 22% incident.
-	Errors      int64   `json:"errors"`
-	SpanErrors  int64   `json:"span_errors"`
-	ErrorRate   float64 `json:"error_rate"`
+	Errors     int64   `json:"errors"`
+	SpanErrors int64   `json:"span_errors"`
+	ErrorRate  float64 `json:"error_rate"`
 	// AvgMs 是链路平均耗时（sum/count），与 p50/p95 互补：
 	// "平均调用耗时" 是这类仪表盘的固定 KPI，拿 p95 顶替会让口径与明细对不上。
 	AvgMs       float64 `json:"avg_ms"`
@@ -292,19 +292,19 @@ type Overview struct {
 
 // BreakdownRow is a generic group-by result (service, model, tool, ...).
 type BreakdownRow struct {
-	Key     string  `json:"key"`
-	Count   int64   `json:"count"`
-	Errors  int64   `json:"errors"`
-	AvgMs   float64 `json:"avg_ms"`
-	P95     float64 `json:"p95"`
-	Tokens  int64   `json:"tokens"`
+	Key    string  `json:"key"`
+	Count  int64   `json:"count"`
+	Errors int64   `json:"errors"`
+	AvgMs  float64 `json:"avg_ms"`
+	P95    float64 `json:"p95"`
+	Tokens int64   `json:"tokens"`
 	// 输入/输出拆分：模型页与智能体页要分开展示（图 6 的两列），
 	// 合计 tokens 保留，避免破坏既有调用方。
 	TokensIn  int64   `json:"tokens_in"`
 	TokensOut int64   `json:"tokens_out"`
 	CostUSD   float64 `json:"cost_usd"`
 	Share     float64 `json:"share"`
-	Extra   string  `json:"extra,omitempty"`
+	Extra     string  `json:"extra,omitempty"`
 }
 
 // SLOStatus is the error-budget view of an availability objective.

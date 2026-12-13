@@ -23,7 +23,7 @@ func (d *DB) whereTraces(f store.Filter) (string, []any) {
 	}
 	eq("tenant", f.Tenant)
 	eq("env", f.Env)
-	eq("system", f.System)
+	eq("namespace", f.Namespace)
 	eq("team", f.Team)
 	eq("service", f.Service)
 	eq("agent", f.Agent)
@@ -106,7 +106,7 @@ func (d *DB) whereSpans(f store.Filter) (string, []any) {
 	}
 	eq("tenant", f.Tenant)
 	eq("env", f.Env)
-	eq("system", f.System)
+	eq("namespace", f.Namespace)
 	eq("team", f.Team)
 	eq("service", f.Service)
 	eq("agent", f.Agent)
@@ -174,7 +174,7 @@ func (d *DB) whereSpans(f store.Filter) (string, []any) {
 
 func traceCol(field string) (string, bool) {
 	switch field {
-	case "tenant", "env", "system", "team", "service", "agent", "agent_id", "agent_type",
+	case "tenant", "env", "namespace", "team", "service", "agent", "agent_id", "agent_type",
 		"app", "name", "session", "user", "status", "trace", "kind":
 		if field == "session" {
 			return "session_id", true
@@ -192,7 +192,7 @@ func traceCol(field string) (string, bool) {
 
 func spanCol(field string) (string, bool) {
 	switch field {
-	case "tenant", "env", "system", "team", "service", "agent", "agent_id", "agent_type",
+	case "tenant", "env", "namespace", "team", "service", "agent", "agent_id", "agent_type",
 		"app", "name", "kind", "model", "provider", "status", "session", "user", "trace", "span", "tool", "prompt":
 		switch field {
 		case "session":

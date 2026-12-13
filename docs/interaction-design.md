@@ -19,7 +19,7 @@
 |---|---|---|---|---|
 | 1 | 一条 trace 贯穿 APM 与 LLM | 只有 APM span | 只有 LLM span | 同一瀑布里 **服务耗时 + LLM 调用 + token 成本** |
 | 2 | 跨信号跳转 | 日志↔链路 | LLM↔会话 | 日志→链路→LLM span→成本→服务→指标，全链可跳 |
-| 3 | 统一维度 | 无 system/env | 无 system/env | 全站同一 `system × env` 口径 |
+| 3 | 统一维度 | 无 namespace/env | 无 namespace/env | 全站同一 `namespace × env` 口径 |
 | 4 | 统一告警出口 | 自家平台 | 自家 | AI 语义告警 + APM 阈值告警 → 同一 webhook |
 | 5 | 统一时间窗 | 各自 | 各自 | 一个时间窗贯穿全站（页面可覆盖并写回） |
 
@@ -54,14 +54,14 @@
 | trace | `tr-8f3a…` (16 位) | 链路详情瀑布 | `?trace=<id>` |
 | span | `sp-1c9e…` | 链路详情并定位 span | `?trace=<id>&span=<id>` |
 | service | `api-gateway` | 服务详情 | `?service=` |
-| app（LLM 应用） | `客服助手` | LLM 应用概览 | `?app=<system>:<app>` |
+| app（LLM 应用） | `客服助手` | LLM 应用概览 | `?app=<namespace>:<app>` |
 | session | `sess-…` | 会话详情 | `?session=` |
 | host | `cn-north-1-node-2` | 主机详情 | `?host=` |
 | metric | `http.server.duration` | 指标详情 | `?metric=` |
 
 规则：
 - 芯片**只显示短 ID**（trace 取后 16 位，避免同前缀），hover 显示全 ID 与复制按钮；
-- 跳转保留当前时间窗与 `system/env`（写进 URL），**返回可回到原位置**（浏览器后退即可，不自己造历史栈）；
+- 跳转保留当前时间窗与 `namespace/env`（写进 URL），**返回可回到原位置**（浏览器后退即可，不自己造历史栈）；
 - 跨区跳转（日志 → AI 可观测）自动切换区域，但不清空过滤条件。
 
 ### P5 · 空态 / 加载 / 错误
@@ -109,12 +109,12 @@
 
 | 模块 | A 照搬（不动） | B 改造（加我们的维度） | C 超越（融合体独有） |
 |---|---|---|---|
-| **日志** | 四视图；chips↔DSL；游标分页；上下文 ±10；Live 暂停/回顶；保存视图 | 保存视图多带 `system/env`；时间窗默认取全局并可写回 | 详情显示"关联链路/LLM 调用"；错误日志→同 trace 瀑布；主机→该主机 LLM 调用量 |
+| **日志** | 四视图；chips↔DSL；游标分页；上下文 ±10；Live 暂停/回顶；保存视图 | 保存视图多带 `namespace/env`；时间窗默认取全局并可写回 | 详情显示"关联链路/LLM 调用"；错误日志→同 trace 瀑布；主机→该主机 LLM 调用量 |
 | **指标** | 目录 treemap；聚合/分组/步长；图例 min/max/avg；对比周期 | 数据源选 Prometheus；单位与步长按数据源能力降级 | 指标异常点 → "看相关日志/链路"一键下钻 |
-| **APM 服务** | 服务列表（RPS/错误率/P95/健康色）；5 个 tab | 全页 `system/env` 过滤 | 服务页显示该服务的 **LLM 调用与成本** |
+| **APM 服务** | 服务列表（RPS/错误率/P95/健康色）；5 个 tab | 全页 `namespace/env` 过滤 | 服务页显示该服务的 **LLM 调用与成本** |
 | **链路** | 瀑布；统计视图；火焰图；span 侧栏 | — | LLM span 专属 tab（prompt/IO/评分/成本）；自耗时口径（已修） |
 | **基础设施** | Hosts/K8s 下钻；面包屑 | 数据源=Prometheus | 主机 → 该主机 LLM 调用量/成本 |
-| **AI 可观测** | Tracing/Sessions/Prompts/Datasets/Evals 的页面内交互 | `system/env` 贯穿；成本口径统一 | 会话页显示后端服务健康；评估结果关联 APM 服务 |
+| **AI 可观测** | Tracing/Sessions/Prompts/Datasets/Evals 的页面内交互 | `namespace/env` 贯穿；成本口径统一 | 会话页显示后端服务健康；评估结果关联 APM 服务 |
 
 ---
 
@@ -123,7 +123,7 @@
 | 既有规范 | 衔接方式 |
 |---|---|
 | 时间范围全局唯一入口 | 顶栏 = **默认值**；页面内控件可覆盖并写回（`?win=`/`from,to`），避免双入口打架 |
-| `system` 强制单选、`env` 门户 | 作为**请求层叠加**，不出现在复制的上游页面控件里（否则视觉就不像上游）；但所有请求自动带上 |
+| `namespace` 强制单选、`env` 门户 | 作为**请求层叠加**，不出现在复制的上游页面控件里（否则视觉就不像上游）；但所有请求自动带上 |
 | 深色主题 | 全站跟随 `obs:theme`；复制的页面通过 token 别名自动适配 |
 | 自动刷新 | 保留顶栏全局开关；页面若有自己的 refresh interval（SigNoz 风格），二者取"更频繁者"并在页面上标注 |
 

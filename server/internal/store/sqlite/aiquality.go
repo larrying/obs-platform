@@ -43,7 +43,7 @@ func (d *DB) AITokenSpendByCaller(ctx context.Context, fromMs, toMs int64) ([]st
 
 // AIQualityStats aggregates the AI-semantic alert signals in one window.
 // eval_scores carries no tenant column (the control plane scores by
-// app/system/service), so only the scopes it has are applied there.
+// app/namespace/service), so only the scopes it has are applied there.
 func (d *DB) AIQualityStats(ctx context.Context, f store.Filter) (store.AIQualityStats, error) {
 	var out store.AIQualityStats
 
@@ -58,9 +58,9 @@ func (d *DB) AIQualityStats(ctx context.Context, f store.Filter) (store.AIQualit
 		q += " AND app = ?"
 		args = append(args, f.App)
 	}
-	if f.System != "" && f.System != "-" {
-		q += " AND system = ?"
-		args = append(args, f.System)
+	if f.Namespace != "" && f.Namespace != "-" {
+		q += " AND namespace = ?"
+		args = append(args, f.Namespace)
 	}
 	if err := d.r.QueryRowContext(ctx, q, args...).Scan(&out.EvalTotal, &out.EvalPassed); err != nil {
 		return out, err

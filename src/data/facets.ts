@@ -3,7 +3,7 @@
 // 为什么一次请求拿全部字段：侧栏一屏要展示 5 个字段，逐字段发 /api/v1/query 是 5 次
 // 往返，5 次之间数据还可能已经变化，侧栏计数就和结果区的「命中 N 条」对不上了。
 //
-// 字段白名单与顺序是产品定的（docs/design-system.md §3.2），同时**必须**能在
+// 字段白名单与顺序是产品定的（docs/design-namespace.md §3.2），同时**必须**能在
 // src/data/logs.ts 的 CHIP_FIELDS 里表示：侧栏能点、点了不生效的「假过滤」是禁止的，
 // 所以这里用 satisfies 把这条约束交给编译器，而不是靠注释。
 //
@@ -29,7 +29,7 @@ export type FacetField = (typeof FACET_FIELDS)[number];
 /** 每个字段返回多少个取值（其余合并成「其余 N」）。 */
 export const FACET_VALUE_LIMIT = 5;
 
-/** 侧栏展开时的宽度（docs/design-system.md §3.2）。 */
+/** 侧栏展开时的宽度（docs/design-namespace.md §3.2）。 */
 export const FACET_PANEL_WIDTH = 260;
 
 /** 收起状态记在这里；URL 的 ?facets=0|1 优先（深链一致）。 */

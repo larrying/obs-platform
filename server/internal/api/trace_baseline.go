@@ -28,11 +28,11 @@ type SpanDelta struct {
 // TraceBaseline compares a trace with a healthy trace of the same service: the
 // answer to "why is this one slow" that a waterfall alone cannot give.
 type TraceBaseline struct {
-	Current  model.TraceSummary `json:"current"`
+	Current  model.TraceSummary  `json:"current"`
 	Healthy  *model.TraceSummary `json:"healthy,omitempty"`
-	DeltaPct float64            `json:"delta_pct"`
-	Spans    []SpanDelta        `json:"spans"`
-	Note     string             `json:"note,omitempty"`
+	DeltaPct float64             `json:"delta_pct"`
+	Spans    []SpanDelta         `json:"spans"`
+	Note     string              `json:"note,omitempty"`
 }
 
 func (s *Server) handleTraceBaseline(w http.ResponseWriter, r *http.Request) {

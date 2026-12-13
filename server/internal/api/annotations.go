@@ -314,7 +314,7 @@ func (s *Server) writeHumanReviewScore(ctx context.Context, it control.Annotatio
 		RunID: "annotation:" + it.ID, TraceID: it.TraceID, SpanID: spanID,
 		Evaluator: humanReviewEvaluator, Score: score, Label: label, Reasoning: reasoning,
 		Source: manualScoreBy, TsMs: time.Now().UnixMilli(), Threshold: humanReviewThreshold,
-		Service: attr.Service, App: attr.App, System: attr.System, Agent: attr.Agent,
+		Service: attr.Service, App: attr.App, Namespace: attr.Namespace, Agent: attr.Agent,
 		Model: attr.Model, PromptVersion: attr.PromptVersion,
 	}})
 }

@@ -293,7 +293,7 @@ func TestAutomationEventDeepLink(t *testing.T) {
 		t.Errorf("event = %+v", ev)
 	}
 	// 规则已删、scope 没有 service/system/env 时留空，不拿租户冒充环境
-	if ev.Service != "" || ev.System != "" || ev.Env != "" {
+	if ev.Service != "" || ev.Namespace != "" || ev.Env != "" {
 		t.Errorf("service/system/env 无来源时应为空: %+v", ev)
 	}
 }

@@ -181,7 +181,7 @@ func (s *Server) enqueueScoreDelete(w http.ResponseWriter, r *http.Request, st b
 			"score_delete 需要 evaluator，或显式的 from/to 时间窗（避免一次删掉全部评分）")
 		return
 	}
-	system := strings.TrimSpace(r.URL.Query().Get("system"))
+	system := strings.TrimSpace(r.URL.Query().Get("namespace"))
 	// 上限必须在请求里判定（400），所以 id 列表同步取：这是一条带索引的
 	// LIMIT 查询（上限+1 条用来判断超限），毫秒级；耗时的是删除，交给任务。
 	ids, err := st.ScoreIDsInWindow(r.Context(), evaluator, body.From, body.To, system, batch.MaxScoreIDs+1)
@@ -297,8 +297,8 @@ func (s *Server) batchTraceFilter(r *http.Request, body batchRequest) (store.Fil
 	if v := strings.TrimSpace(q.Get("env")); v != "" {
 		f.Env = v
 	}
-	if v := strings.TrimSpace(q.Get("system")); v != "" {
-		f.System = v
+	if v := strings.TrimSpace(q.Get("namespace")); v != "" {
+		f.Namespace = v
 	}
 	// Perspective scoping 与 filter() 同一条规矩：dev 只看自己的团队。
 	if p := userOf(r); p.Role == "dev" {

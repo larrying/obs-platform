@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"strconv"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/obsplatform/obs/server/internal/model"

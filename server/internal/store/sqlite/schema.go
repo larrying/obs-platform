@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS spans (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
   tenant        TEXT    NOT NULL DEFAULT 'default',
   env           TEXT    NOT NULL DEFAULT 'prod',
-  system        TEXT    NOT NULL DEFAULT '',
+  namespace        TEXT    NOT NULL DEFAULT '',
   team          TEXT    NOT NULL DEFAULT '',
   trace_id      TEXT    NOT NULL,
   span_id       TEXT    NOT NULL,
@@ -55,7 +55,7 @@ CREATE TABLE IF NOT EXISTS spans (
 CREATE UNIQUE INDEX IF NOT EXISTS ux_spans_id ON spans(trace_id, span_id);
 CREATE INDEX IF NOT EXISTS ix_spans_start     ON spans(start_ms);
 CREATE INDEX IF NOT EXISTS ix_spans_app      ON spans(app, start_ms);
-CREATE INDEX IF NOT EXISTS ix_spans_system   ON spans(system, start_ms);
+CREATE INDEX IF NOT EXISTS ix_spans_namespace   ON spans(namespace, start_ms);
 CREATE INDEX IF NOT EXISTS ix_spans_trace     ON spans(trace_id);
 CREATE INDEX IF NOT EXISTS ix_spans_session   ON spans(session_id);
 CREATE INDEX IF NOT EXISTS ix_spans_service   ON spans(service, start_ms);
@@ -70,7 +70,7 @@ CREATE TABLE IF NOT EXISTS traces (
   trace_id      TEXT    PRIMARY KEY,
   tenant        TEXT    NOT NULL DEFAULT 'default',
   env           TEXT    NOT NULL DEFAULT 'prod',
-  system        TEXT    NOT NULL DEFAULT '',
+  namespace        TEXT    NOT NULL DEFAULT '',
   team          TEXT    NOT NULL DEFAULT '',
   service       TEXT    NOT NULL DEFAULT '',
   agent         TEXT    NOT NULL DEFAULT '',
@@ -95,7 +95,7 @@ CREATE TABLE IF NOT EXISTS traces (
   updated_ms    INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS ix_traces_app      ON traces(app, start_ms);
-CREATE INDEX IF NOT EXISTS ix_traces_system   ON traces(system, start_ms);
+CREATE INDEX IF NOT EXISTS ix_traces_namespace   ON traces(namespace, start_ms);
 CREATE INDEX IF NOT EXISTS ix_traces_start    ON traces(start_ms);
 CREATE INDEX IF NOT EXISTS ix_traces_service  ON traces(service, start_ms);
 CREATE INDEX IF NOT EXISTS ix_traces_session  ON traces(session_id);
@@ -248,10 +248,10 @@ CREATE TABLE IF NOT EXISTS eval_scores (
   source     TEXT NOT NULL DEFAULT 'judge',
   ts_ms      INTEGER NOT NULL
   , app TEXT NOT NULL DEFAULT ''
-  , system TEXT NOT NULL DEFAULT ''
+  , namespace TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS ix_scores_trace ON eval_scores(trace_id);
-CREATE INDEX IF NOT EXISTS ix_scores_system ON eval_scores(system, ts_ms);
+CREATE INDEX IF NOT EXISTS ix_scores_namespace ON eval_scores(namespace, ts_ms);
 -- 评分记录页按时间倒序翻页：没有这个索引时 14 万行要做全表排序。
 CREATE INDEX IF NOT EXISTS ix_scores_ts ON eval_scores(ts_ms);
 CREATE INDEX IF NOT EXISTS ix_scores_evaluator ON eval_scores(evaluator, ts_ms);
@@ -412,7 +412,7 @@ CREATE TABLE IF NOT EXISTS metrics_1m (
   bucket_ms  INTEGER NOT NULL,
   tenant     TEXT NOT NULL DEFAULT 'default',
   env        TEXT NOT NULL DEFAULT 'prod',
-  system     TEXT NOT NULL DEFAULT '',
+  namespace     TEXT NOT NULL DEFAULT '',
   service    TEXT NOT NULL DEFAULT '',
   agent      TEXT NOT NULL DEFAULT '',
   kind       TEXT NOT NULL DEFAULT 'other',
@@ -469,7 +469,7 @@ CREATE TABLE IF NOT EXISTS trace_1m (
   bucket_ms INTEGER NOT NULL,
   tenant    TEXT NOT NULL DEFAULT 'default',
   env       TEXT NOT NULL DEFAULT 'prod',
-  system    TEXT NOT NULL DEFAULT '',
+  namespace    TEXT NOT NULL DEFAULT '',
   service   TEXT NOT NULL DEFAULT '',
   status    TEXT NOT NULL DEFAULT 'unset',
   cnt       INTEGER NOT NULL DEFAULT 0,

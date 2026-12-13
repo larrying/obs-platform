@@ -56,7 +56,7 @@
 - 宽 240px（对齐 SigNoz SideNav），可收起（`?facets=0` + `localStorage['obs:facets']`）；
 - 字段白名单（每信号固定）：
   - 日志：`severity / service / host / pod / http.status_code`
-  - 链路：`service / status / system / agent / app`（按后端真实支持的字段；
+  - 链路：`service / status / namespace / agent / app`（按后端真实支持的字段；
     文档曾写 operation/peer.service，但 traces 的过滤白名单没有它们，点了会 400＝假过滤）
   - 错误：`service / type / severity`
 - 每个字段默认 Top5，其余合并为「其余 N」；同一字段内不出现空值（空值计入"其余"）；
@@ -71,7 +71,7 @@
 - 宽度：普通 560px，宽内容（prompt/IO）720px；
 - 结构：标题（实体芯片 + 时间）→ Tabs（概要 / 字段 / 关联）→ 底部动作（复制链接 / 问 AI）；
 - `Esc` 关闭；`j/k` 切换上一条/下一条；URL `?activeId=`；
-- 关联区统一用实体芯片（P4），点芯片跳转并保留 system/env/时间窗。
+- 关联区统一用实体芯片（P4），点芯片跳转并保留 namespace/env/时间窗。
 
 ### 3.4 空态 / 骨架 / 错误
 | 场景 | 规格 |
@@ -98,7 +98,7 @@
 ## 5. 与既有规范的衔接
 
 - **时间范围**：顶栏唯一入口（`?win=`），页面内控件可覆盖并写回；
-- **system / env**：请求层叠加，不出现在 facets 字段里（避免与顶栏重复入口）；
+- **namespace / env**：请求层叠加，不出现在 facets 字段里（避免与顶栏重复入口）；
 - **主题**：跟随 `[data-theme]`，token 双向别名（Langfuse shadcn / SigNoz ink → 我们的语义 token）；
 - **禁止**：新引入 antd / @signozhq/ui / react-query v3 / i18next（ESLint 拦截）。
 

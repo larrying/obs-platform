@@ -1,9 +1,9 @@
 package ingest
 
 import (
-	"os"
 	"encoding/json"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -129,11 +129,11 @@ func metaStr(meta map[string]any, keys ...string) string {
 	return ""
 }
 
-// systemName 取业务系统（S支付平台 / S动卡空间）。
-// 优先级：obs.system（显式覆盖）> service.namespace（OTel 标准）> sys。
-// 都缺失时留空，交给 service→system 映射表补齐；绝不从服务名猜测。
-func systemName(res map[string]any) string {
-	for _, k := range []string{"obs.system", "service.namespace", "sys"} {
+// namespaceName 取命名空间（S支付平台 / S动卡空间）。
+// 优先级：obs.namespace（显式覆盖）> service.namespace（OTel 标准）> sys。
+// 都缺失时留空，交给 service→namespace 映射表补齐；绝不从服务名猜测。
+func namespaceName(res map[string]any) string {
+	for _, k := range []string{"obs.namespace", "service.namespace", "sys"} {
 		if v := str(res, k, ""); v != "" {
 			return v
 		}
@@ -143,16 +143,16 @@ func systemName(res map[string]any) string {
 
 func buildSpan(sp rawSpan, res map[string]any, tenant, env string, now time.Time) *model.Span {
 	s := &model.Span{
-		Tenant:     str(res, "obs.tenant", tenant),
-		Env:        firstNonEmpty(str(res, "deployment.environment.name", ""), str(res, "deployment.environment", str(res, "langfuse.environment", str(res, "obs.env", env)))),
-		TraceID:    sp.TraceID,
-		SpanID:     sp.SpanID,
-		ParentID:   sp.ParentID,
+		Tenant:   str(res, "obs.tenant", tenant),
+		Env:      firstNonEmpty(str(res, "deployment.environment.name", ""), str(res, "deployment.environment", str(res, "langfuse.environment", str(res, "obs.env", env)))),
+		TraceID:  sp.TraceID,
+		SpanID:   sp.SpanID,
+		ParentID: sp.ParentID,
 		// Phoenix 的 resource 里没有 service.name，只有 openinference.project.name
 		// （Dify 的 project 名，例如 dify-application-platform-gudaofuwu）。
 		// 不回退的话 Dify 的数据会全部落在 unknown 服务下。
 		Service:    firstNonEmpty(str(res, "service.name", ""), str(res, "openinference.project.name", "")),
-		System:     systemName(res),
+		Namespace:  namespaceName(res),
 		Agent:      agentName(sp.Attrs, res),
 		Name:       sp.Name,
 		SpanKind:   otelSpanKind(sp.Kind),
@@ -173,10 +173,10 @@ func buildSpan(sp rawSpan, res map[string]any, tenant, env string, now time.Time
 	// tool.parameters / input.mime_type / output.mime_type 全部原样留在 attributes
 	// （键名不改），前端属性 tab 直接展示。
 	// 有些 SDK 把 service.namespace 写成 span 属性（而不是 resource），同样认
-	if s.System == "" {
-		s.System = firstNonEmpty(attrStr(s.Attrs, "obs.system"), attrStr(s.Attrs, "service.namespace"), attrStr(s.Attrs, "sys"))
+	if s.Namespace == "" {
+		s.Namespace = firstNonEmpty(attrStr(s.Attrs, "obs.namespace"), attrStr(s.Attrs, "service.namespace"), attrStr(s.Attrs, "sys"))
 	}
-	s.System = normalizeSystem(s.System)
+	s.Namespace = normalizeNamespace(s.Namespace)
 	applyGenAIAttrs(s)
 	// Phoenix/Dify：span 上还有一个 dify_project_name（根 span 才有）
 	if s.Service == "" {
@@ -375,7 +375,7 @@ func applyGenAIAttrs(s *model.Span) {
 	// 结构化 messages 优先：工具入参（gen_ai.tool.call.arguments）只作为最后兜底，
 	// 否则 LLM span 的“输入”会显示成一段 JSON 参数。
 	s.InputPreview = firstNonEmpty(
-		messagesPreview(s.Attrs["gen_ai.input.messages"], []string{"user", "human", "system"}),
+		messagesPreview(s.Attrs["gen_ai.input.messages"], []string{"user", "human", "namespace"}),
 		get(aGenAIPrompt0Content, aInputValue, aLLMInput),
 		get(aGenAIPromptLegacy), // OTel 1.27 之前存量 SDK 的整段 gen_ai.prompt
 		get(aInput, semconv.GenAIToolCallArgumentsKey))
@@ -633,7 +633,7 @@ func ParseSpansJSON(body []byte, tenant, env string, now time.Time) ([]*model.Sp
 			// OTel 的 gen_ai.input.messages/output.messages 是结构化数组，
 			// 不是字符串；get() 取不到，导致很多 SDK 的输入/输出预览是空的。
 			if s.InputPreview == "" {
-				s.InputPreview = messagesPreview(s.Attrs["gen_ai.input.messages"], []string{"user", "human", "system"})
+				s.InputPreview = messagesPreview(s.Attrs["gen_ai.input.messages"], []string{"user", "human", "namespace"})
 			}
 			if s.OutputPreview == "" {
 				s.OutputPreview = messagesPreview(s.Attrs["gen_ai.output.messages"], []string{"assistant", "ai", "model"})
@@ -655,10 +655,10 @@ func ParseSpansJSON(body []byte, tenant, env string, now time.Time) ([]*model.Sp
 		if s.Env == "" {
 			s.Env = env
 		}
-		if s.System == "" {
-			s.System = firstNonEmpty(attrStr(s.Attrs, "obs.system"), attrStr(s.Attrs, "service.namespace"), attrStr(s.Attrs, "sys"))
+		if s.Namespace == "" {
+			s.Namespace = firstNonEmpty(attrStr(s.Attrs, "obs.namespace"), attrStr(s.Attrs, "service.namespace"), attrStr(s.Attrs, "sys"))
 		}
-		s.System = normalizeSystem(s.System)
+		s.Namespace = normalizeNamespace(s.Namespace)
 		// Langfuse 用 observation.level 表达失败（ERROR/WARNING/DEFAULT）
 		if strings.EqualFold(attrStr(s.Attrs, string(aLangfuseLevel)), "error") && s.Status != model.StatusError {
 			s.Status = model.StatusError
@@ -922,23 +922,23 @@ func truncRunes(s string, n int) string {
 	return string(r[:n]) + "…"
 }
 
-
-// normalizeSystem 给"没有业务系统归属"的链路兜底。
+// normalizeNamespace 给"没有命名空间归属"的链路兜底。
 //
 // 为什么必须兜底：页面按系统作用域强制单选（不允许"全部系统"，否则跨系统求和不准）。
-// 一条只带 service.name 的普通 OTLP trace 如果没有 obs.system / service.namespace，
+// 一条只带 service.name 的普通 OTLP trace 如果没有 obs.namespace / service.namespace，
 // system 会是空串 —— 它不属于任何系统，用户默认视角永远看不到，会误以为"数据没进来"。
-// 兜底值可用 OBS_DEFAULT_SYSTEM 覆盖（例如公司只有一个系统时直接设成它）。
-func normalizeSystem(v string) string {
+// 兜底值可用 OBS_DEFAULT_NAMESPACE 覆盖（例如公司只有一个系统时直接设成它）。
+func normalizeNamespace(v string) string {
 	if v = strings.TrimSpace(v); v != "" {
 		return v
 	}
-	if d := strings.TrimSpace(os.Getenv("OBS_DEFAULT_SYSTEM")); d != "" {
+	if d := strings.TrimSpace(os.Getenv("OBS_DEFAULT_NAMESPACE")); d != "" {
 		return d
 	}
-	return "默认系统"
+	// 不在这里兜底「默认系统」：交给 API 层在 service→namespace 映射之后再兜底，
+	// 否则空 namespace 会先被填成默认值，映射表永远不生效。
+	return ""
 }
-
 
 // agentTypeFromMeta 推导智能体类型：metadata 显式字段 > 根 span 名 > span kind。
 // Dify 的取值：workflow（workflow_run 根 span）/ chatflow（message 根 span）/ agent（agent 节点）。

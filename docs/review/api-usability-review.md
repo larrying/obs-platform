@@ -107,7 +107,7 @@
 ## 二、用户会踩的 8 个坑（按被问到的概率排序）
 
 1. **`env` 是路由不是过滤**：`?env=test` 会把请求转到测试实例，而不是"在 prod 里筛 env=test 的链路"。想筛环境要用 `env:prod`（DSL）或 `env` 过滤字段。第一眼极容易反。
-2. **应用是复合主键**：`/applications` 的行是 `(system, app)`，只拿 `app` 当 key 会在两个系统同名时冲突（React key 重复、详情跳错）。文档里没有强调。
+2. **应用是复合主键**：`/applications` 的行是 `(namespace, app)`，只拿 `app` 当 key 会在两个系统同名时冲突（React key 重复、详情跳错）。文档里没有强调。
 3. **`p95: 0` 有两种含义**：没数据 和 真的是 0ms。`/platform/cost` 的 `by_system.p95` 就是 0 而同一行的 `avg_ms` 也是 0——用户无法区分"没算"和"很快"。
 4. **`error_rate` 是百分数**：写 `error_rate > 0.05` 会永远不成立（应是 `> 5`）。
 5. **两套链路接口**：`GET /traces` 和 `POST /query {signal:traces}` 字段一样但参数名不同（`query` vs `filter`）、排序参数不同（`order` vs `sort`）、分页不同（`offset` vs 无）。文档没说"该用哪个"。
@@ -172,7 +172,7 @@
 | `GET /api/v1/topology` | ✅ | Filter.Service | 原有 |
 | `GET /api/v1/sessions` | ✅ | sessions 表无 service 列 → `session_id IN (SELECT … FROM traces WHERE service=?)` | **本轮新增** |
 | `GET /api/v1/evaluations/scores` | ✅ | 评分行自带 service 列，SQL 直过滤（SQLite+CH 同步） | **本轮新增** |
-| `GET /api/v1/problems` | ✅ | 原来 handler 重建 Filter 丢掉 service/env/system → 改为复用 `s.filter` | **本轮修复** |
+| `GET /api/v1/problems` | ✅ | 原来 handler 重建 Filter 丢掉 service/env/namespace → 改为复用 `s.filter` | **本轮修复** |
 | `POST /api/v1/facets` | ✅ | 顶层 `service` 并入 filter（traces 裸值 / logs `service='x'`） | **本轮新增** |
 | `GET /api/v1/alert-rules` | ✅ | 只看 `scope.service` 命中或未限定服务的规则 | **本轮新增** |
 | `GET /api/v1/monitors` | — | 监控项的 `query` 自带过滤，加 service 会与 DSL 重复表达 | 不适用 |

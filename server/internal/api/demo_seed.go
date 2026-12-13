@@ -79,7 +79,7 @@ func buildDemoSpans(now time.Time) []*model.Span {
 
 			mk := func(spanID, parent, name string, kind model.SpanKind, st, en int64, status model.Status, attrs map[string]any) *model.Span {
 				return &model.Span{
-					Tenant: "default", Env: "prod", System: d.system,
+					Tenant: "default", Env: "prod", Namespace: d.system,
 					TraceID: traceID, SpanID: spanID, ParentID: parent,
 					SessionID: sess, UserID: "user-" + string(rune('1'+k%5)),
 					Service: d.service, Agent: d.service + "-agent", App: d.app,
@@ -93,7 +93,7 @@ func buildDemoSpans(now time.Time) []*model.Span {
 				"user.id":                "user-" + string(rune('1'+k%5)),
 				"gen_ai.request.model":   d.model,
 				"ml_app":                 d.app,
-				"obs.system":             d.system,
+				"obs.namespace":          d.system,
 			})
 			st := model.StatusOK
 			if errSpan {

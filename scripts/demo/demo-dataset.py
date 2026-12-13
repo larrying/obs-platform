@@ -8,7 +8,7 @@
   · 每个系统同时有 **LLM 服务**（agent）和 **标准服务**（普通 HTTP API），
     这样「服务」页的 LLM / 标准两种视角都有内容；
   · 链路更深更宽：11–18 个 span，5 层嵌套（server → agent → step → client），
-    含 **数据库调用**（db.system + client kind）、**外部调用**（peer.service + client kind）、
+    含 **数据库调用**（db.namespace + client kind）、**外部调用**（peer.service + client kind）、
     缓存、检索、向量化、工具、二次 LLM 调用；
   · 错误按比例注入到具体 span（不是整条链路一刀切），堆栈/事件更接近真实。
 
@@ -158,7 +158,7 @@ def llm_trace(system, service, app, model, alt_model, base, k, err_span=None):
     }, kind=1))
     dbsys, dbname, pg = DB_SYSTEMS[k % len(DB_SYSTEMS)]
     spans.append(span(tid, new_id(64), ret, f"{dbsys}.query", t + 110, 70, {
-        "db.system": S(dbsys), "db.name": S(dbname), "db.operation": S("SELECT"),
+        "db.namespace": S(dbsys), "db.name": S(dbname), "db.operation": S("SELECT"),
         "db.statement": S("SELECT id, title, body FROM kb_chunks WHERE embedding <-> $1 LIMIT 5"),
         "peer.service": S(pg), "net.peer.name": S(pg),
     }, kind=3, error=(err_span == "db")))
@@ -188,7 +188,7 @@ def llm_trace(system, service, app, model, alt_model, base, k, err_span=None):
             "peer.service": S(host), "net.peer.name": S(host), "http.method": S("GET"),
             "http.status_code": N(503 if err_span == "ext" and ti == 1 else 200),
             "http.url": S(f"http://{host}/v1/query?order=O{1000 + k}"),
-            "rpc.system": S("http"),
+            "rpc.namespace": S("http"),
         }, kind=3, error=(err_span == "ext" and ti == 1)))
         t += 210 + ti * 40
 
@@ -203,7 +203,7 @@ def llm_trace(system, service, app, model, alt_model, base, k, err_span=None):
 
     # 8) 收尾（含一次缓存写）
     spans.append(span(tid, new_id(64), agent, "cache.set", t, 30, {
-        "db.system": S("redis"), "db.operation": S("SET"), "peer.service": S("redis-cache"),
+        "db.namespace": S("redis"), "db.operation": S("SET"), "peer.service": S("redis-cache"),
         "cache.key": S(f"answer:{sess}:{k}"),
     }, kind=3))
     spans.append(span(tid, new_id(64), rid, "response.write", base + dur - 25, 20, {
@@ -230,13 +230,13 @@ def std_trace(system, service, base, k, err_span=None):
     # 数据库调用 ×2（sql + cache）
     dbsys, dbname, pg = DB_SYSTEMS[k % len(DB_SYSTEMS)]
     spans.append(span(tid, new_id(64), handler, f"{dbsys}.query", t, 40 + (k % 30), {
-        "db.system": S(dbsys), "db.name": S(dbname), "db.operation": S("SELECT"),
+        "db.namespace": S(dbsys), "db.name": S(dbname), "db.operation": S("SELECT"),
         "db.statement": S("SELECT * FROM orders WHERE id = $1"),
         "peer.service": S(pg), "net.peer.name": S(pg),
     }, kind=3, error=(err_span == "db")))
     t += 60
     spans.append(span(tid, new_id(64), handler, "redis.get", t, 12, {
-        "db.system": S("redis"), "db.operation": S("GET"), "peer.service": S("redis-cache"),
+        "db.namespace": S("redis"), "db.operation": S("GET"), "peer.service": S("redis-cache"),
         "cache.key": S(f"order:{k}"),
     }, kind=3))
     t += 25

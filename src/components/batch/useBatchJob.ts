@@ -4,7 +4,7 @@
 // （见 server/internal/api/batch_api.go），把轮询藏在页面里，每个用到的页面都要
 // 再写一遍"多久轮一次、什么时候停、失败原因怎么显示"。
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { currentEnv, currentSystem } from '../../data/agentApi';
+import { currentEnv, currentNamespace } from '../../data/agentApi';
 
 export type BatchStatus = 'queued' | 'running' | 'completed' | 'partial' | 'failed';
 
@@ -38,16 +38,16 @@ const POLL_MS = 400;
 const POLL_TIMEOUT_MS = 5 * 60_000;
 
 /**
- * 带上当前 env/system 作用域，与 agentApi 里 withEnv 的口径一致：
- * 多环境门户靠 ?env= 转发到对应实例，系统作用域靠 ?system= 收窄；
+ * 带上当前 env/namespace 作用域，与 agentApi 里 withEnv 的口径一致：
+ * 多环境门户靠 ?env= 转发到对应实例，系统作用域靠 ?namespace= 收窄；
  * 批量动作少带一个，就可能删到别的系统/环境的数据。
  */
 function withScope(path: string): string {
   const parts: string[] = [];
   const env = currentEnv();
   if (env) parts.push(`env=${encodeURIComponent(env)}`);
-  const sys = currentSystem();
-  if (sys) parts.push(`system=${encodeURIComponent(sys)}`);
+  const sys = currentNamespace();
+  if (sys) parts.push(`namespace=${encodeURIComponent(sys)}`);
   const url = `${BASE}${path}`;
   return parts.length ? `${url}${path.includes('?') ? '&' : '?'}${parts.join('&')}` : url;
 }

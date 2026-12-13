@@ -39,11 +39,11 @@ interface DialectRow {
 const DIALECTS: DialectRow[] = [
   { attr: '服务（resource）', otel: 'service.name', phoenix: 'service.name', langfuse: 'service.name', target: 'service' },
   { attr: '应用（resource）', otel: 'ml_app · gen_ai.app.name', phoenix: '—（退化为 service，靠 service→app 映射）', langfuse: '—（不采纳 project）', target: 'app' },
-  { attr: '系统（resource）', otel: 'service.namespace · obs.system · sys', phoenix: 'service.namespace', langfuse: 'service.namespace', target: 'system' },
+  { attr: '系统（resource）', otel: 'service.namespace · obs.namespace · sys', phoenix: 'service.namespace', langfuse: 'service.namespace', target: 'namespace' },
   { attr: '环境（resource）', otel: 'deployment.environment.name · deployment.environment', phoenix: 'deployment.environment.name', langfuse: 'langfuse.environment', target: 'env' },
   { attr: 'span 类型', otel: 'gen_ai.operation.name（chat→llm / execute_tool→tool / invoke_agent→agent / embed→embedding）；obs.span_kind 可显式覆盖', phoenix: 'openinference.span.kind（LLM/TOOL/AGENT/CHAIN/RETRIEVER/EMBEDDING；RERANKER→retriever）', langfuse: 'langfuse.observation.type（generation→llm、tool、agent、chain；span/event→chain，evaluator/guardrail→chain）', target: 'kind' },
   { attr: '模型', otel: 'gen_ai.request.model · gen_ai.response.model', phoenix: 'llm.model_name（embedding.model_name）', langfuse: 'langfuse.observation.model.name', target: 'model' },
-  { attr: '供应商', otel: 'gen_ai.provider.name（旧 gen_ai.system）', phoenix: 'llm.provider', langfuse: '—', target: 'gen_ai_system' },
+  { attr: '供应商', otel: 'gen_ai.provider.name（旧 gen_ai.namespace）', phoenix: 'llm.provider', langfuse: '—', target: 'gen_ai_system' },
   { attr: '输入 token', otel: 'gen_ai.usage.input_tokens（旧 gen_ai.usage.prompt_tokens）', phoenix: 'llm.token_count.prompt', langfuse: 'langfuse.observation.usage_details → input', target: 'input_tokens' },
   { attr: '输出 token', otel: 'gen_ai.usage.output_tokens（旧 gen_ai.usage.completion_tokens）', phoenix: 'llm.token_count.completion', langfuse: 'langfuse.observation.usage_details → output', target: 'output_tokens' },
   { attr: '总 token', otel: '—', phoenix: 'llm.token_count.total（仅出入都为 0 时整体计入输入）', langfuse: 'usage_details → total（同上口径）', target: 'input_tokens' },
@@ -68,7 +68,7 @@ interface NotAdopted { item: string; why: string }
 
 const NOT_ADOPTED: NotAdopted[] = [
   { item: 'langfuse.observation.cost_details', why: '成本一律按平台价目表（model × tokens）算；SDK 自算值带自己的价目版本，采纳会让同一模型在不同接入方算出不同单价。属性仍原样留在 attributes 里可查。' },
-  { item: 'Langfuse project / Phoenix project_name', why: '不作为 system：system 只来自 resource 的 service.namespace / obs.system / sys，或 service→system 映射表。' },
+  { item: 'Langfuse project / Phoenix project_name', why: '不作为 namespace：namespace 只来自 resource 的 service.namespace / obs.namespace / sys，或 service→namespace 映射表。' },
   { item: 'gen_ai.request.max_tokens / temperature / top_p · gen_ai.response.id', why: '不加列（加列等于把方言固化成 schema），原样留在 attributes，属性 tab 可查。' },
   { item: 'Phoenix llm.invocation_parameters · llm.prompt_template.template · tool.parameters · input/output.mime_type', why: '同上：留在 attributes，不参与任何指标计算。' },
   { item: 'OTLP logs / metrics 信号', why: '本部署只收 traces：HTTP 返回 501，gRPC 返回 Unimplemented。日志与指标 exporter 请关掉。' },
@@ -96,7 +96,7 @@ trace.set_tracer_provider(provider)
 
 tracer = trace.get_tracer("my-llm-service")
 with tracer.start_as_current_span("chat gpt-4o-mini") as span:
-    span.set_attribute("gen_ai.system", "openai")
+    span.set_attribute("gen_ai.namespace", "openai")
     span.set_attribute("gen_ai.request.model", "gpt-4o-mini")
     resp = client.chat.completions.create(model="gpt-4o-mini", messages=[...])
     # token 必须自己塞：SDK 不会替你写 gen_ai.usage.*，没有它成本算不出来
@@ -116,7 +116,7 @@ java \\
 
 // 2) 模型、token 这些业务属性 agent 猜不出来，取到当前 span 手动补
 Span span = Span.current();
-span.setAttribute("gen_ai.system", "openai");
+span.setAttribute("gen_ai.namespace", "openai");
 span.setAttribute("gen_ai.request.model", model);
 span.setAttribute("gen_ai.usage.input_tokens", usage.promptTokens());
 span.setAttribute("gen_ai.usage.output_tokens", usage.completionTokens());
@@ -151,7 +151,7 @@ defer tp.Shutdown(ctx)
 ctx, span := tp.Tracer("my-llm-service").Start(ctx, "chat gpt-4o-mini")
 defer span.End()
 span.SetAttributes(
-    attribute.String("gen_ai.system", "openai"),
+    attribute.String("gen_ai.namespace", "openai"),
     attribute.String("gen_ai.request.model", "gpt-4o-mini"),
     attribute.Int("gen_ai.usage.input_tokens", resp.Usage.PromptTokens),
     attribute.Int("gen_ai.usage.output_tokens", resp.Usage.CompletionTokens),
@@ -179,7 +179,7 @@ const CURL_CODE = `curl -sS -X POST http://<平台地址>:14320/v1/traces \\
           "startTimeUnixNano": "1727000000000000000",
           "endTimeUnixNano": "1727000001200000000",
           "attributes": [
-            {"key": "gen_ai.system", "value": {"stringValue": "openai"}},
+            {"key": "gen_ai.namespace", "value": {"stringValue": "openai"}},
             {"key": "gen_ai.request.model", "value": {"stringValue": "gpt-4o-mini"}},
             {"key": "gen_ai.usage.input_tokens", "value": {"intValue": "128"}},
             {"key": "gen_ai.usage.output_tokens", "value": {"intValue": "64"}}
@@ -261,7 +261,7 @@ interface ParseSpan {
   input_preview: string;
   output_preview: string;
   app: string;
-  system: string;
+  namespace: string;
   session_id: string;
   status: string;
 }
@@ -331,7 +331,7 @@ function DryRun() {
               { key: 'in', label: '输入预览', render: r => r.input_preview ? <span title={r.input_preview} style={{ fontSize: 11 }}>{cut(r.input_preview)}</span> : <span className="dim">—</span> },
               { key: 'out', label: '输出预览', render: r => r.output_preview ? <span title={r.output_preview} style={{ fontSize: 11 }}>{cut(r.output_preview)}</span> : <span className="dim">—</span> },
               { key: 'app', label: 'app', render: r => <span className="mono" style={{ fontSize: 11 }}>{r.app || <span className="dim">—</span>}</span> },
-              { key: 'system', label: 'system', render: r => <span className="mono" style={{ fontSize: 11 }}>{r.system || <span className="dim">—</span>}</span> },
+              { key: 'namespace', label: 'namespace', render: r => <span className="mono" style={{ fontSize: 11 }}>{r.namespace || <span className="dim">—</span>}</span> },
               { key: 'session', label: 'session', render: r => <span className="mono" style={{ fontSize: 11 }}>{r.session_id || <span className="dim">—</span>}</span> },
               { key: 'status', label: 'status', render: r => <span className="mono" style={{ fontSize: 11 }}>{r.status}</span> },
             ]}
@@ -339,7 +339,7 @@ function DryRun() {
           <ul className="notelist">
             <li>kind 对不上：先看 span 上有没有 <code className="mono">gen_ai.operation.name</code>（或 <code className="mono">openinference.span.kind</code> / <code className="mono">langfuse.observation.type</code>），或直接用 <code className="mono">obs.span_kind</code> 指定。</li>
             <li>token 是 0：<code className="mono">gen_ai.usage.*</code> 的键名写错了（旧版用 <code className="mono">prompt_tokens/completion_tokens</code>）；SDK 不会替你写 token。</li>
-            <li>app/system 为空：resource 里没有 <code className="mono">ml_app</code> / <code className="mono">service.namespace</code>，也没配 service→app/system 映射。</li>
+            <li>app/namespace 为空：resource 里没有 <code className="mono">ml_app</code> / <code className="mono">service.namespace</code>，也没配 service→app/namespace 映射。</li>
           </ul>
         </div>
       )}

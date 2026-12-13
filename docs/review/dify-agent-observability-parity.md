@@ -136,7 +136,7 @@ KPI：模型调用次数 30 · 模型调用平均耗时/s 9.92 · 模型调用�
 ### 4.1 智能体实体
 
 ```
-agent { id(=dify app id / uuid), name, type, source, app, system, env, first_seen_ms, last_seen_ms }
+agent { id(=dify app id / uuid), name, type, source, app, namespace, env, first_seen_ms, last_seen_ms }
 ```
 - `type` 枚举：`chatflow | workflow | agent-chat | advanced-chat | text-generation`（Dify 侧值域），展示名映射：`advanced-chat → Chatflow`。
 - `source`：`dify | langfuse | phoenix | otel`（"来源"列）。
@@ -169,10 +169,10 @@ Dify→Phoenix 的 trace 里，我们当前只按通用 OTel/Phoenix 语义解�
 
 ## 五、接口与页面落地建议
 
-### 接口（全部只读，沿用现有 `from/to + system/env`）
+### 接口（全部只读，沿用现有 `from/to + namespace/env`）
 
 1. `GET /api/v1/agents`：`from,to,app,type,source,q,active_only,limit,offset`
-   → `{agents:[{id,name,type,source,app,system,env,requests,errors,success_rate,tokens_in,tokens_out,tokens,avg_ms,p95_ms,sessions,last_seen_ms,active}], total}`
+   → `{agents:[{id,name,type,source,app,namespace,env,requests,errors,success_rate,tokens_in,tokens_out,tokens,avg_ms,p95_ms,sessions,last_seen_ms,active}], total}`
 2. `GET /api/v1/agents/{id}`：同上单条 + `series[]`（请求/耗时/错误/成功率/模型调用）。
 3. `GET /api/v1/applications` 增列：`agent_count, active_agents, sessions, avg_ms, success_rate, source`。
 4. `GET /api/v1/overview` 增 `scope=app|agent` 与 series 指标：`traces, errors, success_rate, avg_ms, tokens_in, tokens_out, model_calls, model_errors, model_success_rate, model_avg_ms`。

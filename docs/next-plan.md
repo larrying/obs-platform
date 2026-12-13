@@ -41,7 +41,7 @@
 |---|---|---|
 | **A3 链路页** | `TraceExplorer` 按 profile 分流：apm → SigNoz 四视图（List/Table/Timeseries/Flame）+ 与日志页同一个 QueryBar + facets；llm → 保持现状 | 3 |
 | **A4 服务页** | 服务表（健康色/RPS/错误率/P95/依赖/last seen）+ 行点击抽屉 + 服务详情 6 tab（概览/指标/操作/日志/链路/LLM） | 2.5 |
-| **A5 地图 + 错误** | 地图边标签加 p95/错误率、按 system/env 过滤；错误页改三层（分组→详情：堆栈+受影响服务+关联链路），保留窗口对比 | 2.5 |
+| **A5 地图 + 错误** | 地图边标签加 p95/错误率、按 namespace/env 过滤；错误页改三层（分组→详情：堆栈+受影响服务+关联链路），保留窗口对比 | 2.5 |
 
 交付口径：
 - 页面上的数字全部来自 `/api/v1/query(signal=traces)` 或既有领域端点，不前端造数；
@@ -56,7 +56,7 @@
 <EntityChip kind="trace|span|service|app|session|host" value />
 ```
 - 短 ID（trace 取后 16 位）+ hover 全 ID + 复制；
-- 跳转保留 `system/env/时间窗`；
+- 跳转保留 `namespace/env/时间窗`；
 - 埋点：日志详情、链路瀑布/span 详情、错误详情、服务页、会话页、LLM 应用页；
 - 验收：`ui-entity.mjs` 断言 7 种芯片的跳转目标与参数保留。
 

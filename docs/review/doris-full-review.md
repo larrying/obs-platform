@@ -27,7 +27,7 @@
 1. **架构决策与官方推荐总体一致**：明细用 Unique Key MoW、分钟聚合用 Aggregate Key、放弃 MV 做实时 rollup——后者有官方“不推荐场景”原文背书（见 §2 第 6 行），且 POC 实测支撑（MoW 幂等、DELETE by key、Aggregate SUM 合并全 PASS）。
 2. **但生产规模下当前 schema 不可用**：全库 0 张表有分区、`spans` 仅 8 个桶、除前缀索引外无任何二级索引。按选型文档的目标量级（百亿/天 ≈ 115k spans/s、明细 0.7–1TB/天落盘），每分钟 rollup 的 5 条 `INSERT…SELECT`（按 `start_ms` 过滤）与列表页的 `COUNT(*)` 都会退化为**全表扫**，且无 TTL 手段（`Prune` 还是 stub）。这是车道 1 最重要的 P1 组。
 3. **两个 P0 级正确性/安全问题**：① `fillTracePreviews` 查询不带 `tenant`，可构造跨租户读取 preview；② trace 过滤白名单含 `kind` 但 `traces` 表没有该列，用户查询 `kind:llm OR …` 会触发 1105 运行时错误。
-4. **与 SQLite 后端的行为漂移**（大小写、`system:"-"` 哨兵、`app` 空值回退、Limit 钳制）会使同一查询在两个后端返回不同结果，应在 P2 批次统一。
+4. **与 SQLite 后端的行为漂移**（大小写、`namespace:"-"` 哨兵、`app` 空值回退、Limit 钳制）会使同一查询在两个后端返回不同结果，应在 P2 批次统一。
 5. 骨架定位下的 stub 面是已知项（60+ 方法未实现），但 `VerifyRollup` 恒 0、`RefreshRecent` 吞错会造成**假健康**，需要显式处置。
 
 **Merge verdict：OK with notes**（当前为 P1 骨架、未切流）。P0 两条应在合并下一批实现前修复；分区/分桶/索引组必须在生产量级联调（P2 阶段）前完成，否则不可上线。
@@ -98,7 +98,7 @@
 
 - **[P0] where.go:176-178（traceCol）— 白名单含 `kind`，但 traces 表无 `kind` 列**（001_core.sql:57-86 列清单里没有）。触发路径：查询语言对 traces 视图产生 OR 同字段项 `f.In["kind"]`（如 `kind:llm OR kind:tool`）→ 生成 `` `kind` IN (?,…) `` → Doris Unknown column，1105，接口 500。对照：SQLite 的 trace 白名单明确不含 kind，kind 属于“仅 span 字段”走 EXISTS（expr.go:19-27 `traceLeafCols`/`traceSpanOnly`）。→ 修复：traceCol 删除 `kind`；如需支持，traces 侧用 spans EXISTS 子查询。
 - **[P2] where.go:63-70、143-152 — 文本搜索语义漂移**。① Doris 无 `lower()`：SQLite 是 `lower(name) LIKE ?`（大小写不敏感，sqlite.go:819,841-843），Doris 默认大小写敏感（除非表用 ci collation，未配置）→ 同一关键词两后端命中数不同。② traces 文本搜索范围：SQLite 搜 `name/service/EXISTS spans.preview`（sqlite.go:819-820），Doris 只搜 `name/models/tools`（:63-65）→ 预览命中的链路在 Doris 搜不到。→ 修复：统一 `lower()`（或建 ci 索引），traces 文本搜索补 spans preview 子查询（Doris 支持非相关 EXISTS/IN 子查询，性能可接受）。
-- **[P2] where.go:26-29、107-110 — 两个字段兜底缺失**。① SQLite 有 `system="-"` 哨兵（查未归属数据，`COALESCE(system,'')=''`，sqlite.go:606-610），Doris 会直接 `system='-'`；② SQLite 的 app 过滤是 `COALESCE(NULLIF(app,''),service)=?`（老数据 app 空时按 service 兜底，sqlite.go:612-616），Doris 是裸 `app=?`——注意 ListTraces 的**输出**侧已做 COALESCE（read_traces.go:37），输入输出不对称，`ml_app:svc` 类查询在 Doris 下漏数据。→ 修复：两处 where 补齐与 SQLite 相同表达式（Doris 列 NOT NULL，`COALESCE(system,'')` 可简化为 `` `system`='' ``）。
+- **[P2] where.go:26-29、107-110 — 两个字段兜底缺失**。① SQLite 有 `namespace="-"` 哨兵（查未归属数据，`COALESCE(namespace,'')=''`，sqlite.go:606-610），Doris 会直接 `namespace='-'`；② SQLite 的 app 过滤是 `COALESCE(NULLIF(app,''),service)=?`（老数据 app 空时按 service 兜底，sqlite.go:612-616），Doris 是裸 `app=?`——注意 ListTraces 的**输出**侧已做 COALESCE（read_traces.go:37），输入输出不对称，`ml_app:svc` 类查询在 Doris 下漏数据。→ 修复：两处 where 补齐与 SQLite 相同表达式（Doris 列 NOT NULL，`COALESCE(namespace,'')` 可简化为 `` `namespace`='' ``）。
 - **[P2] where.go:76-80、152-156 — IN/Exclude 值未做大小写归一**。SQLite 对 In 项 `lower(col) IN` 且值 lower（sqlite.go:680-691,831-845），Doris 原样比较。与上一条同源，一并修。
 - **[P3] where.go:233-238（escapeLike）— 转义逻辑正确但依赖「Doris LIKE 默认转义符为反斜杠」未实测**（含 `\` 的输入在 MySQL 协议参数化下不走字符串字面量二次转义，理论正确）。strings.NewReplacer 单趟替换，顺序无二次转义问题 ✔。→ 修复：补单测用例（`%`、`_`、`\`、中文混合）在真库验证。
 
@@ -274,7 +274,7 @@
 | `trace_1m` / `tool_1m` / `error_1m` / `edge_1m` | 列集合全等 |
 
 **真正的差异在键集合/类型/索引，不在列**，见下文 P2-1、P2-5、第 6/7 节。
-- 【P3】metrics_1m 键含 `system`（001_core.sql:138），SQLite PRIMARY KEY 不含 system（schema.go metricsSchema 段）→ Doris 行粒度更细一层。无正确性问题（SUM 聚合口径不变），但 P2 实现 Series/KPI 时需在文档里写明「metrics_1m 按 system 分行」。
+- 【P3】metrics_1m 键含 `namespace`（001_core.sql:138），SQLite PRIMARY KEY 不含 namespace（schema.go metricsSchema 段）→ Doris 行粒度更细一层。无正确性问题（SUM 聚合口径不变），但 P2 实现 Series/KPI 时需在文档里写明「metrics_1m 按 namespace 分行」。
 
 ### 2) 类型正确性
 
@@ -288,9 +288,9 @@
 ### 3) Aggregate Key 的 bucket 列顺序与查询匹配
 
 - 【P2】当前 Doris 后端**没有任何读取 5 张 1m 表的代码**（全仓 grep：metrics_1m/tool_1m/error_1m/edge_1m/trace_1m 仅出现在 rollup.go 的写路径；Overview/Series/Breakdown 等全部是 stubs.go 的 `errNotImplemented`）。所以「查询总是带 bucket_ms」暂无实证，但键序已可预判问题：
-  - `metrics_1m` 键序 `bucket_ms,tenant,env,system,service,...`（001_core.sql:138）：典型仪表盘过滤 `bucket_ms+tenant+env+service`，`system` 夹在 `env` 与 `service` 之间会切断前缀索引；
+  - `metrics_1m` 键序 `bucket_ms,tenant,env,namespace,service,...`（001_core.sql:138）：典型仪表盘过滤 `bucket_ms+tenant+env+service`，`namespace` 夹在 `env` 与 `service` 之间会切断前缀索引；
   - `trace_1m` 同（:158）；`error_1m` 键序 `bucket_ms,tenant,error_type,error_msg,service,tool`（:190）：按 service/时间查错误聚类的常用过滤用不上前缀。
-  - 修复：AGGREGATE KEY 列序改为 `bucket_ms, tenant, env, service, system, ...` / error_1m 改 `bucket_ms, tenant, service, error_type, error_msg, tool`（列序不需要与 GROUP BY 一致，INSERT 是显式列名，rollup.go 不用改）。注意 Doris 不能在线改键序，需新表+双写或重建（见第 10 节 DDL）。
+  - 修复：AGGREGATE KEY 列序改为 `bucket_ms, tenant, env, service, namespace, ...` / error_1m 改 `bucket_ms, tenant, service, error_type, error_msg, tool`（列序不需要与 GROUP BY 一致，INSERT 是显式列名，rollup.go 不用改）。注意 Doris 不能在线改键序，需新表+双写或重建（见第 10 节 DDL）。
 
 ### 4) 直方图 b0..b15 的 SQL 正确性
 
@@ -355,7 +355,7 @@
 | P1 | 并发 derive 丢失更新（两批同 trace 并发派生互相覆盖） | 2 | insert.go |
 | P1 | 跨租户泄漏：SpansByTraceIDs/fillTracePreviews 未带 tenant 条件 | 2 | read_traces.go ✅已修（三车道路线图列出的两条 P0 均含此项；主会话以 P1 修复） |
 | P1 | rollup DELETE+INSERT 窗口期读侧无水位栅栏（查询可能读到缺桶） | 2 | read_agg（待建）+ 水位 |
-| P1 | trace_1m/metrics_1m 的 `system` 分组列在 Unique 表上被「后写覆盖」语义影响（同 key 重写整行） | 3 | insert.go/rollup.go |
+| P1 | trace_1m/metrics_1m 的 `namespace` 分组列在 Unique 表上被「后写覆盖」语义影响（同 key 重写整行） | 3 | insert.go/rollup.go |
 | P1 | spans 仅 8 桶、聚合表 4 桶，百亿/天量级倾斜 | 1 | schema |
 | P1 | provider 列写入的是 gen_ai_system（口径混用） | 3 | insert.go/rollup.go |
 | P2 | preview N+1（fillTracePreviews 每 200 id 一次查询） | 2 | read_traces.go |

@@ -43,7 +43,7 @@ func (f *fakeTraceStore) ListTraces(_ context.Context, fl store.Filter) ([]model
 		if fl.Status != "" && string(tr.Status) != fl.Status {
 			continue
 		}
-		if fl.System != "" && tr.System != fl.System {
+		if fl.Namespace != "" && tr.Namespace != fl.Namespace {
 			continue
 		}
 		hit = append(hit, tr)
@@ -113,7 +113,7 @@ func mkTrace(id string, service string, startMs, durMs int64, errorCount int64) 
 	return model.TraceSummary{
 		Tenant:     "default",
 		Env:        "prod",
-		System:     "S支付平台",
+		Namespace:  "S支付平台",
 		TraceID:    id,
 		Service:    service,
 		Agent:      "cs-agent",
@@ -382,7 +382,7 @@ func TestQueryTracesRejectsUnsupported(t *testing.T) {
 		{
 			name: "分组维度",
 			body: `{` + window + `,"requestType":"series","step":"1m","groupBy":["severity"]}`,
-			want: "支持：service system env status tenant agent app",
+			want: "支持：service namespace env status tenant agent app",
 		},
 		{
 			name: "filter 字段",
@@ -622,7 +622,7 @@ func mkSpan(id, service string, startMs, durMs int64, status model.Status, attrs
 	return &model.Span{
 		Tenant:     "default",
 		Env:        "prod",
-		System:     "S支付平台",
+		Namespace:  "S支付平台",
 		TraceID:    "tr-" + id,
 		SpanID:     id,
 		ParentID:   "root",

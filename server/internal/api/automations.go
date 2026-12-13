@@ -78,7 +78,7 @@ type automationEvent struct {
 	Severity      string         `json:"severity"`
 	Status        string         `json:"status"`
 	Service       string         `json:"service"`
-	System        string         `json:"system"`
+	Namespace     string         `json:"namespace"`
 	Env           string         `json:"env"`
 	TimeMs        int64          `json:"time_ms"`
 	Message       string         `json:"message,omitempty"`
@@ -241,7 +241,7 @@ func (s *Server) buildAutomationEvent(ctx context.Context, a *store.Alert, event
 			ev.Rule.Name = rules[i].Name
 		}
 		ev.Service = rules[i].Scope["service"]
-		ev.System = rules[i].Scope["system"]
+		ev.Namespace = rules[i].Scope["namespace"]
 		ev.Env = rules[i].Scope["env"]
 		break
 	}

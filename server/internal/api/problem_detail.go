@@ -19,15 +19,15 @@ import (
 // the window, the affected dimensions, sample traces and error clusters —
 // all pre-filtered so the operator does not have to re-enter anything.
 type ProblemContext struct {
-	Problem   store.Problem         `json:"problem"`
-	RootCause RootCause             `json:"root_cause"`
-	Window    map[string]int64      `json:"window"`
-	Series    []model.TimePoint     `json:"series"`
-	Impact    []model.BreakdownRow  `json:"impact"`   // by service/model/tool
-	Traces    []model.TraceSummary  `json:"traces"`
-	Errors    []store.ErrorGroup    `json:"errors"`
+	Problem    store.Problem        `json:"problem"`
+	RootCause  RootCause            `json:"root_cause"`
+	Window     map[string]int64     `json:"window"`
+	Series     []model.TimePoint    `json:"series"`
+	Impact     []model.BreakdownRow `json:"impact"` // by service/model/tool
+	Traces     []model.TraceSummary `json:"traces"`
+	Errors     []store.ErrorGroup   `json:"errors"`
 	Exceptions []ExceptionCluster   `json:"exceptions"`
-	Queries   map[string]string     `json:"queries"`  // ready-to-use drill filters
+	Queries    map[string]string    `json:"queries"` // ready-to-use drill filters
 }
 
 func (s *Server) handleProblemDetail(w http.ResponseWriter, r *http.Request) {
@@ -200,15 +200,15 @@ func (s *Server) problemContextUncached(ctx context.Context, p *store.Problem) P
 	rc := s.rootCause(ctx, rcf)
 	mark("rootcause")
 	return ProblemContext{
-		Problem:   *p,
-		RootCause: rc,
-		Window:  map[string]int64{"from_ms": from, "to_ms": to},
-		Series:  series,
-		Impact:  impact,
-		Traces:  traces,
-		Errors:  errs,
+		Problem:    *p,
+		RootCause:  rc,
+		Window:     map[string]int64{"from_ms": from, "to_ms": to},
+		Series:     series,
+		Impact:     impact,
+		Traces:     traces,
+		Errors:     errs,
 		Exceptions: s.exceptionClusters(ctx, f, 12),
-		Queries: q,
+		Queries:    q,
 	}
 }
 

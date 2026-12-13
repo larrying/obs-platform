@@ -21,7 +21,7 @@ const KIND_OK = ['llm', 'tool', 'agent', 'chain', 'db', 'cache', 'mq', 'rpc', 'e
 /**
  * 瀑布行首的 kind 标签：优先用后端的语义 kind（llm/tool/retriever…），
  * 语义只到 "other" 时再看 OTel span_kind + 属性：
- *   client + db.system=redis → cache；client + db.system → db；client + peer.service → rpc。
+ *   client + db.namespace=redis → cache；client + db.namespace → db；client + peer.service → rpc。
  * 否则「数据库调用 / 外部调用」在瀑布里都显示成 INTERNAL，看不出这是一次出站 IO。
  */
 function displayKind(s: ASpan): Span['kind'] {
@@ -29,7 +29,7 @@ function displayKind(s: ASpan): Span['kind'] {
   const sk = String(s.span_kind ?? '').toLowerCase();
   const attrs = (s.attributes ?? {}) as Record<string, unknown>;
   if (sk === 'client') {
-    const db = String(attrs['db.system'] ?? '').toLowerCase();
+    const db = String(attrs['db.namespace'] ?? '').toLowerCase();
     if (db === 'redis') return 'cache';
     if (db) return 'db';
     if (attrs['peer.service'] || attrs['net.peer.name']) return 'rpc';
@@ -532,12 +532,12 @@ export default function TracePage() {
       />}
       {sm && <div className="pad" style={{ padding: '6px 16px', borderBottom: '1px solid var(--line)' }}>
         {/* P4 实体芯片：一条链路本来就要穿过「服务 → LLM 应用 → 会话」，这三个标识做成芯片后
-            点哪一处都保留 URL 上的 system/env/时间窗（芯片自己带过去），也取代了原来那行
+            点哪一处都保留 URL 上的 namespace/env/时间窗（芯片自己带过去），也取代了原来那行
             「同会话 + 会话详情 →」的裸链接。
             service 恒显示（链路没报服务名时就是灰色「—」）；app / session 只在链路确实带这两个
             字段时出现 —— 普通链路本来就没有应用与会话归属，常驻两个「—」只是噪音。
-            app 芯片的 id 只放应用名，所属 system 由 URL 参数带过去（P4 深链是 `<system>:<app>`
-            两段信息，system 那段已经在 URL 里了）。 */}
+            app 芯片的 id 只放应用名，所属 namespace 由 URL 参数带过去（P4 深链是 `<namespace>:<app>`
+            两段信息，namespace 那段已经在 URL 里了）。 */}
         <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 6 }} data-testid="trace-entities">
           <EntityChip kind="service" id={sm.service} />
           {sm.app ? <EntityChip kind="app" id={sm.app} /> : null}
