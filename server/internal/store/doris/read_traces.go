@@ -17,6 +17,9 @@ func (d *DB) ListTraces(ctx context.Context, f store.Filter) ([]model.TraceSumma
 	if err := unsupportedFilter(f); err != nil {
 		return nil, 0, err
 	}
+	if err := guardListWindow(f); err != nil {
+		return nil, 0, err
+	}
 	if f.Limit <= 0 || f.Limit > 500 {
 		f.Limit = 50
 	}
@@ -123,6 +126,9 @@ func (d *DB) fillTracePreviews(ctx context.Context, rows []model.TraceSummary) {
 func (d *DB) ListSpans(ctx context.Context, f store.Filter) ([]*model.Span, int64, error) {
 	f.Normalize()
 	if err := unsupportedFilter(f); err != nil {
+		return nil, 0, err
+	}
+	if err := guardListWindow(f); err != nil {
 		return nil, 0, err
 	}
 	if f.Limit <= 0 || f.Limit > 5000 {

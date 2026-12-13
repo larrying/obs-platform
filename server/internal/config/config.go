@@ -183,6 +183,8 @@ type StorageConfig struct {
 		ExecMemLimitBytes int64 `yaml:"exec_mem_limit_bytes"`
 		// ParallelTasks 对应 parallel_pipeline_task_num（0=不设置）。
 		ParallelTasks int `yaml:"parallel_tasks"`
+		// QueryTimeoutSec 对应 query_timeout（秒，0=不设置）。
+		QueryTimeoutSec int `yaml:"query_timeout_sec"`
 	} `yaml:"doris"`
 }
 
@@ -284,6 +286,7 @@ func Default() *Config {
 	c.Storage.SQLite.CacheKiB = 16 * 1024
 	c.Storage.Doris.AutoSchema = true
 	c.Storage.Doris.MaxOpenConns = 8
+	c.Storage.Doris.QueryTimeoutSec = 30
 
 	c.Bus.Driver = "memory"
 	c.Bus.Kafka.Topic = "obs.spans"
@@ -392,6 +395,11 @@ func (c *Config) applyEnv() {
 	if v := os.Getenv("OBS_DORIS_PARALLEL"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
 			c.Storage.Doris.ParallelTasks = n
+		}
+	}
+	if v := os.Getenv("OBS_DORIS_QUERY_TIMEOUT"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			c.Storage.Doris.QueryTimeoutSec = n
 		}
 	}
 	if v := os.Getenv("OBS_RETENTION_METADATA_DAYS"); v != "" {

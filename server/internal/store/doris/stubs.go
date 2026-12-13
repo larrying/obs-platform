@@ -12,59 +12,8 @@ import (
 
 var errNotImplemented = errors.New("doris: 该接口尚未实现（P1 骨架，按 P2/P3 计划补齐）")
 
-func (x *DB) Overview(ctx context.Context, f store.Filter) (*model.Overview, error) {
-	var z0 *model.Overview
-	return z0, errNotImplemented
-}
-
-func (x *DB) Series(ctx context.Context, f store.Filter, stepMs int64) ([]model.TimePoint, error) {
-	var z0 []model.TimePoint
-	return z0, errNotImplemented
-}
-
-func (x *DB) Breakdown(ctx context.Context, f store.Filter, field string) ([]model.BreakdownRow, error) {
-	var z0 []model.BreakdownRow
-	return z0, errNotImplemented
-}
-
-func (x *DB) TracesBreakdown(ctx context.Context, f store.Filter, field string, limit int) ([]model.BreakdownRow, error) {
-	var z0 []model.BreakdownRow
-	return z0, errNotImplemented
-}
-
-func (x *DB) SpanSeries(ctx context.Context, f store.Filter, groupBy []string, stepMs int64) ([]store.SpanSeriesRow, error) {
-	var z0 []store.SpanSeriesRow
-	return z0, errNotImplemented
-}
-
-func (x *DB) Agents(ctx context.Context, f store.Filter, typ string, q string, includeUnknown bool, limit int, offset int) ([]store.AgentSummary, int64, error) {
-	var z0 []store.AgentSummary
-	var z1 int64
-	return z0, z1, errNotImplemented
-}
-
-func (x *DB) AgentBreakdown(ctx context.Context, f store.Filter) ([]model.BreakdownRow, error) {
-	var z0 []model.BreakdownRow
-	return z0, errNotImplemented
-}
-
 func (x *DB) Analytics(ctx context.Context, f store.Filter, dims []string, metric string) ([]model.BreakdownRow, error) {
 	var z0 []model.BreakdownRow
-	return z0, errNotImplemented
-}
-
-func (x *DB) SLO(ctx context.Context, f store.Filter, target float64) (*model.SLOStatus, error) {
-	var z0 *model.SLOStatus
-	return z0, errNotImplemented
-}
-
-func (x *DB) Applications(ctx context.Context, f store.Filter) ([]store.AppStat, error) {
-	var z0 []store.AppStat
-	return z0, errNotImplemented
-}
-
-func (x *DB) ObservedServiceNamespaces(ctx context.Context, f store.Filter) ([]store.SvcNamespace, error) {
-	var z0 []store.SvcNamespace
 	return z0, errNotImplemented
 }
 

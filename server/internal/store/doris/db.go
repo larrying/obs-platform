@@ -61,6 +61,9 @@ func Open(cfg config.StorageConfig) (*DB, error) {
 	if n := cfg.Doris.ParallelTasks; n > 0 {
 		init = append(init, fmt.Sprintf("SET parallel_pipeline_task_num=%d", n))
 	}
+	if n := cfg.Doris.QueryTimeoutSec; n > 0 {
+		init = append(init, fmt.Sprintf("SET query_timeout=%d", n))
+	}
 	if len(init) > 0 {
 		connector = &initConnector{base: base, stmts: init}
 	}
