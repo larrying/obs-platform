@@ -268,7 +268,10 @@ API ──► store.Store ──► doris.DB ───────────�
   `tool_1m` 分区/整库新 schema 未完成端到端验证 → 集群复跑
 - 待办：`traces/sessions` 分区需稳定 `dt` 列进键；`Analytics` 仍是 stub；成本行数估算
 
-### P8 门禁（3，不再有 7 天影子期）
+### P8 门禁（✅ 脚本就绪）
+
+- `scripts/test/doris-dual-run.py`：同一 fixture 灌 SQLite+Doris，12 条查询逐字段对账（PASS/FAIL + 差异路径）
+- 待集群环境实跑
 
 | ID | 任务 | 验收 |
 |---|---|---|
@@ -276,7 +279,10 @@ API ──► store.Store ──► doris.DB ───────────�
 | P8-2 | 消费者套件 | `api-ui-consumer` 91 条对 Doris 全绿 |
 | P8-3 | 手算对账 + 性能基线 | `gt-check` 逐条相等；5k/s、2000 万搜索、30d 概览 |
 
-### P9 部署（2，集群已存在）
+### P9 部署（✅ 脚本/文档就绪）
+
+- `scripts/doris-dev.sh start|stop|status|logs`（1900m all-in-one）
+- `docs/deploy.md` 补 Doris 版本/最小配置/建库授权/分区保留/长跑需重启补分区/MEM_LIMIT 排查
 
 建库/账号/配额与 secret、启动健康检查与失败降级、监控接入现有 Doris 面板（写入延迟/compaction/tablet）、`scripts/doris-dev.sh`。
 

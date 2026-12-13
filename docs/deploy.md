@@ -29,7 +29,7 @@ curl localhost:18700/api/v1/platform/storage | jq .   # 应显示 doris
   `user:pass@tcp(host:9030)/obs?parseTime=true`；
 - 每个环境用独立 database（`obs_dev` / `obs_test` / `obs_prod`），账号只授权自己的库（SQL 见 2.3）；
 - **控制面永远是 SQLite**（审计/标注/Prompt/系统注册表），路径由 `OBS_SQLITE_PATH` 派生，必须挂卷；
-- 保留期在 Doris 后端**还没接**（见 2.5）：`OBS_RETENTION_KEEP` / `OBS_RETENTION_CONTENT_DAYS` 目前只对 SQLite 生效。
+- 保留与分区：天分区 + 保留期 DROP（整天粒度，见 2.5），`OBS_RETENTION_KEEP` / `OBS_RETENTION_CONTENT_DAYS` 对 Doris 已生效。
 
 ### 2.1 本地/预发一键起 Doris（all-in-one）
 
@@ -77,17 +77,26 @@ GRANT SELECT_PRIV, LOAD_PRIV, ALTER_PRIV, CREATE_PRIV, DROP_PRIV ON obs_dev.* TO
 
 ### 2.4 表自动创建
 
-`OBS_DORIS_AUTO_SCHEMA=1`（默认开）时，进程建连后跑内嵌 DDL（`CREATE TABLE IF NOT EXISTS`），
-幂等、重启不删数据；表结构随二进制（`server/internal/store/doris/schema/`），升级即生效。
-只有「数据可删、要推倒重建」才用 `obs --doris-recreate`——它删表重建，不是 schema 迁移工具。
+`OBS_DORIS_AUTO_SCHEMA=1`（默认开）：启动时若核心表缺失（`spans`/`eval_scores` 没有）就执行内嵌 DDL，
+已有表则**跳过**（`db.go:Open`，避免每次启动都跑 20+ 条 `CREATE`）。表结构随二进制
+（`server/internal/store/doris/schema/`），新集群/新库开箱即用。
+但内嵌 DDL 是 `CREATE TABLE IF NOT EXISTS`，**不会给老表加列**：升级 schema 只有两条路——
+手工 `ALTER TABLE`，或数据可删时 `DROP DATABASE obs_dev; CREATE DATABASE obs_dev;` 后重启（自动重建）。
 
-### 2.5 保留与分区（现状：还没接）
+### 2.5 保留与分区
 
-- 核心表 DDL 只有 `DISTRIBUTED BY HASH`，**没有分区**（`spans`/`traces`/`sessions` 与 rollup 六表都一样）；
-- 后端的 `Prune` / `PruneKeep` 仍是 P1 占位（返回 `doris: 该接口尚未实现`），所以 Doris 后端
-  **不会**按 `OBS_RETENTION_KEEP` / `OBS_RETENTION_CONTENT_DAYS` 删旧数据；
-- 因此上生产前必须补「动态分区 + `DROP PARTITION`」（P7，见 `docs/review/doris-migration-plan.md`）；
-  过渡期只能手工清：`DELETE FROM obs_dev.spans WHERE start_ms < <ms>`，或整库重建。容量规划按「不删」算。
+- **分区**：`spans` 与 5 张分钟聚合表（`metrics_1m`/`trace_1m`/`tool_1m`/`error_1m`/`edge_1m`）按**天**分区
+  （`PARTITION BY RANGE(start_ms)` / `RANGE(bucket_ms)`，区间是 epoch ms）；`traces` / `sessions` 不分区
+  （唯一键里没有时间列，切不了）。
+- **分区由应用启动时补**：`ensurePartitions`（`server/internal/store/doris/maintenance.go`）在
+  `AutoSchema` 时对「今天 -2 天 ~ +10 天」执行 `ADD PARTITION IF NOT EXISTS`，幂等。
+  ⚠️ 只在启动时补：进程连续跑过 10 天后，新一天的数据会因为没分区而写入失败——长跑实例需定期重启。
+- **保留**：retention worker 每小时跑一次。配了 `OBS_RETENTION_KEEP` 就走 `PruneKeep`，对上面 6 张表
+  `DROP PARTITION`（**整天粒度**：实际保留 ≈ 配置值 ~ 配置值+1 天，`3h`/`24h` 这种写法也一样）；
+  没配 `KEEP` 则走 `Prune`，按 `OBS_RETENTION_CONTENT_DAYS`（spans）/ `OBS_RETENTION_METADATA_DAYS`
+  （traces/sessions）做 `DELETE`——这两张表只能 DELETE，成本高，生产建议直接配 `KEEP` 让分区 DROP 生效。
+- 上线前先演练：`obs prune --keep 7d --dry-run` 看会丢哪些分区；`DROP PARTITION` 不可回滚，
+  容量规划按「保留天数 × 日增量」算，别按全量历史算。
 
 ### 2.6 常见 MEM_LIMIT 排查
 
@@ -95,8 +104,8 @@ GRANT SELECT_PRIV, LOAD_PRIV, ALTER_PRIV, CREATE_PRIV, DROP_PRIV ON obs_dev.* TO
 `MEM_ALLOC_FAILED`，或 rollup 那个分钟批整批失败。
 
 1. **单查询超限**：先确认参数真的进了进程环境——
-   `tr '\0' '\n' < /proc/$(pgrep -f 'bin/obs' | head -1)/environ | grep OBS_DORIS`。没设就是 0（不限制），
-   最大那条 rollup `INSERT…SELECT` 会吃满 BE。
+   `tr '\0' '\n' < /proc/$(pgrep -f 'bin/obs' | head -1)/environ | grep OBS_DORIS`。没设就不发 `SET`
+   （用 FE 默认值），最大那条 rollup `INSERT…SELECT` 很容易吃满 BE。
 2. **BE 自身上限**：`./scripts/doris-dev.sh status` 看容器内存；`./scripts/doris-dev.sh logs | grep -i mem`
    看 BE 的 `mem_limit`/低水位有没有生效。BE RSS 超 `mem_limit` 属正常（jemalloc 非跟踪分配），
    所以容器要留 ≥300MB 余量；被 cgroup OOMKill 时日志是 `Killed`，不是 SQL 报错。
@@ -108,9 +117,9 @@ GRANT SELECT_PRIV, LOAD_PRIV, ALTER_PRIV, CREATE_PRIV, DROP_PRIV ON obs_dev.* TO
 > ClickHouse 后端已移除（2026-12）：`--storage=clickhouse` 会返回明确错误，
 > 代码在 git 历史里可随时找回。
 >
-> **Doris 接入进度（2026-12-12）**：P1 骨架已完成——可连接、可自动建表、可启动；
-> 82 个分析接口仍是占位（返回「尚未实现」）。P2（写入）/P3（列表）完成前，
-> 生产继续用 SQLite，Doris 仅用于开发联调。
+> **Doris 接入进度**：分析接口已按 P2~P6 接完（只剩 `Analytics` / `TableStats` 返回「尚未实现」），
+> 本地实测通过，进度以 `docs/review/doris-migration-plan.md` 为准；生产集群复跑与保留策略验收完成前，
+> 生产继续用 SQLite，Doris 只做开发/预发联调。
 
 ## 3. 多环境（dev/test/prod 同页切换）
 
@@ -139,10 +148,10 @@ OBS_ENVS: "test:测试环境=http://obs-test:18700#token,dev:开发环境=http:/
 # 开发/CI（SQLite）
 ./scripts/rebuild.sh
 
-# 本地 Doris 功能验证（2.1GB 容器；跑时别开浏览器）
-docker start doris
-./scripts/test/doris-poc.sh
-docker stop doris
+# 本地 Doris 功能验证（1900m 容器；跑时别开浏览器）
+./scripts/doris-dev.sh start
+DORIS_USER=root DORIS_PORT=19030 DORIS_DB=obs_dev ./scripts/test/doris-poc.sh   # POC 只建 poc_* 表，不碰 obs 表
+./scripts/doris-dev.sh stop
 ```
 
 判断当前后端：`curl -s localhost:18700/api/v1/platform/storage | grep -o '"driver":"[a-z]*"'`

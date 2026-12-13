@@ -79,7 +79,7 @@ EOF
 }
 
 wait_backend_alive() {
-  local deadline state
+  local deadline state exit_code
   deadline=$((SECONDS + WAIT_SECS))
   info "等待 BE 注册（SHOW BACKENDS Alive=true，最多 ${WAIT_SECS}s）..."
   while [ "$SECONDS" -lt "$deadline" ]; do
@@ -89,16 +89,17 @@ wait_backend_alive() {
       print_endpoint
       return 0
     fi
-    # 容器已经退出就别空等到超时（OOM/配置写坏都在这一步暴露）。
+    # 容器已经退出就别空等到超时（OOM=137、配置写坏=非 0 都在这一步暴露）。
     if ! container_running; then
-      printf '[doris-dev] 容器已退出（exit %s），不再等待\n' \
-        "$(docker inspect -f '{{.State.ExitCode}}' "$NAME" 2>/dev/null)" >&2
+      exit_code=$(docker inspect -f '{{.State.ExitCode}}' "$NAME" 2>/dev/null)
+      printf '[doris-dev] 容器已退出（exit %s），不再等待\n' "${exit_code:-unknown}" >&2
       break
     fi
     sleep 3
   done
   printf '[doris-dev] 启动失败：%ss 内没等到 Alive=true\n' "$WAIT_SECS" >&2
-  printf '[doris-dev] 日志：docker logs %s（或 %s logs）；数据目录：%s\n' "$NAME" "$0" "$DATA_DIR" >&2
+  printf '[doris-dev] 日志：docker logs %s（或 %s logs）；日志文件：%s；数据目录：%s\n' \
+    "$NAME" "$0" "$(docker inspect -f '{{.LogPath}}' "$NAME" 2>/dev/null)" "$DATA_DIR" >&2
   docker logs --tail 40 "$NAME" 2>&1 >&2
   return 1
 }
