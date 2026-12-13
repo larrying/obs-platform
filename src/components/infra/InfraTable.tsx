@@ -3,7 +3,7 @@
 // 为什么自己写 <table> 而不用 ui.Table：每行要带 data-testid="infra-row-<name>"
 // （主线后续按它写测试），ui.Table 不能给 <tr> 附加属性。
 //
-// 几何按 docs/ui-review.md R6 写死在本文件里（行内样式），不依赖皮肤层的取值：
+// 几何按 docs/product/ui-review.md R6 写死在本文件里（行内样式），不依赖皮肤层的取值：
 // 表头 32、行 28、单元格 padding 0 8px、数字列等宽右对齐；列宽用 <colgroup> 百分比
 // 固定（table-layout: fixed），内容再长也不会把某一列拉宽、把别的列挤扁。
 //

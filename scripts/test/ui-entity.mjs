@@ -1,14 +1,14 @@
 /**
  * P4 实体芯片 · 跨信号跳转回归（scripts/test/ui-entity.mjs）
  *
- * 断言口径（对应 docs/interaction-design.md §P4 与 §3 跳转矩阵「日志详情 → 链路/span」）：
+ * 断言口径（对应 docs/product/interaction-design.md §P4 与 §3 跳转矩阵「日志详情 → 链路/span」）：
  *   · 日志抽屉里出现「链路」「Span」芯片，短 ID = trace 后 16 位 / span 后 12 位；
  *   · hover 才浮出完整 ID，并带一个复制按钮（复制失败要有 toast，不能静默）；
  *   · 点芯片真的跳到 #/trace/...，且把当前 system / env / 时间窗带到目标 URL；
  *   · trace_id/span_id 缺失时不给可点链接（渲染灰色「—」+ 说明），点了不会导航。
  *
  * 为什么需要 mock：服务端 logs fixture 目前**不填** trace_id / span_id（演示日志没有真实
- * trace 上下文，填假的会制造死链，见 docs/known-issues.md）。所以本脚本只在这一层把
+ * trace 上下文，填假的会制造死链，见 docs/product/known-issues.md）。所以本脚本只在这一层把
  * 真实链路 ID 注入到 /api/v1/query 的 rows 响应里：
  *   - 注入的 trace_id/span_id 取自本环境真实的 /api/v1/query?signal=traces 与 /api/v1/traces/{id}，
  *     不是编的 ID —— 点过去能真的打开那条链路，不会测出「hash 变了但页面 404」；

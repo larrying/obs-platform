@@ -14,7 +14,7 @@ import { medianCompare, rowsNamed, statusHealth, type ContainerRow } from './mod
 const PILL = { ok: 'ok', warn: 'warn', bad: 'bad', nodata: 'nodata' } as const;
 
 /**
- * 抽屉外壳：头部 44px（标题 + 关闭）、内容 padding 12（docs/ui-review.md R6）。
+ * 抽屉外壳：头部 44px（标题 + 关闭）、内容 padding 12（docs/product/ui-review.md R6）。
  * 几何要固定在这里，所以不用 ui.Drawer（它的头部是全局 56px，本车道没有改它的权限）；
  * Esc 关闭 / 点遮罩关闭与 ui.Drawer 一致。
  */

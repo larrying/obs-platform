@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 全量 UI 回归（L2）。日常请用 ./scripts/check.sh --fast/--changed，见 docs/testing.md。
+# 全量 UI 回归（L2）。日常请用 ./scripts/check.sh --fast/--changed，见 docs/ops/testing.md。
 set -uo pipefail
 cd "$(dirname "$0")/.."
 B=http://127.0.0.1:18700
@@ -27,7 +27,7 @@ run(){ local tmo=${2:-900} rc out tail bad
   elif [ "$rc" -eq 124 ]; then echo "  ↳ 超时 ${tmo}s，被 timeout 终止"; fail=$((fail+1)); fi
 }
 # 3.5GB 机器实测：obs 长跑后 RSS 会涨到 ~1.5GB 被内核 OOM 杀（GOMEMLIMIT 只约束 Go heap，
-# 说明有 off-heap 增长，见 docs/known-issues.md）。这里分批重启主实例：数据在 SQLite 里，
+# 说明有 off-heap 增长，见 docs/product/known-issues.md）。这里分批重启主实例：数据在 SQLite 里，
 # 重启只损失内存状态，不会掉数据。
 restart_main(){
   local rss=0 pid
@@ -61,7 +61,7 @@ for f in ui-nav ui-nav-groups ui-llm ui-apm ui-apm-traces ui-apm-services ui-apm
   run "$f"
 done
 # 对比度量化（ui-contrast）：只读、不造数据，9 页 × 浅/深共 18 次导航，给独立超时。
-# 退出码 1 = 存在 FAIL（或整页没渲染出来）；阈值见 docs/testing.md「对比度量化」。
+# 退出码 1 = 存在 FAIL（或整页没渲染出来）；阈值见 docs/ops/testing.md「对比度量化」。
 reap; restart_main
 run ui-contrast 1200
 # 命名空间维度专项：会额外灌 3 条链路，必须放在所有断言「20 条」的套件之后

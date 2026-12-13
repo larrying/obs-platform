@@ -5,7 +5,7 @@
 //   · 列表数字必须能在 /breakdown 里逐行对上（证明没有 mock、没有本地凑数）；
 //   · 行点击开抽屉（不跳页）、URL 带 ?activeId=，抽屉概览与行内数字同源，三个快捷入口各自落到正确路由；
 //   · 详情页 ?tab= 深链可直达，空态必须有可点出口；
-//   · 列表页按设计规范不放 KPI 大卡（docs/design-system.md §4）。
+//   · 列表页按设计规范不放 KPI 大卡（docs/product/design-system.md §4）。
 // 服务名不写死：从接口里挑「量最大的服务」和「有模型调用的服务」，换环境也跑得通。
 import { start } from '../pwlib.mjs';
 const B = (process.argv[2] || 'http://127.0.0.1:18700').replace(/\/$/, '');

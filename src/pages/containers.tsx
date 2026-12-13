@@ -10,7 +10,7 @@
 //   · 散点图 = 一点一行，X = cpu_cores、Y = mem_bytes（轴上限 niceMax / niceMaxBytes，见同文件）；
 //   · 点行 → 抽屉（URL ?activeId=），抽屉里的对比条 = 本行 vs 同 namespace 中位数 vs 全体中位数。
 //
-// 版式（docs/ui-review.md R6）：标题行 44 + 工具条一行 40（搜索 280 / 两个下拉 / 刷新 / 时间窗）
+// 版式（docs/product/ui-review.md R6）：标题行 44 + 工具条一行 40（搜索 280 / 两个下拉 / 刷新 / 时间窗）
 // 就见到表头；表头 32、行 28（见 ContainerTable.tsx）；透视与散点合并成一张面板里的两个
 // ≤260px 紧凑区块，不再各自套一张带标题 + 副标题的大卡片。
 //

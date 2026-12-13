@@ -92,7 +92,7 @@ sess_rows = get("/sessions", from_=W, limit=200, **SCOPE)["sessions"] or []
 sess_cost = sum(s["cost_usd"] for s in sess_rows)
 chk("会话页：会话成本合计 = LLM 明细成本（±0.0001）", abs(sess_cost - cost) < 1e-4, f"{sess_cost} vs {cost}")
 
-# ---- 话题聚类：/patterns 随话题功能下线（docs/review/topics-ia-analysis.md），
+# ---- 话题聚类：/patterns 随话题功能下线（docs/archive/review/topics-ia-analysis.md），
 # 评分维度改为校验「模型维度只算真正的模型调用」
 bd_model = get("/breakdown", from_=W, field="model", scope="span", **SCOPE)["rows"]
 trace_models = {m for t in rows for m in (t.get("models") or [])}

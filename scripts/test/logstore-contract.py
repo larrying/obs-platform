@@ -5,7 +5,7 @@
     python3 scripts/test/logstore-contract.py http://127.0.0.1:19080
     python3 scripts/test/logstore-contract.py http://127.0.0.1:19080 --token "$OBS_LOG_TOKEN"
 
-对指定 base URL 执行 17 条断言（逐条见下方 check 调用 / docs/logstore-contract.md）。
+对指定 base URL 执行 17 条断言（逐条见下方 check 调用 / docs/ops/logstore-contract.md）。
 脚本会自动在最近 90 天里挑一个「至少 2 条、尽量 >100 条」的窗口来验证排序、分页与
 聚合不变量，所以目标服务必须有日志样本；没有样本时样本断言会失败并提示先灌数据。
 

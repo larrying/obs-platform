@@ -78,7 +78,7 @@ for (let i = 0; i < 30; i++) {
 chk(`prod 列表 = ${prodTotal} 条`, new RegExp(prodTotal + ' 条').test(s1), s1);
 
 // 3) 切到 test → 数字变成 test 实例的（物理隔离）
-// 已知问题（docs/review/loops-10.md R10 风险）：切环境时 shell 会 reload 一次，
+// 已知问题（docs/archive/review/loops-10.md R10 风险）：切环境时 shell 会 reload 一次，
 // 偶发首帧读不到系统作用域 → 命中数落到 0。这里最多重试一次切换；仍为 0 就算失败。
 const switchEnv = async (v) => {
   await b.ev(`(()=>{const s=document.querySelector('.envpick select');s.value=${JSON.stringify(v)};

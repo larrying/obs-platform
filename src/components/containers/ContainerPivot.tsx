@@ -8,7 +8,7 @@
 // 格子里一个容器都没有 CPU 指标时显示「—」，不显示 0 核。
 // 数字全部来自 /api/v1/infra/containers 当前返回的行；筛选（搜索/下拉）会一起改变统计范围。
 //
-// 版式（docs/ui-review.md R6）：这块不再是大卡片里的说明文，而是一个 ≤260px 的紧凑区块：
+// 版式（docs/product/ui-review.md R6）：这块不再是大卡片里的说明文，而是一个 ≤260px 的紧凑区块：
 // 表头 24、行 24、table-layout: fixed（列不被内容拉散）；口径说明放在区块的 title 里，
 // 不再用「标题 + 副标题 + 表头」三段重复。
 import { fmtBytes, fmtCores } from './format';

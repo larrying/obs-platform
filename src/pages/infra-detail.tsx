@@ -4,7 +4,7 @@
 // 行、图、标签、状态都原样来自 /api/v1/infra/*，接口没给就显示「—」，接口失败就报错并
 // 保留上一次成功结果，503 明说「数据源未配置」。
 //
-// 版式与交互（docs/design-namespace.md §2/§4、docs/ui-review.md R6）：
+// 版式与交互（docs/design-namespace.md §2/§4、docs/product/ui-review.md R6）：
 //   - 页头只留「标题 + 数据源徽标」，工具条一行 40px（搜索 280 / 状态下拉 / 刷新）；
 //   - 表格按 R6 的几何：表头 32、行 28、数字列等宽右对齐、列宽固定（见 InfraTable.tsx）；
 //   - 不放 KPI 卡（KPI 只在概览页），行内指标就是 KPI；也没有面板标题——页头标题就是标题，

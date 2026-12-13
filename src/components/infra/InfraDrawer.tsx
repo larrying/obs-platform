@@ -21,7 +21,7 @@ import {
 } from './format';
 import { useInfraHostDetail } from './useInfra';
 
-/** 抽屉几何（docs/ui-review.md R6）：头部 44px、内容 padding 12。 */
+/** 抽屉几何（docs/product/ui-review.md R6）：头部 44px、内容 padding 12。 */
 const HEAD_H = 44;
 const BODY_PAD = 12;
 

@@ -1,6 +1,6 @@
 // 日志浏览器（真实数据）：POST /api/v1/query + /logs/fields + /logs/{id}/context。
 //
-// 交互对照 docs/interaction-design.md：
+// 交互对照 docs/product/interaction-design.md：
 //   P1 查询条（时间范围芯片 / chips ⇄ DSL / 回车提交 / URL 深链）
 //   P2 四视图（List / Table / Chart / Live，切视图不动查询与时间范围；>350 行虚拟滚动）
 //   P3 详情抽屉（行点击不跳页、Esc 关闭、?activeId=、j/k 上下切换）

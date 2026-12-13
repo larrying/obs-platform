@@ -24,7 +24,7 @@ import (
 // （链路/错误页在用，按 trace/span 口径），这个是 logs.Source 的聚合口径
 // （哪个日志后端接进来都自动可用）。同一路径不同方法，互不影响。
 //
-// 字段白名单按信号固定，见 docs/design-system.md §3.2。
+// 字段白名单按信号固定，见 docs/product/design-system.md §3.2。
 
 // facetFields 是日志侧栏允许的字段（顺序即 fields 缺省时的默认顺序）。
 var facetFields = []string{

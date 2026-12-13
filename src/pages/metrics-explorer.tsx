@@ -1,7 +1,7 @@
 // 指标（真实数据）：GET /api/v1/metrics/catalog + GET /api/v1/metrics/{name}/metadata
 // + POST /api/v1/query(signal=metrics)。数据来自公司已有采集系统（Prometheus 协议），我们只查询。
 //
-// 交互对照 docs/interaction-design.md：
+// 交互对照 docs/product/interaction-design.md：
 //   P1 查询条：表达式可编辑、回车运行、聚合/分组/步长生成可见 PromQL、状态写进 URL（可深链复现）
 //   P2 结果区：折线/面积/柱状三种画法切换不重置查询；图例给出每条序列的 avg/min/max/last
 //   P3 详情抽屉：点图例项 / 点指标名 → 右侧抽屉显示 metadata，Esc 关闭，不跳页

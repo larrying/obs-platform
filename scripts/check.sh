@@ -6,7 +6,7 @@
 #   ./scripts/check.sh --changed --fresh  同上，但先重建干净实例并灌确定性数据（+40s）
 #   ./scripts/check.sh --full [--fresh]   全量 UI 回归（约 13 分钟）
 #
-# 失败归类只有三种：代码 / 测试 / 数据。禁止为了变绿去放宽断言（见 docs/testing.md）。
+# 失败归类只有三种：代码 / 测试 / 数据。禁止为了变绿去放宽断言（见 docs/ops/testing.md）。
 # 数据超过 2 小时或断言依赖「20 条链路」时加 --fresh，别改断言。
 set -uo pipefail
 cd "$(dirname "$0")/.."

@@ -87,7 +87,7 @@ kinds = bd("kind", "span")
 chk("llm span p95 精确", kinds.get("llm", {}).get("p95") == near_rank(LLM_DUR, .95),
     f"{kinds.get('llm',{}).get('p95')} vs {near_rank(LLM_DUR,.95)}")
 
-# ---------- 话题聚类：/patterns 随话题功能下线（见 docs/review/topics-ia-analysis.md）----------
+# ---------- 话题聚类：/patterns 随话题功能下线（见 docs/archive/review/topics-ia-analysis.md）----------
 
 # ---------- 应用页（trace 口径）----------
 apps = {r["key"]: r for r in get("/breakdown?from=3h&field=service&scope=trace")["rows"]}

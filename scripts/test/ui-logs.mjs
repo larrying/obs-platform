@@ -3,7 +3,7 @@
  *
  * 断言口径：页面上的「命中 N 条」必须等于接口返回值，
  * 接口的分组之和必须等于总数 —— 这两条成立，页面数字就能被手算核对。
- * 参照 docs/interaction-design.md 的 P1/P2/P3/P5/P6，另加列选择（?cols=）与 CSV 导出的 DOM 契约。
+ * 参照 docs/product/interaction-design.md 的 P1/P2/P3/P5/P6，另加列选择（?cols=）与 CSV 导出的 DOM 契约。
  */
 import { start } from '../pwlib.mjs';
 

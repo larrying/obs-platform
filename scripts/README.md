@@ -6,7 +6,7 @@
 |---|---|
 | `rebuild.sh` | 构建前端 + Go 二进制 + 重启 :18700 |
 | `check.sh` | 分层回归：`--fast` / `--changed` / `--full` |
-| `run-all.sh` | 全量 UI 回归（SQLite 后端） |
+| `run-all.sh` | 全量回归（SQLite 后端；含 UI/接口/数据对账） |
 | `pwlib.mjs` | Playwright 封装（所有 UI 套件共用） |
 | `_fresh.sh` | 干净实例 + 确定性数据（被 run-all 复用） |
 | `dev-env.sh` | 本地密钥/模型配置（gitignored） |
@@ -18,7 +18,9 @@
 
 | 目录 | 内容 |
 |---|---|
-| `test/` | 回归套件：`ui-*.mjs`（18 套）、`gt-check.py`、`gt-dataset.py`、`namespace-check.py`、`env-check.sh`、`e2e-llm.*` |
+| `test/` | 回归套件：`ui-*.mjs`（30+ 套）、`gt-check.py`、`gt-dataset.py`、`namespace-check.py`、`env-check.sh`、`api-*.py`、`doris-*.py/sh`、`e2e-llm.*` |
 | `demo/` | 造数/演示：`demo-dataset.py`、`send-span.py`、`portal-demo.sh`、`test-env.sh` |
+| `mock/` | 本地日志/指标源：`up.sh` / `down.sh` / `logs.py` / `prom.py` |
+| `doris-dev.sh` | 本地 Doris all-in-one 启停（start/stop/status/logs） |
 
 新增套件请放 `test/`，`import { start } from '../pwlib.mjs'`；新增造数工具放 `demo/`。

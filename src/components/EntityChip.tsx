@@ -1,5 +1,5 @@
 // P4 实体芯片：任何页面出现「实体」都渲染成芯片，点击即跳到该实体的详情页
-// （docs/interaction-design.md §P4 实体芯片 + §3 跨信号跳转矩阵）。
+// （docs/product/interaction-design.md §P4 实体芯片 + §3 跨信号跳转矩阵）。
 //
 // 三条规则照 P4 原文实现，不在这里"改进"：
 //   1) 只显示短 ID：trace 取后 16 位、span 取后 12 位。上游的 trace id 是同一前缀的

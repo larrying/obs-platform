@@ -516,7 +516,7 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   const edgeHover = await p.ev(`(()=>{const p=[...document.querySelectorAll('svg path')].find(x=>x.getAttribute('stroke')==='transparent');return !!p})()`);
   check('服务地图边有可交互热区', edgeHover === true);
 
-  // 33d) 看板已下线（决策见 docs/ia.md），相关断言移除
+  // 33d) 看板已下线（决策见 docs/product/ia.md），相关断言移除
 
   // 33e) LLM 可观测：评估器目录=运行时、阈值可改、评分可归因
   await nav(p, '#/quality', 2800);

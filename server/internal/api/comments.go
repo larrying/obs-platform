@@ -19,7 +19,7 @@ import (
 // 一层的理由和数据模型一致——列表按父评论分组渲染，再深一层就要折叠/展开，
 // 而“再回一句”在多一轮讨论里没有信息增量。
 //
-// 演示/小规模够用；量大时应落表（已知取舍，见 docs/known-issues.md）。
+// 演示/小规模够用；量大时应落表（已知取舍，见 docs/product/known-issues.md）。
 const settingComments = "obs_comments"
 
 type comment struct {

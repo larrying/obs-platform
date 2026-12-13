@@ -1,5 +1,5 @@
 /**
- * 日志页 facets 侧栏交互回归（docs/design-system.md §3.2 + interaction-design.md P1/P2/P5）
+ * 日志页 facets 侧栏交互回归（docs/product/design-system.md §3.2 + interaction-design.md P1/P2/P5）
  *
  * 断言口径：
  *   · 计数与列表一致 —— mock 不编数字：拦截 POST /api/v1/facets 后用**同窗口同 filter 的真实行**

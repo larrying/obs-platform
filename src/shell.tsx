@@ -459,7 +459,7 @@ export default function Shell() {
           <label className="nspick" title="命名空间作用域（来自 service.namespace / obs.namespace）">
             <span>命名空间</span>
             <select value={nsSel || currentNamespace() || (allNamespaces[0]?.id ?? '')} onChange={e => setNs(e.target.value)} data-testid="namespace-pick">
-              {/* 命名空间是强制单选（跨命名空间求和会算不准，见 docs/design-system.md）。
+              {/* 命名空间是强制单选（跨命名空间求和会算不准，见 docs/product/design-system.md）。
                   默认选中第一个系统，并在初始化时把它写进 URL，避免"顶栏显示 A、页面查全量"。 */}
               {!allNamespaces.length && <option value="">（没有命名空间数据）</option>}
               {allNamespaces.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}

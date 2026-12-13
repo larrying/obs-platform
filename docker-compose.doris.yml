@@ -1,0 +1,53 @@
+# 生产/预发：Obs Platform + 已有 Doris 集群（分析面）
+# 控制面（control.db）仍是 SQLite，落在 obs-data 卷上。
+#
+#   cp .env.example .env
+#   vi .env                     # 填 OBS_DORIS_DSN
+#   docker compose -f docker-compose.doris.yml up -d
+#
+# DSN 形如：obs:password@tcp(doris-fe.internal:9030)/obs_prod?parseTime=true
+services:
+  obs:
+    image: ${OBS_IMAGE:-obs-platform:latest}
+    container_name: obs-platform
+    restart: unless-stopped
+    environment:
+      OBS_STORAGE: doris
+      OBS_DORIS_DSN: ${OBS_DORIS_DSN:?请在 .env 设置 OBS_DORIS_DSN（user:pass@tcp(host:9030)/db?parseTime=true）}
+      # 小内存 Doris 实例的查询保护；生产集群可按需调大
+      OBS_DORIS_EXEC_MEM_LIMIT: ${OBS_DORIS_EXEC_MEM_LIMIT:-67108864}
+      OBS_DORIS_PARALLEL: ${OBS_DORIS_PARALLEL:-1}
+      OBS_DORIS_QUERY_TIMEOUT: ${OBS_DORIS_QUERY_TIMEOUT:-30}
+      OBS_DORIS_AUTO_SCHEMA: ${OBS_DORIS_AUTO_SCHEMA:-1}
+      # 控制面 SQLite（审计/标注/Prompt/系统注册表），必须落卷
+      OBS_SQLITE_PATH: /data/obs.db
+      OBS_INGEST_SPOOL_DIR: /data/spool
+      OBS_ENV_NAME: ${OBS_ENV_NAME:-prod}
+      OBS_ENV_LABEL: ${OBS_ENV_LABEL:-生产环境}
+      OBS_RETENTION_KEEP: ${OBS_RETENTION_KEEP:-14d}
+      OBS_RETENTION_CONTENT_DAYS: ${OBS_RETENTION_CONTENT_DAYS:-7}
+      OBS_DEMO_SEED: ${OBS_DEMO_SEED:-0}
+      OBS_AI_ENABLED: ${OBS_AI_ENABLED:-0}
+      OBS_AI_BASE_URL: ${OBS_AI_BASE_URL:-}
+      OBS_AI_MODEL: ${OBS_AI_MODEL:-}
+      OBS_AI_KEY: ${OBS_AI_KEY:-}
+      OBS_AI_POLICY: ${OBS_AI_POLICY:-L1}
+    ports:
+      - "${OBS_HTTP_PORT:-18700}:18700"
+      - "${OBS_OTLP_PORT:-14320}:14320"
+      - "${OBS_GRPC_PORT:-14321}:14321"
+    volumes:
+      - obs-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:18700/healthz || exit 1"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 45s
+    deploy:
+      resources:
+        limits:
+          memory: 2g
+
+volumes:
+  obs-data:

@@ -1,6 +1,6 @@
 // P1 查询条（链路版）：`[时间范围芯片] [表达式 + chips] [运行] [四视图切换] [刷新]`
 //
-// 与日志页同一条交互（docs/interaction-design.md P1）：回车才提交、非法表达式在输入框下方
+// 与日志页同一条交互（docs/product/interaction-design.md P1）：回车才提交、非法表达式在输入框下方
 // 就地报错且保留上一次结果、chips 与表达式双向同步、视图切换不改 filter/from/to。
 // 差别只在 DSL：链路用 `field:value` + 双引号（见 traceFilter.ts 里为什么不能用 `=`）。
 import { useState, type RefObject } from 'react';

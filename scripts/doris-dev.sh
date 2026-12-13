@@ -2,7 +2,7 @@
 # 本地/预发一键启停 Doris all-in-one（一个容器 = 1 FE + 1 BE），给 obs 的 Doris 后端联调用。
 #
 # 为什么压到 1900m：本机 3.5GB，Doris 是唯一能吃掉 2GB 的进程。1900m 容器 + FE heap 512m +
-# BE mem_limit 1000M 是本地「功能验证可用」的地板（POC 结论见 docs/review/doris-poc-results.md）。
+# BE mem_limit 1000M 是本地「功能验证可用」的地板（POC 结论见 docs/doris/poc-results.md）。
 # 同时关掉页缓存与自动 compaction、扫描线程压到 1，避免一条 rollup 的全表扫描把 BE 打爆。
 #
 # 端口故意避开默认 8030/9030/8040（以前 docker run 出来的 doris 容器可能还占着）：
@@ -15,7 +15,7 @@
 #   ./scripts/doris-dev.sh stop         停并删容器（数据留在 /home/admin/doris-data，库/账号不丢）
 #
 # 账号：脚本只用 FE root（all-in-one 默认空密码）执行 SHOW BACKENDS，不建任何业务账号、
-# 不写死密码；OBS_DORIS_DSN 与口令由调用方自己 export（建库/授权 SQL 见 docs/deploy.md）。
+# 不写死密码；OBS_DORIS_DSN 与口令由调用方自己 export（建库/授权 SQL 见 docs/ops/deploy.md）。
 set -uo pipefail
 
 NAME=doris-dev
@@ -71,7 +71,7 @@ print_endpoint() {
   cat <<EOF
   FE Web UI : http://127.0.0.1:${FE_HTTP_PORT}
   MySQL     : 127.0.0.1:${FE_MYSQL_PORT}（BE HTTP ${BE_HTTP_PORT}）
-  调用方自己 export（脚本不写死密码；建库/授权见 docs/deploy.md）：
+  调用方自己 export（脚本不写死密码；建库/授权见 docs/ops/deploy.md）：
     export OBS_STORAGE=doris
     export OBS_DORIS_DSN='obs:<password>@tcp(127.0.0.1:${FE_MYSQL_PORT})/obs_dev?parseTime=true'
     export OBS_DORIS_EXEC_MEM_LIMIT=67108864 OBS_DORIS_PARALLEL=1 OBS_DORIS_QUERY_TIMEOUT=30

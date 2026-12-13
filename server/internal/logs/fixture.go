@@ -89,7 +89,7 @@ func severityFor(h uint32) string {
 
 // 分配热点的来源：原来每条记录都做一次 fmt.Sprintf 拼 key。facets 一次请求要走
 // 8 个字段 × 6h × 12 pod ≈ 34k 个 (service,pod,minute) 组合、每个再展开成 3~12 条，
-// 于是单个请求就能产生几十万次分配 —— pprof 里最热的就是这里（见 docs/known-issues.md）。
+// 于是单个请求就能产生几十万次分配 —— pprof 里最热的就是这里（见 docs/product/known-issues.md）。
 // 改成整数混洗：同样的确定性、零分配。
 func pairHash(service, pod string) uint32 {
 	return fnv1a32(service)*16777619 ^ fnv1a32(pod)
