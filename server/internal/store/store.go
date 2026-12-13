@@ -6,13 +6,38 @@ package store
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/obsplatform/obs/server/internal/model"
 )
 
 var ErrNotFound = errors.New("not found")
+
+// EncodeCursor / DecodeCursor 是跨后端共享的 keyset 游标格式：
+// base64url(毫秒时间戳 + "|" + 稳定 id)。id 对 trace 是 trace_id，对 span 是 span_id。
+func EncodeCursor(ms int64, id string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(strconv.FormatInt(ms, 10) + "|" + id))
+}
+
+func DecodeCursor(s string) (int64, string, bool) {
+	raw, err := base64.RawURLEncoding.DecodeString(s)
+	if err != nil {
+		return 0, "", false
+	}
+	parts := strings.SplitN(string(raw), "|", 2)
+	if len(parts) != 2 {
+		return 0, "", false
+	}
+	ms, err := strconv.ParseInt(parts[0], 10, 64)
+	if err != nil {
+		return 0, "", false
+	}
+	return ms, parts[1], true
+}
 
 // ErrEvalScoreNoID is returned by backends whose eval_scores cannot be addressed
 // by a row id (some backends key the table by evaluator+ts_ms), so the API can say
@@ -89,6 +114,9 @@ type Filter struct {
 
 	Limit  int
 	Offset int
+	// Cursor 是 keyset 分页游标（base64(start_ms|id)）。设置时忽略 Offset。
+	// 仅支持 Doris 等实现了 keyset 的后端；SQLite 会忽略。
+	Cursor string
 	// ForceRaw disables the pre-aggregation path (diagnostics/verification).
 	ForceRaw bool
 	// Expr is set when the query uses OR / NOT / wildcards.

@@ -2,7 +2,9 @@ package doris
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
+	"log"
 	"strconv"
 	"strings"
 	"time"
@@ -40,7 +42,9 @@ func (d *DB) Rollup(ctx context.Context, _, toMs int64) error {
 		return err
 	}
 	start := wm
-	if start == 0 {
+	if start > 0 {
+		start += 60000 // 水位是「已完成的最后一分钟」，从下一分钟开始
+	} else {
 		start = toMs - 60*60*1000 // 空库先回填最近 1 小时
 	}
 	if start < 0 {
@@ -69,6 +73,7 @@ func (d *DB) RefreshRecent(ctx context.Context, minutes int) {
 	to := floorMinute(time.Now().UnixMilli())
 	for b := to - int64(minutes)*60000; b < to; b += 60000 {
 		if err := d.rollupBucket(ctx, b); err != nil {
+			log.Printf("rollup: RefreshRecent %d: %v", b, err)
 			return
 		}
 	}
@@ -77,7 +82,15 @@ func (d *DB) RefreshRecent(ctx context.Context, minutes int) {
 // RollupLag 返回当前分钟与水位之差（毫秒）。
 func (d *DB) RollupLag(ctx context.Context) int64 {
 	wm, err := d.watermark(ctx)
-	if err != nil || wm == 0 {
+	if err != nil {
+		return 0
+	}
+	if wm == 0 {
+		// 没水位但已有明细：说明 rollup 从未跑过，不能报「0 健康」。
+		var n int64
+		if err := d.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM `spans`").Scan(&n); err == nil && n > 0 {
+			return 24 * 3600 * 1000
+		}
 		return 0
 	}
 	now := floorMinute(time.Now().UnixMilli())
@@ -88,6 +101,17 @@ func (d *DB) RollupLag(ctx context.Context) int64 {
 }
 
 func (d *DB) watermark(ctx context.Context) (int64, error) {
+	var v string
+	err := d.db.QueryRowContext(ctx, "SELECT `v` FROM `meta` WHERE `k`='rollup_watermark'").Scan(&v)
+	if err == nil {
+		if n, e := strconv.ParseInt(v, 10, 64); e == nil {
+			return n, nil
+		}
+	}
+	if err != nil && err != sql.ErrNoRows {
+		return 0, fmt.Errorf("doris: rollup watermark: %w", err)
+	}
+	// 兼容旧库：没有 meta 水位时退回 MAX(rollup_minute)。
 	var wm int64
 	if err := d.db.QueryRowContext(ctx, "SELECT IFNULL(MAX(`bucket_ms`),0) FROM `rollup_minute`").Scan(&wm); err != nil {
 		return 0, fmt.Errorf("doris: rollup watermark: %w", err)
@@ -95,17 +119,50 @@ func (d *DB) watermark(ctx context.Context) (int64, error) {
 	return wm, nil
 }
 
+// RepairGaps 找到「有 spans 但没进 rollup」的最早分钟，把水位回拨到它之前。
+// 下一次 Rollup tick 会从该分钟开始补算（单次最多 240 分钟）。
+func (d *DB) RepairGaps(ctx context.Context) {
+	d.rollupMu.Lock()
+	defer d.rollupMu.Unlock()
+	wm, err := d.watermark(ctx)
+	if err != nil || wm == 0 {
+		return
+	}
+	var gap int64
+	err = d.db.QueryRowContext(ctx,
+		"SELECT MIN(b) FROM (SELECT FLOOR(`start_ms`/60000)*60000 AS b FROM `spans` GROUP BY b) t "+
+			"WHERE b < ? AND b NOT IN (SELECT `bucket_ms` FROM `rollup_minute`)", wm).Scan(&gap)
+	if err == nil && gap > 0 {
+		if err := d.setWatermark(ctx, gap-60000); err != nil {
+			log.Printf("rollup: RepairGaps rewind: %v", err)
+			return
+		}
+		log.Printf("rollup: gap at %d, watermark rewound to %d", gap, gap-60000)
+	}
+}
+
+func (d *DB) setWatermark(ctx context.Context, ms int64) error {
+	_, err := d.db.ExecContext(ctx,
+		"INSERT INTO `meta` (`k`,`v`) VALUES ('rollup_watermark', ?)", strconv.FormatInt(ms, 10))
+	return err
+}
+
 // rollupBucket 重算一个整分钟：先删 5 张表的该桶，再 INSERT ... SELECT。
 // 中途失败水位不前进，下一轮重做整桶；DELETE + 重插在 Doris 4.1 已实测可用。
 func (d *DB) rollupBucket(ctx context.Context, bucket int64) error {
 	to := bucket + 60000
 	bs := strconv.FormatInt(bucket, 10)
-	for _, t := range []string{"metrics_1m", "trace_1m", "error_1m", "edge_1m", "tool_1m"} {
-		if _, err := d.db.ExecContext(ctx, "DELETE FROM `"+t+"` WHERE `bucket_ms` = "+bs); err != nil {
-			return fmt.Errorf("doris: rollup delete %s: %w", t, err)
+	del := func(table string) error {
+		if _, err := d.db.ExecContext(ctx, "DELETE FROM `"+table+"` WHERE `bucket_ms` = "+bs); err != nil {
+			return fmt.Errorf("doris: rollup delete %s: %w", table, err)
 		}
+		return nil
 	}
 
+	// 每张表「删完立刻插」，把空窗从 5 张表缩短到单表单桶。
+	if err := del("metrics_1m"); err != nil {
+		return err
+	}
 	metricsSQL := fmt.Sprintf(
 		"INSERT INTO `metrics_1m` (`bucket_ms`,`tenant`,`env`,`namespace`,`service`,`agent`,`kind`,`model`,`provider`,`prompt`,`status`,"+
 			"`cnt`,`errors`,`sum_dur`,`sum_in`,`sum_out`,`cost`,"+histCols+") "+
@@ -119,6 +176,9 @@ func (d *DB) rollupBucket(ctx context.Context, bucket int64) error {
 		return fmt.Errorf("doris: rollup metrics_1m: %w", err)
 	}
 
+	if err := del("trace_1m"); err != nil {
+		return err
+	}
 	traceSQL := fmt.Sprintf(
 		"INSERT INTO `trace_1m` (`bucket_ms`,`tenant`,`env`,`namespace`,`service`,`status`,`cnt`,`errors`,`sum_in`,`sum_out`,`sum_dur`,`cost`,"+histCols+") "+
 			"SELECT %d, `tenant`,`env`,`namespace`,`service`,`status`,"+
@@ -131,6 +191,9 @@ func (d *DB) rollupBucket(ctx context.Context, bucket int64) error {
 		return fmt.Errorf("doris: rollup trace_1m: %w", err)
 	}
 
+	if err := del("error_1m"); err != nil {
+		return err
+	}
 	errSQL := fmt.Sprintf(
 		"INSERT INTO `error_1m` (`bucket_ms`,`tenant`,`error_type`,`error_msg`,`service`,`tool`,`cnt`,`first_ms`,`last_ms`,`sample_trace`,`sample_span`,`cost`) "+
 			"SELECT %d, `tenant`, "+
@@ -146,6 +209,9 @@ func (d *DB) rollupBucket(ctx context.Context, bucket int64) error {
 		return fmt.Errorf("doris: rollup error_1m: %w", err)
 	}
 
+	if err := del("edge_1m"); err != nil {
+		return err
+	}
 	edgeSQL := fmt.Sprintf(
 		"INSERT INTO `edge_1m` (`bucket_ms`,`tenant`,`service`,`kind`,`target`,`cnt`,`errors`,`cost`) "+
 			"SELECT %d, `tenant`,`service`,`kind`,`target`, COUNT(*), "+
@@ -161,6 +227,9 @@ func (d *DB) rollupBucket(ctx context.Context, bucket int64) error {
 		return fmt.Errorf("doris: rollup edge_1m: %w", err)
 	}
 
+	if err := del("tool_1m"); err != nil {
+		return err
+	}
 	toolSQL := fmt.Sprintf(
 		"INSERT INTO `tool_1m` (`bucket_ms`,`tenant`,`env`,`tool`,`cnt`,`errors`,`sum_dur`,`cost`,"+histCols+") "+
 			"SELECT %d, `tenant`,`env`,`tool_name`, COUNT(*), "+
@@ -174,6 +243,9 @@ func (d *DB) rollupBucket(ctx context.Context, bucket int64) error {
 
 	if _, err := d.db.ExecContext(ctx,
 		"INSERT INTO `rollup_minute` (`bucket_ms`) VALUES ("+bs+")"); err != nil {
+		return fmt.Errorf("doris: rollup watermark row: %w", err)
+	}
+	if err := d.setWatermark(ctx, bucket); err != nil {
 		return fmt.Errorf("doris: rollup watermark: %w", err)
 	}
 	return nil

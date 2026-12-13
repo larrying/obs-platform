@@ -13,12 +13,12 @@ info:
     - 设置了 `OBS_TOKEN` 的实例需要带 `X-Obs-Token: <token>`；未设置则只允许本机访问。
     - Token 会持久化在浏览器里（右上角输入框），`Try it out` 会自动带上。
 
-    ## 作用域：environment 与 namespace
+    ## 作用域：environment 与 system
 
     | 参数 | 含义 | 说明 |
     |------|------|------|
     | `env` | **路由** | `prod` / `test` 是独立实例、独立库；传 `env=test` 会把请求转发到测试实例，**不是过滤条件** |
-    | `namespace` | 过滤 | 业务系统 id（`ns_xxx`，不是中文名）；页面强制单选，跨系统求和会算不准 |
+    | `system` | 过滤 | 业务系统 id（`sys_xxx`，不是中文名）；页面强制单选，跨系统求和会算不准 |
 
     ## 时间窗
 
@@ -1502,7 +1502,7 @@ paths:
       - name: app
         in: query
         schema: { type: string }
-      - name: namespace
+      - name: system
         in: query
         schema: { type: string }
       - name: env
@@ -1541,7 +1541,7 @@ paths:
                         name: { type: string }
                         type: { type: string, enum: [workflow, chatflow, agent, ''] }
                         app: { type: string }
-                        namespace: { type: string }
+                        system: { type: string }
                         env: { type: string }
                         requests: { type: integer }
                         errors: { type: integer }
@@ -1558,7 +1558,7 @@ paths:
     get:
       tags:
       - 应用与服务
-      summary: LLM 应用清单（主键 = namespace + app）
+      summary: LLM 应用清单（主键 = system + app）
       description: 链路口径；评估通过率为窗口内全部评分。
       parameters:
       - name: from
@@ -1566,7 +1566,7 @@ paths:
         schema:
           type: string
         example: 6h
-      - name: namespace
+      - name: system
         in: query
         schema:
           type: string
@@ -1611,7 +1611,7 @@ paths:
           type: string
           enum:
           - service
-          - namespace
+          - system
           - app
           - agent
           - model
@@ -2028,7 +2028,7 @@ paths:
           type: string
         description: 时间窗
         example: 6h
-      - name: namespace
+      - name: system
         in: query
         schema:
           type: string
@@ -2097,7 +2097,7 @@ paths:
                           type: string
                         app:
                           type: string
-                        namespace:
+                        system:
                           type: string
                         agent:
                           type: string
@@ -2218,7 +2218,7 @@ paths:
                   ts_ms: 1795616111648
                   service: search-bot
                   app: ''
-                  namespace: ''
+                  system: ''
                   agent: AgentB
                   model: claude-3-5-sonnet
                   prompt_version: v2
@@ -2235,7 +2235,7 @@ paths:
                   ts_ms: 1795616111647
                   service: search-bot
                   app: ''
-                  namespace: ''
+                  system: ''
                   agent: AgentB
                   model: claude-3-5-sonnet
                   prompt_version: v1
@@ -2252,7 +2252,7 @@ paths:
                   ts_ms: 1795616111647
                   service: search-bot
                   app: ''
-                  namespace: ''
+                  system: ''
                   agent: AgentB
                   model: claude-3-5-sonnet
                   prompt_version: v2
@@ -2269,7 +2269,7 @@ paths:
                   ts_ms: 1795616111647
                   service: search-bot
                   app: ''
-                  namespace: ''
+                  system: ''
                   agent: AgentB
                   model: qwen-max
                   prompt_version: v1
@@ -2286,7 +2286,7 @@ paths:
                   ts_ms: 1795616111646
                   service: search-bot
                   app: ''
-                  namespace: ''
+                  system: ''
                   agent: AgentB
                   model: qwen-max
                   prompt_version: v2
@@ -2303,7 +2303,7 @@ paths:
                   ts_ms: 1795616111646
                   service: search-bot
                   app: ''
-                  namespace: ''
+                  system: ''
                   agent: AgentB
                   model: qwen-max
                   prompt_version: v1
@@ -2320,7 +2320,7 @@ paths:
                   ts_ms: 1795616111646
                   service: llm-bot
                   app: ''
-                  namespace: ''
+                  system: ''
                   agent: AgentA
                   model: qwen-max
                   prompt_version: v2
@@ -2337,7 +2337,7 @@ paths:
                   ts_ms: 1795616111645
                   service: llm-bot
                   app: ''
-                  namespace: ''
+                  system: ''
                   agent: AgentA
                   model: qwen-max
                   prompt_version: v1
@@ -2354,7 +2354,7 @@ paths:
                   ts_ms: 1795616111645
                   service: llm-bot
                   app: ''
-                  namespace: ''
+                  system: ''
                   agent: AgentA
                   model: qwen-max
                   prompt_version: v2
@@ -2371,7 +2371,7 @@ paths:
                   ts_ms: 1795616111645
                   service: llm-bot
                   app: ''
-                  namespace: ''
+                  system: ''
                   agent: AgentA
                   model: qwen-max
                   prompt_version: v1
@@ -2388,7 +2388,7 @@ paths:
                   ts_ms: 1795616111644
                   service: llm-bot
                   app: ''
-                  namespace: ''
+                  system: ''
                   agent: AgentA
                   model: gpt-4o
                   prompt_version: v2
@@ -2405,7 +2405,7 @@ paths:
                   ts_ms: 1795616111644
                   service: llm-bot
                   app: ''
-                  namespace: ''
+                  system: ''
                   agent: AgentA
                   model: gpt-4o
                   prompt_version: v1
@@ -2422,7 +2422,7 @@ paths:
                   ts_ms: 1795616111644
                   service: llm-bot
                   app: ''
-                  namespace: ''
+                  system: ''
                   agent: AgentA
                   model: gpt-4o
                   prompt_version: v2
@@ -2439,7 +2439,7 @@ paths:
                   ts_ms: 1795616111643
                   service: llm-bot
                   app: ''
-                  namespace: ''
+                  system: ''
                   agent: AgentA
                   model: gpt-4o
                   prompt_version: v1
@@ -2456,7 +2456,7 @@ paths:
                   ts_ms: 1795616111643
                   service: llm-bot
                   app: ''
-                  namespace: ''
+                  system: ''
                   agent: AgentA
                   model: gpt-4o
                   prompt_version: v2
@@ -2473,7 +2473,7 @@ paths:
                   ts_ms: 1795616111642
                   service: llm-bot
                   app: ''
-                  namespace: ''
+                  system: ''
                   agent: AgentA
                   model: gpt-4o
                   prompt_version: v1
@@ -2490,7 +2490,7 @@ paths:
                   ts_ms: 1795616111642
                   service: llm-bot
                   app: ''
-                  namespace: ''
+                  system: ''
                   agent: AgentA
                   model: gpt-4o
                   prompt_version: v2
@@ -2507,7 +2507,7 @@ paths:
                   ts_ms: 1795616111641
                   service: llm-bot
                   app: ''
-                  namespace: ''
+                  system: ''
                   agent: AgentA
                   model: gpt-4o
                   prompt_version: v1
@@ -2524,7 +2524,7 @@ paths:
                   ts_ms: 1795616111640
                   service: search-bot
                   app: ''
-                  namespace: ''
+                  system: ''
                   agent: AgentB
                   model: claude-3-5-sonnet
                   prompt_version: v1
@@ -2541,7 +2541,7 @@ paths:
                   ts_ms: 1795616111639
                   service: search-bot
                   app: ''
-                  namespace: ''
+                  system: ''
                   agent: AgentB
                   model: claude-3-5-sonnet
                   prompt_version: v2
@@ -2558,7 +2558,7 @@ paths:
                   ts_ms: 1795616111636
                   service: search-bot
                   app: ''
-                  namespace: ''
+                  system: ''
                   agent: AgentB
                   model: claude-3-5-sonnet
                   prompt_version: v2
@@ -2575,7 +2575,7 @@ paths:
                   ts_ms: 1795616111636
                   service: search-bot
                   app: ''
-                  namespace: ''
+                  system: ''
                   agent: AgentB
                   model: claude-3-5-sonnet
                   prompt_version: v1
@@ -2592,7 +2592,7 @@ paths:
                   ts_ms: 1795616111635
                   service: search-bot
                   app: ''
-                  namespace: ''
+                  system: ''
                   agent: AgentB
                   model: claude-3-5-sonnet
                   prompt_version: v2
@@ -2609,7 +2609,7 @@ paths:
                   ts_ms: 1795616111635
                   service: search-bot
                   app: ''
-                  namespace: ''
+                  system: ''
                   agent: AgentB
                   model: qwen-max
                   prompt_version: v1
@@ -2626,7 +2626,7 @@ paths:
                   ts_ms: 1795616111634
                   service: search-bot
                   app: ''
-                  namespace: ''
+                  system: ''
                   agent: AgentB
                   model: qwen-max
                   prompt_version: v2
@@ -2643,7 +2643,7 @@ paths:
                   ts_ms: 1795616111634
                   service: search-bot
                   app: ''
-                  namespace: ''
+                  system: ''
                   agent: AgentB
                   model: qwen-max
                   prompt_version: v1
@@ -2660,7 +2660,7 @@ paths:
                   ts_ms: 1795616111634
                   service: llm-bot
                   app: ''
-                  namespace: ''
+                  system: ''
                   agent: AgentA
                   model: qwen-max
                   prompt_version: v2
@@ -2677,7 +2677,7 @@ paths:
                   ts_ms: 1795616111633
                   service: llm-bot
                   app: ''
-                  namespace: ''
+                  system: ''
                   agent: AgentA
                   model: qwen-max
                   prompt_version: v1
@@ -2694,7 +2694,7 @@ paths:
                   ts_ms: 1795616111633
                   service: llm-bot
                   app: ''
-                  namespace: ''
+                  system: ''
                   agent: AgentA
                   model: qwen-max
                   prompt_version: v2
@@ -2711,7 +2711,7 @@ paths:
                   ts_ms: 1795616111633
                   service: llm-bot
                   app: ''
-                  namespace: ''
+                  system: ''
                   agent: AgentA
                   model: qwen-max
                   prompt_version: v1
@@ -2860,7 +2860,7 @@ paths:
         in: query
         schema:
           type: string
-      - name: namespace
+      - name: system
         in: query
         schema:
           type: string
@@ -3389,7 +3389,7 @@ paths:
 
         - Content-Type：`application/json` / `application/x-protobuf`
 
-        - 必配 `service.name`；建议 `service.namespace`（派生 namespace，缺省走映射表）
+        - 必配 `service.name`；建议 `service.namespace`（派生 system，缺省走映射表）
 
         - 语义方言：`gen_ai.*`（OTel）、`llm.*`（Phoenix）、`langfuse.*`（Langfuse v3）
 
@@ -3691,7 +3691,7 @@ paths:
                     items:
                       type: object
                       properties:
-                        namespace:
+                        system:
                           type: string
                         app:
                           type: string
@@ -3884,7 +3884,7 @@ paths:
                   cost_usd: 0.00669
                   share: 40
                 by_app:
-                - namespace: ns_aa325005d8
+                - system: sys_aa325005d8
                   app: llm-bot
                   requests: 12
                   errors: 2
@@ -3900,7 +3900,7 @@ paths:
                   evals: 72
                   eval_passed: 72
                   eval_pass_rate: 100
-                - namespace: ns_d4b2f7a8c9
+                - system: sys_d4b2f7a8c9
                   app: search-bot
                   requests: 8
                   errors: 1
@@ -3959,7 +3959,7 @@ paths:
                   cost_usd: 0.00669
                   share: 40
                 by_system:
-                - key: ns_aa325005d8
+                - key: sys_aa325005d8
                   count: 12
                   errors: 2
                   avg_ms: 0
@@ -3967,7 +3967,7 @@ paths:
                   tokens: 1800
                   cost_usd: 0.00792
                   share: 60
-                - key: ns_d4b2f7a8c9
+                - key: sys_d4b2f7a8c9
                   count: 8
                   errors: 1
                   avg_ms: 0
@@ -4925,11 +4925,11 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
-  /api/v1/service-namespaces:
+  /api/v1/service-systems:
     get:
       tags:
       - 平台与运维
-      summary: service → namespace 映射
+      summary: service → system 映射
       responses:
         '200':
           description: OK
@@ -4960,7 +4960,7 @@ paths:
               properties:
                 service:
                   type: string
-                namespace:
+                system:
                   type: string
                 source:
                   type: string
@@ -5481,11 +5481,11 @@ paths:
         in: query
         schema:
           type: string
-      - name: namespace
+      - name: system
         in: query
         schema:
           type: string
-        description: 系统 id（ns_xxx）
+        description: 系统 id（sys_xxx）
       - name: limit
         in: query
         schema:
@@ -5744,7 +5744,7 @@ paths:
 
         - Content-Type：`application/json` / `application/x-protobuf`
 
-        - 必配 `service.name`；建议 `service.namespace`（派生 namespace，缺省走映射表）
+        - 必配 `service.name`；建议 `service.namespace`（派生 system，缺省走映射表）
 
         - 语义方言：`gen_ai.*`（OTel）、`llm.*`（Phoenix）、`langfuse.*`（Langfuse v3）
 
@@ -5758,7 +5758,7 @@ paths:
       tags:
       - 接入
       summary: 摄入干跑：解析 OTLP/JSON 但不写库
-      description: 复用真实 OTLP 解码器与 app/namespace 映射表，返回平台最终会落库的字段。内容级失败（不可解析/空 body/0 span）返回 200 + `errors[]`，只有请求信封错误才 400。
+      description: 复用真实 OTLP 解码器与 app/system 映射表，返回平台最终会落库的字段。内容级失败（不可解析/空 body/0 span）返回 200 + `errors[]`，只有请求信封错误才 400。
       requestBody:
         required: true
         content:
@@ -5801,7 +5801,7 @@ paths:
                           type: string
                         app:
                           type: string
-                        namespace:
+                        system:
                           type: string
                         session_id:
                           type: string
@@ -6091,7 +6091,7 @@ paths:
         - `signal=traces`：`filter` 是查询 DSL；`order` 支持列名（start_ms/duration_ms/cost_usd/span_count）配合 `dir`。
           支持 `aggregations`（count/error_rate/p95/p99/avg/max，field 仅 duration_ms）与 `having`。
         - `signal=spans`：**span 级时间序列**（模型/智能体/工具曲线）。`groupBy` 可选
-          model/agent/kind/service/provider/prompt/status/namespace/env/tenant/tool（最多 2 个）；
+          model/agent/kind/service/provider/prompt/status/system/env/tenant/tool（最多 2 个）；
           `metrics` 决定每个分桶返回哪些指标：count/errors/avg_ms/p95_ms/tokens_in/tokens_out/tokens/cost_usd。
           `series[].points` 是**对象数组**（`{ts_ms, count, ...}`），不是 traces/logs 的 `[ts, v]` 二元组。
           `requestType=rows` 不支持（明细请用 signal=traces）。
@@ -6652,9 +6652,9 @@ components:
         app:
           type: string
           description: ml_app（应用）；缺失时退化为 service
-        namespace:
+        system:
           type: string
-          description: ns_xxx
+          description: sys_xxx
         name:
           type: string
         session_id:
@@ -6770,7 +6770,7 @@ components:
       properties:
         app:
           type: string
-        namespace:
+        system:
           type: string
         requests:
           type: integer
@@ -6798,7 +6798,7 @@ components:
           type: integer
         eval_pass_rate:
           type: number
-      description: LLM 应用（主键 namespace+app）
+      description: LLM 应用（主键 system+app）
       title: App
     AppList:
       type: object
@@ -6853,11 +6853,11 @@ components:
           type: string
         app:
           type: string
-        namespace:
+        system:
           type: string
         ts_ms:
           type: integer
-      description: 评分记录（带 threshold 与归因：service/model/app/namespace）
+      description: 评分记录（带 threshold 与归因：service/model/app/system）
       title: EvalScore
     System:
       type: object
@@ -6866,7 +6866,7 @@ components:
           type: string
         name:
           type: string
-      description: 系统注册表项（id=ns_xxx，name 中文）
+      description: 系统注册表项（id=sys_xxx，name 中文）
       title: System
     Env:
       type: object
@@ -6888,7 +6888,7 @@ components:
       properties:
         service:
           type: string
-        namespace:
+        system:
           type: string
           description: 系统 id
         source:
@@ -6897,5 +6897,5 @@ components:
           - manual
           - imported
           - observed
-      description: 'service → namespace 映射（source: manual/imported/observed）'
+      description: 'service → system 映射（source: manual/imported/observed）'
       title: ServiceMapping

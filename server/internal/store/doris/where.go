@@ -69,8 +69,26 @@ func (d *DB) whereTraces(f store.Filter) (string, []any) {
 			add("NOT (`name` LIKE ? OR `models` LIKE ? OR `tools` LIKE ?)", q, q, q)
 		}
 	}
+	if f.Kind != "" {
+		sub := "SELECT `trace_id` FROM `spans` WHERE `kind` = ?"
+		args2 := []any{f.Kind}
+		if f.Tenant != "" {
+			sub += " AND `tenant` = ?"
+			args2 = append(args2, f.Tenant)
+		}
+		add("`trace_id` IN ("+sub+")", args2...)
+	}
 	if len(f.TraceIDs) > 0 {
 		add("`trace_id` IN ("+placeholders(len(f.TraceIDs))+")", anySlice(f.TraceIDs)...)
+	}
+	if vals, ok := f.In["kind"]; ok && len(vals) > 0 {
+		sub := "SELECT `trace_id` FROM `spans` WHERE `kind` IN (" + placeholders(len(vals)) + ")"
+		ia := anySlice(vals)
+		if f.Tenant != "" {
+			sub += " AND `tenant` = ?"
+			ia = append(ia, f.Tenant)
+		}
+		add("`trace_id` IN ("+sub+")", ia...)
 	}
 	for field, vals := range f.In {
 		col, ok := traceCol(field)
@@ -175,7 +193,7 @@ func (d *DB) whereSpans(f store.Filter) (string, []any) {
 func traceCol(field string) (string, bool) {
 	switch field {
 	case "tenant", "env", "namespace", "team", "service", "agent", "agent_id", "agent_type",
-		"app", "name", "session", "user", "status", "trace", "kind":
+		"app", "name", "session", "user", "status", "trace":
 		if field == "session" {
 			return "session_id", true
 		}

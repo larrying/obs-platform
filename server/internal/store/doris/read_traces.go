@@ -28,18 +28,27 @@ func (d *DB) ListTraces(ctx context.Context, f store.Filter) ([]model.TraceSumma
 	}
 
 	dir := "DESC"
+	cmp := "<"
 	if f.DescSet && !f.Desc {
 		dir = "ASC"
+		cmp = ">"
 	}
 	order := "`start_ms`"
 	switch f.OrderBy {
 	case "duration_ms", "cost_usd", "start_ms":
 		order = "`" + f.OrderBy + "`"
 	}
+	if f.Cursor != "" {
+		if ms, id, ok := store.DecodeCursor(f.Cursor); ok {
+			w += " AND (`start_ms` " + cmp + " ? OR (`start_ms` = ? AND `trace_id` " + cmp + " ?))"
+			args = append(args, ms, ms, id)
+			f.Offset = 0
+		}
+	}
 	q := "SELECT `tenant`,`env`,`namespace`,`trace_id`,`service`,`agent`,`agent_id`,`agent_type`," +
 		"COALESCE(NULLIF(`app`,''),`service`),`name`,`session_id`,`user_id`,`start_ms`,`end_ms`,`duration_ms`," +
 		"`span_count`,`error_count`,`input_tokens`,`output_tokens`,`cost_usd`,`status`,`models`,`tools` " +
-		"FROM `traces` WHERE " + w + " ORDER BY " + order + " " + dir +
+		"FROM `traces` WHERE " + w + " ORDER BY " + order + " " + dir + ", `trace_id` " + dir +
 		fmt.Sprintf(" LIMIT %d OFFSET %d", f.Limit, f.Offset)
 	rows, err := d.db.QueryContext(ctx, q, args...)
 	if err != nil {
@@ -126,15 +135,24 @@ func (d *DB) ListSpans(ctx context.Context, f store.Filter) ([]*model.Span, int6
 		return nil, 0, fmt.Errorf("doris: count spans: %w", err)
 	}
 	dir := "ASC"
+	cmp := ">"
 	if f.Desc {
 		dir = "DESC"
+		cmp = "<"
+	}
+	if f.Cursor != "" {
+		if ms, id, ok := store.DecodeCursor(f.Cursor); ok {
+			w += " AND (`start_ms` " + cmp + " ? OR (`start_ms` = ? AND `span_id` " + cmp + " ?))"
+			args = append(args, ms, ms, id)
+			f.Offset = 0
+		}
 	}
 	q := "SELECT `tenant`,`env`,`namespace`,`trace_id`,`span_id`,`parent_id`,`session_id`,`user_id`," +
 		"`service`,`agent`,`agent_id`,`agent_type`,`app`,`name`,`kind`,`span_kind`,`start_ms`,`end_ms`,`duration_ms`," +
 		"`status`,`error_type`,`error_msg`,`gen_ai_system`,`model`,`input_tokens`,`output_tokens`,`cost_usd`," +
 		"`finish_reason`,`tool_name`,`prompt_name`,`prompt_version`,`retry_count`,`cache_hit`,`attrs`," +
 		"`input_preview`,`output_preview`,`events` FROM `spans` WHERE " + w +
-		" ORDER BY `start_ms` " + dir + fmt.Sprintf(" LIMIT %d OFFSET %d", f.Limit, f.Offset)
+		" ORDER BY `start_ms` " + dir + ", `span_id` " + dir + fmt.Sprintf(" LIMIT %d OFFSET %d", f.Limit, f.Offset)
 	rows, err := d.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, 0, fmt.Errorf("doris: list spans: %w", err)

@@ -210,7 +210,12 @@ func (s *Server) handleTraces(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"traces": items, "total": total, "limit": f.Limit, "offset": f.Offset})
+	resp := map[string]any{"traces": items, "total": total, "limit": f.Limit, "offset": f.Offset}
+	if len(items) == f.Limit && len(items) > 0 {
+		last := items[len(items)-1]
+		resp["next_cursor"] = store.EncodeCursor(last.StartMs, last.TraceID)
+	}
+	writeJSON(w, 200, resp)
 }
 
 func (s *Server) handleTraceDetail(w http.ResponseWriter, r *http.Request) {
@@ -239,7 +244,12 @@ func (s *Server) handleSpans(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"spans": items, "total": total})
+	resp := map[string]any{"spans": items, "total": total}
+	if len(items) == f.Limit && len(items) > 0 {
+		last := items[len(items)-1]
+		resp["next_cursor"] = store.EncodeCursor(last.StartMs, last.SpanID)
+	}
+	writeJSON(w, 200, resp)
 }
 
 func (s *Server) handleSeries(w http.ResponseWriter, r *http.Request) {

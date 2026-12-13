@@ -227,7 +227,12 @@ API ──► store.Store ──► doris.DB ───────────�
 
 - ✅ `where.go`：Filter→Doris WHERE（字段/时间/文本/IN/排除；Expr/score 显式拒绝）
 - ✅ `ListTraces` / `ListSpans` / `SpansByTraceIDs` / `GetTrace`：本地 API 实测返回真实 Doris 数据
-- ⏳ keyset 深翻页、TraceDistribution/Edges/TopErrors、会话、分面
+- ✅ kind 过滤修复：traces 无 kind 列 → 改为 `trace_id IN (SELECT … FROM spans WHERE kind=?)`；实测不再 1105
+- ✅ keyset 游标：`cursor=base64(start_ms|id)` + `(start_ms,id)` 复合条件 + tiebreaker；
+  响应带 `next_cursor`（最后一页可能多给一个空页，后续用 limit+1 收敛）
+- ✅ RepairGaps / 水位：`meta.rollup_watermark` 独立水位；缺口回拨；`RollupLag` 不再假健康；
+  `RefreshRecent` 错误落日志；rollup 从 `wm+60s` 开始、每张表删完立刻插
+- ⏳ TraceDistribution/Edges/TopErrors、会话、分面
 
 ### P4 读-聚合（7）
 

@@ -962,6 +962,7 @@ func (s *Server) filter(r *http.Request) (store.Filter, error) {
 	// Only the LLM list asks for prompt/completion excerpts (2 correlated
 	// subqueries per row); everything else stays on the cheap path.
 	f.Preview = r.URL.Query().Get("preview") == "1"
+	f.Cursor = r.URL.Query().Get("cursor")
 	// 字段-值查询（页面上的「选择查询字段 + 输入查询值」）：
 	// ?field=status&value=error 等价于 query 里的 status:error。
 	// 只支持精确匹配；模糊匹配走 q（会话）或 DSL 的 CONTAINS。
