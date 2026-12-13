@@ -270,6 +270,13 @@ func main() {
 					if _, err := st.PruneKeep(ctx, keepMs, false, false); err != nil && ctx.Err() == nil {
 						log.Printf("retention: %v", err)
 					}
+					// 这里必须等下一个小时：以前直接 continue，keep > 0 时
+					// 会立刻重新跑 PruneKeep，CPU 被持续打满。
+					select {
+					case <-ctx.Done():
+						return
+					case <-t.C:
+					}
 					continue
 				}
 				if err := st.Prune(ctx, cfg.Retention.MetadataDays, cfg.Retention.ContentDays); err != nil && ctx.Err() == nil {
