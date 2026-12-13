@@ -32,4 +32,4 @@ export PATH=$PATH:/home/admin/.local/go/bin
 | `scripts/` | 开发/测试/演示脚本 |
 | `docs/` | 文档（入口 `docs/README.md`） |
 
-开发规范见 `CONTRIBUTING.md`；AI/自动化代理先读 `AGENTS.md`。
+开发规范见 `AGENTS.md`（AI/自动化代理必读）。
