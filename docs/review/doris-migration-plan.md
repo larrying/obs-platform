@@ -340,9 +340,65 @@ scripts/doris-dev.sh start|status|stop
 
 ---
 
-## 11. 启动顺序
+## 11. 超大规模演进：加流式聚合后与 SigNoz 的差距评估
+
+> 问题：加上 ingest 进程内流式聚合后，是否达到 SigNoz 的超大规模处理能力？
+> 结论：**处理能力（吞吐/成本）≈ SigNoz；正确性优于 SigNoz；仍差 3 个组件**（p95 sketch、
+> 查询侧成本护栏、接入侧基数治理），其中前两个决定「百亿级能不能查得动」。
+
+### 已有基础（不用新组件就具备）
+
+| 能力 | 现状 | 证据 |
+|---|---|---|
+| 分片并行写入 | 8 shard × 20000 队列，批 2000 行/500ms 双触发 | pipeline.go:267-268 |
+| 磁盘背压 | 队列满落 spool、后台重放；比 SigNoz 默认（队列满丢批）更强 | pipeline.go:25-30 |
+| 写入幂等 | MoW + 派生重算，重试/重放不翻倍 | insert.go 派生式 |
+| 存储引擎 | Aggregate Key 导入即合并（= AggregatingMergeTree 等价） | 001_core.sql |
+| 限流 | per-tenant token bucket（SigNoz 无进程级 memory_limiter） | pipeline.go:35-40 |
+
+### 加流式聚合后（补第 1 块）
+
+在 ingest worker 内做内存分钟桶（维度 key → cnt/errors/sum_dur/16 直方图桶），
+每 30s flush 到 Aggregate 表：
+
+- **写入侧每 span 成本：1 次 map 更新**，与 SigNoz processor 相同（省掉每分钟 5 次
+  INSERT…SELECT 全分钟扫描）；
+- **并发安全**：span 已按 trace_id 分 shard（pipeline.go:211），桶更新在同 shard 内
+  天然无跨 shard 竞态；丢失更新窗口从「并发 derive」缩到「flush 前宕机」，由
+  RefreshRecent(10) + RepairGaps 从 spans 重算兜底 → **正确性优于 SigNoz**（它没有这个兜底）；
+- 内存预算：1 万活跃维度组合 × ~200B ≈ 2MB/进程，可控；超限 overflow 到 `(unknown)`，
+  对齐 SigNoz 的 overflow_service 设计。
+
+### 仍差 SigNoz 的 3 件事
+
+| # | 差距 | SigNoz 做法 | 影响 | 我们的对策 |
+|---|---|---|---|---|
+| 1 | 直方图分位 sketch | quantilesState 写入（traces_migrations.go:450-496）+ 查询期 histogramQuantile | 超大规模下 p95 不能每次扫明细（30 天窗口打爆 BE） | Doris 无等价 sketch：16 直方图桶 + 桶内插值（标注 approx）；长窗口 p95 显式降级并写进 API 契约 |
+| 2 | 查询成本护栏 | estimateRows + MaxScanRows（builder_query.go:601-611）+ cursor 指数时间分片（list_range.go:10-42） | 一条 90 天 × 全租户查询就能打挂 BE | P4 实现 Overview/Series 时照抄「估算→超限 400+建议」与 cursor 分页 |
+| 3 | 接入侧基数治理 | collector 采样/过滤/高基数看门狗（writer.go:116-141，阈值 25000） | 没有它先爆的是维度组合数而不是存储 | 高基数看门狗（distinct > 25000 的 key 不进聚合维度）+ 维度上限 + overflow 桶 |
+
+两点我们天然优于 SigNoz：**p95 口径**（最近秩精确 vs quantile 近似）与**指标-trace 单源一致性**
+（他们 collector 指标与 span 表可漂移，我们同源可重放）。
+
+### 结论
+
+加流式聚合 = 补上「写入侧每 span O(1)」这一块，之后：
+
+- **吞吐与写入成本**：与 SigNoz 同级（双方都是「流式聚合 + 列存 + 按天分区」）；
+- **正确性**：优于 SigNoz（幂等 + 可重放 + spool 背压 + RefreshRecent 对账）；
+- **查询侧**：还差 p95 sketch 与成本护栏（第 1/2 项）——只加流式聚合、不加查询护栏，
+  超大规模下先崩的是查询而不是写入；
+- **基数治理**：第 3 项是运维问题不是架构问题，写进部署文档即可。
+
+一句话：**加流式聚合把「写」补齐到 SigNoz 水平；「查」还要靠 p95 降级策略 + 成本护栏
+两个组件才真正对齐超大规模。**
+
+---
+
+## 12. 启动顺序
 
 1. **P0-1** 拿集群准入（版本/DSN/配额）→ 当天可开始 P0-2/3/5/7。
 2. 四项关键 POC（去重/累加/搜索/精确 p95）4 天内出结论；不过就调整设计或退回 SQLite。
 3. POC 全过后再动 `store.Store`；P2 与 P3 并行，P4 依赖 P2。
 4. P8 门禁 → 改 `OBS_STORAGE=doris` 部署 → 删 CH。
+5. 超大规模（>10 亿/天）出现时再加流式聚合（§11），并补查询护栏。
