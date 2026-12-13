@@ -176,7 +176,7 @@ func (d *DB) loadTraceAggs(ctx context.Context, tenant string, traceIDs []string
 	ph := strings.TrimSuffix(strings.Repeat("?,", len(traceIDs)), ",")
 	query := "SELECT `tenant`,`trace_id`,`env`,`system`,`service`,`agent`,`agent_id`,`agent_type`,`app`,`name`," +
 		"`session_id`,`user_id`,`start_ms`,`end_ms`,`status`,`model`,`tool_name`,`input_tokens`,`output_tokens`," +
-		"`cost_usd`,`parent_id`,IFNULL(attrs['team'],'') FROM `spans` WHERE `tenant`=? AND `trace_id` IN (" + ph + ") ORDER BY `start_ms` ASC"
+		"`cost_usd`,`parent_id`,`team` FROM `spans` WHERE `tenant`=? AND `trace_id` IN (" + ph + ") ORDER BY `start_ms` ASC"
 	args := make([]any, 0, len(traceIDs)+1)
 	args = append(args, tenant)
 	for _, id := range traceIDs {

@@ -85,9 +85,10 @@ func (d *DB) fillTracePreviews(ctx context.Context, rows []model.TraceSummary) {
 			end = len(ids)
 		}
 		chunk := ids[start:end]
-		q := "SELECT `trace_id`,`input_preview`,`output_preview` FROM `spans` WHERE `kind`='llm' AND `trace_id` IN (" +
+		// 租户护栏：preview 查询必须限定租户，防止跨租户互读。
+		q := "SELECT `trace_id`,`input_preview`,`output_preview` FROM `spans` WHERE `tenant`=? AND `kind`='llm' AND `trace_id` IN (" +
 			placeholders(len(chunk)) + ") ORDER BY `start_ms` ASC"
-		rs, err := d.db.QueryContext(ctx, q, anySlice(chunk)...)
+		rs, err := d.db.QueryContext(ctx, q, append([]any{rows[0].Tenant}, anySlice(chunk)...)...)
 		if err != nil {
 			return
 		}
@@ -166,8 +167,35 @@ func (d *DB) SpansByTraceIDs(ctx context.Context, ids []string) ([]*model.Span, 
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	spans, _, err := d.ListSpans(ctx, store.Filter{TraceIDs: ids, Limit: 5000})
-	return spans, err
+	// 租户护栏：按 trace 归属租户分组查询，防止跨租户 trace_id 撞名互读。
+	ph := placeholders(len(ids))
+	q := "SELECT `tenant`,`trace_id` FROM `traces` WHERE `trace_id` IN (" + ph + ")"
+	rs, err := d.db.QueryContext(ctx, q, anySlice(ids)...)
+	if err != nil {
+		return nil, fmt.Errorf("doris: resolve tenants: %w", err)
+	}
+	groups := make(map[string][]string)
+	for rs.Next() {
+		var t, id string
+		if err := rs.Scan(&t, &id); err != nil {
+			rs.Close()
+			return nil, err
+		}
+		groups[t] = append(groups[t], id)
+	}
+	rs.Close()
+	if err := rs.Err(); err != nil {
+		return nil, err
+	}
+	var out []*model.Span
+	for tenant, tids := range groups {
+		spans, _, err := d.ListSpans(ctx, store.Filter{Tenant: tenant, TraceIDs: tids, Limit: 5000})
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, spans...)
+	}
+	return out, nil
 }
 
 func splitList(s string) []string {
