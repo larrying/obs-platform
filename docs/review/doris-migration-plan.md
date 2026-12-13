@@ -491,6 +491,39 @@ Series/Breakdown 的 rollup 路径读 `b0..b15` 求和 → Go 端插值；≤24h
   数据来源仍挂 `service.namespace`，只是对外字段名不叫 namespace。
 
 
+
+### 11.3 事实核对：`gen_ai.system` 的 OTel 标准状态（2026-12-13）
+
+> 问题：`gen_ai.system` 是不是 OTel 标准属性？
+> 结论：**曾是**——`gen_ai.system` 是 GenAI 约定 v1.26–v1.36 的标准属性；
+> **semconv v1.37（2025）把它改名为 `gen_ai.provider.name`**，旧名按惯例废弃。
+> 我们代码里已有正确的兼容映射（otlp.go:448 注释 "pre-1.37 name of gen_ai.provider.name"），
+> 与前文 §11.2 的撞车分析需要修正一处：`gen_ai.system` 现在是**废弃别名**而非现行标准，
+> 但存量遥测仍在大量使用它（各 SDK 尚未跟上 v1.37），撞车问题依然成立。
+
+证据（本地 otel-go semconv 生成代码逐版本 grep）：
+
+| semconv 版本 | `gen_ai.system` | `gen_ai.provider.name` |
+|---|---|---|
+| v1.19–v1.25 | 无（GenAI 约定未入册） | 无 |
+| v1.26–v1.36 | ✅ 标准属性 | 无 |
+| **v1.37–v1.41** | ❌ 移除 | ✅ 标准属性 |
+| v1.42+ | 无 | 无（迁出到独立 semconv 仓库） |
+
+现行定义（v1.40.0 attribute_group.go:6555-6582）：`gen_ai.provider.name`，Enum、Recommended、
+Development 稳定级，语义是"**客户端或服务端埋点所识别的 GenAI provider**"（openai/aws.bedrock/…），
+并注明它可能 ≠ 实际模型供应商（OpenAI 兼容网关场景）。
+
+对我们的影响：
+
+1. 摄入兼容保持不变：`gen_ai.provider.name` > `gen_ai.system`（旧名）> `llm.provider`（OpenLLMetry）
+   （otlp.go:343），旧 SDK 数据继续可读；
+2. §11.2 的命名撞车分析修正表述：`system` 撞的不是"现行标准 gen_ai.system"，
+   而是"**GenAI 废弃别名 gen_ai.system（存量广泛）+ db/rpc/messaging.system 一族现行标准**"；
+   结论不变——`system` 这个词在我们平台里与观测语义重叠过多，改名收益成立；
+3. 长期动作：迁移到 `namespace`/`domain` 后，暴露给用户的字段名里不再出现裸词 `system`，
+   `gen_ai_*`（provider 列）保持 OTel 名，避免任何混淆。
+
 ---
 
 ## 12. 启动顺序
