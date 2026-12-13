@@ -19,14 +19,18 @@ for (const [p, wantGroup, wantItem] of [['/apps','APM','服务'],['/apps?type=st
 // 链路 ID 至少可区分（不能 20 行全一样）
 // 链路页默认是 Table 视图（Langfuse/SigNoz 同做法），List 视图仍可取卡片；
 // 两种视图都取：卡片带 data-trace-id，表格第 1 列是 trace_id。
-await b.nav(B+'/#/traces'); await sleep(2600);
+await b.nav(B+'/#/traces?t='+Date.now());
+for (let i=0;i<40;i++){const st=await b.ev(`({loading:document.body.innerText.includes('Loading'),n:document.querySelectorAll('.sg-table tbody tr, .tbl tbody tr').length})`);if(!st.loading&&st.n>1)break;await sleep(500);}
+await sleep(800);
 const ids=await b.ev(`(()=>{
   const cards=[...document.querySelectorAll('[data-testid="traces-card"]')]
     .map(c=>(c.getAttribute('data-trace-id')||c.querySelector('[data-testid="traces-card-id"]')?.textContent||'').trim())
     .filter(Boolean);
   if(cards.length) return cards;
   // 表格视图：第 1 列是 trace_id（默认视图已改为表格）
-  return [...document.querySelectorAll('.sg-table tbody tr, .tbl tbody tr')].map(tr=>tr.children[0]?.textContent.trim()).filter(Boolean);
+  const hs=[...document.querySelectorAll('.tbl thead th')].map(x=>x.textContent.trim());
+  const ti=hs.findIndex(h=>h.includes('链路 ID'));
+  return [...document.querySelectorAll('.sg-table tbody tr, .tbl tbody tr')].map(tr=>tr.children[ti>=0?ti:0]?.textContent.trim()).filter(Boolean);
 })()`);
 chk('链路 ID 不重复（可区分）', ids.length>1 && new Set(ids).size===ids.length, `${ids.length} 行 / ${new Set(ids).size} 个不同`);
 

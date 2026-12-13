@@ -112,7 +112,7 @@ func (s *Server) handleAITest(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	start := time.Now()
 	res, err := s.ai.CompleteWithToolsMax(ctx, []ai.Message{
-		{Role: "namespace", Content: "健康检查。只回复一个词：pong"},
+		{Role: "system", Content: "健康检查。只回复一个词：pong"},
 		{Role: "user", Content: "ping"},
 	}, nil, 64)
 	latency := time.Since(start).Milliseconds()

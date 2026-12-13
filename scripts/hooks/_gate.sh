@@ -21,6 +21,16 @@ run_gate() {
     files=$( { git diff --name-only HEAD; git ls-files --others --exclude-standard; } 2>/dev/null | sort -u )
   fi
 
+  # 临时产物一律拒绝（图片/日志/构建缓存/临时库）
+  local junk
+  junk=$(echo "$files" | grep -E '(^|/)[^/]+\.(png|jpg|jpeg|webp|log|tmp)$|(^|/)tsconfig\.tsbuildinfo$' || true)
+  if [ -n "$junk" ]; then
+    echo "[$name] 禁止提交临时产物：" >&2
+    echo "$junk" | sed 's/^/  /' >&2
+    echo "  截图放 /tmp；构建缓存/日志不要入库。" >&2
+    return 1
+  fi
+
   # 只有碰了代码才检查；纯文档/纯脚本提交不浪费时间
   if ! echo "$files" | grep -qE '^(src/|server/|go\.mod|go\.sum|package\.json|package-lock\.json|vite\.config|tsconfig)'; then
     [ -n "$files" ] && echo "[$name] 无代码改动 → 跳过硬门" >&2

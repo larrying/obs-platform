@@ -1,5 +1,8 @@
 // 第二轮并行：标签 / 评论回复 / 数据集 CSV / 自动化(webhook) / 告警历史
 import { start } from '../pwlib.mjs';
+import http from 'node:http';
+// 自包含 webhook mock：避免依赖外部 19077 服务
+const hook = http.createServer((req, res) => { let b=''; req.on('data', c => b += c); req.on('end', () => { res.writeHead(200, {'Content-Type':'application/json'}); res.end(JSON.stringify({ok:true, got:b.length})); }); }).listen(19077);
 const B = (process.argv[2] || 'http://127.0.0.1:18700').replace(/\/$/, '');
 const b = await start();
 const res = [];
@@ -66,5 +69,6 @@ const errs = String(cons.text || '').split('\n').filter(l => /\[ERROR\]/.test(l)
 chk('全流程无 console error', errs.length === 0, JSON.stringify(errs.slice(0, 3)));
 const failed = res.filter(([, ok]) => !ok);
 console.log(`\n${res.length - failed.length}/${res.length} passed`);
+hook.close();
 b.close();
 process.exit(failed.length ? 1 : 0);

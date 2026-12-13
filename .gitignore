@@ -21,3 +21,6 @@ dev-env.sh
 /data/*/
 /data/*.log
 /dist/
+
+__pycache__/
+*.pyc

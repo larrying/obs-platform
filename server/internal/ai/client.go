@@ -227,7 +227,7 @@ func (c *Client) Complete(ctx context.Context, system, user string, jsonMode boo
 		Temperature: c.cfg.Temperature,
 		MaxTokens:   c.cfg.MaxOutputTokens,
 		Messages: []message{
-			{Role: "namespace", Content: system},
+			{Role: "system", Content: system},
 			{Role: "user", Content: user},
 		},
 	}
