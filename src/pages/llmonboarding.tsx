@@ -4,24 +4,12 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Card, NextSteps, PageWrap, Table, TitleRow, toast } from '../ui';
+import { copyText } from '../lib/clipboard';
 
-/** 一键复制：非 https 或没有剪贴板权限时退回 textarea + execCommand。 */
-async function copyText(text: string, okMsg: string) {
-  try {
-    await navigator.clipboard.writeText(text);
-    toast(okMsg);
-  } catch {
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.select();
-    let ok = false;
-    try { ok = document.execCommand('copy'); } catch { ok = false; }
-    ta.remove();
-    toast(ok ? okMsg : '复制失败：浏览器禁止访问剪贴板，请手动选中代码');
-  }
+/** 一键复制：失败时也给出可执行的手动复制提示。 */
+async function copyCode(text: string, okMsg: string) {
+  const ok = await copyText(text);
+  toast(ok ? okMsg : '复制失败：浏览器禁止访问剪贴板，请手动选中代码');
 }
 
 // 三方言对照表（D3）：内容以 server/internal/ingest/otlp.go 的实际映射为准，
@@ -201,7 +189,7 @@ function CodeBlock({ name, note, code }: { name: string; note?: string; code: st
         <span className="cb-name">{name}</span>
         {note && <span className="dim">{note}</span>}
         <span className="spacer" />
-        <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => copyText(code, `已复制 ${name}`)}>复制</button>
+        <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => { void copyCode(code, `已复制 ${name}`); }}>复制</button>
       </div>
       <pre>{code}</pre>
     </div>

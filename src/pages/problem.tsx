@@ -9,6 +9,7 @@ import { DiagnosisPanel } from '../components/errors/DiagnosisPanel';
 import { ErrorStack } from '../components/errors/ErrorStack';
 import { RelatedTraces } from '../components/errors/RelatedTraces';
 import { Card, Chart, Empty, ErrorState, Field, Input, Kpi, Modal, nf, ms, PageWrap, Pill, Select, SEVERITY_TEXT, SkeletonRows, StatusPill, Table, TabRow, TitleRow, toast, ts } from '../ui';
+import { copyText } from '../lib/clipboard';
 
 function fmtHM(ms?: number) { if (!ms) return '—'; const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; }
 
@@ -101,7 +102,7 @@ export default function ProblemPage() {
         </span>}
           actions={p && <>
           <button className="btn btn-ghost" title="复制这个错误的深链（含问题 ID，可直接贴给别人）"
-            onClick={() => { navigator.clipboard?.writeText(location.href); toast('已复制链接'); }}>复制链接</button>
+            onClick={() => { void copyText(location.href).then(ok => toast(ok ? '已复制链接' : '复制失败：请手动选中地址栏链接')); }}>复制链接</button>
           <button className="btn" disabled={busy} onClick={async () => {
             const who = window.prompt('指派给（用户名）', p.assignee || '');
             if (!who) return;

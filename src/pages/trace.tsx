@@ -4,6 +4,7 @@ import { AskAI } from '../components/AskAI';
 import { IOPreview } from '../components/IOPreview';
 import { agentApi, apiMissing, type AEvalConfig, type ASpan, type ATraceDetail } from '../data/agentApi';
 import { errText } from '../hooks';
+import { copyText } from '../lib/clipboard';
 import { Card, Empty, exportCsv, KIND_COLOR, ms, nf, PageWrap, Pill, serviceColor, SkeletonRows, Table, TabRow, TagChip, TitleRow, toast, ts, tsFull, usd, Waterfall } from '../ui';
 import type { Span } from '../types';
 import { FlameView, TraceStatsView } from '../components/TraceStats';
@@ -484,8 +485,7 @@ export default function TracePage() {
       toast('已按该属性查询');
       return;
     }
-    navigator.clipboard?.writeText(text);
-    toast(`已复制 ${k}`);
+    void copyText(text).then(ok => toast(ok ? `已复制 ${k}` : `复制失败：请手动选中 ${k}`));
   };
 
   const sm = d?.summary;
@@ -528,7 +528,7 @@ export default function TracePage() {
             }}>加入标注队列</button>
           <span title={sm.service ? `打开服务页：${sm.service}` : '这条链路没有服务名（service 为空），无法打开服务页'}>
             <button className="btn" disabled={!sm.service} onClick={() => nav('/apps/' + sm.service)}>服务页</button>
-          </span><button className="btn btn-primary" onClick={() => navigator.clipboard?.writeText(location.href)}>复制链接</button></>}
+          </span><button className="btn btn-primary" onClick={() => { void copyText(location.href).then(ok => toast(ok ? '已复制链路链接' : '复制失败：请手动选中地址栏链接')); }}>复制链接</button></>}
       />}
       {sm && <div className="pad" style={{ padding: '6px 16px', borderBottom: '1px solid var(--line)' }}>
         {/* P4 实体芯片：一条链路本来就要穿过「服务 → LLM 应用 → 会话」，这三个标识做成芯片后

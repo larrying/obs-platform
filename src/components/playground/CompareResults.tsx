@@ -4,6 +4,7 @@
 // 单列失败只影响它自己：ok=false 的列显示后端给的中文原因，不伪造输出。
 import { Pill, ms, nf, usd, toast } from '../../ui';
 import type { PlaygroundCompareItem } from './api';
+import { copyText } from '../../lib/clipboard';
 
 export function CompareResults({ items }: { items: PlaygroundCompareItem[] }) {
   return (
@@ -25,7 +26,7 @@ export function CompareResults({ items }: { items: PlaygroundCompareItem[] }) {
               <Pill state={it.ok ? 'ok' : 'bad'}>{it.ok ? 'ok' : '失败'}</Pill>
               <button className="btn btn-ghost" data-testid={`pg-compare-copy-${i}`} disabled={!it.ok || !out}
                 title={!it.ok ? '这一列没有输出' : '复制这一列的输出'}
-                onClick={() => { navigator.clipboard?.writeText(out); toast(`已复制 ${label} 的输出`); }}>复制</button>
+                onClick={() => { void copyText(out).then(ok => toast(ok ? `已复制 ${label} 的输出` : '复制失败：请手动选中输出')); }}>复制</button>
             </header>
             <div className="row" style={{ gap: 10, padding: '5px 10px', flexWrap: 'wrap', fontSize: 11.5, borderBottom: '1px solid var(--line)' }}>
               <span className="dim">耗时 <b className="tnum">{ms(Number(it.latency_ms ?? 0))}</b></span>

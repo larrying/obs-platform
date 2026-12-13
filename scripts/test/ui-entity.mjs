@@ -75,8 +75,12 @@ const MOCK = `(() => {
     if (req.signal !== 'logs' || req.requestType !== 'rows') return r;
     const j = await r.json().catch(() => null);
     if (!j || !Array.isArray(j.rows) || !j.rows.length) return json(j || {});
-    // 首行 = 从 trace 上下文写入的日志；其余行保持原样（没有 trace_id / span_id）
-    j.rows = j.rows.map((row, i) => (i === 0 ? { ...row, trace_id: TRACE, span_id: SPAN } : row));
+    // 首行 = 从 trace 上下文写入的日志；其余行强制清空 trace_id / span_id。
+    // 不能假设后端日志一定没有 trace 上下文：演示数据集里部分日志本来就带真实 trace，
+    // 固定行号会随数据刷新而漂移（已实测 row 1 时而带 ID），测试必须自己造出「缺失」这一态。
+    j.rows = j.rows.map((row, i) => (i === 0
+      ? { ...row, trace_id: TRACE, span_id: SPAN }
+      : { ...row, trace_id: null, span_id: null }));
     return json(j);
   };
 })();`;
@@ -193,6 +197,36 @@ const copied = await b.ev(`(()=>{
 })()`);
 chk('复制按钮存在且点击有反馈（toast）', copied.hasCopy && /复制/.test(copied.toast), JSON.stringify(copied));
 
+// 视觉：按钮是芯片内固定一格，不是 hover 才浮出的独立按钮；图标不能被 flex 压窄。
+const chipBox = await b.ev(`(()=>{
+  const c=document.querySelector('[data-testid="entity-chip-trace"]');
+  const btn=document.querySelector('[data-testid="entity-chip-trace-copy"]');
+  const svg=btn?.querySelector('svg');
+  return { sameParent: !!c && btn?.parentElement===c, opacity: btn?getComputedStyle(btn).opacity:'',
+    w: btn?Math.round(btn.getBoundingClientRect().width):0, h: btn?Math.round(btn.getBoundingClientRect().height):0,
+    iw: svg?Math.round(svg.getBoundingClientRect().width):0, ih: svg?Math.round(svg.getBoundingClientRect().height):0 };
+})()`);
+chk('复制按钮常显且是芯片右端固定一格（图标 12×12 不被压扁）',
+  chipBox.sameParent && chipBox.opacity === '1' && chipBox.w >= 20 && chipBox.w <= 28 &&
+    chipBox.iw === 12 && chipBox.ih === 12,
+  JSON.stringify(chipBox));
+
+// ---------------------------------------------------------------------------
+// 4b · 非安全上下文（HTTP + 非 localhost）没有 navigator.clipboard：必须走 execCommand 兜底
+// ---------------------------------------------------------------------------
+await sleep(1600); // 等上一条 toast / Check 状态退场
+await b.ev(`(()=>{ try { Object.defineProperty(navigator,'clipboard',{value:undefined,configurable:true}); } catch(e){} return !navigator.clipboard })()`);
+await b.ev(`(()=>{ document.querySelector('[data-testid="entity-chip-trace-copy"]')?.click(); return 1 })()`);
+await sleep(400);
+const fallback = await b.ev(`(()=>{
+  const t=[...document.querySelectorAll('[role="status"]')].map(e=>e.textContent||'').join(' | ');
+  const svg=document.querySelector('[data-testid="entity-chip-trace-copy"] svg');
+  return { toast: t, icon: svg?.getAttribute('class')||'', clip: !!navigator.clipboard };
+})()`);
+chk('无 Clipboard API 时走 execCommand 兜底且仍有成功反馈',
+  !fallback.clip && /已复制/.test(fallback.toast) && /lucide-check/.test(fallback.icon),
+  JSON.stringify(fallback));
+
 // ---------------------------------------------------------------------------
 // 5 · 点链路芯片 → #/trace/<id>，且保留 system / env / 时间窗
 // ---------------------------------------------------------------------------
@@ -226,7 +260,10 @@ chk('点击 Span 芯片 → hash 带 ?span= 且保留 system/env',
 // ---------------------------------------------------------------------------
 // 7 · trace_id/span_id 缺失：不给可点链接，点了不导航（不制造 404 死链）
 // ---------------------------------------------------------------------------
-await toLogs();
+// 必须整页重开：只在同一 SPA 里改 hash，上一条抽屉仍开着，点击第二行会被遮罩吞掉，
+// 结果读到的是上一条（有 trace_id）而不是「没有 trace 上下文」的那条。
+await b.nav(logsUrl);
+await sleep(600);
 await openRow(1);
 const s7 = await hashState();
 const navBefore = s7.hash;

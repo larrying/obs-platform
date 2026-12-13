@@ -1182,9 +1182,13 @@ html[data-switching]::before {
 .sg-io-out { color: var(--t3); }
 
 /* 链路查询条：输入补全（SigNoz QueryBuilder 的轻量替身） */
-.sg-suggest { position: absolute; z-index: 30; margin-top: 2px; min-width: 260px; max-height: 260px; overflow: auto;
+.sg-suggest { position: absolute; z-index: 30; margin-top: 2px; width: max-content; min-width: min(220px, 100%); max-width: 100%; max-height: 260px; overflow: auto;
   border: 1px solid var(--line-2); border-radius: var(--r-ctl); background: var(--surface); box-shadow: var(--shadow-pop, 0 8px 24px rgba(0,0,0,.18)); padding: 3px; }
-.sg-suggest-item { display: flex; width: 100%; align-items: center; gap: 10px; padding: 4px 8px; border-radius: 4px; text-align: left; font-size: 12px; color: var(--t1); }
+.sg-suggest-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  margin: -3px -3px 3px; padding: 5px 9px 4px; border-bottom: 1px solid var(--line); background: var(--surface);
+  color: var(--t3); font-size: 11px; font-weight: 500; }
+.sg-suggest-head span:last-child { font-weight: 400; opacity: .8; }
+.sg-suggest-item { display: flex; width: 100%; align-items: center; gap: 10px; padding: 4px 8px; border: 0; border-radius: 4px; background: transparent; text-align: left; font-size: 12px; color: var(--t1); cursor: pointer; }
 .sg-suggest-item:hover, .sg-suggest-item.on { background: var(--sel-bg); }
 .sg-suggest-hint { margin-left: auto; color: var(--t3); font-size: 11px; }
 /* 快捷筛选 chip：点一下加条件、再点去掉 */

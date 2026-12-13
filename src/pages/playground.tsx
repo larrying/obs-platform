@@ -13,6 +13,7 @@ import { CompareResults } from '../components/playground/CompareResults';
 import { PresetBar } from '../components/playground/PresetBar';
 import { compareModels, type PlaygroundCompareItem, type PlaygroundPreset, type PlaygroundRunIn } from '../components/playground/api';
 import { errText } from '../hooks';
+import { copyText } from '../lib/clipboard';
 import { Card, Empty, Field, NextSteps, PageWrap, Pill, SkeletonRows, TitleRow, ms, nf, toast, usd } from '../ui';
 
 const VAR_RE = /\{\{\s*([\w.\-]+)\s*\}\}/g;
@@ -261,7 +262,7 @@ export default function Playground() {
         <div style={{ flex: '1 1 52%', minWidth: 0, overflow: 'auto' }}>
           {mode === 'single' ? (
           <Card title="输出" sub={res ? `${res.model || model || '默认模型'} · ${pick ? pick.replace('@', ' ') : '手填模板'} · 真实返回` : '运行后显示这一次的真实返回'}
-            right={res ? <button className="btn btn-ghost" onClick={() => { navigator.clipboard?.writeText(res.output ?? ''); toast('已复制输出'); }}>复制</button> : undefined}>
+            right={res ? <button className="btn btn-ghost" onClick={() => { void copyText(res.output ?? '').then(ok => toast(ok ? '已复制输出' : '复制失败：请手动选中输出')); }}>复制</button> : undefined}>
             {needModel ? (
               <Empty main="还没有配置模型，无法试跑"
                 why={`Playground 要真的调一次模型，需要先配置 OpenAI 兼容端点与密钥（后端返回：${err503 || '503 未配置模型'}）。`}
@@ -303,8 +304,8 @@ export default function Playground() {
             sub={cmpItems ? `${cmpItems.length} 个模型 · ${pick ? pick.replace('@', ' ') : '手填模板'} · 真实返回` : '运行对比后并排显示每个模型的真实返回（单列失败不影响其它列）'}
             right={cmpItems ? <button className="btn btn-ghost" data-testid="pg-compare-copy-all"
               onClick={() => {
-                navigator.clipboard?.writeText(cmpItems.map(it => `## ${it.model || '默认模型'}\n${it.ok ? (it.output ?? '') : (it.error ?? '')}`).join('\n\n'));
-                toast('已复制全部输出');
+                const text = cmpItems.map(it => `## ${it.model || '默认模型'}\n${it.ok ? (it.output ?? '') : (it.error ?? '')}`).join('\n\n');
+                void copyText(text).then(ok => toast(ok ? '已复制全部输出' : '复制失败：请手动选中输出'));
               }}>复制全部</button> : undefined}>
             {needModel ? (
               <Empty main="还没有配置模型，无法对比"

@@ -18,6 +18,7 @@ import {
 } from '@obs/ui';
 import { ArrowDown, ArrowUp, ChevronDown, Link2 } from 'lucide-react';
 import { tsFull, toast } from '../../ui';
+import { copyText } from '../../lib/clipboard';
 import { AskAI } from '../AskAI';
 import { LogRelatedEntities } from '../EntityChip';
 import { chipToDsl, type FilterChip, type LogRecord } from '../../data/logs';
@@ -155,8 +156,7 @@ export function LogDetailDrawer(p: LogDetailDrawerProps) {
                 size="sm"
                 className="h-6 gap-1 px-2 text-note"
                 onClick={() => {
-                  void navigator.clipboard?.writeText(location.href);
-                  toast('已复制当前日志链接（含 activeId）');
+                  void copyText(location.href).then(ok => toast(ok ? '已复制当前日志链接（含 activeId）' : '复制失败：请手动选中地址栏链接'));
                 }}
                 title="复制包含这条日志的链接"
               >

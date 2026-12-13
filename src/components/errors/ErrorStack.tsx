@@ -5,6 +5,7 @@
 // 前端不合成、不猜。
 import { useState } from 'react';
 import { toast } from '../../ui';
+import { copyText } from '../../lib/clipboard';
 
 /** 折叠时先露 8 行：调用栈的前几帧足够看出是哪个服务/哪类失败。 */
 const FOLD_LINES = 8;
@@ -41,7 +42,7 @@ export function ErrorStack({ stack, fold = FOLD_LINES, emptyHint }: {
           </button>
         )}
         <button className="linkbtn" style={{ height: 22, fontSize: 11.5 }}
-          onClick={() => { navigator.clipboard?.writeText(text); toast('已复制栈'); }}>复制栈</button>
+          onClick={() => { void copyText(text).then(ok => toast(ok ? '已复制栈' : '复制失败：请手动选中堆栈')); }}>复制栈</button>
         {lines.length > fold && !open && <span className="dim" style={{ fontSize: 11 }}>共 {lines.length} 行</span>}
       </div>
     </div>

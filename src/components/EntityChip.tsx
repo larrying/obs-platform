@@ -18,9 +18,11 @@
 //   session → /sessions/:id              （原规格写 /session/<id>，实际路由是 sessions/:id）
 //   host    → /hosts?host=:name          （主机详情路由还有 /hosts/:name，本芯片按 P4 规格用 query 形式；
 //                                          infra-detail 列表页目前只把这个参数收下，还没按它过滤）
+import { useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Copy } from 'lucide-react';
+import { Check, Copy } from 'lucide-react';
 import { toast } from '../ui';
+import { copyText } from '../lib/clipboard';
 import type { LogRecord } from '../data/logs';
 
 export type EntityKind = 'trace' | 'span' | 'service' | 'app' | 'session' | 'host';
@@ -91,6 +93,7 @@ export interface EntityChipProps {
 
 export function EntityChip({ kind, id, traceId = '', label, className = '' }: EntityChipProps) {
   const loc = useLocation();
+  const [copied, setCopied] = useState(false);
   const name = KIND_NAME[kind];
   const full = id.trim();
   const testId = `entity-chip-${kind}`;
@@ -134,27 +137,32 @@ export function EntityChip({ kind, id, traceId = '', label, className = '' }: En
     );
   }
 
-  const copy = () => {
-    void (async () => {
-      try {
-        if (!navigator.clipboard) throw new Error('clipboard unavailable');
-        await navigator.clipboard.writeText(full);
-        toast(`已复制${name} ID`);
-      } catch {
-        toast(`复制失败：浏览器不允许访问剪贴板，请手动复制 ${full}`);
-      }
-    })();
+  const copy = async () => {
+    const ok = await copyText(full);
+    if (!ok) {
+      toast(`复制失败：请手动选中 ${full}`);
+      return;
+    }
+    setCopied(true);
+    toast(`已复制${name} ID`);
+    window.setTimeout(() => setCopied(false), 1200);
   };
 
   return (
-    <span className={'group relative inline-flex items-center ' + className} data-testid={testId}>
+    <span
+      className={
+        'group relative inline-flex max-w-[18rem] items-stretch rounded-ctl border border-line bg-surface-2 text-note hover:border-primary ' +
+        className
+      }
+      data-testid={testId}
+    >
       <a
         href={hrefFor(path, loc.search)}
         data-testid={`${testId}-link`}
         data-entity-id={full}
         aria-label={`${name} ${full}，点击打开${name}详情`}
         title={full}
-        className="inline-flex max-w-[16rem] items-center gap-1 rounded-ctl border border-line bg-surface-2 px-1.5 py-0.5 text-note text-t1 hover:border-primary hover:text-primary focus-visible:outline-2 focus-visible:outline-primary"
+        className="inline-flex min-w-0 items-center gap-1 rounded-l-ctl py-0.5 pl-1.5 pr-1 text-t1 focus-visible:outline-2 focus-visible:outline-primary hover:text-primary"
       >
         <span className="shrink-0 text-t3">{name}</span>
         <span className="truncate font-mono">{text}</span>
@@ -163,13 +171,14 @@ export function EntityChip({ kind, id, traceId = '', label, className = '' }: En
         type="button"
         data-testid={`${testId}-copy`}
         aria-label={`复制${name} ID ${full}`}
-        onClick={copy}
-        // shrink-0：按钮是 chip（inline-flex）里的 flex item，不锁宽会被挤成 19px 里的 2.75px 竖条，
-        // 图标整块糊成一个黑方块（用户报的「鼠标放到会话 ID 上样式很奇怪」就是这个）。
-        className="ml-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-ctl text-t3 opacity-0 hover:bg-surface-3 hover:text-t1 focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100"
+        title={`复制${name} ID`}
+        onClick={() => { void copy(); }}
+        // 复制是芯片的固定动作，做成芯片右端的一格而不是 hover 才浮出的独立按钮：
+        // 鼠标不用先找按钮，芯片也不会因为按钮出现/消失而抖动。
+        className="inline-flex w-6 shrink-0 items-center justify-center rounded-r-ctl border-l border-line/70 text-t3 transition-colors hover:bg-surface-3 hover:text-t1 focus-visible:outline-2 focus-visible:outline-primary"
       >
         {/* 图标用数字 size：只用 h-3/w-3 时仍会被 flex 压窄（实测 2.75×11.25） */}
-        <Copy size={12} className="shrink-0" />
+        {copied ? <Check size={12} className="shrink-0" /> : <Copy size={12} className="shrink-0" />}
       </button>
       {/* hover / 键盘聚焦时浮出完整 ID（短 ID 只是省地方，复制和核对都要全 ID） */}
       <span

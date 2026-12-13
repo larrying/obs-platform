@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { agentApi } from '../data/agentApi';
 import { Md } from './Md';
 import { toast } from '../ui';
+import { copyText } from '../lib/clipboard';
 import { getCopilotFacts, subscribeCopilotFacts, type CopilotEntity } from '../data/copilot';
 
 interface Step { index: number; tool?: string; duration_ms?: number; summary?: string; error?: string }
@@ -569,7 +570,7 @@ export default function Copilot() {
                     {m.role === 'assistant' && !pending && m.text && (
                       <div className="cp2-tools">
                         <button className="cp2-mini" title="复制回答"
-                          onClick={async () => { try { await navigator.clipboard.writeText(m.text); setCopied(i); setTimeout(() => setCopied(-1), 1500); } catch { /* ignore */ } }}>
+                          onClick={() => { void copyText(m.text).then(ok => { if (!ok) { toast('复制失败：请手动选中回答'); return; } setCopied(i); setTimeout(() => setCopied(-1), 1500); }); }}>
                           {copied === i ? '已复制' : '复制'}
                         </button>
                         {/失败|错误/.test(m.text) && retryQ && (

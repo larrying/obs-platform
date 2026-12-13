@@ -111,6 +111,10 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
   const [field, setField] = useState<TraceChipField>('service');
   const [value, setValue] = useState('');
   const [addError, setAddError] = useState<string | null>(null);
+  // 补全只在输入框真正聚焦时出现：分类统计点击会同步 draft，但焦点在 facet 上，
+  // 若只看 suggestions 就会在查询条下方凭空弹出一个“已有取值”大框。
+  const [focused, setFocused] = useState(false);
+  const [sugDismissed, setSugDismissed] = useState(false);
 
   // 当前正在输入的「最后一个 token」→ 补全候选。空输入不弹（会挡住 chips 区）。
   const lastToken = (p.draft.split(/[\s(]/).pop() ?? '');
@@ -129,13 +133,17 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
     const vals = (p.valueSuggestions[field] ?? [])
       .filter(v => v.toLowerCase().includes(val.toLowerCase()))
       .slice(0, 8);
-    return vals.map(v => ({ insert: `${field}:${v}`, hint: '已有取值' }));
+    // 取值候选不加逐行“已有取值”标签：列表上方只写一次分组标题，行内只留值。
+    return vals.map(v => ({ insert: `${field}:${v}`, hint: '' }));
   })();
-  const sugOpen = suggestions.length > 0;
+  const sugValueField = lastToken.includes(':') ? lastToken.slice(0, lastToken.indexOf(':')) : '';
+  const sugValueLabel = isTraceChipField(sugValueField) ? TRACE_CHIP_FIELD_LABEL[sugValueField] : '';
+  const sugOpen = focused && !sugDismissed && suggestions.length > 0;
   const applySuggestion = (s: { insert: string }) => {
     const head = p.draft.slice(0, p.draft.length - lastToken.length);
     p.onDraftChange(head + s.insert);
     setSugIdx(0);
+    setSugDismissed(true);
   };
 
   const applyChip = () => {
@@ -205,7 +213,16 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
             ref={p.inputRef}
             rows={1}
             value={p.draft}
-            onChange={e => p.onDraftChange(e.target.value)}
+            onChange={e => {
+              setFocused(true);
+              setSugDismissed(false);
+              p.onDraftChange(e.target.value);
+            }}
+            onFocus={() => {
+              setFocused(true);
+              setSugDismissed(false);
+            }}
+            onBlur={() => setFocused(false)}
             onKeyDown={e => {
               if (sugOpen && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
                 e.preventDefault();
@@ -224,7 +241,7 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
                 e.preventDefault();
                 p.onCommit();
               } else if (e.key === 'Escape') {
-                if (sugOpen) { setSugIdx(0); e.preventDefault(); e.stopPropagation(); return; }
+                if (sugOpen) { setSugDismissed(true); setSugIdx(0); e.preventDefault(); e.stopPropagation(); return; }
                 e.currentTarget.blur();
               }
             }}
@@ -251,7 +268,13 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
             </button>
           ) : null}
           {sugOpen ? (
-            <ul className="sg-suggest absolute left-0 right-0 top-full z-30" role="listbox" data-testid="traces-suggest">
+            <ul className="sg-suggest absolute left-0 top-full z-30" role="listbox" data-testid="traces-suggest">
+              {sugValueLabel ? (
+                <li className="sg-suggest-head" aria-hidden="true">
+                  <span>当前结果里的{sugValueLabel}取值</span>
+                  <span>Tab 补全</span>
+                </li>
+              ) : null}
               {suggestions.map((s, i) => (
                 <li key={s.insert}>
                   <button type="button" role="option" aria-selected={i === sugIdx}
@@ -259,7 +282,7 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
                     className={'sg-suggest-item' + (i === sugIdx ? ' on' : '')}
                     onMouseDown={ev => { ev.preventDefault(); applySuggestion(s); }}>
                     <span className="font-mono">{s.insert}</span>
-                    <span className="sg-suggest-hint">{s.hint}</span>
+                    {s.hint ? <span className="sg-suggest-hint">{s.hint}</span> : null}
                   </button>
                 </li>
               ))}

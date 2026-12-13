@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { useHashTab } from '../hooks';
 import { agentApi, type AApiKey, type AAudit } from '../data/agentApi';
 import { errText } from '../hooks';
+import { copyText } from '../lib/clipboard';
 import { Card, Empty, ErrorState, Kpi, NextSteps, PageWrap, Pill, SkeletonRows, Table, TabRow, TitleRow, nf, toast, ts } from '../ui';
 
 export default function Access() {
@@ -88,12 +89,8 @@ export default function Access() {
 
   const copySecret = async () => {
     if (!secret) return;
-    try {
-      await navigator.clipboard.writeText(secret.value);
-      toast('已复制到剪贴板');
-    } catch {
-      toast('浏览器拒绝了剪贴板写入：请手动选中复制');
-    }
+    const ok = await copyText(secret.value);
+    toast(ok ? '已复制到剪贴板' : '浏览器拒绝了剪贴板写入：请手动选中复制');
   };
 
   return (

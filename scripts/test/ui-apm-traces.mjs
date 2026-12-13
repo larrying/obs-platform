@@ -340,6 +340,25 @@ const fdbg = await b.ev(`(()=>({url:location.hash, vals:document.querySelectorAl
     txt:(document.querySelector('[data-testid="facets-panel"]')||{}).innerText?.slice(0,100)||''}))()`);
   chk('facets：接口可用时渲染真实取值与条数（不使用 mock）', facets.values > 0,
     JSON.stringify({ status: facetsSupported, values: facets.values, dbg: fdbg }));
+
+  // 点一个取值 → 表单出现该条件，但查询条**不能**因为没有焦点而弹出补全浮层。
+  // （旧实现只看 suggestions.length，facets 更新 draft 后会弹出一个巨大的「已有取值」框。）
+  const facetPick = await b.ev(`(()=>{
+    const el=document.querySelector('[data-testid^="facets-value-"]');
+    if(!el) return { clicked:false };
+    const label=(el.innerText||'').split(/\s+/)[0];
+    el.click();
+    return { clicked:true, label };
+  })()`);
+  await sleep(900);
+  const afterPick = await b.ev(`(()=>{
+    const s=document.querySelector('[data-testid="traces-suggest"]');
+    return { hash:decodeURIComponent(location.hash), suggest: !!s && getComputedStyle(s).display!=='none',
+      head: document.querySelector('.sg-suggest-head')?.innerText||'' };
+  })()`);
+  chk('facets：点取值后不弹出补全浮层（无「已有取值」大框）',
+    facetPick.clicked && !afterPick.suggest && /filter=/.test(afterPick.hash),
+    JSON.stringify({ facetPick, afterPick }));
 }
 
 // ---------------------------------------------------------------------------
@@ -415,6 +434,10 @@ const vsugs = await b.ev(`[...document.querySelectorAll('[data-testid="traces-su
 chk('补全：输入 "service:<前缀>" 给出当前结果里的服务取值',
   (vsugs||[]).some(x => new RegExp('^service:' + svcCell.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).test(x)),
   JSON.stringify({ svcCell, vsugs }).slice(0, 220));
+const sugHead = await b.ev(`(document.querySelector('.sg-suggest-head')||{}).innerText||''`);
+chk('补全：取值列表有来源说明与 Tab 提示（不再每行重复「已有取值」）',
+  /当前结果里的.*取值/.test(sugHead) && /Tab 补全/.test(sugHead) && !vsugs.some(x => /已有取值/.test(x)),
+  JSON.stringify({ sugHead, vsugs }).slice(0, 260));
 
 // (b) 全文搜索：关键词命中输入/输出（Langfuse 的 content 搜索范围），不是只看 span 名
 await b.ev(`(()=>{const el=document.querySelector('[data-testid="traces-filter-input"]');

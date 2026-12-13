@@ -13,6 +13,7 @@ import { Badge } from '@obs/ui';
 import type { ASpan, AScore, ATraceDetail } from '../../data/agentApi';
 import { ms, nf, toast, tsFull, usd } from '../../ui';
 import { shortTraceId } from './TraceListView';
+import { copyText } from '../../lib/clipboard';
 
 /** 抽屉宽度（px）：与 Langfuse peek 的窄抽屉同档，够放 I/O 预览又不遮住半张表。 */
 const PEEK_W = 420;
@@ -135,15 +136,7 @@ export function TracePeek({
   const copyLink = () => {
     // 深链形状与详情页同一条：<origin><pathname>#/trace/<id>（hash 路由，见 main.tsx）。
     const link = location.origin + location.pathname + '#/trace/' + traceId;
-    const clip = navigator.clipboard;
-    if (!clip) {
-      toast('复制失败：当前浏览器不支持剪贴板');
-      return;
-    }
-    clip.writeText(link).then(
-      () => toast('已复制链路链接'),
-      () => toast('复制失败：浏览器拒绝了剪贴板'),
-    );
+    void copyText(link).then(ok => toast(ok ? '已复制链路链接' : '复制失败：浏览器拒绝了剪贴板'));
   };
 
   return (

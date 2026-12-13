@@ -4,6 +4,7 @@
 // 值的渲染复用 ui.tsx 的 JsonTree：>2000 字符自动截断、点击展开；点标量值走 onValueClick
 // （页面里的语义仍是「复制」，Alt+点击变成一次链路查询）。
 import { Empty, JsonTree, toast } from '../../../ui';
+import { copyText } from '../../../lib/clipboard';
 
 const PREFIX_GROUPS: { key: string; label: string; prefix: string }[] = [
   { key: 'http', label: 'http.*', prefix: 'http.' },
@@ -49,8 +50,8 @@ export function SpanAttributes({ attrs, synthesized = false, onValueClick }: {
   const total = Object.keys(attrs).length;
 
   const copyAll = () => {
-    navigator.clipboard?.writeText(JSON.stringify(attrs, null, 2));
-    toast(`已复制 ${total} 条属性 JSON`);
+    void copyText(JSON.stringify(attrs, null, 2)).then(ok =>
+      toast(ok ? `已复制 ${total} 条属性 JSON` : '复制失败：请手动选中属性 JSON'));
   };
 
   return (

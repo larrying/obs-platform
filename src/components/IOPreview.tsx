@@ -5,6 +5,8 @@
 // 链接只放行 http(s)/mailto/站内相对路径，javascript: 之类退化成纯文字。
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
+import { toast } from '../ui';
+import { copyText } from '../lib/clipboard';
 
 export type IOView = 'dialog' | 'markdown' | 'json';
 
@@ -260,11 +262,13 @@ function writeView(v: IOView): void {
 function CopyBtn({ text }: { text: string }) {
   const [done, setDone] = useState(false);
   const copy = async (): Promise<void> => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setDone(true);
-      setTimeout(() => setDone(false), 1500);
-    } catch { /* 剪贴板不可用（非 https / 无权限）时静默 */ }
+    const ok = await copyText(text);
+    if (!ok) {
+      toast('复制失败：请手动选中原文');
+      return;
+    }
+    setDone(true);
+    setTimeout(() => setDone(false), 1500);
   };
   return (
     <button className="btn btn-ghost" style={{ height: 22 }} disabled={!text}
