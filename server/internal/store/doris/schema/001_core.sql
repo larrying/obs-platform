@@ -201,3 +201,37 @@ CREATE TABLE IF NOT EXISTS `edge_1m` (
   `cost` DOUBLE SUM
 ) AGGREGATE KEY(`bucket_ms`, `tenant`, `service`, `kind`, `target`)
 DISTRIBUTED BY HASH(`service`) BUCKETS 4;
+
+-- 评估：run 元数据 + 评分明细。id 由应用生成（Doris 自增在批量写入下不好回读）。
+CREATE TABLE IF NOT EXISTS `eval_runs` (
+  `id` VARCHAR(64) NOT NULL,
+  `tenant` VARCHAR(64) NOT NULL,
+  `evaluator` VARCHAR(128) NOT NULL,
+  `target` VARCHAR(32) NOT NULL,
+  `status` VARCHAR(32) NOT NULL,
+  `total` BIGINT NOT NULL,
+  `passed` BIGINT NOT NULL,
+  `avg_score` DOUBLE NOT NULL,
+  `config` STRING NOT NULL,
+  `started_ms` BIGINT NOT NULL,
+  `finished_ms` BIGINT NOT NULL
+) UNIQUE KEY(`id`)
+DISTRIBUTED BY HASH(`id`) BUCKETS 2
+PROPERTIES('enable_unique_key_merge_on_write'='true');
+
+CREATE TABLE IF NOT EXISTS `eval_scores` (
+  `id` BIGINT NOT NULL,
+  `run_id` VARCHAR(64) NOT NULL,
+  `trace_id` VARCHAR(64) NOT NULL,
+  `span_id` VARCHAR(64) NOT NULL,
+  `evaluator` VARCHAR(128) NOT NULL,
+  `score` DOUBLE NOT NULL,
+  `label` VARCHAR(64) NOT NULL,
+  `reasoning` STRING NOT NULL,
+  `source` VARCHAR(32) NOT NULL,
+  `ts_ms` BIGINT NOT NULL,
+  `app` VARCHAR(255) NOT NULL,
+  `namespace` VARCHAR(64) NOT NULL
+) UNIQUE KEY(`id`)
+DISTRIBUTED BY HASH(`id`) BUCKETS 4
+PROPERTIES('enable_unique_key_merge_on_write'='true');

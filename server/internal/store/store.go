@@ -117,6 +117,9 @@ type Filter struct {
 	// Cursor 是 keyset 分页游标（base64(start_ms|id)）。设置时忽略 Offset。
 	// 仅支持 Doris 等实现了 keyset 的后端；SQLite 会忽略。
 	Cursor string
+	// HasMore 是出参（指针，避免 Filter 值拷贝丢失）：列表实现可写回「是否还有下一页」。
+	// 仅 API handler 使用；nil 表示调用方不关心。
+	HasMore *bool
 	// ForceRaw disables the pre-aggregation path (diagnostics/verification).
 	ForceRaw bool
 	// Expr is set when the query uses OR / NOT / wildcards.

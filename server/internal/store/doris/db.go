@@ -109,8 +109,8 @@ func (d *DB) Ping(ctx context.Context) error { return d.db.PingContext(ctx) }
 func (d *DB) schemaReady(ctx context.Context) bool {
 	var n int
 	err := d.db.QueryRowContext(ctx,
-		"SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'spans'").Scan(&n)
-	return err == nil && n > 0
+		"SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name IN ('spans','eval_scores')").Scan(&n)
+	return err == nil && n == 2
 }
 
 // ApplySchema runs the embedded DDL statement by statement. Statements are

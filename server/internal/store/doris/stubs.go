@@ -27,78 +27,6 @@ func (x *DB) Problems(ctx context.Context, f store.Filter) ([]store.Problem, err
 	return z0, errNotImplemented
 }
 
-func (x *DB) SaveEvalRun(ctx context.Context, r *store.EvalRun) error {
-	return errNotImplemented
-}
-
-func (x *DB) EvalRuns(ctx context.Context, limit int) ([]store.EvalRun, error) {
-	var z0 []store.EvalRun
-	return z0, errNotImplemented
-}
-
-func (x *DB) SaveEvalScores(ctx context.Context, list []store.EvalScore) error {
-	return errNotImplemented
-}
-
-func (x *DB) EvalSeries(ctx context.Context, fromMs int64, toMs int64, stepMs int64) ([]store.EvalPoint, error) {
-	var z0 []store.EvalPoint
-	return z0, errNotImplemented
-}
-
-func (x *DB) EvalSeriesByGroup(ctx context.Context, fromMs int64, toMs int64, stepMs int64, groupBy string) ([]store.EvalGroupPoint, error) {
-	var z0 []store.EvalGroupPoint
-	return z0, errNotImplemented
-}
-
-func (x *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, fromMs int64, toMs int64, limit int, app string, system string, service string) ([]store.EvalScore, error) {
-	var z0 []store.EvalScore
-	return z0, errNotImplemented
-}
-
-func (x *DB) EvalScoresCount(ctx context.Context, fromMs int64, toMs int64, app string, system string, service string) (int64, error) {
-	var z0 int64
-	return z0, errNotImplemented
-}
-
-func (x *DB) ScoresForTrace(ctx context.Context, traceID string) ([]store.EvalScore, error) {
-	var z0 []store.EvalScore
-	return z0, errNotImplemented
-}
-
-func (x *DB) EvalScoreByID(ctx context.Context, id int64) (*store.EvalScore, error) {
-	var z0 *store.EvalScore
-	return z0, errNotImplemented
-}
-
-func (x *DB) DeleteEvalScore(ctx context.Context, s store.EvalScore) error {
-	return errNotImplemented
-}
-
-func (x *DB) EvalStats(ctx context.Context, fromMs int64, system string) ([]store.EvalEvaluatorStat, error) {
-	var z0 []store.EvalEvaluatorStat
-	return z0, errNotImplemented
-}
-
-func (x *DB) RecentScores(ctx context.Context, limit int) ([]store.EvalScore, error) {
-	var z0 []store.EvalScore
-	return z0, errNotImplemented
-}
-
-func (x *DB) TracesForEval(ctx context.Context, evaluator string, fromMs int64, limit int) ([]model.TraceSummary, error) {
-	var z0 []model.TraceSummary
-	return z0, errNotImplemented
-}
-
-func (x *DB) TracesForEvalOldest(ctx context.Context, evaluator string, fromMs int64, limit int) ([]model.TraceSummary, error) {
-	var z0 []model.TraceSummary
-	return z0, errNotImplemented
-}
-
-func (x *DB) TracesForEvalFresh(ctx context.Context, evaluator string, fromMs int64, limit int) ([]model.TraceSummary, error) {
-	var z0 []model.TraceSummary
-	return z0, errNotImplemented
-}
-
 func (x *DB) AlertRules(ctx context.Context, tenant string) ([]store.AlertRule, error) {
 	var z0 []store.AlertRule
 	return z0, errNotImplemented
@@ -173,11 +101,6 @@ func (x *DB) PruneKeep(ctx context.Context, keepMs int64, vacuum bool, dryRun bo
 	return z0, errNotImplemented
 }
 
-func (x *DB) ScoresForTraces(ctx context.Context, traceIDs []string) ([]store.EvalScore, error) {
-	var z0 []store.EvalScore
-	return z0, errNotImplemented
-}
-
 func (x *DB) SaveWebhookDelivery(ctx context.Context, d store.WebhookDelivery) error {
 	return errNotImplemented
 }
@@ -194,11 +117,6 @@ func (x *DB) BackfillErrors(ctx context.Context) {
 func (x *DB) VerifyRollup(ctx context.Context, hours int) int {
 	var z0 int
 	return z0
-}
-
-func (x *DB) PromptUsage(ctx context.Context, f store.Filter) ([]store.PromptUsageRow, error) {
-	var z0 []store.PromptUsageRow
-	return z0, errNotImplemented
 }
 
 func (x *DB) SaveAIInvestigation(ctx context.Context, inv *store.AIInvestigation) error {

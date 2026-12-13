@@ -242,9 +242,11 @@ API ──► store.Store ──► doris.DB ───────────�
 
 概览/时序/`SpanSeries`（2）、breakdown/agents（2）、应用/SLO/Analytics（1.5）、运维方法（1.5）。
 
-### P5 评估（3）
+### P5 评估（✅ 本地通过）
 
-14 个 eval 方法；`source=human` 回写与标注队列 E2E 通过。
+17 个 eval 方法（scores/runs/series/delete/by-id/stats/recent/prompt usage/traces-for-eval）；
+本地 Doris 实测 `/evaluations/scores`、`/evaluations/series`、`/evaluations` 均 200；
+`source=human` 回写与标注队列 E2E 尚待 SQLite/Doris 双跑。
 
 ### P6 运维对象（5）
 

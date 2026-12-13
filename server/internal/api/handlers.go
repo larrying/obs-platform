@@ -205,13 +205,15 @@ func (s *Server) handleTraces(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
+	hasMore := false
+	f.HasMore = &hasMore
 	items, total, err := s.st.ListTraces(r.Context(), f)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
 	resp := map[string]any{"traces": items, "total": total, "limit": f.Limit, "offset": f.Offset}
-	if len(items) == f.Limit && len(items) > 0 {
+	if hasMore && len(items) > 0 {
 		last := items[len(items)-1]
 		resp["next_cursor"] = store.EncodeCursor(last.StartMs, last.TraceID)
 	}
@@ -239,13 +241,15 @@ func (s *Server) handleSpans(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
+	hasMore := false
+	f.HasMore = &hasMore
 	items, total, err := s.st.ListSpans(r.Context(), f)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
 	resp := map[string]any{"spans": items, "total": total}
-	if len(items) == f.Limit && len(items) > 0 {
+	if hasMore && len(items) > 0 {
 		last := items[len(items)-1]
 		resp["next_cursor"] = store.EncodeCursor(last.StartMs, last.SpanID)
 	}

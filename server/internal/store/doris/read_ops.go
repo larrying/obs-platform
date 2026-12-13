@@ -248,6 +248,7 @@ func (d *DB) Facets(ctx context.Context, f store.Filter) ([]store.Facet, error) 
 		}
 		out = append(out, store.Facet{Field: field, Items: items})
 	}
+	markOutliers(out)
 	return out, nil
 }
 
@@ -270,6 +271,7 @@ func (d *DB) TracesFacets(ctx context.Context, f store.Filter) ([]store.Facet, e
 		}
 		out = append(out, store.Facet{Field: field, Items: items})
 	}
+	markOutliers(out)
 	return out, nil
 }
 
@@ -288,11 +290,50 @@ func (d *DB) Facet(ctx context.Context, f store.Filter, field string) (store.Fac
 	if err != nil {
 		return store.Facet{}, err
 	}
-	return store.Facet{Field: field, Items: items}, nil
+	fs := []store.Facet{{Field: field, Items: items}}
+	markOutliers(fs)
+	return fs[0], nil
+}
+
+// facetKeySQL 返回分面取值的表达式。空值哨兵与 SQLite 一致：namespace 用 '-'
+// 表示未归属命名空间（前端 shell.tsx 按 '-' 显示「未归属命名空间」），其余字段
+// 用 '(none)'。列名由调用方从 spanCol/traceCol 白名单取得，不接受用户输入。
+func facetKeySQL(col string) string {
+	if col == "namespace" {
+		return "COALESCE(NULLIF(`namespace`,''),'-')"
+	}
+	return "COALESCE(NULLIF(`" + col + "`,''),'(none)')"
+}
+
+// markOutliers 把错误率显著高于该字段均值的取值标成 Outlier（前端的 OUTLIERS
+// 分组），与 SQLite 的 markOutliers 同口径：样本数 ≥20 才参与，错误率 ≥5% 且
+// ≥ 该字段均值的两倍。样本不足 20 的取值与 SQLite 一样不算 Rate（留 0）。
+func markOutliers(facets []store.Facet) {
+	for fi := range facets {
+		var total, errs int64
+		for _, it := range facets[fi].Items {
+			total += it.Count
+			errs += it.Errors
+		}
+		if total == 0 {
+			continue
+		}
+		base := float64(errs) / float64(total) * 100
+		for i := range facets[fi].Items {
+			it := &facets[fi].Items[i]
+			if it.Count < 20 {
+				continue
+			}
+			it.Rate = float64(it.Errors) / float64(it.Count) * 100
+			if it.Rate >= 5 && it.Rate >= base*2 {
+				it.Outlier = true
+			}
+		}
+	}
 }
 
 func (d *DB) facetItems(ctx context.Context, table, col, field, where string, args []any) ([]store.FacetItem, error) {
-	q := "SELECT COALESCE(NULLIF(`" + col + "`,''),'(unknown)') AS k, COUNT(*) AS c, " +
+	q := "SELECT " + facetKeySQL(col) + " AS k, COUNT(*) AS c, " +
 		"COALESCE(SUM(CASE WHEN `status`='error' THEN 1 ELSE 0 END),0) AS e FROM " + table +
 		" WHERE " + where + " GROUP BY k ORDER BY c DESC LIMIT 50"
 	rows, err := d.db.QueryContext(ctx, q, args...)
@@ -305,9 +346,6 @@ func (d *DB) facetItems(ctx context.Context, table, col, field, where string, ar
 		var it store.FacetItem
 		if err := rows.Scan(&it.Value, &it.Count, &it.Errors); err != nil {
 			return nil, err
-		}
-		if it.Count > 0 {
-			it.Rate = float64(it.Errors) / float64(it.Count) * 100
 		}
 		out = append(out, it)
 	}

@@ -87,6 +87,10 @@ var errNotImplemented = errors.New("doris: 该接口尚未实现（P1 骨架，�
 		"ListTraces": true, "ListSpans": true, "SpansByTraceIDs": true, "GetTrace": true, "RepairGaps": true, "TraceDistribution": true, "Edges": true, "TopErrors": true, "ListSessions": true, "SessionTraces": true, "Facets": true, "TracesFacets": true, "Facet": true,
 		"Overview": true, "Series": true, "SpanSeries": true, "Breakdown": true, "TracesBreakdown": true,
 		"Agents": true, "AgentBreakdown": true, "Applications": true, "ObservedServiceNamespaces": true, "SLO": true,
+		"SaveEvalRun": true, "EvalRuns": true, "SaveEvalScores": true, "EvalSeries": true, "EvalSeriesByGroup": true,
+		"EvalScores": true, "EvalScoresCount": true, "ScoresForTrace": true, "ScoresForTraces": true,
+		"EvalScoreByID": true, "DeleteEvalScore": true, "EvalStats": true, "RecentScores": true,
+		"PromptUsage": true, "TracesForEval": true, "TracesForEvalOldest": true, "TracesForEvalFresh": true,
 	}
 	for _, m := range it.Methods.List {
 		if len(m.Names) == 0 {

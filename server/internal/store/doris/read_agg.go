@@ -83,8 +83,13 @@ func (d *DB) Overview(ctx context.Context, f store.Filter) (*model.Overview, err
 	if err != nil {
 		return nil, err
 	}
-	// 直方图只有 16 个桶，桶内线性插值会算出超过真实最大值的结果；窗口 ≤24h
-	// 时用 traces 明细的最近秩覆盖，保证概览 p95 与服务/应用行一致。
+	// 直方图只有 16 个桶，桶内线性插值会算出超过真实最大值的结果（实测一批 5s
+	// 链路在 /overview?from=30d 得到 p95=6240：5s 落在 [3200,6400) 桶内 frac=0.95，
+	// 3200+3200*0.95）。所以 ≤24h 一律用 traces 明细的最近秩覆盖，保证概览 p95 与
+	// 服务/应用行一致；>24h 仍用 pctFromHist（超过 24h 的明细排序会把 BE 拖死，
+	// 这是与 SQLite 一致的既定口径，长窗口的 6240 是近似值而不是 bug）。
+	// 覆盖放在两条路径之后：整窗明细已跑完（rollup 路径的尾部也在
+	// overviewRollup→appendOverviewTail 里补过了），且之后再无代码写 P50/P95/P99。
 	if f.ToMs-f.FromMs <= exactPctWindow {
 		if p50, p95, p99, perr := d.tracePercentiles(ctx, f); perr == nil && p95 > 0 {
 			o.P50, o.P95, o.P99 = p50, p95, p99
@@ -363,7 +368,7 @@ func (d *DB) seriesRollupBuckets(ctx context.Context, table string, dims map[str
 	}
 	// 分桶表达式在 SELECT / GROUP BY / ORDER BY 里重复出现（不用别名分组）:
 	// Doris 对 GROUP BY 别名的支持随版本变化，表达式分组没有歧义。
-	b := fmt.Sprintf("CAST((`bucket_ms` / %d) * %d AS BIGINT)", stepMs, stepMs)
+	b := bucketSQL("bucket_ms", stepMs)
 	q := fmt.Sprintf("SELECT %s AS b, COALESCE(SUM(`cnt`),0), COALESCE(SUM(`errors`),0), "+
 		"COALESCE(SUM(`sum_in`),0) + COALESCE(SUM(`sum_out`),0), COALESCE(SUM(`cost`),0), "+
 		"COALESCE(SUM(`sum_dur`),0), %s FROM `%s` WHERE %s GROUP BY %s ORDER BY %s",
@@ -409,7 +414,7 @@ func (d *DB) seriesDetailBuckets(ctx context.Context, buckets map[int64]*seriesB
 	} else {
 		w, args = d.whereSpans(f)
 	}
-	b := fmt.Sprintf("CAST((`start_ms` / %d) * %d AS BIGINT)", stepMs, stepMs)
+	b := bucketSQL("start_ms", stepMs)
 	q := fmt.Sprintf("SELECT %s AS b, COUNT(*), "+
 		"COALESCE(SUM(CASE WHEN %s THEN 1 ELSE 0 END),0), "+
 		"COALESCE(SUM(`input_tokens`),0) + COALESCE(SUM(`output_tokens`),0), "+
@@ -549,7 +554,7 @@ func (d *DB) SpanSeries(ctx context.Context, f store.Filter, groupBy []string, s
 		break
 	}
 
-	bucketExpr := fmt.Sprintf("(`bucket_ms` / %d) * %d", stepMs, stepMs)
+	bucketExpr := bucketSQL("bucket_ms", stepMs)
 	sel := make([]string, 0, len(cols)+8)
 	group := make([]string, 0, len(cols)+1)
 	sel = append(sel, bucketExpr)
@@ -621,7 +626,7 @@ func (d *DB) spanSeriesTool(ctx context.Context, f store.Filter, stepMs int64) (
 	if !ok {
 		return nil, errors.New("doris: tool 维度只支持 tenant/env/tool 过滤（tool_1m 没有 service/agent/model/status 列）")
 	}
-	bucketExpr := fmt.Sprintf("(`bucket_ms` / %d) * %d", stepMs, stepMs)
+	bucketExpr := bucketSQL("bucket_ms", stepMs)
 	toolExpr := "COALESCE(NULLIF(`tool`,''),'(unknown)')"
 	q := fmt.Sprintf("SELECT %s, %s, "+
 		"COALESCE(SUM(`cnt`),0), COALESCE(SUM(`errors`),0), COALESCE(SUM(`sum_dur`),0), "+
@@ -784,6 +789,16 @@ func kindCondFor(f store.Filter, field string) (string, []any) {
 		return " AND `kind` = 'agent'", nil
 	}
 	return "", nil
+}
+
+// bucketSQL 返回「按 stepMs 对齐」的分桶表达式，列名由调用方从固定白名单传入。
+//
+// 绝不能用 (col / step) * step：Doris 的 `/` 是浮点（或 DECIMAL）除法，
+// (x/step)*step 等于 x 本身，分桶形同没有——/series?step_ms=60000 曾因此返回
+// 未对齐的原始 start_ms（1797127766113）。取模在 BIGINT 上是整数运算，
+// 与 SQLite 的整数除法 (start_ms/step)*step 完全等价，且对负偏移也安全（时间戳为正）。
+func bucketSQL(col string, stepMs int64) string {
+	return fmt.Sprintf("CAST(`%s` - (`%s` %% %d) AS BIGINT)", col, col, stepMs)
 }
 
 // sumHistCols 返回 16 个直方图桶的求和表达式。聚合表虽是 Aggregate Key（读时按

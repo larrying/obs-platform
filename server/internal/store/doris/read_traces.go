@@ -12,6 +12,10 @@ import (
 )
 
 // ListTraces 从 traces（由写入侧从 spans 派生）读链路列表。
+//
+// 分页：多取一行（LIMIT limit+1）探测是否还有下一页，写回 f.HasMore；返回的切片
+// 仍截到 limit 条。这是必要的——接口没有 hasMore 返回值，handler 只能靠 hasMore
+// 决定要不要给 next_cursor，否则末页也会返回一个指向末尾的假游标（再翻一页是空）。
 func (d *DB) ListTraces(ctx context.Context, f store.Filter) ([]model.TraceSummary, int64, error) {
 	f.Normalize()
 	if err := unsupportedFilter(f); err != nil {
@@ -52,7 +56,7 @@ func (d *DB) ListTraces(ctx context.Context, f store.Filter) ([]model.TraceSumma
 		"COALESCE(NULLIF(`app`,''),`service`),`name`,`session_id`,`user_id`,`start_ms`,`end_ms`,`duration_ms`," +
 		"`span_count`,`error_count`,`input_tokens`,`output_tokens`,`cost_usd`,`status`,`models`,`tools` " +
 		"FROM `traces` WHERE " + w + " ORDER BY " + order + " " + dir + ", `trace_id` " + dir +
-		fmt.Sprintf(" LIMIT %d OFFSET %d", f.Limit, f.Offset)
+		fmt.Sprintf(" LIMIT %d OFFSET %d", f.Limit+1, f.Offset)
 	rows, err := d.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, 0, fmt.Errorf("doris: list traces: %w", err)
@@ -75,6 +79,14 @@ func (d *DB) ListTraces(ctx context.Context, f store.Filter) ([]model.TraceSumma
 	}
 	if err := rows.Err(); err != nil {
 		return nil, 0, err
+	}
+	// 多取的那一行只用来判断有没有下一页，不进返回值。
+	more := pageHasMore(len(out), f.Limit)
+	if more {
+		out = out[:f.Limit]
+	}
+	if f.HasMore != nil {
+		*f.HasMore = more
 	}
 	if f.Preview && len(out) > 0 {
 		d.fillTracePreviews(ctx, out)
@@ -123,6 +135,8 @@ func (d *DB) fillTracePreviews(ctx context.Context, rows []model.TraceSummary) {
 }
 
 // ListSpans 读 span 明细。
+//
+// 分页同 ListTraces：多取一行探测下一页（hasMore 写回 f.HasMore），返回的切片截到 limit。
 func (d *DB) ListSpans(ctx context.Context, f store.Filter) ([]*model.Span, int64, error) {
 	f.Normalize()
 	if err := unsupportedFilter(f); err != nil {
@@ -158,7 +172,7 @@ func (d *DB) ListSpans(ctx context.Context, f store.Filter) ([]*model.Span, int6
 		"`status`,`error_type`,`error_msg`,`gen_ai_system`,`model`,`input_tokens`,`output_tokens`,`cost_usd`," +
 		"`finish_reason`,`tool_name`,`prompt_name`,`prompt_version`,`retry_count`,`cache_hit`,`attrs`," +
 		"`input_preview`,`output_preview`,`events` FROM `spans` WHERE " + w +
-		" ORDER BY `start_ms` " + dir + ", `span_id` " + dir + fmt.Sprintf(" LIMIT %d OFFSET %d", f.Limit, f.Offset)
+		" ORDER BY `start_ms` " + dir + ", `span_id` " + dir + fmt.Sprintf(" LIMIT %d OFFSET %d", f.Limit+1, f.Offset)
 	rows, err := d.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, 0, fmt.Errorf("doris: list spans: %w", err)
@@ -184,7 +198,24 @@ func (d *DB) ListSpans(ctx context.Context, f store.Filter) ([]*model.Span, int6
 		_ = json.Unmarshal([]byte(events), &s.Events)
 		out = append(out, s)
 	}
-	return out, total, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	// 多取的那一行只用来判断有没有下一页，不进返回值。
+	more := pageHasMore(len(out), f.Limit)
+	if more {
+		out = out[:f.Limit]
+	}
+	if f.HasMore != nil {
+		*f.HasMore = more
+	}
+	return out, total, nil
+}
+
+// pageHasMore 根据「LIMIT limit+1」探到的行数判断是否还有下一页。
+// 只有多出那一行才算有：刚好满 limit 条的末页不能给 next_cursor（再翻一页是空）。
+func pageHasMore(rows, limit int) bool {
+	return limit > 0 && rows > limit
 }
 
 func (d *DB) SpansByTraceIDs(ctx context.Context, ids []string) ([]*model.Span, error) {
