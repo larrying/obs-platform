@@ -394,3 +394,13 @@ CREATE TABLE IF NOT EXISTS `audit_log` (
   `ip` VARCHAR(64) NOT NULL
 ) UNIQUE KEY(`id`) DISTRIBUTED BY HASH(`id`) BUCKETS 2
 PROPERTIES('enable_unique_key_merge_on_write'='true');
+
+CREATE TABLE IF NOT EXISTS `object_tags` (
+  `target_type` VARCHAR(32) NOT NULL,
+  `target_id` VARCHAR(128) NOT NULL,
+  `tag` VARCHAR(32) NOT NULL,
+  `created_ms` BIGINT NOT NULL,
+  `created_by` VARCHAR(128) NOT NULL
+) UNIQUE KEY(`target_type`, `target_id`, `tag`)
+DISTRIBUTED BY HASH(`target_id`) BUCKETS 2
+PROPERTIES('enable_unique_key_merge_on_write'='true');

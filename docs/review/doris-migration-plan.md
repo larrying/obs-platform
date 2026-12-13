@@ -266,7 +266,11 @@ API ──► store.Store ──► doris.DB ───────────�
   `VerifyRollup`（缺口计数）、`BackfillErrors`（空实现）
 - 本地验证：obs_p7 新库建表成功、`spans` 分区创建成功；obs_p7b 因本机 Doris 内存再次崩溃，
   `tool_1m` 分区/整库新 schema 未完成端到端验证 → 集群复跑
-- 待办：`traces/sessions` 分区需稳定 `dt` 列进键；`Analytics` 仍是 stub；成本行数估算
+- ✅ 对象标签 Tagger（object_tags + Add/Remove/TagsForObjects/TopTags）
+- ✅ 保留完整性：`PruneKeep` 覆盖 traces/sessions/eval/audit/delivery（按时间 DELETE），
+  `Prune` 同步清理 5 张 rollup/eval/audit；分区表按天 DROP
+- ✅ 分区常驻维护：retention worker 每小时调用 `EnsurePartitions`
+- 待办：`traces/sessions` 分区需稳定 `dt` 列进键；成本行数估算；集群端到端验证
 
 ### P8 门禁（✅ 脚本就绪）
 

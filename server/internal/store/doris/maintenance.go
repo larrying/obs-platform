@@ -37,6 +37,9 @@ func (d *DB) ensurePartitions(ctx context.Context) {
 	}
 }
 
+// EnsurePartitions 供后台 worker 周期性补建分区（长跑实例必需）。
+func (d *DB) EnsurePartitions(ctx context.Context) { d.ensurePartitions(ctx) }
+
 // Prune 按天删除过期明细（无分区时的兜底；有分区时优先 PruneKeep 的 DROP PARTITION）。
 func (d *DB) Prune(ctx context.Context, metadataDays, contentDays int) error {
 	if contentDays <= 0 {
@@ -54,6 +57,15 @@ func (d *DB) Prune(ctx context.Context, metadataDays, contentDays int) error {
 		{"DELETE FROM `spans` WHERE `start_ms` < ?", spanCut},
 		{"DELETE FROM `traces` WHERE `start_ms` < ?", metaCut},
 		{"DELETE FROM `sessions` WHERE `end_ms` < ?", metaCut},
+		{"DELETE FROM `metrics_1m` WHERE `bucket_ms` < ?", metaCut},
+		{"DELETE FROM `trace_1m` WHERE `bucket_ms` < ?", metaCut},
+		{"DELETE FROM `tool_1m` WHERE `bucket_ms` < ?", metaCut},
+		{"DELETE FROM `error_1m` WHERE `bucket_ms` < ?", metaCut},
+		{"DELETE FROM `edge_1m` WHERE `bucket_ms` < ?", metaCut},
+		{"DELETE FROM `eval_scores` WHERE `ts_ms` < ?", metaCut},
+		{"DELETE FROM `eval_runs` WHERE `started_ms` < ?", metaCut},
+		{"DELETE FROM `audit_log` WHERE `ts_ms` < ?", metaCut},
+		{"DELETE FROM `alert_deliveries` WHERE `ts_ms` < ?", metaCut},
 	} {
 		if _, err := d.db.ExecContext(ctx, q.sql, q.arg); err != nil {
 			return fmt.Errorf("doris: prune %q: %w", q.sql, err)
@@ -115,6 +127,37 @@ func (d *DB) PruneKeep(ctx context.Context, keepMs int64, vacuum, dryRun bool) (
 			case "tool_1m":
 				rep.ToolRollup++
 			}
+		}
+	}
+	// 非分区表（traces/sessions/eval/audit/delivery）只能按时间 DELETE；
+	// 没有它们的保留，配了 KEEP 也会无限增长。
+	for _, t := range []struct {
+		table, col string
+		dst        *int64
+	}{
+		{"traces", "start_ms", &rep.Traces},
+		{"sessions", "end_ms", &rep.Sessions},
+		{"eval_scores", "ts_ms", &rep.EvalScores},
+		{"audit_log", "ts_ms", nil},
+		{"alert_deliveries", "ts_ms", nil},
+	} {
+		var n int64
+		if err := d.db.QueryRowContext(ctx,
+			"SELECT COUNT(*) FROM `"+t.table+"` WHERE `"+t.col+"` < ?", cutoff.UnixMilli()).Scan(&n); err != nil {
+			continue
+		}
+		if n == 0 {
+			continue
+		}
+		if t.dst != nil {
+			*t.dst += n
+		}
+		if dryRun {
+			continue
+		}
+		if _, err := d.db.ExecContext(ctx,
+			"DELETE FROM `"+t.table+"` WHERE `"+t.col+"` < ?", cutoff.UnixMilli()); err != nil {
+			return rep, fmt.Errorf("doris: prune-keep %s: %w", t.table, err)
 		}
 	}
 	return rep, nil
