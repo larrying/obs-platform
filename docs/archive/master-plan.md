@@ -41,7 +41,7 @@
 
 ## 赛道 B · APM / 日志 / 指标 / 基础设施 → 参考 SigNoz（v5：单 SPA 复制，无兼容网关、无接入）
 
-> 最新决策见 [`track-b-copy-plan.md`](track-b-copy-plan.md) 顶部与 [`interaction-design.md`](interaction-design.md)。
+> 最新决策见 [`track-b-copy-plan.md`](track-b-copy-plan.md) 顶部与 [`interaction-design.md`](../product/interaction-design.md)。
 > fork（v3）与自研重写（v2）均已作废；当前做法：**同一 SPA 内按 SigNoz 的逻辑实现，数据走 `/api/v1/query`**。
 
 > 详见 `docs/archive/rebuild-plan.md`（v2，无历史包袱）。技术栈：**不引 antd**（SigNoz 自己也在迁离 antd → `TanStackTableView`），改为 **TanStack Table + react-virtuoso + 现有自绘 CSS + ECharts**。
