@@ -257,10 +257,16 @@ API ──► store.Store ──► doris.DB ───────────�
 - 本地实测：`/alert-rules` 种子 7 条可读、POST 自定义规则 round-trip + DELETE 200；
   `/alerts`、`/problems`、`/platform/audit`、`/ai/investigations` 均 200
 
-### P7 Schema 工程（3）
+### P7 Schema 工程（✅ 主体完成）
 
-DDL 内嵌、`schema_version`（仅防误建）、动态分区、NGRAM 索引、6 张死表不迁；
-提供 `--doris-recreate`（DROP + CREATE，数据可删所以够用）。
+- `spans` + 5 张 `*_1m` 按天 RANGE 分区（BIGINT epoch，应用启动 `ensurePartitions` 维护 ±2/10 天；
+  Doris 的 dynamic_partition 对 BIGINT 会按 YYYYMMDD 解释，不能直接用）
+- `spans` 倒排索引：trace_id、name、input/output_preview、error_msg（parser=chinese）
+- `Prune`（按天 DELETE 兜底）、`PruneKeep`（DROP PARTITION，dryRun）、`TableStats`（information_schema）、
+  `VerifyRollup`（缺口计数）、`BackfillErrors`（空实现）
+- 本地验证：obs_p7 新库建表成功、`spans` 分区创建成功；obs_p7b 因本机 Doris 内存再次崩溃，
+  `tool_1m` 分区/整库新 schema 未完成端到端验证 → 集群复跑
+- 待办：`traces/sessions` 分区需稳定 `dt` 列进键；`Analytics` 仍是 stub；成本行数估算
 
 ### P8 门禁（3，不再有 7 天影子期）
 

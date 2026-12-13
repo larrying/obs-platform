@@ -49,8 +49,14 @@ CREATE TABLE IF NOT EXISTS `spans` (
   `input_preview` STRING NOT NULL DEFAULT '',
   `output_preview` STRING NOT NULL DEFAULT '',
   `events` STRING NOT NULL DEFAULT '[]',
-  `ingested_ms` BIGINT NOT NULL DEFAULT 0
+  `ingested_ms` BIGINT NOT NULL DEFAULT 0,
+  INDEX idx_trace (trace_id) USING INVERTED,
+  INDEX idx_name (name) USING INVERTED PROPERTIES("parser"="chinese"),
+  INDEX idx_input (input_preview) USING INVERTED PROPERTIES("parser"="chinese"),
+  INDEX idx_output (output_preview) USING INVERTED PROPERTIES("parser"="chinese"),
+  INDEX idx_error (error_msg) USING INVERTED PROPERTIES("parser"="chinese")
 ) UNIQUE KEY(`tenant`, `trace_id`, `span_id`, `start_ms`)
+PARTITION BY RANGE(`start_ms`)()
 DISTRIBUTED BY HASH(`trace_id`) BUCKETS 8
 PROPERTIES('enable_unique_key_merge_on_write' = 'true');
 
@@ -136,6 +142,7 @@ CREATE TABLE IF NOT EXISTS metrics_1m (
   b8 BIGINT SUM, b9 BIGINT SUM, b10 BIGINT SUM, b11 BIGINT SUM,
   b12 BIGINT SUM, b13 BIGINT SUM, b14 BIGINT SUM, b15 BIGINT SUM
 ) AGGREGATE KEY(`bucket_ms`, `tenant`, `env`, `namespace`, `service`, `agent`, `kind`, `model`, `provider`, `prompt`, `status`)
+PARTITION BY RANGE(`bucket_ms`)()
 DISTRIBUTED BY HASH(service) BUCKETS 4;
 
 CREATE TABLE IF NOT EXISTS trace_1m (
@@ -156,6 +163,7 @@ CREATE TABLE IF NOT EXISTS trace_1m (
   b8 BIGINT SUM, b9 BIGINT SUM, b10 BIGINT SUM, b11 BIGINT SUM,
   b12 BIGINT SUM, b13 BIGINT SUM, b14 BIGINT SUM, b15 BIGINT SUM
 ) AGGREGATE KEY(`bucket_ms`, `tenant`, `env`, `namespace`, `service`, `status`)
+PARTITION BY RANGE(`bucket_ms`)()
 DISTRIBUTED BY HASH(service) BUCKETS 4;
 
 CREATE TABLE IF NOT EXISTS tool_1m (
@@ -172,6 +180,7 @@ CREATE TABLE IF NOT EXISTS tool_1m (
   b8 BIGINT SUM, b9 BIGINT SUM, b10 BIGINT SUM, b11 BIGINT SUM,
   b12 BIGINT SUM, b13 BIGINT SUM, b14 BIGINT SUM, b15 BIGINT SUM
 ) AGGREGATE KEY(bucket_ms, tenant, env, tool)
+PARTITION BY RANGE(`bucket_ms`)()
 DISTRIBUTED BY HASH(tool) BUCKETS 4;
 
 CREATE TABLE IF NOT EXISTS `error_1m` (
@@ -188,6 +197,7 @@ CREATE TABLE IF NOT EXISTS `error_1m` (
   `sample_span` VARCHAR(64) MIN,
   `cost` DOUBLE SUM
 ) AGGREGATE KEY(`bucket_ms`, `tenant`, `error_type`, `error_msg`, `service`, `tool`)
+PARTITION BY RANGE(`bucket_ms`)()
 DISTRIBUTED BY HASH(`service`) BUCKETS 4;
 
 CREATE TABLE IF NOT EXISTS `edge_1m` (
@@ -200,6 +210,7 @@ CREATE TABLE IF NOT EXISTS `edge_1m` (
   `errors` BIGINT SUM,
   `cost` DOUBLE SUM
 ) AGGREGATE KEY(`bucket_ms`, `tenant`, `service`, `kind`, `target`)
+PARTITION BY RANGE(`bucket_ms`)()
 DISTRIBUTED BY HASH(`service`) BUCKETS 4;
 
 -- 评估：run 元数据 + 评分明细。id 由应用生成（Doris 自增在批量写入下不好回读）。

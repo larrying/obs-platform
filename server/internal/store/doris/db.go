@@ -96,6 +96,10 @@ func Open(cfg config.StorageConfig) (*DB, error) {
 			}
 		}
 	}
+	// 分区必须每次启动维护：跨天后要补新分区。失败只记日志，不阻塞启动。
+	if cfg.Doris.AutoSchema {
+		d.ensurePartitions(ctx)
+	}
 	return d, nil
 }
 

@@ -16,26 +16,3 @@ func (x *DB) Analytics(ctx context.Context, f store.Filter, dims []string, metri
 	var z0 []model.BreakdownRow
 	return z0, errNotImplemented
 }
-
-func (x *DB) TableStats(ctx context.Context) ([]store.TableStat, error) {
-	var z0 []store.TableStat
-	return z0, errNotImplemented
-}
-
-func (x *DB) Prune(ctx context.Context, metadataDays int, contentDays int) error {
-	return errNotImplemented
-}
-
-func (x *DB) PruneKeep(ctx context.Context, keepMs int64, vacuum bool, dryRun bool) (store.PruneReport, error) {
-	var z0 store.PruneReport
-	return z0, errNotImplemented
-}
-
-func (x *DB) BackfillErrors(ctx context.Context) {
-	return
-}
-
-func (x *DB) VerifyRollup(ctx context.Context, hours int) int {
-	var z0 int
-	return z0
-}
