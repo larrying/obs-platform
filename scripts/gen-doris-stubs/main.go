@@ -85,7 +85,7 @@ var errNotImplemented = errors.New("doris: 该接口尚未实现（P1 骨架，�
 	implemented := map[string]bool{
 		"Close": true, "InsertSpans": true, "Rollup": true, "RefreshRecent": true, "RollupLag": true,
 		"ListTraces": true, "ListSpans": true, "SpansByTraceIDs": true, "GetTrace": true, "RepairGaps": true, "TraceDistribution": true, "Edges": true, "TopErrors": true, "ListSessions": true, "SessionTraces": true, "Facets": true, "TracesFacets": true, "Facet": true,
-		"Overview": true, "TableStats": true, "Prune": true, "PruneKeep": true, "VerifyRollup": true, "BackfillErrors": true, "Series": true, "SpanSeries": true, "Breakdown": true, "TracesBreakdown": true,
+		"Analytics": true, "Overview": true, "TableStats": true, "Prune": true, "PruneKeep": true, "VerifyRollup": true, "BackfillErrors": true, "Series": true, "SpanSeries": true, "Breakdown": true, "TracesBreakdown": true,
 		"Agents": true, "AgentBreakdown": true, "Applications": true, "ObservedServiceNamespaces": true, "SLO": true,
 		"SaveEvalRun": true, "EvalRuns": true, "SaveEvalScores": true, "EvalSeries": true, "EvalSeriesByGroup": true,
 		"EvalScores": true, "EvalScoresCount": true, "ScoresForTrace": true, "ScoresForTraces": true,
