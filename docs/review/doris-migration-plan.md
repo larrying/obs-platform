@@ -248,9 +248,14 @@ API ──► store.Store ──► doris.DB ───────────�
 本地 Doris 实测 `/evaluations/scores`、`/evaluations/series`、`/evaluations` 均 200；
 `source=human` 回写与标注队列 E2E 尚待 SQLite/Doris 双跑。
 
-### P6 运维对象（5）
+### P6 运维对象（✅ 本地通过）
 
-problems（7 方法）、alerts（16 方法）、AI 审计（6）、audit（2）。
+- problems（7）+ audit（2）：`read_problems.go`；补 `ignore_until_ms/ignore_reason`
+- alerts（16）：`read_alerts.go`；补 metric/comparator/for_s/scope/channels/group_by/no_data、
+  rule_name/grp/silenced/notified，规则 round-trip 实测完整
+- AI 审计（6）：`read_ai.go`
+- 本地实测：`/alert-rules` 种子 7 条可读、POST 自定义规则 round-trip + DELETE 200；
+  `/alerts`、`/problems`、`/platform/audit`、`/ai/investigations` 均 200
 
 ### P7 Schema 工程（3）
 

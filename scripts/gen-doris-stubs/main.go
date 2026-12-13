@@ -91,6 +91,15 @@ var errNotImplemented = errors.New("doris: 该接口尚未实现（P1 骨架，�
 		"EvalScores": true, "EvalScoresCount": true, "ScoresForTrace": true, "ScoresForTraces": true,
 		"EvalScoreByID": true, "DeleteEvalScore": true, "EvalStats": true, "RecentScores": true,
 		"PromptUsage": true, "TracesForEval": true, "TracesForEvalOldest": true, "TracesForEvalFresh": true,
+		"Problems": true, "UpsertProblem": true, "SetProblemStatus": true, "SetProblemIgnore": true,
+		"SetProblemAssignee": true, "AppendProblemEvent": true, "CloseStaleProblems": true,
+		"AppendAudit": true, "AuditLog": true,
+		"AlertRules": true, "SaveAlertRule": true, "DeleteAlertRule": true, "Alerts": true,
+		"AlertsInWindow": true, "SaveAlert": true, "UpdateAlertStatus": true, "Channels": true,
+		"SaveChannel": true, "DeleteChannel": true, "MarkChannelResult": true, "Silences": true,
+		"SaveSilence": true, "DeleteSilence": true, "SaveWebhookDelivery": true, "ListWebhookDeliveries": true,
+		"SaveAIInvestigation": true, "GetAIInvestigation": true, "ListAIInvestigations": true,
+		"RecordAITokenSpend": true, "AITokenSpendByCaller": true, "AIQualityStats": true,
 	}
 	for _, m := range it.Methods.List {
 		if len(m.Names) == 0 {

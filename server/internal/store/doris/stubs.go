@@ -22,91 +22,12 @@ func (x *DB) TableStats(ctx context.Context) ([]store.TableStat, error) {
 	return z0, errNotImplemented
 }
 
-func (x *DB) Problems(ctx context.Context, f store.Filter) ([]store.Problem, error) {
-	var z0 []store.Problem
-	return z0, errNotImplemented
-}
-
-func (x *DB) AlertRules(ctx context.Context, tenant string) ([]store.AlertRule, error) {
-	var z0 []store.AlertRule
-	return z0, errNotImplemented
-}
-
-func (x *DB) SaveAlertRule(ctx context.Context, r *store.AlertRule) error {
-	return errNotImplemented
-}
-
-func (x *DB) DeleteAlertRule(ctx context.Context, id string) error {
-	return errNotImplemented
-}
-
-func (x *DB) Alerts(ctx context.Context, status string, limit int) ([]store.Alert, error) {
-	var z0 []store.Alert
-	return z0, errNotImplemented
-}
-
-func (x *DB) AlertsInWindow(ctx context.Context, status string, limit int, fromMs int64, toMs int64) ([]store.Alert, error) {
-	var z0 []store.Alert
-	return z0, errNotImplemented
-}
-
-func (x *DB) SaveAlert(ctx context.Context, a *store.Alert) error {
-	return errNotImplemented
-}
-
-func (x *DB) UpdateAlertStatus(ctx context.Context, id string, status string) error {
-	return errNotImplemented
-}
-
-func (x *DB) Channels(ctx context.Context) ([]store.Channel, error) {
-	var z0 []store.Channel
-	return z0, errNotImplemented
-}
-
-func (x *DB) SaveChannel(ctx context.Context, c *store.Channel) error {
-	return errNotImplemented
-}
-
-func (x *DB) DeleteChannel(ctx context.Context, id string) error {
-	return errNotImplemented
-}
-
-func (x *DB) MarkChannelResult(ctx context.Context, id string, when int64, errMsg string) error {
-	return errNotImplemented
-}
-
-func (x *DB) Silences(ctx context.Context) ([]store.Silence, error) {
-	var z0 []store.Silence
-	return z0, errNotImplemented
-}
-
-func (x *DB) SaveSilence(ctx context.Context, s *store.Silence) error {
-	return errNotImplemented
-}
-
-func (x *DB) DeleteSilence(ctx context.Context, id string) error {
-	return errNotImplemented
-}
-
-func (x *DB) UpsertProblem(ctx context.Context, p *store.Problem) error {
-	return errNotImplemented
-}
-
 func (x *DB) Prune(ctx context.Context, metadataDays int, contentDays int) error {
 	return errNotImplemented
 }
 
 func (x *DB) PruneKeep(ctx context.Context, keepMs int64, vacuum bool, dryRun bool) (store.PruneReport, error) {
 	var z0 store.PruneReport
-	return z0, errNotImplemented
-}
-
-func (x *DB) SaveWebhookDelivery(ctx context.Context, d store.WebhookDelivery) error {
-	return errNotImplemented
-}
-
-func (x *DB) ListWebhookDeliveries(ctx context.Context, limit int) ([]store.WebhookDelivery, error) {
-	var z0 []store.WebhookDelivery
 	return z0, errNotImplemented
 }
 
@@ -117,62 +38,4 @@ func (x *DB) BackfillErrors(ctx context.Context) {
 func (x *DB) VerifyRollup(ctx context.Context, hours int) int {
 	var z0 int
 	return z0
-}
-
-func (x *DB) SaveAIInvestigation(ctx context.Context, inv *store.AIInvestigation) error {
-	return errNotImplemented
-}
-
-func (x *DB) GetAIInvestigation(ctx context.Context, id string) (*store.AIInvestigation, error) {
-	var z0 *store.AIInvestigation
-	return z0, errNotImplemented
-}
-
-func (x *DB) ListAIInvestigations(ctx context.Context, limit int) ([]store.AIInvestigation, error) {
-	var z0 []store.AIInvestigation
-	return z0, errNotImplemented
-}
-
-func (x *DB) RecordAITokenSpend(ctx context.Context, s store.AITokenSpend) error {
-	return errNotImplemented
-}
-
-func (x *DB) AITokenSpendByCaller(ctx context.Context, fromMs int64, toMs int64) ([]store.AITokenSpendRow, error) {
-	var z0 []store.AITokenSpendRow
-	return z0, errNotImplemented
-}
-
-func (x *DB) AIQualityStats(ctx context.Context, f store.Filter) (store.AIQualityStats, error) {
-	var z0 store.AIQualityStats
-	return z0, errNotImplemented
-}
-
-func (x *DB) SetProblemStatus(ctx context.Context, id string, status string, atMs int64) error {
-	return errNotImplemented
-}
-
-func (x *DB) SetProblemIgnore(ctx context.Context, id string, untilMs int64, reason string) error {
-	return errNotImplemented
-}
-
-func (x *DB) SetProblemAssignee(ctx context.Context, id string, assignee string) error {
-	return errNotImplemented
-}
-
-func (x *DB) AppendProblemEvent(ctx context.Context, id string, ev store.ProblemEvent) error {
-	return errNotImplemented
-}
-
-func (x *DB) CloseStaleProblems(ctx context.Context, olderThanMs int64) (int64, error) {
-	var z0 int64
-	return z0, errNotImplemented
-}
-
-func (x *DB) AppendAudit(ctx context.Context, e *store.AuditEntry) error {
-	return errNotImplemented
-}
-
-func (x *DB) AuditLog(ctx context.Context, f store.Filter) ([]store.AuditEntry, error) {
-	var z0 []store.AuditEntry
-	return z0, errNotImplemented
 }

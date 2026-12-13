@@ -235,3 +235,151 @@ CREATE TABLE IF NOT EXISTS `eval_scores` (
 ) UNIQUE KEY(`id`)
 DISTRIBUTED BY HASH(`id`) BUCKETS 4
 PROPERTIES('enable_unique_key_merge_on_write'='true');
+
+-- 运维对象：problems / alerts / AI 审计 / 应用审计。全部 Unique Key。
+CREATE TABLE IF NOT EXISTS `problems` (
+  `id` VARCHAR(64) NOT NULL,
+  `tenant` VARCHAR(64) NOT NULL,
+  `service` VARCHAR(128) NOT NULL,
+  `title` VARCHAR(255) NOT NULL,
+  `severity` VARCHAR(32) NOT NULL,
+  `status` VARCHAR(32) NOT NULL,
+  `root_cause` STRING NOT NULL,
+  `impact` STRING NOT NULL,
+  `evidence` STRING NOT NULL,
+  `suggestion` STRING NOT NULL,
+  `first_ms` BIGINT NOT NULL,
+  `last_ms` BIGINT NOT NULL,
+  `count` BIGINT NOT NULL,
+  `cost_impact` DOUBLE NOT NULL,
+  `assignee` VARCHAR(128) NOT NULL,
+  `category` VARCHAR(64) NOT NULL,
+  `root_entity` VARCHAR(255) NOT NULL,
+  `impacted` STRING NOT NULL,
+  `events` STRING NOT NULL,
+  `duration_ms` BIGINT NOT NULL,
+  `closed_ms` BIGINT NOT NULL,
+  `frequent` BIGINT NOT NULL,
+  `ignore_until_ms` BIGINT NOT NULL,
+  `ignore_reason` VARCHAR(255) NOT NULL
+) UNIQUE KEY(`id`) DISTRIBUTED BY HASH(`id`) BUCKETS 2
+PROPERTIES('enable_unique_key_merge_on_write'='true');
+
+CREATE TABLE IF NOT EXISTS `alert_rules` (
+  `id` VARCHAR(64) NOT NULL,
+  `tenant` VARCHAR(64) NOT NULL,
+  `name` VARCHAR(255) NOT NULL,
+  `expr` STRING NOT NULL,
+  `threshold` DOUBLE NOT NULL,
+  `window_s` BIGINT NOT NULL,
+  `severity` VARCHAR(32) NOT NULL,
+  `enabled` BIGINT NOT NULL,
+  `channel` VARCHAR(64) NOT NULL,
+  `last_fired_ms` BIGINT NOT NULL,
+  `metric` VARCHAR(64) NOT NULL,
+  `comparator` VARCHAR(8) NOT NULL,
+  `for_s` BIGINT NOT NULL,
+  `scope` STRING NOT NULL,
+  `channels` STRING NOT NULL,
+  `group_by` VARCHAR(32) NOT NULL,
+  `no_data` VARCHAR(32) NOT NULL
+) UNIQUE KEY(`id`) DISTRIBUTED BY HASH(`id`) BUCKETS 2
+PROPERTIES('enable_unique_key_merge_on_write'='true');
+
+CREATE TABLE IF NOT EXISTS `alerts` (
+  `id` VARCHAR(64) NOT NULL,
+  `rule_id` VARCHAR(64) NOT NULL,
+  `tenant` VARCHAR(64) NOT NULL,
+  `title` VARCHAR(255) NOT NULL,
+  `severity` VARCHAR(32) NOT NULL,
+  `status` VARCHAR(32) NOT NULL,
+  `value` DOUBLE NOT NULL,
+  `threshold` DOUBLE NOT NULL,
+  `message` STRING NOT NULL,
+  `started_ms` BIGINT NOT NULL,
+  `ended_ms` BIGINT NOT NULL,
+  `rule_name` VARCHAR(255) NOT NULL,
+  `grp` VARCHAR(255) NOT NULL,
+  `silenced` BIGINT NOT NULL,
+  `notified` BIGINT NOT NULL
+) UNIQUE KEY(`id`) DISTRIBUTED BY HASH(`id`) BUCKETS 2
+PROPERTIES('enable_unique_key_merge_on_write'='true');
+
+CREATE TABLE IF NOT EXISTS `alert_channels` (
+  `id` VARCHAR(64) NOT NULL,
+  `name` VARCHAR(255) NOT NULL,
+  `type` VARCHAR(32) NOT NULL,
+  `config` STRING NOT NULL,
+  `enabled` BIGINT NOT NULL,
+  `created_ms` BIGINT NOT NULL,
+  `last_sent_ms` BIGINT NOT NULL,
+  `last_error` STRING NOT NULL
+) UNIQUE KEY(`id`) DISTRIBUTED BY HASH(`id`) BUCKETS 2
+PROPERTIES('enable_unique_key_merge_on_write'='true');
+
+CREATE TABLE IF NOT EXISTS `silences` (
+  `id` VARCHAR(64) NOT NULL,
+  `matchers` STRING NOT NULL,
+  `start_ms` BIGINT NOT NULL,
+  `end_ms` BIGINT NOT NULL,
+  `comment` STRING NOT NULL,
+  `creator` VARCHAR(128) NOT NULL,
+  `created_ms` BIGINT NOT NULL
+) UNIQUE KEY(`id`) DISTRIBUTED BY HASH(`id`) BUCKETS 2
+PROPERTIES('enable_unique_key_merge_on_write'='true');
+
+CREATE TABLE IF NOT EXISTS `alert_deliveries` (
+  `id` BIGINT NOT NULL,
+  `alert_id` VARCHAR(64) NOT NULL,
+  `fingerprint` VARCHAR(64) NOT NULL,
+  `event` VARCHAR(32) NOT NULL,
+  `attempt` BIGINT NOT NULL,
+  `code` BIGINT NOT NULL,
+  `error` STRING NOT NULL,
+  `ts_ms` BIGINT NOT NULL,
+  `payload` STRING NOT NULL
+) UNIQUE KEY(`id`) DISTRIBUTED BY HASH(`id`) BUCKETS 2
+PROPERTIES('enable_unique_key_merge_on_write'='true');
+
+CREATE TABLE IF NOT EXISTS `ai_investigations` (
+  `id` VARCHAR(64) NOT NULL,
+  `tenant` VARCHAR(64) NOT NULL,
+  `kind` VARCHAR(32) NOT NULL,
+  `target` VARCHAR(255) NOT NULL,
+  `model` VARCHAR(128) NOT NULL,
+  `status` VARCHAR(32) NOT NULL,
+  `verdict` STRING NOT NULL,
+  `confidence` DOUBLE NOT NULL,
+  `pack_hash` VARCHAR(64) NOT NULL,
+  `input_json` STRING NOT NULL,
+  `output_json` STRING NOT NULL,
+  `prompt_tokens` BIGINT NOT NULL,
+  `output_tokens` BIGINT NOT NULL,
+  `latency_ms` BIGINT NOT NULL,
+  `error` STRING NOT NULL,
+  `created_ms` BIGINT NOT NULL,
+  `created_by` VARCHAR(128) NOT NULL
+) UNIQUE KEY(`id`) DISTRIBUTED BY HASH(`id`) BUCKETS 2
+PROPERTIES('enable_unique_key_merge_on_write'='true');
+
+CREATE TABLE IF NOT EXISTS `ai_token_spend` (
+  `id` BIGINT NOT NULL,
+  `ts_ms` BIGINT NOT NULL,
+  `caller` VARCHAR(128) NOT NULL,
+  `model` VARCHAR(128) NOT NULL,
+  `tokens_in` BIGINT NOT NULL,
+  `tokens_out` BIGINT NOT NULL
+) UNIQUE KEY(`id`) DISTRIBUTED BY HASH(`id`) BUCKETS 2
+PROPERTIES('enable_unique_key_merge_on_write'='true');
+
+CREATE TABLE IF NOT EXISTS `audit_log` (
+  `id` BIGINT NOT NULL,
+  `ts_ms` BIGINT NOT NULL,
+  `user` VARCHAR(128) NOT NULL,
+  `role` VARCHAR(32) NOT NULL,
+  `action` VARCHAR(128) NOT NULL,
+  `target` VARCHAR(255) NOT NULL,
+  `detail` STRING NOT NULL,
+  `ip` VARCHAR(64) NOT NULL
+) UNIQUE KEY(`id`) DISTRIBUTED BY HASH(`id`) BUCKETS 2
+PROPERTIES('enable_unique_key_merge_on_write'='true');
