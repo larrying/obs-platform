@@ -352,7 +352,8 @@ func (d *DB) deriveSessionChunk(ctx context.Context, tenant string, ids []string
 	ph := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
 	query := "SELECT `tenant`,`session_id`,MAX(`user_id`),MAX(`agent`),MAX(`agent_type`),MIN(`start_ms`),MAX(`end_ms`)," +
 		"SUM(`is_root`),COUNT(*),SUM(CASE WHEN `error_count`>0 THEN 1 ELSE 0 END)," +
-		"SUM(`input_tokens`),SUM(`output_tokens`),SUM(`cost_usd`) FROM `traces` " +
+		"SUM(`input_tokens`),SUM(`output_tokens`),SUM(`cost_usd`)," +
+		"MAX(`namespace`),MAX(`env`),MAX(`service`),MAX(COALESCE(NULLIF(`app`,''),`service`)) FROM `traces` " +
 		"WHERE `tenant`=? AND `session_id` IN (" + ph + ") GROUP BY `tenant`,`session_id`"
 	args := make([]any, 0, len(ids)+1)
 	args = append(args, tenant)
@@ -370,12 +371,14 @@ func (d *DB) deriveSessionChunk(ctx context.Context, tenant string, ids []string
 		startMs, endMs, turns, traces int64
 		errors, inTok, outTok         int64
 		cost                          float64
+		namespace, env, service, app  string
 	}
 	var out []sess
 	for rows.Next() {
 		var s sess
 		if err := rows.Scan(&s.tenant, &s.id, &s.user, &s.agent, &s.typ, &s.startMs, &s.endMs,
-			&s.turns, &s.traces, &s.errors, &s.inTok, &s.outTok, &s.cost); err != nil {
+			&s.turns, &s.traces, &s.errors, &s.inTok, &s.outTok, &s.cost,
+			&s.namespace, &s.env, &s.service, &s.app); err != nil {
 			return fmt.Errorf("doris: scan session: %w", err)
 		}
 		out = append(out, s)
@@ -387,13 +390,15 @@ func (d *DB) deriveSessionChunk(ctx context.Context, tenant string, ids []string
 		return nil
 	}
 	cols := []string{"tenant", "session_id", "user_id", "agent", "type", "start_ms", "end_ms",
-		"turns", "traces", "error_count", "input_tokens", "output_tokens", "cost_usd", "satisfaction", "updated_ms"}
+		"turns", "traces", "error_count", "input_tokens", "output_tokens", "cost_usd", "satisfaction", "updated_ms",
+		"namespace", "env", "service", "app"}
 	phs := make([]string, 0, len(out))
 	vargs := make([]any, 0, len(out)*len(cols))
 	for _, s := range out {
 		phs = append(phs, "("+strings.TrimSuffix(strings.Repeat("?,", len(cols)), ",")+")")
 		vargs = append(vargs, s.tenant, s.id, s.user, s.agent, s.typ, s.startMs, s.endMs,
-			s.turns, s.traces, s.errors, s.inTok, s.outTok, s.cost, float64(-1), now)
+			s.turns, s.traces, s.errors, s.inTok, s.outTok, s.cost, float64(-1), now,
+			s.namespace, s.env, s.service, s.app)
 	}
 	ins := "INSERT INTO `sessions` (`" + strings.Join(cols, "`,`") + "`) VALUES " + strings.Join(phs, ",")
 	if _, err := d.db.ExecContext(ctx, ins, vargs...); err != nil {

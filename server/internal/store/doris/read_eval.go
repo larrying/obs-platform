@@ -34,7 +34,7 @@ const evalScoreChunkRows = 500
 // evalScoreColumns 同时用作 INSERT 列清单和 SELECT 列表；改动必须与
 // SaveEvalScores 的 args 顺序、scanEvalScore 的 Scan 顺序保持一致。
 const evalScoreColumns = "`id`,`run_id`,`trace_id`,`span_id`,`evaluator`,`score`," +
-	"`label`,`reasoning`,`source`,`ts_ms`,`app`,`namespace`"
+	"`label`,`reasoning`,`source`,`ts_ms`,`app`,`namespace`,`threshold`,`service`,`agent`,`model`,`prompt_version`"
 
 // evalScoreIDSeq 让同进程内的多批写入 id 严格递增：只靠 UnixMilli()*1000 时，
 // 同一毫秒的两个批次（评估 worker 与人工评分并发）会写出同一段 id，Unique Key
@@ -61,10 +61,13 @@ func nextEvalScoreIDBase(n int64) int64 {
 func scanEvalScore(sc interface{ Scan(dest ...any) error }) (store.EvalScore, error) {
 	var s store.EvalScore
 	if err := sc.Scan(&s.ID, &s.RunID, &s.TraceID, &s.SpanID, &s.Evaluator, &s.Score,
-		&s.Label, &s.Reasoning, &s.Source, &s.TsMs, &s.App, &s.Namespace); err != nil {
+		&s.Label, &s.Reasoning, &s.Source, &s.TsMs, &s.App, &s.Namespace,
+		&s.Threshold, &s.Service, &s.Agent, &s.Model, &s.PromptVersion); err != nil {
 		return s, err
 	}
-	s.Threshold = evalDefaultThreshold
+	if s.Threshold <= 0 {
+		s.Threshold = evalDefaultThreshold
+	}
 	return s, nil
 }
 
@@ -123,22 +126,27 @@ func (d *DB) SaveEvalScores(ctx context.Context, list []store.EvalScore) error {
 	}
 	now := time.Now().UnixMilli()
 	base := nextEvalScoreIDBase(int64(len(list)))
-	one := "(" + placeholders(12) + ")"
+	one := "(" + placeholders(17) + ")"
 	for start := 0; start < len(list); start += evalScoreChunkRows {
 		end := start + evalScoreChunkRows
 		if end > len(list) {
 			end = len(list)
 		}
 		ph := make([]string, 0, end-start)
-		args := make([]any, 0, (end-start)*12)
+		args := make([]any, 0, (end-start)*17)
 		for i, s := range list[start:end] {
 			ts := s.TsMs
 			if ts == 0 {
 				ts = now
 			}
+			th := s.Threshold
+			if th <= 0 {
+				th = evalDefaultThreshold
+			}
 			ph = append(ph, one)
 			args = append(args, base+int64(start+i), s.RunID, s.TraceID, s.SpanID, s.Evaluator,
-				s.Score, s.Label, s.Reasoning, s.Source, ts, s.App, s.Namespace)
+				s.Score, s.Label, s.Reasoning, s.Source, ts, s.App, s.Namespace,
+				th, s.Service, s.Agent, s.Model, s.PromptVersion)
 		}
 		q := "INSERT INTO `eval_scores` (" + evalScoreColumns + ") VALUES " + strings.Join(ph, ",")
 		// 重试安全：同 id 重放会被 Unique Key 合并（不新增行、不改内容）。
@@ -160,8 +168,7 @@ func (d *DB) SaveEvalScores(ctx context.Context, list []store.EvalScore) error {
 // ---------------------------------------------------------------------------
 
 // EvalScores 列一个评估器的评分明细（failedOnly = 低于通过线）。
-// 时间窗、app、namespace、service 的判定与 SQLite 逐条对齐；service 不在
-// eval_scores 里，用 trace 的归属服务反查。
+// 时间窗/app/namespace/service 与 SQLite 逐条对齐；service 使用写入时归因列。
 func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, fromMs, toMs int64, limit int, app, system, service string) ([]store.EvalScore, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
@@ -178,7 +185,7 @@ func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, 
 		args = append(args, system)
 	}
 	if service != "" {
-		q += " AND `trace_id` IN (SELECT `trace_id` FROM `traces` WHERE `service` = ?)"
+		q += " AND `service` = ?"
 		args = append(args, service)
 	}
 	if fromMs > 0 {
@@ -196,7 +203,7 @@ func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, 
 	if failedOnly {
 		// SQLite 是 score < COALESCE(NULLIF(threshold,0),0.7)；Doris 没有 threshold 列，
 		// 只能落在同一个默认通过线上。
-		q += fmt.Sprintf(" AND `score` < %g", evalDefaultThreshold)
+		q += " AND `score` < IFNULL(NULLIF(`threshold`,0)," + fmt.Sprintf("%g", evalDefaultThreshold) + ")"
 	}
 	q += " ORDER BY `ts_ms` DESC LIMIT " + fmt.Sprint(limit)
 	rows, err := d.db.QueryContext(ctx, q, args...)
@@ -230,7 +237,7 @@ func (d *DB) EvalScoresCount(ctx context.Context, fromMs, toMs int64, app, syste
 		args = append(args, system)
 	}
 	if service != "" {
-		q += " AND `trace_id` IN (SELECT `trace_id` FROM `traces` WHERE `service` = ?)"
+		q += " AND `service` = ?"
 		args = append(args, service)
 	}
 	if fromMs > 0 {
@@ -334,10 +341,10 @@ func (d *DB) DeleteEvalScore(ctx context.Context, s store.EvalScore) error {
 
 // EvalStats 按评估器聚合窗口内的评分（评估页顶部的每评估器 KPI）。
 func (d *DB) EvalStats(ctx context.Context, fromMs int64, system string) ([]store.EvalEvaluatorStat, error) {
-	q := fmt.Sprintf("SELECT `evaluator`, COUNT(*), "+
-		"COALESCE(SUM(CASE WHEN `score` >= %g THEN 1 ELSE 0 END),0), "+
-		"COALESCE(AVG(`score`),0), COALESCE(MAX(`ts_ms`),0) "+
-		"FROM `eval_scores` WHERE `ts_ms` >= ?", evalDefaultThreshold)
+	q := "SELECT `evaluator`, COUNT(*), " +
+		"COALESCE(SUM(CASE WHEN `score` >= IFNULL(NULLIF(`threshold`,0)," + fmt.Sprintf("%g", evalDefaultThreshold) + ") THEN 1 ELSE 0 END),0), " +
+		"COALESCE(AVG(`score`),0), COALESCE(MAX(`ts_ms`),0) " +
+		"FROM `eval_scores` WHERE `ts_ms` >= ?"
 	args := []any{fromMs}
 	if system != "" {
 		q += " AND `namespace` = ?"
@@ -424,7 +431,7 @@ func (d *DB) EvalSeriesByGroup(ctx context.Context, fromMs, toMs, stepMs int64, 
 	bucket := fmt.Sprintf("CAST(`ts_ms` - (`ts_ms` %% %d) AS BIGINT)", stepMs)
 	key := "COALESCE(NULLIF(`" + col + "`,''),'(unknown)')"
 	q := fmt.Sprintf("SELECT %s AS b, %s AS k, COUNT(*), "+
-		"COALESCE(SUM(CASE WHEN `score` >= %g THEN 1 ELSE 0 END),0), COALESCE(SUM(`score`),0) "+
+		"COALESCE(SUM(CASE WHEN `score` >= IFNULL(NULLIF(`threshold`,0),%g) THEN 1 ELSE 0 END),0), COALESCE(SUM(`score`),0) "+
 		"FROM `eval_scores` WHERE `ts_ms` >= ? AND `ts_ms` < ? "+
 		"GROUP BY %s, %s ORDER BY %s", bucket, key, evalDefaultThreshold, bucket, key, bucket)
 	rows, err := d.db.QueryContext(ctx, q, fromMs, toMs)

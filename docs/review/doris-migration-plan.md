@@ -270,7 +270,9 @@ API ──► store.Store ──► doris.DB ───────────�
 - ✅ 保留完整性：`PruneKeep` 覆盖 traces/sessions/eval/audit/delivery（按时间 DELETE），
   `Prune` 同步清理 5 张 rollup/eval/audit；分区表按天 DROP
 - ✅ 分区常驻维护：retention worker 每小时调用 `EnsurePartitions`
-- 待办：`traces/sessions` 分区需稳定 `dt` 列进键；成本行数估算；集群端到端验证
+- ✅ eval_scores 补 threshold/service/agent/model/prompt_version；failedOnly/统计/趋势用真实阈值
+- ✅ sessions 反范式化 namespace/env/service/app，会话过滤不再走 traces 子查询
+- 待办：`traces/sessions` 分区需稳定 `dt` 列进键；TableStats 时间范围；成本行数估算；集群端到端验证
 
 ### P8 门禁（✅ 脚本就绪）
 

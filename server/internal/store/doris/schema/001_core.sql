@@ -106,7 +106,11 @@ CREATE TABLE IF NOT EXISTS `sessions` (
   `output_tokens` BIGINT NOT NULL DEFAULT 0,
   `cost_usd` DOUBLE NOT NULL DEFAULT 0,
   `satisfaction` DOUBLE NOT NULL DEFAULT -1,
-  `updated_ms` BIGINT NOT NULL DEFAULT 0
+  `updated_ms` BIGINT NOT NULL DEFAULT 0,
+  `namespace` VARCHAR(64) NOT NULL DEFAULT '',
+  `env` VARCHAR(32) NOT NULL DEFAULT '',
+  `service` VARCHAR(128) NOT NULL DEFAULT '',
+  `app` VARCHAR(255) NOT NULL DEFAULT ''
 ) UNIQUE KEY(`tenant`, `session_id`)
 DISTRIBUTED BY HASH(`session_id`) BUCKETS 4
 PROPERTIES('enable_unique_key_merge_on_write' = 'true');
@@ -242,7 +246,12 @@ CREATE TABLE IF NOT EXISTS `eval_scores` (
   `source` VARCHAR(32) NOT NULL,
   `ts_ms` BIGINT NOT NULL,
   `app` VARCHAR(255) NOT NULL,
-  `namespace` VARCHAR(64) NOT NULL
+  `namespace` VARCHAR(64) NOT NULL,
+  `threshold` DOUBLE NOT NULL,
+  `service` VARCHAR(128) NOT NULL,
+  `agent` VARCHAR(255) NOT NULL,
+  `model` VARCHAR(128) NOT NULL,
+  `prompt_version` VARCHAR(64) NOT NULL
 ) UNIQUE KEY(`id`)
 DISTRIBUTED BY HASH(`id`) BUCKETS 4
 PROPERTIES('enable_unique_key_merge_on_write'='true');

@@ -160,28 +160,25 @@ func (d *DB) ListSessions(ctx context.Context, f store.Filter) ([]model.Session,
 		cond = append(cond, "`start_ms` < ?")
 		args = append(args, f.ToMs)
 	}
-	// 会话维度不在 sessions 表里：用 traces 反查。
-	var sub []string
-	var subArgs []any
+	// 会话表已反范式化 namespace/env/service/app，直接过滤（老数据为空则落空）。
 	if f.Namespace != "" {
-		sub = append(sub, "`namespace` = ?")
-		subArgs = append(subArgs, f.Namespace)
+		cond = append(cond, "`namespace` = ?")
+		args = append(args, f.Namespace)
 	}
 	if f.Service != "" {
-		sub = append(sub, "`service` = ?")
-		subArgs = append(subArgs, f.Service)
+		cond = append(cond, "`service` = ?")
+		args = append(args, f.Service)
 	}
 	if f.App != "" {
-		sub = append(sub, "COALESCE(NULLIF(`app`,''),`service`) = ?")
-		subArgs = append(subArgs, f.App)
+		cond = append(cond, "`app` = ?")
+		args = append(args, f.App)
 	}
 	if f.Status != "" {
-		sub = append(sub, "`status` = ?")
-		subArgs = append(subArgs, f.Status)
-	}
-	if len(sub) > 0 {
-		cond = append(cond, "`session_id` IN (SELECT `session_id` FROM `traces` WHERE "+strings.Join(sub, " AND ")+" AND `session_id` <> '')")
-		args = append(args, subArgs...)
+		if f.Status == "error" {
+			cond = append(cond, "`error_count` > 0")
+		} else {
+			cond = append(cond, "`error_count` = 0")
+		}
 	}
 	where := "1=1"
 	if len(cond) > 0 {
