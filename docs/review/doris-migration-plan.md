@@ -375,6 +375,45 @@ scripts/doris-dev.sh start|status|stop
 |---|---|---|---|---|
 | 1 | 直方图分位 sketch | quantilesState 写入（traces_migrations.go:450-496）+ 查询期 histogramQuantile | 超大规模下 p95 不能每次扫明细（30 天窗口打爆 BE） | Doris 无等价 sketch：16 直方图桶 + 桶内插值（标注 approx）；长窗口 p95 显式降级并写进 API 契约 |
 | 2 | 查询成本护栏 | estimateRows + MaxScanRows（builder_query.go:601-611）+ cursor 指数时间分片（list_range.go:10-42） | 一条 90 天 × 全租户查询就能打挂 BE | P4 实现 Overview/Series 时照抄「估算→超限 400+建议」与 cursor 分页 |
+
+### 11.1 差距 1/2 在 Doris 侧的实现方案（p95 近似 + 查询护栏）
+
+#### 1）p95 近似：我们**已经有**这个机制，Doris 侧零新表
+
+SQLite 后端早已是「直方图桶近似 + 短窗口精确覆盖」的双层设计（`sqlite/rollup.go`）：
+
+- 写入：16 个直方图桶 b0..b15 随 rollup 累积（`histSelect`，sqlite/rollup.go:24-35）——Doris 侧同款 DDL 已就位；
+- 查询（长窗口/rollup 路径）：`pctFromHist(counts, p)`（sqlite/rollup.go:632-674）——
+  累计到目标桶后**桶内线性插值**：`lo + (hi-lo) × (target-cum)/count`；
+- 查询（≤24h 短窗口）：`exactP95` 窗口函数覆盖近似值（sqlite/rollup.go:744-755）。
+
+所以 Doris 侧只需**移植 `pctFromHist`**（纯 Go 函数，~40 行，无 SQL 改动）：
+Series/Breakdown 的 rollup 路径读 `b0..b15` 求和 → Go 端插值；≤24h 仍走明细窗口法。
+口径写进 API：`p95_source: exact | histogram_approx`，前端可显示「≈」。
+
+可选增强（在桶间插值误差不可接受时再上）：
+① 均匀桶加密（16 → 32/64，存储代价极低，Aggregate 表只是多几个 SUM 列）；
+② log-页内非线性插值（桶宽几何递增，插值按 log 空间）；
+③ `QUANTILE_STATE`（Doris 3.x+ 有此聚合状态类型）实测：若 4.1.5 的 Aggregate Key
+支持 `QUANTILE_STATE` 列且可跨分区合并，则是真正的 sketch 方案——列入 POC 清单
+（需验证：写入/合并/查询语法与精度），成功则替换直方图近似。
+④ 尾部桶拆分：b15 溢出桶单独按 1.5 倍几何步进再拆 4 桶，专治长尾（99 分位误差）。
+
+#### 2）查询成本护栏：三层，全在 Doris 侧可落地
+
+| 层 | SigNoz 做法 | 我们的落地 |
+|---|---|---|
+| ① 执行前估算 | `EXPLAIN ESTIMATE` 拿 per-shard 扫描行数，超 MaxScanRows 直接 400（builder_query.go:306-347） | Doris 无 EXPLAIN ESTIMATE 行数：用**元数据估算**——`spans` 各分区行数从 `information_schema.partitions` 或自维护的 `meta` 行数表读，乘以过滤选择性（等值列命中=按 NDV 估算，时间窗=行数×窗宽占比）。纯 Go 实现，无 DB 往返 |
+| ② 硬资源限制 | 无（估算只拒绝，不限制执行） | 每条查询连接级 `exec_mem_limit`（已有 connector 机制，db.go:58-64）+ 会话级 `query_timeout`；rollup 与用户查询分连接池 |
+| ③ 时间分片 + cursor | 1h→2h→4h 指数分片，桶内 LIMIT+读丢弃补偿（list_range.go:10-42） | 列表接口 cursor=`base64(start_ms,trace_id)`，WHERE 加 `(start_ms,trace_id)<cursor` 复合谓词；超大窗口列表自动降级为「最近 N 天 + 提示」 |
+
+护栏参数（全部可配置，默认值对齐 SigNoz 语义）：
+`max_scan_rows`（默认 6000 万，SigNoz 同值）、`query_timeout`（30s）、
+`list_max_days`（默认 7 天，超过强制 cursor 且禁用精确 total）、
+`agg_max_days`（聚合默认 90 天）。
+
+超限时返回 400 + 中文建议（抄 SigNoz 的 `WithSuggestions` 交互）：
+「该查询预计扫描 ~N 行，超过上限 M；请缩小时间窗（当前 X 天）或加 service/system 过滤」。
 | 3 | 接入侧基数治理 | collector 采样/过滤/高基数看门狗（writer.go:116-141，阈值 25000） | 没有它先爆的是维度组合数而不是存储 | 高基数看门狗（distinct > 25000 的 key 不进聚合维度）+ 维度上限 + overflow 桶 |
 
 两点我们天然优于 SigNoz：**p95 口径**（最近秩精确 vs quantile 近似）与**指标-trace 单源一致性**
