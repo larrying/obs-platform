@@ -306,7 +306,7 @@ function toPassRateSeries(points: EvalSeriesPoint[]): { name: string; points: Me
 
 export default function Quality() {
   const nav = useNavigate();
-  const [spQ] = useSearchParams();
+  const [spQ, setSpQ] = useSearchParams();
   const systemParam = spQ.get('namespace') ?? '';
   const [winObj, setWinObj] = useUrlState({ win: '24h' });
   const win = winObj.win;
@@ -329,11 +329,19 @@ export default function Quality() {
   // B3：Prompt / 数据集 两棵文件夹树。选中的节点进 URL（?folder=），右侧列表按它过滤；
   // 点数据集节点顺带切到「实验与数据集」，不然点了没反应。
   const fds = useFolders();
-  const [fdUrl, setFdUrl] = useUrlState(FOLDER_URL);
+  const [fdUrl] = useUrlState(FOLDER_URL);
   const folderSel = parseFolderParam(fdUrl.folder);
-  const pickFolder = (sel: FolderSel) => {
-    setFdUrl({ folder: folderParam(sel) });
-    setTab(sel.kind === 'prompts' ? 'prompts' : 'experiments');
+  const pickFolder = (sel: FolderSel | null) => {
+    // 一次写入 folder + tab：之前先 setFdUrl 再 setTab，setTab 会用旧的 search
+    // 重建 URL，把刚写进去的 folder 又抹掉（点文件夹看起来没反应）。
+    const next = new URLSearchParams(spQ);
+    if (!sel) {
+      next.delete('folder');
+    } else {
+      next.set('folder', folderParam(sel));
+      next.set('tab', sel.kind === 'prompts' ? 'prompts' : 'experiments');
+    }
+    setSpQ(next, { replace: true });
   };
   const [evs, setEvs] = useState<XEvaluator[]>([]);
   const [scores, setScores] = useState<AScore[]>([]);
@@ -873,7 +881,7 @@ export default function Quality() {
                         ? '换一个节点（或「未归类」），或用行尾的「归属」下拉把 prompt 归到这个文件夹'
                         : '换一个筛选，或用行尾「label」菜单把指针指向某个版本'}
                       action={folderSel?.kind === 'prompts'
-                        ? <button className="btn" onClick={() => setFdUrl({ folder: '' })}>看全部文件夹</button>
+                        ? <button className="btn" onClick={() => pickFolder(null)}>看全部文件夹</button>
                         : labelFilter === 'all' ? undefined
                           : <button className="btn" onClick={() => setLabelFilter('all')}>看全部版本</button>} />
                   ) : (
