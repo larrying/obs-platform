@@ -350,10 +350,10 @@
 
 | 级别 | 问题 | 车道 | 修复位置 |
 |---|---|---|---|
-| P0 | `attrs['team]` 引号错误（应为 `attrs['team']`），loadTraceAggs 语法必错 | 3 | insert.go |
+| ~~P0~~ | ~~`attrs['team]` 引号错误~~ **车道 3 误报，主会话核对源码后证伪**：单引号配对正确；已顺带改为读物化 `team` 列（消除 VARIANT 取值歧义） | 3 | insert.go ✅已修 |
 | P0 | 全库无分区：百亿/天量级下 TTL/删除/查询裁剪不可用 | 1 | schema/001_core.sql |
 | P1 | 并发 derive 丢失更新（两批同 trace 并发派生互相覆盖） | 2 | insert.go |
-| P1 | 跨租户泄漏：SpansByTraceIDs/fillTracePreviews 未带 tenant 条件 | 2 | read_traces.go |
+| P1 | 跨租户泄漏：SpansByTraceIDs/fillTracePreviews 未带 tenant 条件 | 2 | read_traces.go ✅已修（三车道路线图列出的两条 P0 均含此项；主会话以 P1 修复） |
 | P1 | rollup DELETE+INSERT 窗口期读侧无水位栅栏（查询可能读到缺桶） | 2 | read_agg（待建）+ 水位 |
 | P1 | trace_1m/metrics_1m 的 `system` 分组列在 Unique 表上被「后写覆盖」语义影响（同 key 重写整行） | 3 | insert.go/rollup.go |
 | P1 | spans 仅 8 桶、聚合表 4 桶，百亿/天量级倾斜 | 1 | schema |
