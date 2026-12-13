@@ -11,7 +11,8 @@ SQLite 实例与 Doris 实例，对 12 条核心查询逐字段比对，差值�
 
 流程：
   1. /healthz 确认两条实例；
-  2. 同一份 fixture（20 链路 / 60 span / 5 会话，见 FIXTURE 段注释）POST /v1/traces 灌两边；
+  2. 同一份 fixture（20 链路 / 60 span / 5 会话，数字可手算，见下方 fixture 定义注释）
+     POST /v1/traces 灌两边；
   3. 等 fixture 在两边都能按 trace_id 查到；再等评估 worker 出分（否则 /evaluations/scores 是空对空）；
   4. 12 条查询逐条请求两边、逐字段比对（丢分页/窗口回显元数据，列表按稳定 key 对齐）；
   5. 打印 PASS/FAIL 表与每条差异的路径和两边的值；退出码 0/1。
@@ -61,7 +62,9 @@ IDENTITY_KEYS = [
 #   token:  每条 llm span 输入 100 / 输出 50 → 每条链路 150, 合计 3000
 #   耗时:   第 i 条 = 1000 + i*100 ms → 最近秩 p95 = 2800
 #   错误:   i ∈ {3,9,15} 的 llm span 报错 → 3 条错误链路, 错误率 15%
-#   会话:   每 4 条一个会话 → 5 个会话，每个 4 轮
+#   会话:   每 4 条一个会话 → 5 个会话，每个 4 轮；user.id 按会话分配
+#           （一个会话里多个 user 时 sessions.user_id 取决于写入顺序，两条实例会
+#            翻出不同的值，那是数据歧义不是后端差异）
 SERVICES = ["llm-bot"] * 12 + ["search-bot"] * 8
 SYSTEMS = {"llm-bot": "S支付平台", "search-bot": "S动卡空间"}
 APPS = {"llm-bot": "refund-bot", "search-bot": "search-bot"}
@@ -89,11 +92,17 @@ QUERIES = [
 
 # /evaluations/scores 的 id 是各后端自增行号、run_id 是每次评估随机生成的批次号、
 # ts_ms 是各实例评估时刻：三者都不是查询答案，但同一行的其余字段必须一致。
-QUERY_IGNORE = {"eval_scores": {"id", "run_id", "ts_ms"}}
+#
+# /overview 内嵌的 problems 是 analyzer 自己的状态机产物：用滑动窗口 + 本机 wall
+# clock 判定，first_ms/last_ms/duration_ms、events 里的事件流、以及事件文案里的
+# 错误率百分比都取决于「检测那一刻数据已经到了多少」——同一份数据在两条实例上
+# 实测就不一样（16.0% vs 14.8%），连「有没有这个 problem」也取决于 tick 与灌数据的
+# 先后。对账只看查询语义，这一整棵子树忽略；出问题本身由问题/告警套件覆盖。
+QUERY_IGNORE = {"eval_scores": {"id", "run_id", "ts_ms"}, "overview": {"problems"}}
 
 # ---------------------------------------------------------------- HTTP
 
-def fetch(base, token, path, timeout=30):
+def fetch(base, token, path, timeout=60):
     """返回 (status, json|None, 错误文本)。status=0 表示连不上。"""
     req = urllib.request.Request(base + urllib.parse.quote(path, safe="/?=&:%"))
     if token:
@@ -186,7 +195,7 @@ def build_fixture():
         spans = [
             span(root, "", "agent.run", 0, dur, {
                 "gen_ai.agent.name": agent, "gen_ai.operation.name": "invoke_agent",
-                "gen_ai.conversation.id": sess, "user.id": "user-%d" % (k % 5),
+                "gen_ai.conversation.id": sess, "user.id": "user-%d" % (k // 4),
                 "gen_ai.request.model": model, "ml_app": app}, kind=1),
             span(llm, root, "llm.chat", 100, dur - 200, {
                 "gen_ai.operation.name": "chat", "gen_ai.request.model": model,
@@ -256,6 +265,7 @@ def index_list(items):
 
 
 def key_label(keys, sig):
+    # sig 是 repr 出来的值：去掉外层引号，路径里写 trace_id=abc 比 trace_id='abc' 好读
     return ",".join(f"{k}={v.strip(chr(39))}" for k, v in zip(keys, sig))
 
 
@@ -397,16 +407,21 @@ def wait_fixture_visible(base, token, trace_id, budget_sec):
 
 def wait_scores(base, token, window, budget_sec):
     path = f"/api/v1/evaluations/scores?from={window}&limit=1"
-    return poll_until(lambda: (lambda r: r[0] == 200 and (r[1] or {}).get("total", 0) > 0)(
-        fetch(base, token, path, timeout=10)), budget_sec)
+
+    def has_scores():
+        st, obj, _ = fetch(base, token, path, timeout=10)
+        return st == 200 and (obj or {}).get("total", 0) > 0
+
+    return poll_until(has_scores, budget_sec)
 
 
-def pick_trace_id(fixture_ids, sqlite, doris):
+def pick_trace_id(fixture_ids, sqlite, doris, window):
     """详情查询要用一条两边都存在的 trace。"""
     if fixture_ids:
         return fixture_ids[0]
-    _, a, _ = fetch(sqlite[0], sqlite[1], "/api/v1/traces?from=6h&limit=200")
-    _, b, _ = fetch(doris[0], doris[1], "/api/v1/traces?from=6h&limit=200")
+    path = f"/api/v1/traces?from={window}&limit=200"
+    _, a, _ = fetch(sqlite[0], sqlite[1], path)
+    _, b, _ = fetch(doris[0], doris[1], path)
     sa = {t.get("trace_id") for t in (a or {}).get("traces") or []}
     sb = {t.get("trace_id") for t in (b or {}).get("traces") or []}
     common = sorted(x for x in sa & sb if x)
@@ -420,7 +435,7 @@ def print_check(c):
         print(f"        · {d}")
     if c.truncated:
         print(f"        · …… 差异过多，只打印前 {len(c.diffs)} 条")
-    if c.note and c.diffs:
+    if c.note:
         print(f"        · {c.note}")
 
 
@@ -478,6 +493,11 @@ def main():
     print(f"  窗口内链路总数：sqlite={n_sqlite} doris={n_doris}")
     if n_sqlite != n_doris:
         print("  WARN  两边数据量不同：差异可能来自存量数据而不是后端实现（应先各自空库启动）")
+    elif fixture_ids and n_sqlite != TRACE_COUNT:
+        # 滚动的 rollup 只覆盖最近一段：窗口里混进历史批次后，两边 rollup 覆盖范围可能不同，
+        # 于是「同一份数据」也会算出不同的 span 计数（已实测）。一次性对账请用空库。
+        print(f"  WARN  窗口里还有 fixture 之外的链路（{n_sqlite} != {TRACE_COUNT}）："
+              "两边 rollup 覆盖范围可能不同，建议各自空库启动后再跑")
 
     if args.settle_sec > 0:
         print(f"  静置 {args.settle_sec:g}s 等 rollup 与响应缓存（5s）稳定")
@@ -487,7 +507,7 @@ def main():
     print()
     for name, tmpl in QUERIES:
         if name == "trace_detail":
-            tid = pick_trace_id(fixture_ids, sqlite, doris)
+            tid = pick_trace_id(fixture_ids, sqlite, doris, args.window)
             if not tid:
                 c = Check(name, "/api/v1/traces/{id}")
                 c.note = "两边没有共同的 trace_id，无法对账详情"
@@ -504,7 +524,10 @@ def main():
     print("\n================ 对账结果 ================")
     print(f"{'query':<20}{'sqlite':>7}{'doris':>7}{'diffs':>7}  verdict")
     for c in results:
-        print(f"{c.name:<20}{c.sqlite_status:>7}{c.doris_status:>7}{len(c.diffs):>7}  {'PASS' if c.ok else 'FAIL'}")
+        # 未发起请求（例如两边没有共同 trace_id）的两列显示 -，不要显示成状态码 0
+        ss = c.sqlite_status or "-"
+        ds = c.doris_status or "-"
+        print(f"{c.name:<20}{ss:>7}{ds:>7}{len(c.diffs):>7}  {'PASS' if c.ok else 'FAIL'}")
     bad = [c for c in results if not c.ok]
     print(f"\n{len(results) - len(bad)}/{len(results)} 条查询逐字段一致")
     for c in bad:
@@ -519,6 +542,7 @@ def main():
 #    评估器若配成真实 LLM 判分（judge 非 mock/rules-only），同一 prompt 的 reasoning
 #    可能两边不同——那属于模型不确定性，不是后端差异，需要固定 judge 模式再跑。
 # 3. 分页只比第一页（limit 固定）；游标编码（next_cursor）与 limit/offset 回显按设计忽略。
+#    /overview 内嵌的 problems 也忽略（analyzer 的墙钟状态机，见 QUERY_IGNORE 注释）。
 # 4. 时间窗口由 --from 决定，fixture 落在「25 分钟前 .. 6 分钟前」，太短的窗口（如 5m）
 #    会取不到数据；两边时钟偏差大时也会落在不同窗口。
 # 5. 不负责起停实例、不建库、不迁移 schema：需要的话分别用 --storage=sqlite / --storage=doris 起。
