@@ -18,9 +18,12 @@ services:
       OBS_INGEST_SPOOL_DIR: /data/spool
       OBS_ENV_NAME: ${OBS_ENV_NAME:-prod}
       OBS_ENV_LABEL: ${OBS_ENV_LABEL:-生产环境}
-      OBS_RETENTION_KEEP: ${OBS_RETENTION_KEEP:-14d}
+      # SQLite 单机建议 3d~7d；超过 ~70 万 span/500MB 查询会明显变慢
+      OBS_RETENTION_KEEP: ${OBS_RETENTION_KEEP:-7d}
       OBS_RETENTION_CONTENT_DAYS: ${OBS_RETENTION_CONTENT_DAYS:-7}
       OBS_DEMO_SEED: ${OBS_DEMO_SEED:-1}
+      # 默认无鉴权，只适合内网/网关后；不要直接暴露到公网
+      OBS_AUTH_MODE: ${OBS_AUTH_MODE:-none}
       OBS_AI_ENABLED: ${OBS_AI_ENABLED:-0}
       OBS_AI_BASE_URL: ${OBS_AI_BASE_URL:-}
       OBS_AI_MODEL: ${OBS_AI_MODEL:-}

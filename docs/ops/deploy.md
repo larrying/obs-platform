@@ -1,24 +1,103 @@
 # 部署（Docker Compose）
 
-## 1. 最小起步（SQLite，无外部依赖）
+## 1. 内部测试上线清单（SQLite，单机）
+
+目标：内网、单机、先试用。默认配置**没有登录页**，所有请求按本地 admin 处理；先确认边界再启动。
+
+### 1.1 网络边界（最重要）
+
+- **只开给内网/办公网**，不要映射到公网。至少用防火墙限制来源网段；
+- 不要把 `18700`（UI/API）、`14320`（OTLP HTTP）、`14321`（OTLP gRPC）直接暴露到不可信网络；
+- 需要登录时，优先在反向代理做 SSO/Basic Auth（Nginx `auth_basic` / 公司网关），本服务继续用 `OBS_AUTH_MODE=none`；
+- 也可以用 `OBS_AUTH_MODE=ldap`（浏览器会弹 Basic 登录），但不要在无 TLS 的链路上传 LDAP 密码；
+- `OBS_TOKEN` 是门户到上游实例的 `X-Obs-Token` 服务级凭证，**不是给浏览器用的**：给普通 UI 配了它，页面 API 会 401；
+- OTLP 端口没有单独的鉴权，采集器只应发到内网地址。
+
+### 1.2 构建与首次启动
 
 ```bash
 cp .env.example .env
-vi .env                       # 改端口/保留期，AI 段可先留空
-docker build -t obs-platform:latest .   # 或 ./scripts/docker-build.sh
+vi .env                       # 至少改端口/保留期；AI 段可先留空
+./scripts/docker-build.sh     # 必须用脚本：先构建前端再打进镜像
 docker compose up -d
 # 打开 http://<host>:18700
 ```
 
+- 不要直接 `docker build .`：干净 clone 里 `server/web/ui/assets` 不在 git 中，会嵌到缺失/过期 UI；
+- 首次空库且 `OBS_DEMO_SEED=1` 会灌演示数据（6 系统 × 5 链路，含 LLM 应用/模型/会话/错误）。演示数据的 `env` 取实例的 `OBS_ENV_NAME`（默认 `prod`）；内部测试实例建议在 `.env` 里设 `OBS_ENV_NAME=test`、`OBS_ENV_LABEL=测试环境`；
+- 演示数据只在**空库首次启动**写一次；已经有数据后改 `OBS_DEMO_SEED` 不会重灌，需要换卷；接真实数据前可设 `OBS_DEMO_SEED=0`；
+- 启动后先看：`curl -s localhost:18700/healthz`、`curl -s localhost:18700/readyz`、`curl -s localhost:18700/api/v1/platform/storage`。
+
+### 1.3 SQLite 容量与保留期
+
+- SQLite 后端已实测：**≤70 万 span / ≤500MB** 时主要接口亚秒；1600 万行时 `/facets`、`/problems/{id}`、`/rootcause` 会 15s 超时；
+- 内部试用建议 `OBS_RETENTION_KEEP=3d~7d`（示例默认 7d），不要直接照搬生产的 30d；
+- 看 `/api/v1/platform/storage` 的 `warnings`、`spans` 行数和库大小；超过 500MB 先缩短保留期或接 Doris；
+- 保留任务每小时跑一次；改小保留期后不会立刻缩文件，`sqlite` 的 `VACUUM` 需要约 2 倍空闲磁盘、会锁库，建议停服后手工执行：`docker compose stop obs && docker compose run --rm obs prune --keep 7d --vacuum`；
+- 演练：`docker compose exec obs /app/obs prune --keep 7d --dry-run`。
+
+### 1.4 备份与恢复
+
+SQLite 版有**两个库**：`OBS_SQLITE_PATH`（默认 `/data/obs.db`）和同前缀的 `.control` 控制面（`/data/obs.db.control`）。备份必须包含两者及 WAL/SHM。
+
+```bash
+# 停写后备份（卷名以 docker volume ls 为准，通常是 <project>_obs-data）
+docker compose stop obs
+mkdir -p backup
+docker run --rm -v obs-platform_obs-data:/data -v "$PWD/backup":/backup alpine \
+  sh -c 'tar czf /backup/obs-$(date +%F-%H%M).tgz -C /data .'
+docker compose start obs
+
+# 恢复：先 down，清空卷，再解包
+docker compose down
+docker run --rm -v obs-platform_obs-data:/data -v "$PWD/backup":/backup alpine \
+  sh -c 'rm -rf /data/* && tar xzf /backup/obs-YYYY-MM-DD-HHMM.tgz -C /data'
+docker compose up -d
+```
+
+- 不建议在运行中直接 `cp obs.db`：WAL 可能没合并，拷出来可能不一致；要么停服，要么用 SQLite 的 `.backup`；
+- 备份文件含审计、Prompt、标注、系统注册表，按内部数据管理；
+- 升级前必须先备份；升级本身见 1.5。
+
+### 1.5 升级与回滚
+
+```bash
+# 1) 先按 1.4 备份
+# 2) 拉新代码，构建带日期的镜像，保留旧 tag
+docker tag obs-platform:latest obs-platform:before-$(date +%F)
+./scripts/docker-build.sh
+docker compose up -d
+# 3) 看 /healthz 和 /api/v1/platform/storage
+```
+
+- 启动时自动做 schema migration（SQLite 分析面 + `.control` 控制面）；迁移是单向的，回滚要同时回滚镜像和 1.4 的备份；
+- 控制面迁移在 `.control` 文件里，别只恢复 `obs.db` 而漏掉它。
+
+### 1.6 日常巡检
+
+```bash
+docker compose ps
+docker stats --no-stream obs-platform
+docker compose logs --tail=100 obs
+curl -s localhost:18700/healthz
+curl -s localhost:18700/api/v1/platform/storage | jq '{driver,db_bytes,spans,warnings}'
+```
+
+常见问题：容器 `unhealthy` 先看 `docker inspect --format '{{json .State.Health}}' obs-platform`；
+页面空但接口有数据，先确认时间范围和命名空间/环境作用域；数据不更新看顶栏「数据截至」和采集器是否还在发。
+
+> 多环境同机：compose 里固定了 `container_name: obs-platform`，同一台 Docker 主机不能同时起两套；
+> 要么每个环境一台机器，要么复制 compose 改 `container_name`、`-p <project>` 和三个宿主机端口。
+
 ## 2. Doris 版（生产，集群已存在）
 
-分析面切到 Doris；**控制面仍是 SQLite**（`data/control.db`，必须挂卷）。
+分析面切到 Doris；**控制面仍是 SQLite**（`OBS_SQLITE_PATH` 同前缀的 `.control`，容器内默认 `/data/obs.db.control`，必须挂卷）。
 版本固定 **Apache Doris 4.1.5**：生产集群、预发、本地验证用同一版本（DDL 和函数按 4.1 写，跨版本混用会踩方言坑）。
 
 ```bash
 cp .env.example .env
 vi .env                       # 必填 OBS_DORIS_DSN=...；小内存实例加 2.2 的参数
-docker build -t obs-platform:latest .
+./scripts/docker-build.sh
 docker compose -f docker-compose.doris.yml up -d
 curl localhost:18700/api/v1/platform/storage | jq .   # 应显示 doris
 ```
@@ -134,6 +213,8 @@ OBS_ENVS: "test:测试环境=http://obs-test:18700#token,dev:开发环境=http:/
 ## 4. 演示数据
 
 `OBS_DEMO_SEED=1` 时首次启动会灌一批演示数据（多系统 × 多服务 × LLM 应用），便于打开就能看到 AI 可观测效果。
+演示数据的 `env` 取实例的 `OBS_ENV_NAME`，命名空间取演示目录里的系统名；只在空库首次启动写一次。
+内部测试建议 `OBS_ENV_NAME=test`；接真实数据前设 `OBS_DEMO_SEED=0` 或换一个空卷。
 
 ## 存储后端选择（2026-12 起：SQLite 开发 / Doris 生产）
 
@@ -153,8 +234,6 @@ OBS_ENVS: "test:测试环境=http://obs-test:18700#token,dev:开发环境=http:/
 DORIS_USER=root DORIS_PORT=19030 DORIS_DB=obs_dev ./scripts/test/doris-poc.sh   # POC 只建 poc_* 表，不碰 obs 表
 ./scripts/doris-dev.sh stop
 ```
-
-判断当前后端：`curl -s localhost:18700/api/v1/platform/storage | grep -o '"driver":"[a-z]*"'`
 
 判断当前后端：`curl -s localhost:18700/api/v1/platform/storage | grep -o '"driver":"[a-z]*"'`
 

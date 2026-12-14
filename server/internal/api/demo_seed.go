@@ -45,7 +45,7 @@ func (s *Server) SeedDemoIfNeeded(ctx context.Context) {
 			}
 		}
 	}
-	spans := buildDemoSpans(time.Now())
+	spans := buildDemoSpans(time.Now(), s.cfg.EnvName)
 	if len(spans) == 0 {
 		return
 	}
@@ -62,10 +62,13 @@ func (s *Server) SeedDemoIfNeeded(ctx context.Context) {
 }
 
 // buildDemoSpans 造「多系统 × 多服务 × LLM 应用」的数据：每个系统 5 条链路，每条 3 个 span。
-func buildDemoSpans(now time.Time) []*model.Span {
+func buildDemoSpans(now time.Time, env string) []*model.Span {
 	const perSys = 5
+	env = firstNonEmpty(env, "prod")
 	out := make([]*model.Span, 0, len(demoCatalog)*perSys*3)
-	base := now.Add(-40 * time.Minute).UnixMilli()
+	// 6 个系统 × 5 条链路跨度 19 分钟：最早约 20 分钟前、最晚约 1 分钟前，
+	// 避免刚灌完就显示「停更 30+ 分钟」，也落在启动时 rollup 修复的 20 分钟窗口内。
+	base := now.Add(-20 * time.Minute).UnixMilli()
 	for si, d := range demoCatalog {
 		for k := 0; k < perSys; k++ {
 			start := base + int64(si*3+k)*60_000
@@ -79,7 +82,7 @@ func buildDemoSpans(now time.Time) []*model.Span {
 
 			mk := func(spanID, parent, name string, kind model.SpanKind, st, en int64, status model.Status, attrs map[string]any) *model.Span {
 				return &model.Span{
-					Tenant: "default", Env: "prod", Namespace: d.system,
+					Tenant: "default", Env: env, Namespace: d.system,
 					TraceID: traceID, SpanID: spanID, ParentID: parent,
 					SessionID: sess, UserID: "user-" + string(rune('1'+k%5)),
 					Service: d.service, Agent: d.service + "-agent", App: d.app,
