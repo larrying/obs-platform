@@ -11,7 +11,7 @@ export function ScoreDetailTable({ rows }: { rows: ScoreRow[] }) {
       <Table<ScoreRow>
         dense
         rows={rows}
-        onRow={r => nav(`/trace/${r.trace_id}`)}
+        onRow={r => nav(`/trace/${r.trace_id}?type=llm`)}
         initialSort={{ key: 'ts_ms', dir: 'desc' }}
         cols={[
           {

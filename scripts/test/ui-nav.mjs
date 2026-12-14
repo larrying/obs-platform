@@ -12,7 +12,10 @@ const pages=[
   ['LLM 链路','#/traces'],
   ['会话','#/sessions'],
   ['评估','#/quality?tab=evals'],
+  ['评分分析','#/score-analytics'],
+  ['评分维度','#/score-configs'],
   ['Prompt 与实验','#/quality?tab=prompts'],
+  ['Playground','#/llm/playground'],
   ['标注队列','#/annotations'],
 ];
 for (const [name, want] of pages) {
@@ -52,8 +55,9 @@ check('实验深链高亮「Prompt 与实验」且标题一致',
   expOn.length===1 && expOn[0].startsWith('Prompt 与实验') && expTitle==='Prompt 与实验',
   JSON.stringify({ expOn, expTitle }));
 
-// 详情跳转：LLM 链路行 → 预览（peek）→ /traces/:id
-await b.ev(`(()=>{const el=[...document.querySelectorAll('.rail-item')].find(x=>x.textContent.trim().startsWith('LLM 链路'));el.click();})()`);
+// 详情跳转：LLM 链路行 → 预览（peek）→ /traces/:id。
+// 直接带 30d，避免默认 6h 在当前演示数据上为 0 行导致整段跳过。
+await b.nav(B+'/?t='+Date.now()+'#/traces?filter=kind%3Allm&win=30d');
 {
   let rows = 0;
   for (let i = 0; i < 40; i++) {
@@ -77,6 +81,13 @@ await b.ev(`(()=>{const el=[...document.querySelectorAll('.rail-item')].find(x=>
   }
   check('LLM 链路点行先出预览，再进详情', rows > 0 && rowClick.ok && peek && hash.includes('/trace/'),
     JSON.stringify({ rows, rowClick, peek, hash }));
+  await sleep(1200);
+  const detailNav = hash.includes('/trace/')
+    ? await b.ev(`(()=>{const c=document.querySelector('nav[aria-label="面包屑"]');return {on:[...document.querySelectorAll('.rail-item.on')].map(x=>x.textContent.trim()),crumb:c?c.innerText:'',hash:location.hash}})()`)
+    : { on: [], crumb: '', hash };
+  check('LLM 链路详情带 type=llm 且导航归属 AI',
+    !!detailNav.hash && detailNav.hash.includes('type=llm') && detailNav.on.length===1 && detailNav.on[0].startsWith('LLM 链路') && detailNav.crumb.includes('AI 可观测'),
+    JSON.stringify(detailNav));
 }
 
 // 会话链接 → /sessions/:id（CH 后端灌数后聚合就绪慢，轮询到有行再点）
@@ -106,6 +117,27 @@ check('漏斗页只有「漏斗」高亮（链路不跟着亮）', funnelOn.leng
 await b.nav(B+'/?t='+Date.now()+'#/traces?panel=table'); await sleep(1800);
 const tracesOn = await b.ev(`[...document.querySelectorAll('.rail-item.on')].map(x=>x.textContent.trim())`);
 check('链路页仍高亮「链路」（带 ?filter= 也算）', tracesOn.length===1 && tracesOn[0].startsWith('链路'), JSON.stringify(tracesOn));
+
+// 多 tab / 详情页的深链归属：不能因为 URL 不是菜单原样就掉成无高亮。
+const deepLinks = [
+  ['评分记录 tab','#/quality?tab=scores&win=30d','评估'],
+  ['评估无 tab','#/quality?win=30d','评估'],
+  ['LLM 应用详情','#/apps/llm-bot?type=llm&win=30d','LLM 应用'],
+  ['实验详情','#/experiments/x?win=30d','Prompt 与实验'],
+];
+// 链路详情已在上面用真实行验证；实验详情用 ui-nav-groups 已确认不会崩的 /experiments/x。
+for (const [name, hash, wantOn] of deepLinks) {
+  await b.nav(B+'/?t='+Date.now()+hash);
+  await sleep(800);
+  const s = await b.ev(`(()=>({
+    on: [...document.querySelectorAll('.rail-item.on')].map(x=>x.textContent.trim()),
+    crumb: (document.querySelector('nav[aria-label="面包屑"]')?.innerText||''),
+    groups: [...document.querySelectorAll('.rail-group.active')].map(x=>x.textContent.trim()),
+  }))()`);
+  check(`${name} 导航归属「${wantOn}」`,
+    s.on.length===1 && s.on[0].startsWith(wantOn) && s.groups.length===1 && s.groups[0].includes('AI 可观测'),
+    JSON.stringify(s));
+}
 
 const bad=out.filter(([,ok])=>!ok);
 console.log(`\n${out.length-bad.length}/${out.length} passed`);

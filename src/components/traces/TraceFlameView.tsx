@@ -33,11 +33,14 @@ function toSpans(spans: ASpan[]): Span[] {
 export function TraceFlameView({
   rows,
   traceId,
+  llm,
   onSelect,
 }: {
   rows: TraceRow[];
   /** 当前选中的链路（URL ?trace=）。 */
   traceId: string;
+  /** 来自 LLM 视图：详情链接带 type=llm，左栏/面包屑才不会掉回 APM。 */
+  llm?: boolean;
   onSelect: (id: string) => void;
 }) {
   const nav = useNavigate();
@@ -97,7 +100,7 @@ export function TraceFlameView({
           ))}
         </select>
         {traceId ? (
-          <button type="button" className="sg-link text-primary hover:underline" onClick={() => nav('/trace/' + traceId)}>
+          <button type="button" className="sg-link text-primary hover:underline" onClick={() => nav('/trace/' + traceId + (llm ? '?type=llm' : ''))}>
             打开完整链路详情
           </button>
         ) : null}

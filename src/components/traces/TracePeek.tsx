@@ -98,6 +98,7 @@ export function TracePeek({
   loading,
   error,
   scores,
+  llm,
 }: {
   /** null = 抽屉关闭（显隐只由它控制，父组件状态不卸载）。 */
   traceId: string | null;
@@ -112,6 +113,8 @@ export function TracePeek({
   error: string | null;
   /** GET /api/v1/traces/{id}/evaluations 的 scores；不传/为空则不渲染评分区。 */
   scores?: AScore[] | null;
+  /** LLM 视图：复制出去的深链带 type=llm，别人打开时导航仍归 AI。 */
+  llm?: boolean;
 }) {
   // Esc 关闭：只有打开时才挂监听，关着的时候不抢页面上其它 Esc（比如日志抽屉、快捷键浮层）。
   useEffect(() => {
@@ -135,7 +138,7 @@ export function TracePeek({
 
   const copyLink = () => {
     // 深链形状与详情页同一条：<origin><pathname>#/trace/<id>（hash 路由，见 main.tsx）。
-    const link = location.origin + location.pathname + '#/trace/' + traceId;
+    const link = location.origin + location.pathname + '#/trace/' + traceId + (llm ? '?type=llm' : '');
     void copyText(link).then(ok => toast(ok ? '已复制链路链接' : '复制失败：浏览器拒绝了剪贴板'));
   };
 

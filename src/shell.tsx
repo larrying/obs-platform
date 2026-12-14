@@ -25,7 +25,7 @@ const GROUPS: { title: string; icon: 'grid' | 'layers' | 'search' | 'gear'; item
     ['/score-analytics', '评分分析'],
     ['/score-configs', '评分维度'],
     // Prompt 版本与数据集/实验共用一张 quality 页，侧栏只保留一个入口；
-    // 老的 ?tab=experiments 仍可直达（见下方 mergedQualityEntry）。
+    // 老的 ?tab=experiments 仍可直达（见下方 qualityEntryMatch）。
     ['/quality?tab=prompts', 'Prompt 与实验'],
     ['/llm/playground', 'Playground'],
     ['/annotations', '标注队列'],
@@ -89,15 +89,47 @@ const PATH_ALIAS: Record<string, string> = { '/overview': '/', '/metric': '/metr
 // 当前路由命中的侧栏项：面包屑与「当前分组高亮」共用同一条判定，
 // 否则会出现「左栏高亮服务、面包屑写着 LLM 应用」这种自相矛盾。
 // 同一组里多个入口互为前缀时，取路径最长的那一条。
-// quality 页把「Prompt 版本」与「实验/数据集」合成了一个二级 seg，但 URL 仍保留两个
-// 老值。侧栏合并后，?tab=experiments 也要命中「Prompt 与实验」这一项，否则左栏不高亮、
-// 面包屑会掉到 fallback。
-function mergedQualityEntry(to: string, q: URLSearchParams): boolean {
-  return to === '/quality?tab=prompts' && q.get('tab') === 'experiments';
+// quality 页的三个 tab 与侧栏两个入口不是一一对应：
+//   评估 = evals + scores（评分记录是评估页内的二级 tab）
+//   Prompt 与实验 = prompts + experiments（同一个二级 seg，见 quality.tsx）
+// 所以不能只按 URL 参数严格相等判断，否则 ?tab=scores / 无 tab / ?tab=experiments
+// 都会掉到无高亮、面包屑 fallback。
+function qualityEntryMatch(to: string, q: URLSearchParams): boolean {
+  const tab = q.get('tab') || 'evals';
+  if (to === '/quality?tab=evals') return tab === 'evals' || tab === 'scores';
+  if (to === '/quality?tab=prompts') return tab === 'prompts' || tab === 'experiments';
+  return false;
+}
+
+// 详情页不在 GROUPS 的 path 前缀里，但必须归属到某个菜单项，否则侧栏整栏没有 on、
+// 面包屑只能走 fallback（/apps/:name?type=llm、/trace/:id、/experiments/:id 都属于这类）。
+function detailNavEntry(path: string, q: URLSearchParams): { groupTitle: string; to: string; path: string } | null {
+  if (/^\/apps\//.test(path)) {
+    const llm = q.get('type') === 'llm';
+    return llm
+      ? { groupTitle: 'AI 可观测', to: '/llm/apps', path: '/llm/apps' }
+      : { groupTitle: 'APM', to: '/apps', path: '/apps' };
+  }
+  if (/^\/trace\//.test(path)) {
+    const llm = q.get('type') === 'llm';
+    return llm
+      ? { groupTitle: 'AI 可观测', to: '/traces?filter=kind%3Allm', path: '/traces' }
+      : { groupTitle: 'APM', to: '/traces', path: '/traces' };
+  }
+  if (/^\/experiments\//.test(path)) {
+    return { groupTitle: 'AI 可观测', to: '/quality?tab=prompts', path: '/quality' };
+  }
+  return null;
 }
 
 function findNavHit(path: string, q: URLSearchParams): { group: (typeof GROUPS)[number]; label: string; to: string; path: string } | null {
   path = PATH_ALIAS[path] ?? path;
+  const detail = detailNavEntry(path, q);
+  if (detail) {
+    const group = GROUPS.find(g => g.title === detail.groupTitle);
+    const item = group?.items.find(([to]) => to === detail.to);
+    if (group && item) return { group, label: item[1], to: item[0], path: detail.path };
+  }
   let best: { group: (typeof GROUPS)[number]; label: string; to: string; path: string } | null = null;
   for (const g of GROUPS) {
     for (const [to, label] of g.items) {
@@ -106,7 +138,7 @@ function findNavHit(path: string, q: URLSearchParams): { group: (typeof GROUPS)[
       const pathHit = path0 === '/' ? path === '/' : path === path0 || path.startsWith(path0 + '/');
       if (!pathHit) continue;
       const want = new URLSearchParams(qs ?? '');
-      let ok = mergedQualityEntry(to, q);
+      let ok = qualityEntryMatch(to, q);
       if (!ok) {
         ok = true;
         for (const [k, v] of want.entries()) {
@@ -537,12 +569,15 @@ export default function Shell() {
                       // 点漏斗会同时把「链路」点亮。查询参数不影响 pathname，所以 ?filter= 仍然高亮。
                       <NavLink key={to} to={to} end={to === '/' || to === '/traces'}
                         className={({ isActive }) => {
-                          if (!isActive) return 'rail-item';
+                          if (!isActive) {
+                            const detail = detailNavEntry(loc.pathname || '/', hashQuery());
+                            return detail?.to === to ? 'rail-item on' : 'rail-item';
+                          }
                           // 同一 path 的多个入口（评估/Prompt、LLM 应用/普通应用、成本/存储）
                           // 要比较查询参数，否则会同时高亮
                           const want = new URLSearchParams(to.split('?')[1] ?? '');
                           const have = new URLSearchParams(location.hash.split('?')[1] ?? '');
-                          if (mergedQualityEntry(to, have)) return 'rail-item on';
+                          if (qualityEntryMatch(to, have)) return 'rail-item on';
                           for (const [k, v] of want.entries()) {
                             if ((have.get(k) ?? '') !== v) return 'rail-item';
                           }

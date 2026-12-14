@@ -131,6 +131,7 @@ export function TraceTableView({
   selected,
   onToggleSelect,
   onToggleSelectAll,
+  llm,
 }: {
   rows: TraceRow[];
   visible: Set<string>;
@@ -145,6 +146,8 @@ export function TraceTableView({
   selected: Set<string>;
   onToggleSelect: (id: string) => void;
   onToggleSelectAll: (all: boolean) => void;
+  /** LLM 视图：Ask AI 的链路深链带 type=llm，详情页导航归属 AI。 */
+  llm?: boolean;
 }) {
   const cols = TRACE_COLUMNS.filter(c => visible.has(c.key));
   const hidden = new Set(TRACE_COL_KEYS.filter(k => !visible.has(k)));
@@ -216,7 +219,7 @@ export function TraceTableView({
                 <td className="sg-td" onClick={e => e.stopPropagation()}>
                   <AskAI compact label="问 AI"
                     prompt={`这条链路（${r.service} ${r.name || ''}，${Math.round(r.duration_ms)}ms，${r.error_count} 个错误）卡在哪一步？根因是什么？`}
-                    entity={{ kind: 'trace', label: r.trace_id, to: `#/trace/${r.trace_id}` }} />
+                    entity={{ kind: 'trace', label: r.trace_id, to: `#/trace/${r.trace_id}${llm ? '?type=llm' : ''}` }} />
                 </td>
                 {cols.map(c => (
                   <td key={c.key} className={'sg-td' + (c.right ? ' sg-num' : '')}>

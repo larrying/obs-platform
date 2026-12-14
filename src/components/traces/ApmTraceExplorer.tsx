@@ -411,7 +411,10 @@ export default function ApmTraceExplorer() {
     } catch (e) { toast('加入失败：' + errText(e)); }
   };
 
-  const openTrace = (r: TraceRow) => nav('/trace/' + r.trace_id);
+  // 从 LLM 视图点开的详情必须带 type=llm，否则详情页只能按默认归到 APM，
+  // 左栏不会高亮「LLM 链路」、面包屑也会掉到 APM。
+  const traceDetailPath = (id: string) => '/trace/' + id + (llmView ? '?type=llm' : '');
+  const openTrace = (r: TraceRow) => nav(traceDetailPath(r.trace_id));
 
   const clearAll = () => {
     setCommitError(null);
@@ -552,11 +555,12 @@ export default function ApmTraceExplorer() {
           selected={selected}
           onToggleSelect={toggleSelect}
           onToggleSelectAll={toggleSelectAll}
+          llm={llmView}
         />
       </div>
     );
   } else if (panel === 'flame') {
-    body = <TraceFlameView rows={rows} traceId={u.trace} onSelect={id => setU({ trace: id })} />;
+    body = <TraceFlameView rows={rows} traceId={u.trace} llm={llmView} onSelect={id => setU({ trace: id })} />;
   } else {
     body = <TraceListView rows={rows} onOpen={openTrace} />;
   }
@@ -681,12 +685,13 @@ export default function ApmTraceExplorer() {
         loading={peekLoading}
         error={peekErr}
         scores={peekScores}
+        llm={llmView}
         onClose={() => setPeekId(null)}
         onEnqueue={enqueueOne}
         onOpenFull={id => {
           setPeekId(null);
           const row = rows.find(r => r.trace_id === id);
-          if (row) openTrace(row); else nav('/trace/' + id);
+          if (row) openTrace(row); else nav(traceDetailPath(id));
         }}
       />
     </div>
