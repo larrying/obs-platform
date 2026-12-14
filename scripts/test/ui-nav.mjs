@@ -12,8 +12,7 @@ const pages=[
   ['LLM 链路','#/traces'],
   ['会话','#/sessions'],
   ['评估','#/quality?tab=evals'],
-  ['Prompt 管理','#/quality?tab=prompts'],
-  ['实验','#/quality?tab=experiments'],
+  ['Prompt 与实验','#/quality?tab=prompts'],
   ['标注队列','#/annotations'],
 ];
 for (const [name, want] of pages) {
@@ -44,6 +43,14 @@ for (const [name, want] of pages) {
   // 空态（.e-main“没有XX”）是合法页面：bodyLen 阈值不能一刀切 300
 check(`${name} 页面无错误`, !s.err && (s.bodyLen > 300 || s.empty), `err=${s.err} len=${s.bodyLen} empty=${s.empty}`);
 }
+
+// 老实验深链仍应命中合并后的「Prompt 与实验」入口（而不是掉到无高亮/面包屑）
+await b.nav(B+'/?t='+Date.now()+'#/quality?tab=experiments'); await sleep(1800);
+const expOn = await b.ev(`[...document.querySelectorAll('.rail-item.on')].map(x=>x.textContent.trim())`);
+const expTitle = await b.ev(`(document.querySelector('.ph-title')?.innerText||'').split('\\n')[0].trim()`);
+check('实验深链高亮「Prompt 与实验」且标题一致',
+  expOn.length===1 && expOn[0].startsWith('Prompt 与实验') && expTitle==='Prompt 与实验',
+  JSON.stringify({ expOn, expTitle }));
 
 // 详情跳转：LLM 链路行 → 预览（peek）→ /traces/:id
 await b.ev(`(()=>{const el=[...document.querySelectorAll('.rail-item')].find(x=>x.textContent.trim().startsWith('LLM 链路'));el.click();})()`);

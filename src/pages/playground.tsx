@@ -172,7 +172,7 @@ export default function Playground() {
             onClick={() => setMode('compare')} title={`同一份 prompt 并发跑 1–${MAX_COMPARE_ROWS} 个模型，并排比较`}>对比</button>
         </div>
         <span className="dim" style={{ fontSize: 12 }}>真跑一次模型 · 不写入评估</span>
-        <button className="btn" onClick={() => nav('/quality?tab=prompts')}>Prompt 管理</button>
+        <button className="btn" onClick={() => nav('/quality?tab=prompts')}>Prompt 版本</button>
       </>} />
       {fromTrace ? (
         <div data-testid="pg-from-trace"

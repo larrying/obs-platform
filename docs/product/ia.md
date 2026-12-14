@@ -7,12 +7,12 @@
 - 「领域」把日志、中间件、数据库、主机混在一起，与 Datadog 的 Logs / Metrics / Infrastructure 三段对不上
 - LLM 相关页面散落在「AI」「观测」「排查」三组里，Datadog 是一个独立的 **LLM Observability** 产品面
 
-## 新结构（10 组 / 30 项）
+## 新结构（10 组 / 30+ 项）
 
 | 分组 | 项目 | 说明 |
 |---|---|---|
 | 概览 | 概览 | 与 Datadog Dashboards/Overview 对应 |
-| **LLM 可观测** | LLM 链路 / 会话 / 话题聚类 / 评估 / Prompt / 实验 / 标注队列 | 对应 Datadog LLM Observability（Traces / Sessions / Clusters / Evaluations / Prompts / Experiments / Annotation Queues） |
+| **LLM 可观测** | LLM 应用 / LLM 链路 / 会话 / 评估 / 评分分析 / 评分维度 / Prompt 与实验 / Playground / 标注队列 | 对应 Datadog LLM Observability；Prompt 版本与数据集/实验共用一张页，侧栏合并为一个入口（老 `?tab=prompts` / `?tab=experiments` 深链保留） |
 | APM | 链路探索 / 服务 / 服务地图 / 错误追踪 | 对应 Datadog APM（Traces / Services / Service Map / Error Tracking） |
 | 日志 | 日志探索 / 管道 | 对应 Logs（Explorer / Pipelines） |
 | 指标 | 指标探索 | 对应 Metrics Explorer（数据源：Prometheus） |

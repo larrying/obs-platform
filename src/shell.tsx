@@ -10,7 +10,7 @@ import { currentEnv, currentNamespace, setCurrentEnv, setCurrentNamespace } from
 import { useNamespaces } from './data/namespaces';
 
 // 左栏两级：L1 = 可折叠分组（带图标与计数），L2 = 分组内的页面。
-// 只有当前路由所在组默认展开，其余收起 —— 30 项全平铺时看不出层级。
+// 只有当前路由所在组默认展开，其余收起 —— 30+ 项全平铺时看不出层级。
 // hash 路由下查询串在 location.hash 里；用 location.search 会永远拿到空串，
 // 结果就是“点了 LLM 应用，展开的却是 APM”。
 const hashQuery = () => new URLSearchParams(location.hash.split('?')[1] ?? '');
@@ -24,9 +24,10 @@ const GROUPS: { title: string; icon: 'grid' | 'layers' | 'search' | 'gear'; item
     ['/quality?tab=evals', '评估'],
     ['/score-analytics', '评分分析'],
     ['/score-configs', '评分维度'],
-    ['/quality?tab=prompts', 'Prompt 管理'],
+    // Prompt 版本与数据集/实验共用一张 quality 页，侧栏只保留一个入口；
+    // 老的 ?tab=experiments 仍可直达（见下方 mergedQualityEntry）。
+    ['/quality?tab=prompts', 'Prompt 与实验'],
     ['/llm/playground', 'Playground'],
-    ['/quality?tab=experiments', '实验'],
     ['/annotations', '标注队列'],
     // 语义三件套必须相邻：属性归一到字段 → 关键词归类（含 PII 脱敏）→ 看聚类结果
   ] },
@@ -88,6 +89,13 @@ const PATH_ALIAS: Record<string, string> = { '/overview': '/', '/metric': '/metr
 // 当前路由命中的侧栏项：面包屑与「当前分组高亮」共用同一条判定，
 // 否则会出现「左栏高亮服务、面包屑写着 LLM 应用」这种自相矛盾。
 // 同一组里多个入口互为前缀时，取路径最长的那一条。
+// quality 页把「Prompt 版本」与「实验/数据集」合成了一个二级 seg，但 URL 仍保留两个
+// 老值。侧栏合并后，?tab=experiments 也要命中「Prompt 与实验」这一项，否则左栏不高亮、
+// 面包屑会掉到 fallback。
+function mergedQualityEntry(to: string, q: URLSearchParams): boolean {
+  return to === '/quality?tab=prompts' && q.get('tab') === 'experiments';
+}
+
 function findNavHit(path: string, q: URLSearchParams): { group: (typeof GROUPS)[number]; label: string; to: string; path: string } | null {
   path = PATH_ALIAS[path] ?? path;
   let best: { group: (typeof GROUPS)[number]; label: string; to: string; path: string } | null = null;
@@ -98,17 +106,20 @@ function findNavHit(path: string, q: URLSearchParams): { group: (typeof GROUPS)[
       const pathHit = path0 === '/' ? path === '/' : path === path0 || path.startsWith(path0 + '/');
       if (!pathHit) continue;
       const want = new URLSearchParams(qs ?? '');
-      let ok = true;
-      for (const [k, v] of want.entries()) {
-        const have = q.get(k) ?? '';
-        // filter 用「包含」匹配：AI 区的 LLM 链路入口是 ?filter=kind:llm，
-        // 从应用页下钻时 URL 会变成 ?filter=kind:llm app:xxx，严格相等就认不出来，
-        // 面包屑会从「AI 可观测」掉到「APM」。
-        if (k === 'filter') {
-          const toks = v.split(/\s+/).filter(Boolean);
-          if (!toks.every(t => have.includes(t))) ok = false;
-        } else if (have !== v) {
-          ok = false;
+      let ok = mergedQualityEntry(to, q);
+      if (!ok) {
+        ok = true;
+        for (const [k, v] of want.entries()) {
+          const have = q.get(k) ?? '';
+          // filter 用「包含」匹配：AI 区的 LLM 链路入口是 ?filter=kind:llm，
+          // 从应用页下钻时 URL 会变成 ?filter=kind:llm app:xxx，严格相等就认不出来，
+          // 面包屑会从「AI 可观测」掉到「APM」。
+          if (k === 'filter') {
+            const toks = v.split(/\s+/).filter(Boolean);
+            if (!toks.every(t => have.includes(t))) ok = false;
+          } else if (have !== v) {
+            ok = false;
+          }
         }
       }
       if (!ok) continue;
@@ -283,9 +294,8 @@ export default function Shell() {
     { group: '页面', label: '会话', hint: '/sessions', run: () => nav('/sessions') },
 
     { group: '页面', label: '评估', hint: '/quality?tab=evals', run: () => nav('/quality?tab=evals') },
-    { group: '页面', label: 'Prompt 管理', hint: '/quality?tab=prompts', run: () => nav('/quality?tab=prompts') },
+    { group: '页面', label: 'Prompt 与实验', hint: '/quality?tab=prompts', run: () => nav('/quality?tab=prompts') },
     { group: '页面', label: 'Playground 试跑', hint: '/llm/playground', run: () => nav('/llm/playground') },
-    { group: '页面', label: '实验', hint: '/quality?tab=experiments', run: () => nav('/quality?tab=experiments') },
     { group: '页面', label: '标注队列', hint: '/annotations', run: () => nav('/annotations') },
     { group: '页面', label: '成本与用量', hint: '/cost', run: () => nav('/cost') },
     { group: '页面', label: '链路', hint: '/traces', run: () => nav('/traces') },
@@ -528,10 +538,11 @@ export default function Shell() {
                       <NavLink key={to} to={to} end={to === '/' || to === '/traces'}
                         className={({ isActive }) => {
                           if (!isActive) return 'rail-item';
-                          // 同一 path 的多个入口（评估/Prompt/实验、LLM 应用/普通应用、成本/存储）
+                          // 同一 path 的多个入口（评估/Prompt、LLM 应用/普通应用、成本/存储）
                           // 要比较查询参数，否则会同时高亮
                           const want = new URLSearchParams(to.split('?')[1] ?? '');
                           const have = new URLSearchParams(location.hash.split('?')[1] ?? '');
+                          if (mergedQualityEntry(to, have)) return 'rail-item on';
                           for (const [k, v] of want.entries()) {
                             if ((have.get(k) ?? '') !== v) return 'rail-item';
                           }

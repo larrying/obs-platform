@@ -6,7 +6,7 @@ const res=[]; const chk=(n,ok,d='')=>{res.push([n,ok]);console.log((ok?'PASS  ':
 
 const PAGES=[
  ['概览','/'],['LLM 应用','/apps?type=llm'],['LLM 链路','/llm/traces'],['会话','/sessions'],
- ['评估','/quality?tab=evals'],['Prompt 管理','/quality?tab=prompts'],['实验','/quality?tab=experiments'],['标注队列','/annotations'],
+ ['评估','/quality?tab=evals'],['Prompt 与实验','/quality?tab=prompts'],['实验与数据集','/quality?tab=experiments'],['标注队列','/annotations'],
  ['服务','/apps'],['链路','/traces'],['服务地图','/topology'],['错误追踪','/problems'],
  ['日志探索','/logs'],
  ['指标探索','/metrics'],['主机','/hosts'],['容器','/containers'],['数据库','/databases'],['中间件','/middleware'],
