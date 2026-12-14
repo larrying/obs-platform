@@ -168,6 +168,7 @@
       case 'integer': case 'number': return 0;
       case 'boolean': return false;
       case 'string': return '';
+      case 'object': return {};
       default: return null;
     }
   }

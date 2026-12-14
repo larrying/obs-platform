@@ -103,14 +103,18 @@ paths:
           type: string
         description: 时间窗
         example: 6h
-      - name: format
-        in: query
-        schema:
-          type: string
       - name: payload
         in: query
         schema:
           type: string
+        description: 'JSON 编码的请求：{"q":"问题","route":"/","filter":"...","from_ms":...,"to_ms":...}；q 必填'
+        example: '{"q":"当前页面有什么异常？","route":"/"}'
+      - name: format
+        in: query
+        schema:
+          type: string
+          enum: [json]
+        description: 传 json 时不走 SSE，直接返回一个 JSON 响应体
       responses:
         '200':
           description: OK
@@ -1576,6 +1580,7 @@ paths:
         schema:
           type: string
         description: 按服务过滤（与链路页同源；服务名来自 span 的 service.name）
+      operationId: GET_api_v1_applications
       responses:
         '200':
           description: OK
@@ -1629,6 +1634,7 @@ paths:
         in: query
         schema:
           type: string
+      operationId: GET_api_v1_breakdown
       responses:
         '200':
           description: OK
@@ -1940,6 +1946,7 @@ paths:
       - 平台与运维
       summary: 可选环境清单（含可达性与延迟）
       description: 环境是**数据源路由**：请求带 `?env=xxx` 会被门户转发到对应实例。
+      operationId: GET_api_v1_envs
       responses:
         '200':
           description: OK
@@ -2883,6 +2890,7 @@ paths:
         in: query
         schema:
           type: string
+      operationId: GET_api_v1_evaluations_scores
       responses:
         '200':
           description: OK
@@ -3519,9 +3527,32 @@ paths:
       tags:
       - 平台与运维
       summary: 版本与运行时信息
+      operationId: GET_api_v1_meta
       responses:
         '200':
           description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: {type: string}
+                  ui_build: {type: string}
+                  user: {type: string}
+                  role: {type: string}
+                  perspectives: {type: array, items: {type: string}}
+                  storage: {type: string}
+                  bus: {type: string}
+                  role_mode: {type: string}
+                  uptime_s: {type: integer}
+                  cost_table: {type: object, additionalProperties: {type: string}}
+                  retention:
+                    type: object
+                    properties:
+                      metadata_days: {type: integer}
+                      content_days: {type: integer}
+                  rollup_lag_ms: {type: integer}
+
   /api/v1/overview:
     get:
       tags:
@@ -3657,6 +3688,7 @@ paths:
         schema:
           type: string
         example: 6h
+      operationId: GET_api_v1_platform_cost
       responses:
         '200':
           description: OK（示例取自本地演示数据，字段为实际返回）
@@ -4925,55 +4957,6 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
-  /api/v1/service-systems:
-    get:
-      tags:
-      - 平台与运维
-      summary: service → system 映射
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  mappings:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/ServiceMapping'
-      parameters:
-      - name: observed
-        in: query
-        schema:
-          type: string
-    post:
-      tags:
-      - 平台与运维
-      summary: 新增/删除/批量导入映射
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                service:
-                  type: string
-                system:
-                  type: string
-                source:
-                  type: string
-                delete:
-                  type: boolean
-      responses:
-        '200':
-          description: OK
-      parameters:
-      - name: observed
-        in: query
-        schema:
-          type: string
   /api/v1/service-types:
     get:
       tags:
@@ -5407,23 +5390,6 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
-  /api/v1/systems:
-    get:
-      tags:
-      - 平台与运维
-      summary: 系统注册表（id ↔ 中文名）
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  systems:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/System'
   /api/v1/topology:
     get:
       tags:
@@ -5497,6 +5463,7 @@ paths:
         schema:
           type: integer
           default: 0
+      operationId: GET_api_v1_traces
       responses:
         '200':
           description: OK
@@ -5540,6 +5507,7 @@ paths:
         in: query
         schema:
           type: string
+      operationId: GET_api_v1_traces_id
       responses:
         '200':
           description: OK
@@ -5772,6 +5740,7 @@ paths:
                 content_type:
                   type: string
                   default: application/json
+      operationId: POST_api_v1_ingest_parse
       responses:
         '200':
           description: OK
@@ -5828,9 +5797,27 @@ paths:
         in: query
         schema:
           type: string
+      operationId: GET_api_v1_comments
       responses:
         '200':
           description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  comments:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: {type: string}
+                        body: {type: string}
+                        author: {type: string}
+                        created_ms: {type: integer}
+                        parent_id: {type: string}
+                  total: {type: integer}
+
     post:
       tags:
       - 应用与服务
@@ -5853,25 +5840,64 @@ paths:
                 body:
                   type: string
                   maxLength: 2000
+      operationId: POST_api_v1_comments
       responses:
         '200':
           description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  comment:
+                    type: object
+                    properties:
+                      id: {type: string}
+                      body: {type: string}
+                      author: {type: string}
+                      created_ms: {type: integer}
+                      parent_id: {type: string}
+
         '400':
           $ref: '#/components/responses/NotFound'
     delete:
       tags:
       - 应用与服务
       summary: 删除评论（comment_id）
+      operationId: DELETE_api_v1_comments
       responses:
         '200':
           description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: {type: string}
+                  replies: {type: integer}
+
     put:
       tags:
       - 应用与服务
       summary: 列出有评论的实体（按条数倒序）
+      operationId: PUT_api_v1_comments
       responses:
         '200':
           description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  entities:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        entity: {type: string}
+                        id: {type: string}
+                        count: {type: integer}
+
   /api/v1/experiments/compare:
     get:
       tags:
@@ -5886,9 +5912,19 @@ paths:
           type: string
           example: ex_a,ex_b
         description: 逗号分隔，最多 4 个
+      operationId: GET_api_v1_experiments_compare
       responses:
         '200':
           description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  runs: {type: array, items: {type: object, additionalProperties: true}}
+                  missing: {type: array, items: {type: string}}
+                  threshold: {type: number}
+
         '400':
           $ref: '#/components/responses/NotFound'
   /api/v1/scores:
@@ -5916,9 +5952,17 @@ paths:
                   type: string
                 reasoning:
                   type: string
+      operationId: POST_api_v1_scores
       responses:
         '200':
           description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  score: {type: object, additionalProperties: true}
+
         '400':
           description: 校验失败（trace 不存在/未注册评估器/量表不符）
     get:
@@ -5935,9 +5979,20 @@ paths:
         in: query
         schema:
           type: string
+      operationId: GET_api_v1_scores
       responses:
         '200':
           description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  trace_id: {type: string}
+                  span_id: {type: string}
+                  scores: {type: array, items: {type: object, additionalProperties: true}}
+                  total: {type: integer}
+
     delete:
       tags:
       - AI 可观测
@@ -5948,17 +6003,35 @@ paths:
         required: true
         schema:
           type: integer
+      operationId: DELETE_api_v1_scores
       responses:
         '200':
           description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: {type: integer}
+                  trace_id: {type: string}
+
   /api/v1/monitors:
     get:
       tags:
       - 告警与规则
       summary: 监控器列表
+      operationId: GET_api_v1_monitors
       responses:
         '200':
           description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  monitors: {type: array, items: {type: object, additionalProperties: true}}
+                  total: {type: integer}
+
     post:
       tags:
       - 告警与规则
@@ -5986,9 +6059,18 @@ paths:
                     type: string
                 enabled:
                   type: boolean
+      operationId: POST_api_v1_monitors
       responses:
         '200':
           description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  monitor: {type: object, additionalProperties: true}
+                  total: {type: integer}
+
     delete:
       tags:
       - 告警与规则
@@ -5999,9 +6081,18 @@ paths:
         required: true
         schema:
           type: string
+      operationId: DELETE_api_v1_monitors
       responses:
         '200':
           description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: {type: string}
+                  total: {type: integer}
+
   /api/v1/monitors/{id}/run:
     post:
       tags:
@@ -6019,9 +6110,30 @@ paths:
         schema:
           type: integer
           default: 60
+      operationId: POST_api_v1_monitors_id_run
       responses:
         '200':
           description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  monitor_id: {type: string}
+                  kind: {type: string}
+                  view: {type: string}
+                  metric: {type: string}
+                  value: {type: number}
+                  threshold: {type: number}
+                  severity: {type: string}
+                  matched: {type: boolean}
+                  no_data: {type: boolean}
+                  n: {type: integer}
+                  scored: {type: integer}
+                  errors: {type: integer}
+                  took_ms: {type: integer}
+                  messages: {type: array, items: {type: string}}
+
   /api/v1/playground/run:
     post:
       tags:
@@ -6047,6 +6159,7 @@ paths:
                   type: number
                 max_tokens:
                   type: integer
+      operationId: POST_api_v1_playground_run
       responses:
         '200':
           description: OK
@@ -6155,6 +6268,7 @@ paths:
               metrics_range:
                 summary: Prometheus 区间查询（PromQL 直通）
                 value: { signal: metrics, from: 1796918400000, to: 1796940000000, filter: 'rate(http_requests_total[5m])', requestType: series, step: 60s }
+      operationId: POST_api_v1_query
       responses:
         '200':
           description: 查询结果
@@ -6251,6 +6365,7 @@ paths:
         in: query
         schema: { type: string, enum: [counter, gauge, histogram, summary] }
         description: 指标类型过滤
+      operationId: GET_api_v1_metrics_catalog
       responses:
         '200':
           description: 指标目录
@@ -6282,6 +6397,7 @@ paths:
         required: true
         schema: { type: string }
         description: 指标名，例如 http_requests_total
+      operationId: GET_api_v1_metrics_name_metadata
       responses:
         '200':
           description: 指标元数据
@@ -6301,6 +6417,45 @@ paths:
                         values: { type: array, items: { type: string } }
         '404': { description: 指标不存在 }
   /api/v1/facets:
+    get:
+      tags:
+      - 查询
+      summary: 旧版单请求分面（scope=trace 时按链路计数，否则按 span）
+      parameters:
+      - name: from
+        in: query
+        required: false
+        schema: { type: string }
+        description: 时间窗起点：毫秒时间戳、RFC3339，或 1h/6h/7d/30d 相对窗口
+        example: 30d
+      - name: to
+        in: query
+        required: false
+        schema: { type: string }
+        description: 时间窗终点：毫秒时间戳或 RFC3339；不传默认 now
+      - name: scope
+        in: query
+        required: false
+        schema: { type: string }
+        description: 传 trace 时按链路行计数，空值按 span
+        example: trace
+      - name: filter
+        in: query
+        required: false
+        schema: { type: string }
+        description: 链路/日志过滤 DSL
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  facets: { type: object, additionalProperties: true }
+                  scope: { type: string }
+                additionalProperties: true
+      operationId: GET_api_v1_facets
     post:
       tags:
       - 日志
@@ -6324,6 +6479,7 @@ paths:
                   items: { type: string }
                   description: 'logs: severity/service/host/pod/region/http.status_code/http.method/http.route/body'
                 limit: { type: integer, description: '每个字段 TopN，默认 5' }
+      operationId: POST_api_v1_facets
       responses:
         '200':
           description: 分类统计
@@ -6358,6 +6514,7 @@ paths:
       tags:
       - 日志
       summary: 日志字段字典
+      operationId: GET_api_v1_logs_fields
       responses:
         '200':
           description: 字段列表
@@ -6389,6 +6546,7 @@ paths:
       - name: after
         in: query
         schema: { type: integer, minimum: 0, maximum: 100, default: 10 }
+      operationId: GET_api_v1_logs_id_context
       responses:
         '200':
           description: 上下文行（锚点必含在内，按时间升序）
@@ -6424,6 +6582,7 @@ paths:
       - name: apdex_t_ms
         in: query
         schema: { type: integer, default: 500 }
+      operationId: GET_api_v1_services_name_metrics
       responses:
         '200':
           description: 指标
@@ -6472,6 +6631,7 @@ paths:
         in: query
         required: true
         schema: { type: string, enum: [external, db] }
+      operationId: GET_api_v1_services_name_calls
       responses:
         '200':
           description: 调用聚合（无匹配时 rows 为空数组）
@@ -6505,6 +6665,7 @@ paths:
       - name: to
         in: query
         schema: { type: string }
+      operationId: GET_api_v1_infra_hosts
       responses:
         '200':
           description: 主机行
@@ -6540,6 +6701,7 @@ paths:
         in: path
         required: true
         schema: { type: string }
+      operationId: GET_api_v1_infra_hosts_name
       responses:
         '200':
           description: 详情
@@ -6562,6 +6724,7 @@ paths:
       - { name: to, in: query, schema: { type: string } }
       - { name: namespace, in: query, schema: { type: string } }
       - { name: workload, in: query, schema: { type: string } }
+      operationId: GET_api_v1_infra_containers
       responses:
         '200':
           description: 容器行
@@ -6591,6 +6754,7 @@ paths:
       tags:
       - 基础设施
       summary: 数据库实例清单
+      operationId: GET_api_v1_infra_db
       responses:
         '200':
           description: 实例行（缺失指标为 null，不是 0）
@@ -6607,6 +6771,7 @@ paths:
       tags:
       - 基础设施
       summary: 中间件实例清单
+      operationId: GET_api_v1_infra_middleware
       responses:
         '200':
           description: 实例行
@@ -6618,6 +6783,1551 @@ paths:
                   source: { type: string }
                   total: { type: integer }
                   rows: { type: array, items: { type: object } }
+  /api/v1/alert-history:
+    get:
+      tags:
+      - 告警与规则
+      summary: 告警历史列表
+      parameters:
+      - name: from
+        in: query
+        required: false
+        schema:
+          type: string
+        description: 时间窗起点：毫秒时间戳、RFC3339，或 1h/6h/7d/30d 相对窗口
+        example: 30d
+      - name: to
+        in: query
+        required: false
+        schema:
+          type: string
+        description: 时间窗终点：毫秒时间戳或 RFC3339；不传默认 now
+      - name: severity
+        in: query
+        required: false
+        schema:
+          type: string
+        description: critical / warning / info
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+        description: firing / resolved / nodata
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: 返回条数，默认 200，上限 2000
+        example: 50
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+                  total:
+                    type: integer
+                additionalProperties: true
+      operationId: GET_api_v1_alert_history
+  /api/v1/alert-history/{id}:
+    get:
+      tags:
+      - 告警与规则
+      summary: 告警历史详情（含创建/恢复事件）
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  alert:
+                    type: object
+                    additionalProperties: true
+                  events:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+                additionalProperties: true
+      operationId: GET_api_v1_alert_history_id
+  /api/v1/api-keys:
+    get:
+      tags:
+      - 平台与运维
+      summary: API Key 列表（只返回前缀与 hash 前缀，永不含明文）
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  keys:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+                  total:
+                    type: integer
+                additionalProperties: true
+      operationId: GET_api_v1_api_keys
+    post:
+      tags:
+      - 平台与运维
+      summary: 新建 API Key（明文 secret 只在此响应出现一次）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  maxLength: 64
+              required:
+              - name
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  key:
+                    type: object
+                    additionalProperties: true
+                  secret:
+                    type: string
+                additionalProperties: true
+      operationId: POST_api_v1_api_keys
+  /api/v1/api-keys/{id}:
+    delete:
+      tags:
+      - 平台与运维
+      summary: 删除 API Key
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted:
+                    type: string
+                additionalProperties: true
+      operationId: DELETE_api_v1_api_keys_id
+  /api/v1/automations:
+    get:
+      tags:
+      - 告警与规则
+      summary: 自动化列表（仅 webhook 出口）
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  automations:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        name:
+                          type: string
+                        enabled:
+                          type: boolean
+                        trigger:
+                          type: object
+                          additionalProperties: true
+                        action:
+                          type: object
+                          additionalProperties: true
+                      additionalProperties: true
+                additionalProperties: true
+      operationId: GET_api_v1_automations
+    post:
+      tags:
+      - 告警与规则
+      summary: 全量替换自动化配置
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                automations:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                      name:
+                        type: string
+                      enabled:
+                        type: boolean
+                      trigger:
+                        type: object
+                        additionalProperties: true
+                      action:
+                        type: object
+                        additionalProperties: true
+                    additionalProperties: true
+              required:
+              - automations
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  automations:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        name:
+                          type: string
+                        enabled:
+                          type: boolean
+                        trigger:
+                          type: object
+                          additionalProperties: true
+                        action:
+                          type: object
+                          additionalProperties: true
+                      additionalProperties: true
+                  total:
+                    type: integer
+                additionalProperties: true
+      operationId: POST_api_v1_automations
+  /api/v1/automations/{id}/test:
+    post:
+      tags:
+      - 告警与规则
+      summary: 发一条测试事件到该自动化的 webhook
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                  ok:
+                    type: boolean
+                  status_code:
+                    type: integer
+                  duration_ms:
+                    type: integer
+                  error:
+                    type: string
+                additionalProperties: true
+      operationId: POST_api_v1_automations_id_test
+  /api/v1/batch:
+    post:
+      tags:
+      - 平台与运维
+      summary: 创建批量任务：删除链路 / 删除评分 / 导出链路 CSV
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                action:
+                  type: string
+                  enum:
+                  - trace_delete
+                  - score_delete
+                  - trace_export
+                trace_ids:
+                  type: array
+                  items:
+                    type: string
+                filter:
+                  type: string
+                from:
+                  type: integer
+                to:
+                  type: integer
+                evaluator:
+                  type: string
+              required:
+              - action
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  job:
+                    type: object
+                    additionalProperties: true
+                additionalProperties: true
+      operationId: POST_api_v1_batch
+  /api/v1/batch/{id}:
+    get:
+      tags:
+      - 平台与运维
+      summary: 批量任务状态（进程内保留最近若干任务）
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  job:
+                    type: object
+                    additionalProperties: true
+                additionalProperties: true
+      operationId: GET_api_v1_batch_id
+  /api/v1/batch/{id}/download:
+    get:
+      tags:
+      - 平台与运维
+      summary: 下载已完成的批量导出 CSV
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: CSV 文件
+          content:
+            text/csv:
+              schema:
+                type: string
+      operationId: GET_api_v1_batch_id_download
+  /api/v1/datasets/{id}/items:
+    get:
+      tags:
+      - AI 可观测
+      summary: 数据集条目列表（默认含 archived）
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+        description: active / archived，可选
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+                  total:
+                    type: integer
+                  active:
+                    type: integer
+                  archived:
+                    type: integer
+                additionalProperties: true
+      operationId: GET_api_v1_datasets_id_items
+    post:
+      tags:
+      - AI 可观测
+      summary: 新增数据集条目（可来自链路）
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                input:
+                  type: string
+                expected:
+                  type: string
+                metadata:
+                  type: object
+                  additionalProperties:
+                    type: string
+                source_trace_id:
+                  type: string
+                source_span_id:
+                  type: string
+              required:
+              - input
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  item:
+                    type: object
+                    additionalProperties: true
+                additionalProperties: true
+      operationId: POST_api_v1_datasets_id_items
+  /api/v1/datasets/{id}/items/{itemId}:
+    patch:
+      tags:
+      - AI 可观测
+      summary: 修改数据集条目
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: itemId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                input:
+                  type: string
+                expected:
+                  type: string
+                metadata:
+                  type: object
+                  additionalProperties:
+                    type: string
+                status:
+                  type: string
+                  enum:
+                  - active
+                  - archived
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  item:
+                    type: object
+                    additionalProperties: true
+                additionalProperties: true
+      operationId: PATCH_api_v1_datasets_id_items_itemId
+    delete:
+      tags:
+      - AI 可观测
+      summary: 软删除数据集条目（status=archived）
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: itemId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  item:
+                    type: object
+                    additionalProperties: true
+                additionalProperties: true
+      operationId: DELETE_api_v1_datasets_id_items_itemId
+  /api/v1/datasets/{id}/items/{itemId}/run:
+    post:
+      tags:
+      - AI 可观测
+      summary: 用条目 input 真跑一次模型并回放评估器
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: itemId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  item:
+                    type: object
+                    additionalProperties: true
+                  score:
+                    type: object
+                    additionalProperties: true
+                additionalProperties: true
+      operationId: POST_api_v1_datasets_id_items_itemId_run
+  /api/v1/datasets/{id}/export:
+    get:
+      tags:
+      - AI 可观测
+      summary: 导出数据集为 CSV（input,expected,metadata；不含 archived）
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: CSV 文件
+          content:
+            text/csv:
+              schema:
+                type: string
+      operationId: GET_api_v1_datasets_id_export
+  /api/v1/datasets/{id}/import:
+    post:
+      tags:
+      - AI 可观测
+      summary: 导入本产品导出的数据集 CSV（整份校验通过才写）
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                csv:
+                  type: string
+              required:
+              - csv
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  imported:
+                    type: integer
+                additionalProperties: true
+      operationId: POST_api_v1_datasets_id_import
+  /api/v1/eval-templates:
+    get:
+      tags:
+      - AI 可观测
+      summary: 评估器模板列表
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  templates:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+                additionalProperties: true
+      operationId: GET_api_v1_eval_templates
+    post:
+      tags:
+      - AI 可观测
+      summary: 新建评估器模板；同名再 POST 即新版本
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                id:
+                  type: string
+                name:
+                  type: string
+                prompt:
+                  type: string
+                vars:
+                  type: array
+                  items:
+                    type: string
+                output_kind:
+                  type: string
+                description:
+                  type: string
+                enabled:
+                  type: boolean
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  template:
+                    type: object
+                    additionalProperties: true
+                  templates:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+                additionalProperties: true
+      operationId: POST_api_v1_eval_templates
+  /api/v1/eval-templates/{id}:
+    delete:
+      tags:
+      - AI 可观测
+      summary: 删除评估器模板
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  templates:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+                additionalProperties: true
+      operationId: DELETE_api_v1_eval_templates_id
+  /api/v1/evaluations/series:
+    get:
+      tags:
+      - AI 可观测
+      summary: 评分通过率时序；可按 evaluator/all/model/prompt_version/app/system 分组
+      parameters:
+      - name: from
+        in: query
+        required: false
+        schema:
+          type: string
+        description: 时间窗起点：毫秒时间戳、RFC3339，或 1h/6h/7d/30d 相对窗口
+        example: 30d
+      - name: to
+        in: query
+        required: false
+        schema:
+          type: string
+        description: 时间窗终点：毫秒时间戳或 RFC3339；不传默认 now
+      - name: group_by
+        in: query
+        required: false
+        schema:
+          type: string
+        description: evaluator（默认）/ all / model / prompt_version / app / system
+        example: evaluator
+      - name: step_ms
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: 分桶宽度，最小 60000
+        example: 60000
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  group_by:
+                    type: string
+                  step_ms:
+                    type: integer
+                  points:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        ts_ms:
+                          type: integer
+                        groups:
+                          type: array
+                          items:
+                            type: object
+                            additionalProperties: true
+                      additionalProperties: true
+                additionalProperties: true
+      operationId: GET_api_v1_evaluations_series
+  /api/v1/export/models.csv:
+    get:
+      tags:
+      - AI 可观测
+      summary: 导出模型维度 CSV
+      parameters:
+      - name: from
+        in: query
+        required: false
+        schema:
+          type: string
+        description: 时间窗起点：毫秒时间戳、RFC3339，或 1h/6h/7d/30d 相对窗口
+        example: 30d
+      - name: to
+        in: query
+        required: false
+        schema:
+          type: string
+        description: 时间窗终点：毫秒时间戳或 RFC3339；不传默认 now
+      responses:
+        '200':
+          description: CSV 文件
+          content:
+            text/csv:
+              schema:
+                type: string
+      operationId: GET_api_v1_export_models_csv
+  /api/v1/export/sessions.csv:
+    get:
+      tags:
+      - AI 可观测
+      summary: 导出会话维度 CSV
+      parameters:
+      - name: from
+        in: query
+        required: false
+        schema:
+          type: string
+        description: 时间窗起点：毫秒时间戳、RFC3339，或 1h/6h/7d/30d 相对窗口
+        example: 30d
+      - name: to
+        in: query
+        required: false
+        schema:
+          type: string
+        description: 时间窗终点：毫秒时间戳或 RFC3339；不传默认 now
+      responses:
+        '200':
+          description: CSV 文件
+          content:
+            text/csv:
+              schema:
+                type: string
+      operationId: GET_api_v1_export_sessions_csv
+  /api/v1/folders:
+    get:
+      tags:
+      - AI 可观测
+      summary: Prompt / 数据集文件夹树 + 条目归属
+      parameters:
+      - name: kind
+        in: query
+        required: true
+        schema:
+          type: string
+        description: prompts 或 datasets
+        example: prompts
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  kind:
+                    type: string
+                  folders:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        name:
+                          type: string
+                        parent_id:
+                          type: string
+                      additionalProperties: true
+                  assign:
+                    type: object
+                    additionalProperties:
+                      type: string
+                additionalProperties: true
+      operationId: GET_api_v1_folders
+    post:
+      tags:
+      - AI 可观测
+      summary: 全量保存文件夹树
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                kind:
+                  type: string
+                  enum:
+                  - prompts
+                  - datasets
+                folders:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                      name:
+                        type: string
+                      parent_id:
+                        type: string
+                    additionalProperties: true
+              required:
+              - kind
+              - folders
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  kind:
+                    type: string
+                  folders:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        name:
+                          type: string
+                        parent_id:
+                          type: string
+                      additionalProperties: true
+                  assign:
+                    type: object
+                    additionalProperties:
+                      type: string
+                additionalProperties: true
+      operationId: POST_api_v1_folders
+  /api/v1/folders/assign:
+    post:
+      tags:
+      - AI 可观测
+      summary: 全量替换条目→文件夹归属
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                kind:
+                  type: string
+                  enum:
+                  - prompts
+                  - datasets
+                assign:
+                  type: object
+                  additionalProperties:
+                    type: string
+              required:
+              - kind
+              - assign
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  kind:
+                    type: string
+                  folders:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        name:
+                          type: string
+                        parent_id:
+                          type: string
+                      additionalProperties: true
+                  assign:
+                    type: object
+                    additionalProperties:
+                      type: string
+                additionalProperties: true
+      operationId: POST_api_v1_folders_assign
+  /api/v1/namespaces:
+    get:
+      tags:
+      - 平台与运维
+      summary: 命名空间（原系统）注册表
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  namespaces:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        name:
+                          type: string
+                        source:
+                          type: string
+                        created_ms:
+                          type: integer
+                      additionalProperties: true
+                additionalProperties: true
+      operationId: GET_api_v1_namespaces
+  /api/v1/service-namespaces:
+    get:
+      tags:
+      - 平台与运维
+      summary: service → namespace 映射
+      parameters:
+      - name: observed
+        in: query
+        required: false
+        schema:
+          type: string
+        description: 只返回该 service 的映射
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  mappings:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+                additionalProperties: true
+      operationId: GET_api_v1_service_namespaces
+    post:
+      tags:
+      - 平台与运维
+      summary: 新增/删除/批量导入 service → namespace 映射
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                service:
+                  type: string
+                namespace:
+                  type: string
+                system:
+                  type: string
+                  deprecated: true
+                source:
+                  type: string
+                delete:
+                  type: boolean
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  mappings:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+                additionalProperties: true
+      operationId: POST_api_v1_service_namespaces
+  /api/v1/openapi.json:
+    get:
+      tags:
+      - 平台与运维
+      summary: 本 OpenAPI 3.1 文档的 JSON 形式
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+      operationId: GET_api_v1_openapi_json
+  /api/v1/openapi.yaml:
+    get:
+      tags:
+      - 平台与运维
+      summary: 本 OpenAPI 3.1 文档原文
+      responses:
+        '200':
+          description: YAML 原文
+          content:
+            application/yaml:
+              schema:
+                type: string
+      operationId: GET_api_v1_openapi_yaml
+  /api/v1/playground/presets:
+    get:
+      tags:
+      - AI 可观测
+      summary: Playground 预设列表
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  presets:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+                additionalProperties: true
+      operationId: GET_api_v1_playground_presets
+    post:
+      tags:
+      - AI 可观测
+      summary: 保存/更新 Playground 预设
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                id:
+                  type: string
+                name:
+                  type: string
+                runs:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: true
+              required:
+              - name
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  presets:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+                additionalProperties: true
+      operationId: POST_api_v1_playground_presets
+  /api/v1/prompts/{name}/{version}/deps:
+    get:
+      tags:
+      - AI 可观测
+      summary: Prompt 版本的依赖与被引用情况
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: version
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deps:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+                  missing:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+                additionalProperties: true
+      operationId: GET_api_v1_prompts_name_version_deps
+  /api/v1/score-configs:
+    get:
+      tags:
+      - AI 可观测
+      summary: 评分维度（score config）列表
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  configs:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+                additionalProperties: true
+      operationId: GET_api_v1_score_configs
+    post:
+      tags:
+      - AI 可观测
+      summary: 全量替换评分维度；已建维度的 kind 锁定
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                configs:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: true
+              required:
+              - configs
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  configs:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+                additionalProperties: true
+      operationId: POST_api_v1_score_configs
+  /api/v1/tags:
+    get:
+      tags:
+      - 查询
+      summary: 批量读取对象标签（一次最多 200 个 id）
+      parameters:
+      - name: target_type
+        in: query
+        required: true
+        schema:
+          type: string
+        description: trace / prompt / dataset
+        example: trace
+      - name: target_ids
+        in: query
+        required: true
+        schema:
+          type: string
+        description: 逗号分隔的 id 列表
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: object
+                    additionalProperties:
+                      type: array
+                      items:
+                        type: string
+                additionalProperties: true
+      operationId: GET_api_v1_tags
+    post:
+      tags:
+      - 查询
+      summary: 给对象加标签
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                target_type:
+                  type: string
+                  enum:
+                  - trace
+                  - prompt
+                  - dataset
+                target_id:
+                  type: string
+                tag:
+                  type: string
+              required:
+              - target_type
+              - target_id
+              - tag
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tag:
+                    type: string
+                  tags:
+                    type: array
+                    items:
+                      type: string
+                additionalProperties: true
+      operationId: POST_api_v1_tags
+    delete:
+      tags:
+      - 查询
+      summary: 删除对象标签
+      parameters:
+      - name: target_type
+        in: query
+        required: true
+        schema:
+          type: string
+        description: trace / prompt / dataset
+      - name: target_id
+        in: query
+        required: true
+        schema:
+          type: string
+        description: 对象 id
+      - name: tag
+        in: query
+        required: true
+        schema:
+          type: string
+        description: 标签
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tag:
+                    type: string
+                  tags:
+                    type: array
+                    items:
+                      type: string
+                additionalProperties: true
+      operationId: DELETE_api_v1_tags
+  /api/v1/tags/top:
+    get:
+      tags:
+      - 查询
+      summary: 标签使用排行
+      parameters:
+      - name: target_type
+        in: query
+        required: true
+        schema:
+          type: string
+        description: trace / prompt / dataset
+        example: trace
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: 返回数量，默认 20，上限 100
+        example: 20
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tags:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        tag:
+                          type: string
+                        count:
+                          type: integer
+                      additionalProperties: true
+                additionalProperties: true
+      operationId: GET_api_v1_tags_top
+  /api/v1/traces/funnel:
+    get:
+      tags:
+      - 链路
+      summary: 链路转化漏斗（2..8 步，每步一个 filter DSL）
+      parameters:
+      - name: from
+        in: query
+        required: false
+        schema:
+          type: string
+        description: 时间窗起点：毫秒时间戳、RFC3339，或 1h/6h/7d/30d 相对窗口
+        example: 30d
+      - name: to
+        in: query
+        required: false
+        schema:
+          type: string
+        description: 时间窗终点：毫秒时间戳或 RFC3339；不传默认 now
+      - name: steps
+        in: query
+        required: true
+        schema:
+          type: string
+        description: JSON 数组：[{"name":"入口","filter":"service:api-gateway"}, ...]
+        example: '[{"name":"入口","filter":"service:llm-bot"},{"name":"LLM","filter":"kind:llm"}]'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  steps:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name:
+                          type: string
+                        filter:
+                          type: string
+                        count:
+                          type: integer
+                        traces:
+                          type: array
+                          items:
+                            type: object
+                            additionalProperties: true
+                      additionalProperties: true
+                  total:
+                    type: integer
+                additionalProperties: true
+      operationId: GET_api_v1_traces_funnel
+
+  /api/v1/annotations/batch:
+    post:
+      tags:
+      - AI 可观测
+      summary: 批量把链路加入标注队列（同队列已存在则跳过）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [trace_ids, queue]
+              properties:
+                trace_ids: { type: array, items: { type: string }, maxItems: 500 }
+                queue: { type: string }
+                reason: { type: string }
+      operationId: POST_api_v1_annotations_batch
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enqueued: { type: integer }
+                  skipped: { type: integer }
+  /api/v1/datasets/{id}/items/import:
+    post:
+      tags:
+      - AI 可观测
+      summary: 从外部 CSV 导入数据集条目（表头宽容 input/query、expected/output/answer；坏行跳过）
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [csv]
+              properties:
+                csv: { type: string }
+      operationId: POST_api_v1_datasets_id_items_import
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  imported: { type: integer }
+                  skipped: { type: integer }
+                  errors: { type: array, items: { type: string } }
+  /api/v1/playground/compare:
+    post:
+      tags:
+      - AI 可观测
+      summary: Playground：同一 prompt/变量并发对比 2..4 个模型
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [prompt, runs]
+              properties:
+                prompt: { type: string }
+                vars: { type: object, additionalProperties: { type: string } }
+                runs:
+                  type: array
+                  maxItems: 4
+                  items:
+                    type: object
+                    properties:
+                      model: { type: string }
+                      temperature: { type: number, minimum: 0, maximum: 2 }
+                      max_tokens: { type: integer, minimum: 1 }
+      operationId: POST_api_v1_playground_compare
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  results:
+                    type: array
+                    items: { type: object, additionalProperties: true }
 components:
   securitySchemes:
     ObsToken:

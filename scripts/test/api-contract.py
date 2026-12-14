@@ -49,7 +49,10 @@ def call(method, path, query=None, body=None, timeout=6):
     except Exception as e:
         return 0, str(e)[:160]
 
-def sample(schema, name=''):
+def sample(schema, name='', prm=None):
+    # 参数级 example 优先：Swagger 常把 list 接口的合法枚举写在 parameter 上
+    if prm and prm.get('example') is not None:
+        return prm['example']
     schema = schema or {}
     if '$ref' in schema:
         ref = schema['$ref'].split('/')[-1]
@@ -77,9 +80,9 @@ for p, ops in spec['paths'].items():
         path = p
         for prm in op.get('parameters', []):
             if prm.get('in') == 'path':
-                path = path.replace('{' + prm['name'] + '}', str(sample(prm.get('schema'), prm['name'])))
+                path = path.replace('{' + prm['name'] + '}', str(sample(prm.get('schema'), prm['name'], prm)))
             elif prm.get('in') == 'query' and prm.get('required'):
-                query[prm['name']] = sample(prm.get('schema'), prm['name'])
+                query[prm['name']] = sample(prm.get('schema'), prm['name'], prm)
         # 绝大多数列表接口都需要这个窗口参数
         if re.search(r'\{|from|limit', p) or True:
             query.setdefault('from', '1h')
@@ -93,6 +96,8 @@ for p, ops in spec['paths'].items():
         body = (list(ex.values())[0].get('value') if ex else None) or {}
         if p == '/api/v1/query' and not body:
             body = {'signal': 'traces', 'from': 1, 'to': 2, 'requestType': 'scalar'}
+        if p == '/api/v1/facets' and not body:
+            body = {'signal': 'traces', 'from': 1, 'to': 2, 'fields': ['service']}
         code, msg = call('POST', p, None, body)
         results.append({'method': 'POST', 'path': p, 'status': code, 'msg': msg})
 
