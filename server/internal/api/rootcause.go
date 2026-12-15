@@ -101,7 +101,8 @@ func (s *Server) rootCauseUncached(ctx context.Context, f store.Filter) RootCaus
 
 	cur, errCurOv := s.st.Overview(ctx, f)
 	prev, errPrevOv := s.st.Overview(ctx, base)
-	rc := RootCause{FromMs: f.FromMs, ToMs: f.ToMs}
+	rc := RootCause{FromMs: f.FromMs, ToMs: f.ToMs,
+		Path: []PathNode{}, Impact: []ImpactedEntityView{}, Hypotheses: []Hypothesis{}, Drills: []Drill{}}
 	if errCurOv != nil || cur == nil {
 		// Minimize damage: still rank error families and degraded tools below.
 		rc.Symptom = "unknown"
@@ -227,6 +228,9 @@ func (s *Server) rootCauseUncached(ctx context.Context, f store.Filter) RootCaus
 	gf.Limit = 150
 	g := s.buildCausalGraph(ctx, gf, 150)
 	rc.Impact = s.impactTable(ctx, f, base, g, EntityRef{})
+	if rc.Impact == nil {
+		rc.Impact = []ImpactedEntityView{}
+	}
 
 	// Pick the root entity: an anomalous leaf (tool/model) explains the symptom
 	// directly; otherwise the service with the largest anomaly share.
@@ -382,6 +386,9 @@ func (s *Server) rootCauseUncached(ctx context.Context, f store.Filter) RootCaus
 	}
 	rc.Requests = cur.Traces
 	rc.Errors = cur.Errors
+	if hyps == nil {
+		hyps = []Hypothesis{}
+	}
 	rc.Hypotheses = hyps
 	rc.Category = map[string]string{"error_rate": "errors", "latency": "slowdowns",
 		"cost": "resource", "unknown": "errors"}[rc.Symptom]

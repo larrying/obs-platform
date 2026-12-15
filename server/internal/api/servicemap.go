@@ -69,7 +69,7 @@ func (s *Server) handleServiceMap(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) buildServiceMap(ctx context.Context, f store.Filter) any {
-	out := ServiceMap{FromMs: f.FromMs, ToMs: f.ToMs}
+	out := ServiceMap{FromMs: f.FromMs, ToMs: f.ToMs, Nodes: []ServiceNode{}, Edges: []ServiceEdge{}}
 	nodes := map[string]*ServiceNode{}
 	node := func(kind, name string) *ServiceNode {
 		id := kind + ":" + name

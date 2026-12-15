@@ -139,8 +139,15 @@ func (s *Server) handlePrompts(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"prompts": matched})
 		return
 	}
-	f, _ := s.filter(r)
+	f, err := s.filter(r)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
 	usage, _ := s.st.PromptUsage(r.Context(), f)
+	if usage == nil {
+		usage = []store.PromptUsageRow{}
+	}
 	// Group versions by prompt name for the table.
 	type agg struct {
 		Name     string           `json:"name"`
@@ -234,7 +241,11 @@ func (s *Server) handleDatasets(w http.ResponseWriter, r *http.Request) {
 		if body.Limit <= 0 || body.Limit > 200 {
 			body.Limit = 50
 		}
-		f, _ := s.filter(r)
+		f, err := s.filter(r)
+		if err != nil {
+			writeErr(w, 400, err.Error())
+			return
+		}
 		if body.FromMs > 0 {
 			f.FromMs = body.FromMs
 		}

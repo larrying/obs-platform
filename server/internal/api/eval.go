@@ -36,7 +36,11 @@ func (s *Server) handleEvaluationsPage(w http.ResponseWriter, r *http.Request) {
 		recent = []store.EvalScore{}
 	}
 	// Pass-rate trend over the page's window (bucketed), not the last N runs.
-	f, _ := s.filter(r)
+	f, err := s.filter(r)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
 	step := int64(300_000)
 	if f.ToMs-f.FromMs <= 3600_000 {
 		step = 60_000
@@ -566,10 +570,11 @@ func (s *Server) handleEvalScores(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	f, ferr := s.filter(r)
-	var fromMs, toMs int64
-	if ferr == nil {
-		fromMs, toMs = f.FromMs, f.ToMs
+	if ferr != nil {
+		writeErr(w, 400, ferr.Error())
+		return
 	}
+	fromMs, toMs := f.FromMs, f.ToMs
 	scores, err := s.st.EvalScores(r.Context(), ev, failed, fromMs, toMs, limit,
 		r.URL.Query().Get("app"), r.URL.Query().Get("namespace"), r.URL.Query().Get("service"))
 	if err != nil {

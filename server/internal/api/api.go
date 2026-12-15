@@ -509,7 +509,7 @@ func corsMiddleware(next http.Handler, origins []string) http.Handler {
 		if o := r.Header.Get("Origin"); o != "" && (allow[o] || allow["*"]) {
 			w.Header().Set("Access-Control-Allow-Origin", o)
 			w.Header().Set("Vary", "Origin")
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type,Authorization,X-API-Key,X-Perspective")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type,Authorization,X-API-Key,X-Perspective,X-Obs-Token")
 			w.Header().Set("Access-Control-Allow-Methods", "GET,POST,PUT,DELETE,OPTIONS")
 		}
 		if r.Method == http.MethodOptions {
@@ -526,6 +526,7 @@ func gzipMiddleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		w.Header().Add("Vary", "Accept-Encoding")
 		w.Header().Set("Content-Encoding", "gzip")
 		gz := gzip.NewWriter(w)
 		defer gz.Close()
@@ -539,6 +540,20 @@ type gzipWriter struct {
 }
 
 func (g *gzipWriter) Write(b []byte) (int, error) { return g.w.Write(b) }
+func (g *gzipWriter) Flush() {
+	_ = gzipFlush(g.w)
+	if f, ok := g.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+func (g *gzipWriter) Unwrap() http.ResponseWriter { return g.ResponseWriter }
+
+func gzipFlush(w io.Writer) error {
+	if f, ok := w.(interface{ Flush() error }); ok {
+		return f.Flush()
+	}
+	return nil
+}
 
 // ---------------------------------------------------------------------------
 // routing
@@ -866,21 +881,23 @@ func writeErr(w http.ResponseWriter, code int, msg string) {
 }
 
 func parseRange(r *http.Request) (int64, int64, error) {
-	now := time.Now()
-	toStr, fromStr := r.URL.Query().Get("to"), r.URL.Query().Get("from")
 	// Relative windows are snapped to the minute. "from=3h" used to mean
 	// now-3h at the instant of each request, so two pages loaded a second apart
 	// disagreed on the count (52,747 vs 52,539) even though both were right.
-	// An explicit from/to is left alone: that is a drill-down to an exact window.
-	if toStr == "" {
-		now = now.Truncate(time.Minute).Add(time.Minute)
-	}
-	to := now.UnixMilli()
+	// An explicit from/to epoch is left alone: that is a drill-down to an exact window.
+	baseNow := time.Now().Truncate(time.Minute).Add(time.Minute)
+	toStr, fromStr := r.URL.Query().Get("to"), r.URL.Query().Get("from")
+	to := baseNow.UnixMilli()
 	if toStr != "" {
 		if v, err := strconv.ParseInt(toStr, 10, 64); err == nil {
 			to = v
 		} else if t, err := time.Parse(time.RFC3339, toStr); err == nil {
 			to = t.UnixMilli()
+		} else if d, ok := parseWindow(toStr); ok {
+			// to=1d means one day ago; from=30d&to=1d is a 30-day window ending one day ago.
+			to = baseNow.UnixMilli() - d
+		} else {
+			return 0, 0, fmt.Errorf("to 无法解析：%q（支持 epoch 毫秒、RFC3339 或 1h/30m/1d/1w）", toStr)
 		}
 	}
 	from := to - 3600_000
@@ -891,6 +908,8 @@ func parseRange(r *http.Request) (int64, int64, error) {
 			from = to - d
 		} else if t, err := time.Parse(time.RFC3339, fromStr); err == nil {
 			from = t.UnixMilli()
+		} else {
+			return 0, 0, fmt.Errorf("from 无法解析：%q（支持 epoch 毫秒、RFC3339 或 1h/30m/1d/1w）", fromStr)
 		}
 	}
 	// 显式 from/to 对齐到整分钟：rollup 是 1 分钟桶，窗口带秒时
@@ -903,7 +922,7 @@ func parseRange(r *http.Request) (int64, int64, error) {
 		}
 	}
 	if from >= to {
-		return 0, 0, fmt.Errorf("invalid range")
+		return 0, 0, fmt.Errorf("时间窗非法：to 必须大于 from（from/to 支持 epoch 毫秒、RFC3339 或 1h/30m/1d/1w）")
 	}
 	// 90 天护栏：/query 早就有，GET 路径一直没执行（文档里写了但代码没做）。
 	// 后果是 `from=999d` 会真的去扫三年数据 —— 3.5GB 机器上直接 OOM。

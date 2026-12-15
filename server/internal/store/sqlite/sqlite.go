@@ -785,11 +785,11 @@ func whereTraces(f store.Filter) (string, []any) {
 	// 最常见的过滤会被静默丢掉（数据里只有 LLM 链路时看不出来，一旦混入标准
 	// 服务链路，"LLM 视图"就会把全部链路都列出来）。这里补 EXISTS 子查询。
 	if f.Kind != "" {
-		c = append(c, "EXISTS (SELECT 1 FROM spans s WHERE s.trace_id = traces.trace_id AND s.kind = ?)")
+		c = append(c, "EXISTS (SELECT 1 FROM spans s WHERE s.trace_id = traces.trace_id AND s.tenant = traces.tenant AND s.kind = ?)")
 		a = append(a, f.Kind)
 	}
 	if f.Tool != "" {
-		c = append(c, "EXISTS (SELECT 1 FROM spans s WHERE s.trace_id = traces.trace_id AND s.tool_name = ?)")
+		c = append(c, "EXISTS (SELECT 1 FROM spans s WHERE s.trace_id = traces.trace_id AND s.tenant = traces.tenant AND s.tool_name = ?)")
 		a = append(a, f.Tool)
 	}
 	// 评分过滤：一条链路可以有多条 eval_scores 行，所以用 EXISTS 而不是 JOIN
@@ -817,7 +817,7 @@ func whereTraces(f store.Filter) (string, []any) {
 		// 不是 "agent.run" 这种 span 名。只搜 name 时这类查询恒为 0 条，看起来像搜索坏了。
 		t := "%" + strings.ToLower(f.Text) + "%"
 		c = append(c, "(lower(name) LIKE ? OR lower(service) LIKE ? OR EXISTS (SELECT 1 FROM spans s "+
-			"WHERE s.trace_id = traces.trace_id AND (lower(s.input_preview) LIKE ? OR lower(s.output_preview) LIKE ?)))")
+			"WHERE s.trace_id = traces.trace_id AND s.tenant = traces.tenant AND (lower(s.input_preview) LIKE ? OR lower(s.output_preview) LIKE ?)))")
 		a = append(a, t, t, t, t)
 	}
 	for _, ex := range f.ExcludeText {
@@ -892,10 +892,10 @@ func (d *DB) ListTraces(ctx context.Context, f store.Filter) ([]model.TraceSumma
 	if f.Preview {
 		preview = `,
 		COALESCE((SELECT substr(s.input_preview,1,160) FROM spans s
-			WHERE s.trace_id = traces.trace_id AND s.kind = 'llm'
+			WHERE s.trace_id = traces.trace_id AND s.tenant = traces.tenant AND s.kind = 'llm'
 			ORDER BY s.start_ms DESC LIMIT 1), ''),
 		COALESCE((SELECT substr(s.output_preview,1,160) FROM spans s
-			WHERE s.trace_id = traces.trace_id AND s.kind = 'llm'
+			WHERE s.trace_id = traces.trace_id AND s.tenant = traces.tenant AND s.kind = 'llm'
 			ORDER BY s.start_ms DESC LIMIT 1), '')`
 	}
 	q := fmt.Sprintf(`SELECT tenant, env, namespace, trace_id, service, agent, agent_id, agent_type, COALESCE(NULLIF(app,''), service), name, session_id, user_id,
@@ -936,7 +936,34 @@ func splitNonEmpty(s string) []string {
 	return strings.Split(s, ",")
 }
 
+func (d *DB) traceRowSummary(ctx context.Context, tenant, traceID string) (*model.TraceSummary, error) {
+	var t model.TraceSummary
+	var status, models, tools string
+	err := d.r.QueryRowContext(ctx, `SELECT tenant, env, namespace, trace_id, service, agent, agent_id, agent_type,
+		COALESCE(NULLIF(app,''), service), name, session_id, user_id, start_ms, end_ms, duration_ms,
+		span_count, error_count, input_tokens, output_tokens, cost_usd, status, models, tools
+		FROM traces WHERE tenant = ? AND trace_id = ? LIMIT 1`, tenant, traceID).Scan(
+		&t.Tenant, &t.Env, &t.Namespace, &t.TraceID, &t.Service, &t.Agent, &t.AgentID, &t.AgentType,
+		&t.App, &t.Name, &t.SessionID, &t.UserID, &t.StartMs, &t.EndMs, &t.DurationMs,
+		&t.SpanCount, &t.ErrorCount, &t.InputTokens, &t.OutputTokens, &t.CostUSD, &status, &models, &tools)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	t.Status = model.Status(status)
+	t.Models = splitNonEmpty(models)
+	t.Tools = splitNonEmpty(tools)
+	return &t, nil
+}
+
 func (d *DB) GetTrace(ctx context.Context, tenant, traceID string) (*model.TraceDetail, error) {
+	// 详情按 trace_id 查时必须限定租户：没传 tenant 时使用默认租户，
+	// 不能把不同租户的同 trace_id span 混在一起。
+	if tenant == "" {
+		tenant = "default"
+	}
 	f := store.Filter{Tenant: tenant, TraceID: traceID, FromMs: 0, ToMs: time.Now().UnixMilli() + 86400_000}
 	// 明细页专用上限：默认 500 会把超大链路静默截半（实测 1501 span 只回 500）。
 	// 上限再高由前端虚拟滚动承接；> 上限时前端展示截断提示。
@@ -949,41 +976,101 @@ func (d *DB) GetTrace(ctx context.Context, tenant, traceID string) (*model.Trace
 		return nil, store.ErrNotFound
 	}
 	det := &model.TraceDetail{Spans: spans}
-	sum := model.TraceSummary{TraceID: traceID, Tenant: tenant, Status: model.StatusOK}
-	// SpanCount 用真实总数（不受明细上限影响），前端据此显示“已截断”
-	sum.SpanCount = total
-	models := map[string]struct{}{}
-	tools := map[string]struct{}{}
-	for _, s := range spans {
-		if sum.StartMs == 0 || s.StartMs < sum.StartMs {
-			sum.StartMs = s.StartMs
-		}
-		if s.EndMs > sum.EndMs {
-			sum.EndMs = s.EndMs
-		}
-		if s.Status == model.StatusError {
-			sum.ErrorCount++
-		}
-		sum.InputTokens += s.InputTokens
-		sum.OutputTokens += s.OutputTokens
-		sum.CostUSD += s.CostUSD
-		if s.IsRoot() {
-			sum.Service, sum.Agent, sum.Name = s.Service, s.Agent, s.Name
-			sum.SessionID, sum.UserID, sum.Env = s.SessionID, s.UserID, s.Env
-		}
-		if s.Model != "" {
-			models[s.Model] = struct{}{}
-		}
-		if s.ToolName != "" {
-			tools[s.ToolName] = struct{}{}
-		}
+	// 以 traces 表的汇总行为准：span 明细最多取 5000 条，超大链路从明细现算
+	// token/cost/error 会失真；同时该行才有 namespace/app/agent_id/agent_type
+	// 等完整归属字段。旧库尚未生成 traces 行时才回退到 span 汇总。
+	rowSum, err := d.traceRowSummary(ctx, tenant, traceID)
+	if err != nil {
+		return nil, err
 	}
-	sum.DurationMs = sum.EndMs - sum.StartMs
-	if sum.ErrorCount > 0 {
-		sum.Status = model.StatusError
+	var sum model.TraceSummary
+	if rowSum != nil {
+		sum = *rowSum
+		if sum.SpanCount == 0 {
+			sum.SpanCount = total
+		}
+	} else {
+		sum = model.TraceSummary{TraceID: traceID, Tenant: tenant, Status: model.StatusOK, SpanCount: total}
+		models := map[string]struct{}{}
+		tools := map[string]struct{}{}
+		for _, sp := range spans {
+			if sum.StartMs == 0 || sp.StartMs < sum.StartMs {
+				sum.StartMs = sp.StartMs
+			}
+			if sp.EndMs > sum.EndMs {
+				sum.EndMs = sp.EndMs
+			}
+			if sp.Status == model.StatusError {
+				sum.ErrorCount++
+			}
+			sum.InputTokens += sp.InputTokens
+			sum.OutputTokens += sp.OutputTokens
+			sum.CostUSD += sp.CostUSD
+			// 任意 span 可兜底归属字段；根 span 非空时覆盖。
+			if sum.Namespace == "" && sp.Namespace != "" {
+				sum.Namespace = sp.Namespace
+			}
+			if sum.App == "" && sp.App != "" {
+				sum.App = sp.App
+			}
+			if sum.Agent == "" && sp.Agent != "" {
+				sum.Agent = sp.Agent
+			}
+			if sum.AgentID == "" && sp.AgentID != "" {
+				sum.AgentID = sp.AgentID
+			}
+			if sum.AgentType == "" && sp.AgentType != "" {
+				sum.AgentType = sp.AgentType
+			}
+			if sp.IsRoot() {
+				if sp.Service != "" {
+					sum.Service = sp.Service
+				}
+				if sp.Agent != "" {
+					sum.Agent = sp.Agent
+				}
+				if sp.Name != "" {
+					sum.Name = sp.Name
+				}
+				if sp.SessionID != "" {
+					sum.SessionID = sp.SessionID
+				}
+				if sp.UserID != "" {
+					sum.UserID = sp.UserID
+				}
+				if sp.Env != "" {
+					sum.Env = sp.Env
+				}
+				if sp.Namespace != "" {
+					sum.Namespace = sp.Namespace
+				}
+				if sp.App != "" {
+					sum.App = sp.App
+				}
+				if sp.AgentID != "" {
+					sum.AgentID = sp.AgentID
+				}
+				if sp.AgentType != "" {
+					sum.AgentType = sp.AgentType
+				}
+			}
+			if sp.Model != "" {
+				models[sp.Model] = struct{}{}
+			}
+			if sp.ToolName != "" {
+				tools[sp.ToolName] = struct{}{}
+			}
+		}
+		sum.DurationMs = sum.EndMs - sum.StartMs
+		if sum.App == "" {
+			sum.App = sum.Service
+		}
+		if sum.ErrorCount > 0 {
+			sum.Status = model.StatusError
+		}
+		sum.Models = keys(models)
+		sum.Tools = keys(tools)
 	}
-	sum.Models = keys(models)
-	sum.Tools = keys(tools)
 	det.Summary = sum
 	det.SelfTimeMs, det.CriticalPathMs, det.Bottleneck = model.ComputeTraceDetail(spans)
 	return det, nil
@@ -1363,21 +1450,21 @@ func (d *DB) ListSessions(ctx context.Context, f store.Filter) ([]model.Session,
 	// 否则切系统后会话数/轮次仍是全局的（和链路/应用口径不一致）。
 	if f.Namespace != "" {
 		if f.Namespace == "-" {
-			c = append(c, "session_id IN (SELECT DISTINCT session_id FROM traces WHERE COALESCE(namespace,'') = '' AND session_id <> '')")
+			c = append(c, "session_id IN (SELECT DISTINCT session_id FROM traces WHERE COALESCE(namespace,'') = '' AND session_id <> '' AND tenant = sessions.tenant)")
 		} else {
-			c = append(c, "session_id IN (SELECT DISTINCT session_id FROM traces WHERE namespace = ? AND session_id <> '')")
+			c = append(c, "session_id IN (SELECT DISTINCT session_id FROM traces WHERE namespace = ? AND session_id <> '' AND tenant = sessions.tenant)")
 			a = append(a, f.Namespace)
 		}
 	}
 	// 应用筛选：sessions 表没有 app 列，同样用链路反查（口径与 /applications 一致）
 	if f.App != "" {
-		c = append(c, "session_id IN (SELECT DISTINCT session_id FROM traces WHERE app = ? AND session_id <> '')")
+		c = append(c, "session_id IN (SELECT DISTINCT session_id FROM traces WHERE app = ? AND session_id <> '' AND tenant = sessions.tenant)")
 		a = append(a, f.App)
 	}
 	// 服务筛选：sessions 表没有 service 列，用同一批链路的 session_id 反查
 	// （与上面的 namespace 同一套写法，否则 `?service=x` 会被静默忽略）。
 	if f.Service != "" {
-		c = append(c, "session_id IN (SELECT DISTINCT session_id FROM traces WHERE service = ? AND session_id <> '')")
+		c = append(c, "session_id IN (SELECT DISTINCT session_id FROM traces WHERE service = ? AND session_id <> '' AND tenant = sessions.tenant)")
 		a = append(a, f.Service)
 	}
 	// 会话级筛选（最少轮次/含错误/最小成本/最短时长/文本）直接落在 sessions 的

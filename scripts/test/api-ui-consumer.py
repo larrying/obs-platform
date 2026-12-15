@@ -80,7 +80,7 @@ if rows:
     chk('span：有 kind/service（上色与分组）', isinstance(sp.get('kind'), str) and isinstance(sp.get('service'), str), {k: sp.get(k) for k in ('kind','service')})
 
 # ---------- 3. 统一查询三种形态 ----------
-NOW = 1_796_950_000_000
+NOW = int(time.time() * 1000)
 body = {'signal': 'traces', 'from': NOW - 6*3600*1000, 'to': NOW, 'filter': 'kind:llm'}
 s_rows, q_rows = post('/api/v1/query', {**body, 'requestType': 'rows', 'limit': 5})
 s_sc, q_sc = post('/api/v1/query', {**body, 'requestType': 'scalar', 'agg': 'count'})

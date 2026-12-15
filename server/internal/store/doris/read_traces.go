@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/obsplatform/obs/server/internal/model"
 	"github.com/obsplatform/obs/server/internal/store"
@@ -269,8 +270,37 @@ func splitList(s string) []string {
 
 // GetTrace 返回链路详情：summary 从 spans 现算（与 SQLite 同口径），
 // 自时间/关键路径复用 model.ComputeTraceDetail。
+func (d *DB) traceRowSummary(ctx context.Context, tenant, traceID string) (*model.TraceSummary, error) {
+	var t model.TraceSummary
+	var status, models, tools string
+	err := d.db.QueryRowContext(ctx,
+		"SELECT `tenant`,`env`,`namespace`,`trace_id`,`service`,`agent`,`agent_id`,`agent_type`,"+
+			"COALESCE(NULLIF(`app`,''),`service`),`name`,`session_id`,`user_id`,`start_ms`,`end_ms`,`duration_ms`,"+
+			"`span_count`,`error_count`,`input_tokens`,`output_tokens`,`cost_usd`,`status`,`models`,`tools` "+
+			"FROM `traces` WHERE `tenant`=? AND `trace_id`=? LIMIT 1", tenant, traceID).Scan(
+		&t.Tenant, &t.Env, &t.Namespace, &t.TraceID, &t.Service, &t.Agent, &t.AgentID, &t.AgentType,
+		&t.App, &t.Name, &t.SessionID, &t.UserID, &t.StartMs, &t.EndMs, &t.DurationMs,
+		&t.SpanCount, &t.ErrorCount, &t.InputTokens, &t.OutputTokens, &t.CostUSD, &status, &models, &tools)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	t.Status = model.Status(status)
+	t.Models = splitList(models)
+	t.Tools = splitList(tools)
+	return &t, nil
+}
+
+// GetTrace 返回链路详情：summary 优先取 traces 汇总行（避免超大链路截断失真），
+// 旧数据缺行时再从 spans 现算；自时间/关键路径复用 model.ComputeTraceDetail。
 func (d *DB) GetTrace(ctx context.Context, tenant, traceID string) (*model.TraceDetail, error) {
-	f := store.Filter{Tenant: tenant, TraceID: traceID, Limit: 5000}
+	if tenant == "" {
+		tenant = "default"
+	}
+	f := store.Filter{Tenant: tenant, TraceID: traceID, Limit: 5000,
+		FromMs: 0, ToMs: time.Now().UnixMilli() + 86400_000}
 	spans, total, err := d.ListSpans(ctx, f)
 	if err != nil {
 		return nil, err
@@ -279,44 +309,100 @@ func (d *DB) GetTrace(ctx context.Context, tenant, traceID string) (*model.Trace
 		return nil, store.ErrNotFound
 	}
 	det := &model.TraceDetail{Spans: spans}
-	sum := model.TraceSummary{TraceID: traceID, Tenant: tenant, Status: model.StatusOK, SpanCount: total}
-	models := map[string]struct{}{}
-	tools := map[string]struct{}{}
-	for _, s := range spans {
-		if sum.StartMs == 0 || s.StartMs < sum.StartMs {
-			sum.StartMs = s.StartMs
-		}
-		if s.EndMs > sum.EndMs {
-			sum.EndMs = s.EndMs
-		}
-		if s.Status == model.StatusError {
-			sum.ErrorCount++
-		}
-		sum.InputTokens += s.InputTokens
-		sum.OutputTokens += s.OutputTokens
-		sum.CostUSD += s.CostUSD
-		if s.IsRoot() {
-			sum.Service, sum.Agent, sum.Name = s.Service, s.Agent, s.Name
-			sum.SessionID, sum.UserID, sum.Env = s.SessionID, s.UserID, s.Env
-			sum.Tenant, sum.Namespace, sum.App = s.Tenant, s.Namespace, s.App
-			sum.AgentID, sum.AgentType = s.AgentID, s.AgentType
-		}
-		if s.Model != "" {
-			models[s.Model] = struct{}{}
-		}
-		if s.ToolName != "" {
-			tools[s.ToolName] = struct{}{}
-		}
+	rowSum, err := d.traceRowSummary(ctx, tenant, traceID)
+	if err != nil {
+		return nil, err
 	}
-	sum.DurationMs = sum.EndMs - sum.StartMs
-	if sum.ErrorCount > 0 {
-		sum.Status = model.StatusError
-	}
-	for m := range models {
-		sum.Models = append(sum.Models, m)
-	}
-	for t := range tools {
-		sum.Tools = append(sum.Tools, t)
+	var sum model.TraceSummary
+	if rowSum != nil {
+		sum = *rowSum
+		if sum.SpanCount == 0 {
+			sum.SpanCount = total
+		}
+	} else {
+		sum = model.TraceSummary{TraceID: traceID, Tenant: tenant, Status: model.StatusOK, SpanCount: total}
+		models := map[string]struct{}{}
+		tools := map[string]struct{}{}
+		for _, s := range spans {
+			if sum.StartMs == 0 || s.StartMs < sum.StartMs {
+				sum.StartMs = s.StartMs
+			}
+			if s.EndMs > sum.EndMs {
+				sum.EndMs = s.EndMs
+			}
+			if s.Status == model.StatusError {
+				sum.ErrorCount++
+			}
+			sum.InputTokens += s.InputTokens
+			sum.OutputTokens += s.OutputTokens
+			sum.CostUSD += s.CostUSD
+			if sum.Namespace == "" && s.Namespace != "" {
+				sum.Namespace = s.Namespace
+			}
+			if sum.App == "" && s.App != "" {
+				sum.App = s.App
+			}
+			if sum.Agent == "" && s.Agent != "" {
+				sum.Agent = s.Agent
+			}
+			if sum.AgentID == "" && s.AgentID != "" {
+				sum.AgentID = s.AgentID
+			}
+			if sum.AgentType == "" && s.AgentType != "" {
+				sum.AgentType = s.AgentType
+			}
+			if s.IsRoot() {
+				if s.Service != "" {
+					sum.Service = s.Service
+				}
+				if s.Agent != "" {
+					sum.Agent = s.Agent
+				}
+				if s.Name != "" {
+					sum.Name = s.Name
+				}
+				if s.SessionID != "" {
+					sum.SessionID = s.SessionID
+				}
+				if s.UserID != "" {
+					sum.UserID = s.UserID
+				}
+				if s.Env != "" {
+					sum.Env = s.Env
+				}
+				if s.Namespace != "" {
+					sum.Namespace = s.Namespace
+				}
+				if s.App != "" {
+					sum.App = s.App
+				}
+				if s.AgentID != "" {
+					sum.AgentID = s.AgentID
+				}
+				if s.AgentType != "" {
+					sum.AgentType = s.AgentType
+				}
+			}
+			if s.Model != "" {
+				models[s.Model] = struct{}{}
+			}
+			if s.ToolName != "" {
+				tools[s.ToolName] = struct{}{}
+			}
+		}
+		sum.DurationMs = sum.EndMs - sum.StartMs
+		if sum.App == "" {
+			sum.App = sum.Service
+		}
+		if sum.ErrorCount > 0 {
+			sum.Status = model.StatusError
+		}
+		for m := range models {
+			sum.Models = append(sum.Models, m)
+		}
+		for t := range tools {
+			sum.Tools = append(sum.Tools, t)
+		}
 	}
 	det.Summary = sum
 	det.SelfTimeMs, det.CriticalPathMs, det.Bottleneck = model.ComputeTraceDetail(spans)

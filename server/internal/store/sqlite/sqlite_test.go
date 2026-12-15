@@ -127,3 +127,43 @@ func TestInsertAndQuery(t *testing.T) {
 		t.Fatal("no series")
 	}
 }
+
+func TestGetTraceSummaryUsesTraceRow(t *testing.T) {
+	db := newDB(t)
+	ctx := context.Background()
+	now := time.Now().UnixMilli()
+	root := span("tn1", "r1", "", model.KindAgent, now-2000, 2000, 0)
+	root.Namespace = "ns-test"
+	root.App = "app-test"
+	root.AgentID = "agent-id-1"
+	root.AgentType = "workflow"
+	child := span("tn1", "l1", "r1", model.KindLLM, now-1800, 1000, 0.01)
+	if err := db.InsertSpans(ctx, []*model.Span{root, child}); err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+	list, _, err := db.ListTraces(ctx, store.Filter{FromMs: now - 60_000, ToMs: now, Limit: 10})
+	if err != nil || len(list) != 1 {
+		t.Fatalf("list: %v %d", err, len(list))
+	}
+	det, err := db.GetTrace(ctx, "default", "tn1")
+	if err != nil {
+		t.Fatalf("detail: %v", err)
+	}
+	for _, got := range []struct {
+		name      string
+		got, want string
+	}{
+		{"namespace", det.Summary.Namespace, "ns-test"},
+		{"app", det.Summary.App, "app-test"},
+		{"agent_id", det.Summary.AgentID, "agent-id-1"},
+		{"agent_type", det.Summary.AgentType, "workflow"},
+	} {
+		if got.got != got.want {
+			t.Errorf("%s = %q, want %q", got.name, got.got, got.want)
+		}
+	}
+	if det.Summary.SpanCount != 2 || det.Summary.DurationMs != list[0].DurationMs ||
+		det.Summary.InputTokens != list[0].InputTokens || det.Summary.OutputTokens != list[0].OutputTokens {
+		t.Errorf("summary mismatch: detail=%+v list=%+v", det.Summary, list[0])
+	}
+}

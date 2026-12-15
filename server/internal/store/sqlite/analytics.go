@@ -595,8 +595,8 @@ func (d *DB) Agents(ctx context.Context, f store.Filter, typ, q string, includeU
 			return nil, 0, err
 		}
 	}
-	// p95：窗口不大时按明细算精确值（与 breakdown 的服务行同一套最近秩）。
-	if f.ToMs-f.FromMs <= 24*3600_000 && len(out) > 0 {
+	// p95：按所选窗口的明细算精确值（与 breakdown 的服务行同一套最近秩）。
+	if len(out) > 0 {
 		if p95, err := d.agentP95(ctx, f); err == nil {
 			for i := range out {
 				out[i].P95Ms = p95[out[i].Name+"\x00"+out[i].App]
@@ -608,7 +608,7 @@ func (d *DB) Agents(ctx context.Context, f store.Filter, typ, q string, includeU
 
 // agentP95 按 (agent, app) 算精确 95 分位（最近秩），返回 name\x00app → p95。
 func (d *DB) agentP95(ctx context.Context, f store.Filter) (map[string]float64, error) {
-	w, args := whereTraces(clampRaw(f, 24*3600_000))
+	w, args := whereTraces(f)
 	q := `WITH x AS (
 		SELECT COALESCE(NULLIF(agent,''),'(unknown)') || char(0) || COALESCE(NULLIF(app,''),service) k,
 		       duration_ms v,

@@ -22,9 +22,9 @@ info:
 
     ## 时间窗
 
-    - `from` 接受相对窗（`15m` / `1h` / `6h` / `24h` / `7d` / `30d`）或毫秒时间戳；
-    - `to` 缺省为“现在”；显式 `to` 会向上对齐到整分钟（和 rollup 的 1 分钟桶一致）；
-    - 绝对区间上限 90 天，超限返回 400（不做静默截断）。
+    - `from` / `to` 接受相对窗（`15m` / `1h` / `6h` / `24h` / `7d` / `30d`）、毫秒时间戳或 RFC3339；
+    - `from` 缺省为 `to - 1h`；`to` 缺省为“现在”；显式 `to` 会向上对齐到整分钟（和 rollup 的 1 分钟桶一致）；
+    - 非法格式、`from >= to`、绝对区间超过 90 天均返回 400（中文错误信息，不做静默 fallback）。
 
     ## 数据边界：只查询，不存储
 
@@ -40,8 +40,9 @@ info:
 
     ## 时间窗
 
-    所有列表/聚合接口都接受 `from`/`to`：`from` 可以是相对窗（`15m`/`6h`/`7d`）或毫秒时间戳，缺省是**最近 1 小时**
-    （页面默认 6h，脚本建议显式传 `from=6h`）。未知查询参数会被忽略——把 `from` 写成别的名字会静默落回 1 小时窗。
+    所有列表/聚合接口都接受 `from`/`to`：两者都可以是相对窗（`15m`/`6h`/`7d`）、毫秒时间戳或 RFC3339；
+    缺省是**最近 1 小时**（页面默认 6h，脚本建议显式传 `from=6h`）。
+    非法时间窗会返回 400，不再静默落回默认窗；未知查询参数仍会被忽略——把 `from` 写成别的名字会静默落回默认窗。
 
     ## 口径
 
@@ -660,7 +661,7 @@ paths:
                   for_s: 60
                   severity: warning
                   scope: {}
-                  channels: null
+                  channels: []
                   group_by: ''
                   no_data: ''
                   enabled: true
@@ -675,7 +676,7 @@ paths:
                   for_s: 0
                   severity: critical
                   scope: {}
-                  channels: null
+                  channels: []
                   group_by: ''
                   no_data: ''
                   enabled: true
@@ -690,7 +691,7 @@ paths:
                   for_s: 60
                   severity: critical
                   scope: {}
-                  channels: null
+                  channels: []
                   group_by: ''
                   no_data: ''
                   enabled: true
@@ -705,7 +706,7 @@ paths:
                   for_s: 120
                   severity: warning
                   scope: {}
-                  channels: null
+                  channels: []
                   group_by: ''
                   no_data: ''
                   enabled: true
@@ -720,7 +721,7 @@ paths:
                   for_s: 60
                   severity: warning
                   scope: {}
-                  channels: null
+                  channels: []
                   group_by: ''
                   no_data: ''
                   enabled: true
@@ -735,7 +736,7 @@ paths:
                   for_s: 60
                   severity: warning
                   scope: {}
-                  channels: null
+                  channels: []
                   group_by: ''
                   no_data: ''
                   enabled: true
@@ -750,7 +751,7 @@ paths:
                   for_s: 60
                   severity: critical
                   scope: {}
-                  channels: null
+                  channels: []
                   group_by: ''
                   no_data: ''
                   enabled: true
@@ -3217,7 +3218,7 @@ paths:
                 properties:
                   experiments: {}
               example:
-                experiments: null
+                experiments: []
     post:
       tags:
       - 应用与服务
@@ -4862,10 +4863,20 @@ paths:
           type: string
         description: 时间窗
         example: 6h
-      - name: step_ms
+      - name: to
         in: query
         schema:
           type: string
+        description: 时间窗终点：相对窗 / 毫秒时间戳 / RFC3339；不传默认 now
+        example: 1d
+      - name: step_ms
+        in: query
+        schema:
+          type: integer
+          minimum: 60000
+          maximum: 86400000
+        description: 分桶宽度（毫秒），必须在 60000..86400000 之间；不传按窗口自适应
+        example: 1800000
       - name: scope
         in: query
         schema:
@@ -4882,8 +4893,10 @@ paths:
                   step_ms:
                     type: integer
               example:
-                series: null
+                series: []
                 step_ms: 1800000
+        '400':
+          description: step_ms 非法 / 时间窗非法
   /api/v1/service-apps:
     get:
       tags:
@@ -6432,7 +6445,7 @@ paths:
         in: query
         required: false
         schema: { type: string }
-        description: 时间窗终点：毫秒时间戳或 RFC3339；不传默认 now
+        description: 时间窗终点：相对窗 / 毫秒时间戳 / RFC3339；不传默认 now
       - name: scope
         in: query
         required: false
@@ -6801,7 +6814,7 @@ paths:
         required: false
         schema:
           type: string
-        description: 时间窗终点：毫秒时间戳或 RFC3339；不传默认 now
+        description: 时间窗终点：相对窗 / 毫秒时间戳 / RFC3339；不传默认 now
       - name: severity
         in: query
         required: false
@@ -7509,7 +7522,7 @@ paths:
         required: false
         schema:
           type: string
-        description: 时间窗终点：毫秒时间戳或 RFC3339；不传默认 now
+        description: 时间窗终点：相对窗 / 毫秒时间戳 / RFC3339；不传默认 now
       - name: group_by
         in: query
         required: false
@@ -7569,7 +7582,7 @@ paths:
         required: false
         schema:
           type: string
-        description: 时间窗终点：毫秒时间戳或 RFC3339；不传默认 now
+        description: 时间窗终点：相对窗 / 毫秒时间戳 / RFC3339；不传默认 now
       responses:
         '200':
           description: CSV 文件
@@ -7596,7 +7609,7 @@ paths:
         required: false
         schema:
           type: string
-        description: 时间窗终点：毫秒时间戳或 RFC3339；不传默认 now
+        description: 时间窗终点：相对窗 / 毫秒时间戳 / RFC3339；不传默认 now
       responses:
         '200':
           description: CSV 文件
@@ -8196,7 +8209,7 @@ paths:
         required: false
         schema:
           type: string
-        description: 时间窗终点：毫秒时间戳或 RFC3339；不传默认 now
+        description: 时间窗终点：相对窗 / 毫秒时间戳 / RFC3339；不传默认 now
       - name: steps
         in: query
         required: true

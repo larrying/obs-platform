@@ -163,6 +163,9 @@ func (s *Server) buildOverview(ctx context.Context, f store.Filter) any {
 	step := stepFor(f.FromMs, f.ToMs)
 	series, _ := s.st.Series(ctx, f, step)
 	series = trimPartialTail(series, step, time.Now().UnixMilli())
+	if series == nil {
+		series = []model.TimePoint{}
+	}
 	// Model/tool breakdowns are only meaningful on spans that actually have
 	// them; otherwise the "(unknown)" bucket dominates the chart.
 	fModel := f
@@ -176,6 +179,9 @@ func (s *Server) buildOverview(ctx context.Context, f store.Filter) any {
 	byModel = dropUnknown(byModel)
 	byTool = dropUnknown(byTool)
 	problems, _ := s.st.Problems(ctx, store.Filter{Tenant: f.Tenant, Status: "open"})
+	if problems == nil {
+		problems = []store.Problem{}
+	}
 	if len(problems) > 5 {
 		problems = problems[:5]
 	}
@@ -205,6 +211,7 @@ func (s *Server) handleTraces(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
+	f.Normalize()
 	hasMore := false
 	f.HasMore = &hasMore
 	items, total, err := s.st.ListTraces(r.Context(), f)
@@ -248,6 +255,9 @@ func (s *Server) handleSpans(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
+	if items == nil {
+		items = []*model.Span{}
+	}
 	resp := map[string]any{"spans": items, "total": total}
 	if hasMore && len(items) > 0 {
 		last := items[len(items)-1]
@@ -264,9 +274,12 @@ func (s *Server) handleSeries(w http.ResponseWriter, r *http.Request) {
 	}
 	step := stepFor(f.FromMs, f.ToMs)
 	if v := r.URL.Query().Get("step_ms"); v != "" {
-		if n, err := strconv.ParseInt(v, 10, 64); err == nil {
-			step = n
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 60_000 || n > 24*3600_000 {
+			writeErr(w, 400, "step_ms 必须是 60000 到 86400000 之间的整数（毫秒）")
+			return
 		}
+		step = n
 	}
 	body := s.cachedResponse("series|"+r.URL.RequestURI(), 5*time.Second, func() any {
 		// A transient SQLITE_BUSY (checkpoint during heavy ingest) used to paint
@@ -288,7 +301,11 @@ func (s *Server) handleSeries(w http.ResponseWriter, r *http.Request) {
 				pts, err = s.st.Series(r.Context(), f, step)
 			}
 			if err == nil {
-				return trimPartialTail(pts, step, time.Now().UnixMilli())
+				pts = trimPartialTail(pts, step, time.Now().UnixMilli())
+				if pts == nil {
+					pts = []model.TimePoint{}
+				}
+				return pts
 			}
 			if attempt == 0 {
 				time.Sleep(120 * time.Millisecond)
@@ -469,7 +486,15 @@ func sessionFilterFromQuery(r *http.Request, f *store.Filter) error {
 func (s *Server) handleSessionDetail(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	tenant := r.URL.Query().Get("tenant")
-	f, _ := s.filter(r)
+	if tenant == "" {
+		tenant = "default"
+	}
+	f, err := s.filter(r)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	f.Tenant = tenant
 	traces, err := s.st.SessionTraces(r.Context(), tenant, id, f)
 	if err != nil {
 		writeErr(w, 500, err.Error())
@@ -491,6 +516,7 @@ func (s *Server) handleSessionDetail(w http.ResponseWriter, r *http.Request) {
 	previews := map[string]map[string]string{}
 	if ids := traceIDs(traces, 200); len(ids) > 0 {
 		pf := f
+		pf.Tenant = tenant
 		pf.TraceIDs = ids
 		pf.Kind = "llm"
 		pf.Limit = 1000
@@ -521,10 +547,19 @@ func traceIDs(traces []model.TraceSummary, limit int) []string {
 }
 
 func (s *Server) handleProblems(w http.ResponseWriter, r *http.Request) {
-	f, _ := s.filter(r)
+	f, err := s.filter(r)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
 	// 以前这里重新拼了一个 Filter，只带 tenant/status/时间——service/env/system 全被丢掉，
 	// 于是「按服务看异常」永远是全量。直接用 s.filter 的结果并补上状态。
-	f.Status = r.URL.Query().Get("status")
+	status := r.URL.Query().Get("status")
+	if status != "" && status != "open" && status != "ignored" && status != "closed" {
+		writeErr(w, 400, "status 只能是 open/ignored/closed 或不传")
+		return
+	}
+	f.Status = status
 	items, err := s.st.Problems(r.Context(), f)
 	if err != nil {
 		writeErr(w, 500, err.Error())

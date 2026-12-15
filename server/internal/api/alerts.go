@@ -42,6 +42,11 @@ func (s *Server) handleAlertRules(w http.ResponseWriter, r *http.Request) {
 		if items == nil {
 			items = []store.AlertRule{}
 		}
+		for i := range items {
+			if items[i].Channels == nil {
+				items[i].Channels = []string{}
+			}
+		}
 		writeJSON(w, 200, map[string]any{"rules": items})
 	case http.MethodPost:
 		var rule store.AlertRule
@@ -88,7 +93,11 @@ func (s *Server) handleAlertRuleByID(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAlerts(w http.ResponseWriter, r *http.Request) {
-	f, _ := s.filter(r)
+	f, err := s.filter(r)
+	if err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
 	items, err := s.st.AlertsInWindow(r.Context(), r.URL.Query().Get("status"), 200, f.FromMs, f.ToMs)
 	if err != nil {
 		writeErr(w, 500, err.Error())

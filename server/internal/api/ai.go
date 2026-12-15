@@ -218,6 +218,9 @@ func (s *Server) handleAIInvestigations(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, 500, err.Error())
 		return
 	}
+	if list == nil {
+		list = []store.AIInvestigation{}
+	}
 	writeJSON(w, 200, map[string]any{"investigations": list})
 }
 

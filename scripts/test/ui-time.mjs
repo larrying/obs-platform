@@ -92,7 +92,7 @@ await openMenu();
 const beforeOut = await menuCount();
 // 点左侧分组标题（只折叠分组、不跳页）——面板外的一次真实点击
 const hashBeforeOut = await b.ev('location.hash');
-await b.call('browser_click', { element: '左侧「日志」分组', target: 'button.rail-l1:has-text("日志")' });
+await b.call('browser_click', { element: '左侧「APM」分组', target: 'button.rail-l1:has-text("APM")' });
 await sleep(400);
 const afterOut = await menuCount();
 chk('点面板外部可关闭', beforeOut===1 && afterOut===0,
