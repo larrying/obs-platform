@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AskAI } from '../components/AskAI';
 import { IOPreview } from '../components/IOPreview';
@@ -267,6 +267,40 @@ export default function TracePage() {
   const [view, setView] = useState('waterfall');
   const [evals, setEvals] = useState<SpanEval[]>([]);
   const [sel, setSel] = useState<Span | null>(null);
+  // 详情面板宽度：对标 Langfuse 的树 + IO 预览双栏；宽度持久化，窄屏自动改为上下堆叠。
+  const DETAIL_W_KEY = 'obs:trace.detailW';
+  const DEFAULT_DETAIL_W = 480;
+  const [detailW, setDetailW] = useState(() => {
+    const v = Number(localStorage.getItem(DETAIL_W_KEY));
+    return Number.isFinite(v) && v >= 320 && v <= 900 ? v : DEFAULT_DETAIL_W;
+  });
+  const resetDetailWidth = () => {
+    setDetailW(DEFAULT_DETAIL_W);
+    try { localStorage.setItem(DETAIL_W_KEY, String(DEFAULT_DETAIL_W)); } catch { /* ignore */ }
+  };
+  const onDetailDragStart = (e: ReactMouseEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = detailW;
+    const maxW = Math.max(360, Math.min(900, window.innerWidth - 360));
+    const onMove = (ev: MouseEvent) => {
+      const next = Math.max(320, Math.min(maxW, startW + (startX - ev.clientX)));
+      setDetailW(next);
+    };
+    const onUp = (ev: MouseEvent) => {
+      const next = Math.max(320, Math.min(maxW, startW + (startX - ev.clientX)));
+      setDetailW(next);
+      try { localStorage.setItem(DETAIL_W_KEY, String(next)); } catch { /* ignore */ }
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      document.body.style.userSelect = '';
+      document.body.style.cursor = '';
+    };
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor = 'col-resize';
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   // 明细接口上限 5000：超出时展示截断提示（summary.span_count 是真实总数）
   const [truncated, setTruncated] = useState(false);
@@ -643,7 +677,7 @@ export default function TracePage() {
       </div>
       <TabRow tabs={[['waterfall', '瀑布'], ['span', 'Span 列表', spans.length], ['stats', '统计'], ['flame', '火焰图'], ['graph', '拓扑图'], ['evals', '评估', evals.length], ['comments', '评论', comments.length]]} value={view} onChange={setView} />
           {view === 'waterfall' && (
-            <div className="trace-split">
+            <div className="trace-split trace-dual" style={{ '--trace-detail-w': `${detailW}px` } as CSSProperties}>
               <div className="trace-main">
                 <div className="wf-wrap-head">
                   <span className="wf-head-name">span</span>
@@ -656,6 +690,43 @@ export default function TracePage() {
                   collapsed={collapsed} onToggle={(id) => setCollapsed(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; })}
                   onSelect={x => { setSel(x); const next = new URLSearchParams(sp); next.set('span', x.spanId); setSp(next, { replace: true }); }}
                   zoom={zoom} onZoom={setZoom} flat={flat} rootCause={rootCause} selectedId={sel?.spanId} search={q} />
+                <details className="trace-legend">
+                  <summary>图例 · 服务耗时占比</summary>
+                  <div className="legend-grid">
+                {(() => {
+                  // 图例维度与 Color by 一致：kind 时列 kind（用 KIND_COLOR），否则列服务
+                  if (colorBy === 'kind') {
+                    const kinds = [...new Set(spans.map(x => x.kind))];
+                    const counts = kinds.map(k => ({ k, n: spans.filter(x => x.kind === k).length }));
+                    const tot = Math.max(1, counts.reduce((a, b) => a + b.n, 0));
+                    return counts.map(({ k, n }) => (
+                      <div className="legend-row" key={k}>
+                        <span className="legend-dot" style={{ background: KIND_COLOR[k] ?? '#8a949e' }} />
+                        <span className="legend-name">{k}</span>
+                        <span className="legend-pct">{(n / tot * 100).toFixed(1)}%</span>
+                        <span className="legend-bar"><i style={{ width: (n / tot * 100) + '%', background: KIND_COLOR[k] ?? '#8a949e' }} /></span>
+                      </div>
+                    ));
+                  }
+                  return byService.map(x => (
+                    <div className="legend-row" key={x.service}>
+                      <span className="legend-dot" style={{ background: serviceColor(x.service, services) }} />
+                      <span className="legend-name">{x.service}</span>
+                      <span className="legend-pct">{x.pct.toFixed(1)}%</span>
+                      <span className="legend-bar"><i style={{ width: x.pct + '%', background: serviceColor(x.service, services) }} /></span>
+                    </div>
+                  ));
+                })()}
+                  </div>
+                <div className="legend-foot">
+                  自身耗时合计 {ms([...byService].reduce((a, b) => a + b.dur, 0))}<br />
+                  点击左侧 span 查看详情
+                </div>
+                </details>
+              </div>
+              <button type="button" className="trace-vsplit" role="separator" aria-orientation="vertical" aria-label="调整详情面板宽度"
+                title="拖动调整详情宽度，双击恢复默认" onMouseDown={onDetailDragStart} onDoubleClick={resetDetailWidth} />
+              <aside className="trace-detail-pane" aria-label="span 详情">
                 {sel && (
                   <div className="pad" style={{ borderTop: '1px solid var(--line)' }}>
                     <Card title={`span · ${sel.name}`} sub={`${sel.kind} · ${ms(sel.duration)}`} right={<button className="lnk" onClick={() => setSel(null)}>收起</button>}>
@@ -751,39 +822,11 @@ export default function TracePage() {
                     </Card>
                   </div>
                 )}
-              </div>
-              <aside className="legend-col">
-                <div className="legend-head">
-                  {colorBy === 'service' ? '服务' : '类型'}<span className="spacer" />% 执行时间
-                </div>
-                {(() => {
-                  // 图例维度与 Color by 一致：kind 时列 kind（用 KIND_COLOR），否则列服务
-                  if (colorBy === 'kind') {
-                    const kinds = [...new Set(spans.map(x => x.kind))];
-                    const counts = kinds.map(k => ({ k, n: spans.filter(x => x.kind === k).length }));
-                    const tot = Math.max(1, counts.reduce((a, b) => a + b.n, 0));
-                    return counts.map(({ k, n }) => (
-                      <div className="legend-row" key={k}>
-                        <span className="legend-dot" style={{ background: KIND_COLOR[k] ?? '#8a949e' }} />
-                        <span className="legend-name">{k}</span>
-                        <span className="legend-pct">{(n / tot * 100).toFixed(1)}%</span>
-                        <span className="legend-bar"><i style={{ width: (n / tot * 100) + '%', background: KIND_COLOR[k] ?? '#8a949e' }} /></span>
-                      </div>
-                    ));
-                  }
-                  return byService.map(x => (
-                    <div className="legend-row" key={x.service}>
-                      <span className="legend-dot" style={{ background: serviceColor(x.service, services) }} />
-                      <span className="legend-name">{x.service}</span>
-                      <span className="legend-pct">{x.pct.toFixed(1)}%</span>
-                      <span className="legend-bar"><i style={{ width: x.pct + '%', background: serviceColor(x.service, services) }} /></span>
-                    </div>
-                  ));
-                })()}
-                <div className="legend-foot">
-                  自身耗时合计 {ms([...byService].reduce((a, b) => a + b.dur, 0))}<br />
-                  点击左侧 span 查看详情
-                </div>
+                {!sel && (
+                  <div className="pad" data-testid="trace-detail-empty">
+                    <Empty main="选择一个 span" why="点击左侧瀑布中的任意 span，查看概览、输入输出、属性、事件、评分和评论" />
+                  </div>
+                )}
               </aside>
             </div>
           )}

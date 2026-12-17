@@ -100,6 +100,16 @@ const spanTabs = await b.ev(`[...document.querySelectorAll('[role="tab"], .span-
 chk('链路详情：span 侧栏有 概览/属性/事件 等 tab', ['概览', '属性'].every(x => spanTabs.some(t => t.startsWith(x))), JSON.stringify(spanTabs));
 const io = await text();
 chk('链路详情：显示输入/输出预览', /输入|输出/.test(io), '');
+const dual = await b.ev(`(()=>{const pane=document.querySelector('.trace-detail-pane'), main=document.querySelector('.trace-main'), vs=document.querySelector('.trace-vsplit'), tabs=document.querySelector('.trace-detail-pane .tabs'); return {pane: pane?Math.round(pane.getBoundingClientRect().width):0, main: main?Math.round(main.getBoundingClientRect().width):0, vs: !!vs, split: document.querySelector('.trace-split')?.classList.contains('trace-dual'), fit: tabs ? tabs.scrollWidth <= tabs.clientWidth + 1 : false};})()`);
+chk('链路详情：树 + IO 预览左右双栏且 tab 不溢出', dual.split && dual.vs && dual.pane >= 320 && dual.main >= 320 && dual.fit, JSON.stringify(dual));
+const drag = await b.ev(`(async()=>{const pane=document.querySelector('.trace-detail-pane'), vs=document.querySelector('.trace-vsplit'); const before=Math.round(pane.getBoundingClientRect().width); vs.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,clientX:1100})); window.dispatchEvent(new MouseEvent('mousemove',{bubbles:true,clientX:1040})); window.dispatchEvent(new MouseEvent('mouseup',{bubbles:true,clientX:1040})); await new Promise(r=>setTimeout(r,120)); const after=Math.round(pane.getBoundingClientRect().width); vs.dispatchEvent(new MouseEvent('dblclick',{bubbles:true})); await new Promise(r=>setTimeout(r,120)); const reset=Math.round(pane.getBoundingClientRect().width); return {before,after,reset};})()`);
+chk('链路详情：拖拽分隔条改宽，双击恢复默认', drag.after > drag.before + 20 && Math.abs(drag.reset - drag.before) <= 2, JSON.stringify(drag));
+await b.call('browser_resize', { width: 1100, height: 800 });
+await sleep(250);
+const stacked = await b.ev(`(()=>{const split=document.querySelector('.trace-split'), vs=document.querySelector('.trace-vsplit'); return {dir: split?getComputedStyle(split).flexDirection:'', vs: vs?getComputedStyle(vs).display:''};})()`);
+chk('链路详情：窄屏恢复上下堆叠且隐藏拖拽条', stacked.dir === 'column' && stacked.vs === 'none', JSON.stringify(stacked));
+await b.call('browser_resize', { width: 1440, height: 900 });
+await sleep(250);
 
 // ── 4. 会话 ─────────────────────────────────────────────────
 await open('/sessions');

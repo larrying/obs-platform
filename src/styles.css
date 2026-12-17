@@ -366,6 +366,19 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
 
 /* ---------- Trace：上瀑布 + 右 300 图例 + 时间刻度尺 ---------- */
 .trace-split { display: flex; flex: 1; min-height: 0; border-top: 0; }
+.trace-dual { align-items: stretch; }
+.trace-vsplit { position: relative; flex: 0 0 7px; width: 7px; padding: 0; border: 0; background: transparent; cursor: col-resize; touch-action: none; }
+.trace-vsplit::before { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 1px; background: var(--line); transition: background .12s, width .12s; }
+.trace-vsplit:hover::before, .trace-vsplit:active::before { left: 2px; width: 3px; background: var(--primary); }
+.trace-detail-pane { width: clamp(320px, var(--trace-detail-w, 480px), 56%); flex: 0 0 clamp(320px, var(--trace-detail-w, 480px), 56%); min-width: 0; min-height: 0; overflow: auto; background: var(--surface); }
+.trace-detail-pane .tabs { padding: 0 5px; gap: 0; overflow-x: auto; scrollbar-width: none; }
+.trace-detail-pane .tabs::-webkit-scrollbar { display: none; }
+.trace-detail-pane .tabs .tab { padding: 0 8px; font-size: 12.5px; }
+.trace-detail-pane .tabs .tab .count { margin-left: 3px; }
+.trace-legend { border-top: 1px solid var(--line); padding: 6px 12px 10px; }
+.trace-legend > summary { cursor: pointer; font-size: 11px; color: var(--t3); user-select: none; }
+.trace-legend > summary:hover { color: var(--t1); }
+.legend-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 0 18px; margin-top: 4px; }
 .trace-main { flex: 1; min-width: 0; overflow: auto; --wf-name-w: 420px; }
 .wf-wrap-head { display: flex; align-items: center; padding: 4px 12px 0; }
 .wf-ruler { position: relative; height: 16px; border-bottom: 1px solid var(--chart-axis); }
@@ -1483,4 +1496,9 @@ html[data-switching]::before {
 @media (max-width: 1180px) {
   .trace-main { --wf-name-w: 300px; }
   .legend-col { width: 220px; flex: 0 0 220px; }
+  /* 窄屏不做左右双栏：恢复上下结构，避免瀑布名称列和轨道被挤没 */
+  .trace-dual { flex-direction: column; overflow: auto; }
+  .trace-dual .trace-main { flex: 0 0 auto; overflow: visible; }
+  .trace-vsplit { display: none; }
+  .trace-detail-pane { width: auto; flex: 0 0 auto; overflow: visible; border-top: 1px solid var(--line); }
 }

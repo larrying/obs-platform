@@ -19,25 +19,28 @@
 | 瀑布宽度 | 树/预览分配宽度，窄屏保证时间轴可见 | 右 legend 固定 300px，<=1180 才收窄；1280 轨被挤；刻度标签在 1280 重叠 | `src/styles.css`：<=1360 时 legend 220px、名称列 360px（<=1180 保持 300px/220px）；<=1280 刻度隔一个显示 |
 | 列选择器 | 列开关不改变已选列的展示次序语义 | 新默认列后，LLM 视图点任一列开关会按旧 `TRACE_COLUMNS` 顺序重排，首屏顺序跳回旧顺序 | `ApmTraceExplorer.tsx` `toggleColumn` 改为保持当前列序追加/移除 |
 | 评估 KPI 脚注 | 信息不截断 | 6 张 KPI 并排时 `rules-only` 被 ellipsis 截成 `rules-o...` | `quality.tsx` 将 `judgeMode` 映射为中文短标签（rules-only→规则、llm→LLM 评估、mock→模拟） |
+| 链路详情布局 | `TraceLayoutDesktop` 树/导航在左、观察预览在右，可拖拽分隔条，视口变窄自动收成上下结构 | 瀑布在上、span 详情纵向堆在下，首屏 IO 被挤到下方，右侧 300px 图例占空间 | `trace.tsx` 改为 `.trace-dual` 左右双栏：左瀑布 + 折叠图例，右 span 详情/IO 预览；分隔条支持拖拽与双击复位（宽度存 `localStorage['obs:trace.detailW']`，默认 480）；≤1180px 自动恢复上下堆叠并隐藏分隔条；`IOPreview` 标题/字符数不换行，详情内 tab 不溢出 |
 
 ## 3. 变更文件
 
 - `src/components/traces/ApmTraceExplorer.tsx`
 - `src/components/traces/TraceTableView.tsx`
-- `src/pages/trace.tsx`
+- `src/pages/trace.tsx`（左右双栏 + 拖拽分隔条 + 折叠图例 + 窄屏堆叠）
 - `src/components/IOPreview.tsx`
 - `src/components/traces/span/SpanPanelTabs.tsx`（注释同步）
 - `src/pages/quality.tsx`
 - `src/styles.css`
-- `scripts/test/ui-ai-sweep.mjs`（新增 LLM 默认选中 + 默认 IO tab 回归断言）
+- `scripts/test/ui-ai-sweep.mjs`（新增 LLM 默认选中 + 默认 IO tab + 双栏/拖拽/窄屏堆叠回归断言）
 - 构建产物 `server/web/ui/{build.txt,index.html}`
 
 ## 4. 验证结果
 
-- `node scripts/test/ui-ai-sweep.mjs` → **34/34 PASS**（含新增「LLM 默认选中有 IO 的 span 并停在输入/输出」）
+- `node scripts/test/ui-ai-sweep.mjs` → **37/37 PASS**（含双栏/拖拽/窄屏堆叠与默认 IO 断言）
 - `node scripts/test/ui-llm.mjs` → **17/17 PASS**
 - `node scripts/test/ui-apm-traces.mjs` → **33/33 PASS**
 - `node scripts/test/ui-plan5.mjs` → **8/8 PASS**
+- `node scripts/test/ui-eval-loop.mjs` → **15/15 PASS**
+- `node scripts/test/ui-entity.mjs` → **12/12 PASS**
 - `python3 scripts/test/dialect-check.py` → **32/32 PASS**
 - 视觉截图（Playwright 1440×900 / 1280×800）：
   - `/tmp/pw-mcp/lf-r1-apps.png`
@@ -50,7 +53,7 @@
 
 ## 5. 仍存在但不新增功能的范围
 
-- 详情区仍是「瀑布在上、span 详情在下」的纵向布局；Langfuse 是树 + 预览左右联动。当前已保证首屏可直接看到 IO，整体布局不改。
+- 当前已完成树 + IO 预览左右双栏和可拖拽分隔条；窄屏（≤1180px）自动上下堆叠。进一步的多面板宽度动画/用户自定义布局属于交互增强，未做。
 - 多语言、高级 JSON 高亮、跨 trace 全局搜索等属于新功能/大改，未在本轮处理。
 - `uitest.mjs` 依赖专用调试端口 `127.0.0.1:9333`，本地未启动该浏览器环境，未纳入本轮结果。
 

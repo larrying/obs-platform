@@ -336,8 +336,8 @@ function IOPane({ side, title, text, rawValue, view, onView }: {
   return (
     <div data-io={side} style={{ padding: 10, borderTop: side === 'output' ? '1px solid var(--line)' : undefined }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-        <b style={{ fontSize: 12.5 }}>{title}</b>
-        <span className="dim" style={{ fontSize: 11 }}>{fullText.length} 字符{messages.length > 0 && ` · ${messages.length} 条消息`}</span>
+        <b style={{ fontSize: 12.5, whiteSpace: 'nowrap', flexShrink: 0 }}>{title}</b>
+        <span className="dim" style={{ fontSize: 11, whiteSpace: 'nowrap', flexShrink: 0 }}>{fullText.length} 字符{messages.length > 0 && ` · ${messages.length} 条消息`}</span>
         {view === 'dialog' && messages.length === 0 && (
           <span className="dim" style={{ fontSize: 11 }}>（没有 gen_ai.{side}.messages，用 Markdown 视图）</span>
         )}
