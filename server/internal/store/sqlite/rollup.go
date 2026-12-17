@@ -1591,22 +1591,64 @@ func fieldCond(field string, alias string) (string, []any) {
 // 用 span 口径会出现“服务 llm-bot 36”但列表只有 12 行的对不上号
 // （3 个 span/链路），这正是用户报的“计算不准确”。
 func (d *DB) TracesFacets(ctx context.Context, f store.Filter) ([]store.Facet, error) {
-	w, args := whereTraces(f)
-	q := `SELECT service, COALESCE(NULLIF(namespace,''),'-'), COALESCE(NULLIF(app,''), service), agent, env, status, models, tools FROM traces WHERE ` + w + ` LIMIT 200000`
-	rows, err := d.r.QueryContext(ctx, q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
+	return d.TracesFacetsFields(ctx, f, []string{"service", "namespace", "app", "agent", "env", "status", "model", "tool"})
+}
 
+// TracesFacetsFields 只统计调用方要的维度：链路侧栏按 fields 请求，
+// 壳层选默认命名空间只需要 namespace，不能再扫/聚合另外 7 维。
+func (d *DB) TracesFacetsFields(ctx context.Context, f store.Filter, fields []string) ([]store.Facet, error) {
+	f.Normalize()
+	if len(fields) == 0 {
+		fields = []string{"service", "namespace", "app", "agent", "env", "status", "model", "tool"}
+	}
+	w, args := whereTraces(f)
+	// 单维度给 SQL 聚合（壳层只要 namespace，可走索引，不必把整张结果集拉回 Go）。
+	if len(fields) == 1 {
+		field := fields[0]
+		var fc store.Facet
+		var err error
+		switch field {
+		case "service", "namespace", "app", "agent", "env", "status":
+			fc, err = d.traceFacetScalar(ctx, field, w, args)
+		case "model", "tool":
+			col := "models"
+			if field == "tool" {
+				col = "tools"
+			}
+			fc, err = d.traceFacetSplit(ctx, field, col, w, args)
+		default:
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if len(fc.Items) == 0 {
+			return nil, nil
+		}
+		out := []store.Facet{fc}
+		markOutliers(out)
+		return out, nil
+	}
+	return d.traceFacetsOnePass(ctx, fields, w, args)
+}
+
+// traceFacetsOnePass 一次顺序扫描算全部请求维度。
+// 每个维度各跑一条 GROUP BY 会全表扫 8 遍（实测 30 万条 3.3s），
+// 单遍流式聚合把这里压到几百毫秒；且没有旧的 LIMIT 200000 漏数。
+func (d *DB) traceFacetsOnePass(ctx context.Context, fields []string, where string, args []any) ([]store.Facet, error) {
+	want := make(map[string]bool, len(fields))
+	for _, f := range fields {
+		if f == "service" || f == "namespace" || f == "app" || f == "agent" || f == "env" || f == "status" || f == "model" || f == "tool" {
+			want[f] = true
+		}
+	}
 	type item struct{ count, errors int64 }
-	dims := []string{"service", "namespace", "app", "agent", "env", "status", "model", "tool"}
-	acc := make(map[string]map[string]*item, len(dims))
-	for _, d0 := range dims {
-		acc[d0] = map[string]*item{}
+	acc := make(map[string]map[string]*item, len(fields))
+	for f := range want {
+		acc[f] = map[string]*item{}
 	}
 	add := func(field, value string, isErr bool) {
-		if value == "" {
+		if value == "" || !want[field] {
 			return
 		}
 		m := acc[field]
@@ -1620,35 +1662,56 @@ func (d *DB) TracesFacets(ctx context.Context, f store.Filter) ([]store.Facet, e
 			it.errors++
 		}
 	}
+	rows, err := d.r.QueryContext(ctx, `SELECT service, COALESCE(NULLIF(namespace,''),'-'),
+		COALESCE(NULLIF(app,''), service), agent, env, status, models, tools
+		FROM traces WHERE `+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
 	for rows.Next() {
-		var svc, sysName, app, agent, env, status, models, tools string
-		if err := rows.Scan(&svc, &sysName, &app, &agent, &env, &status, &models, &tools); err != nil {
+		var svc, ns, app, agent, env, status, models, tools string
+		if err := rows.Scan(&svc, &ns, &app, &agent, &env, &status, &models, &tools); err != nil {
 			return nil, err
 		}
 		isErr := status == "error"
 		add("service", svc, isErr)
-		add("namespace", sysName, isErr)
+		add("namespace", ns, isErr)
 		add("app", app, isErr)
 		add("agent", agent, isErr)
 		add("env", env, isErr)
 		add("status", status, isErr)
-		for _, m := range splitNonEmpty(models) {
-			add("model", m, isErr)
+		if want["model"] {
+			for _, m := range splitNonEmpty(models) {
+				add("model", m, isErr)
+			}
 		}
-		for _, t := range splitNonEmpty(tools) {
-			add("tool", t, isErr)
+		if want["tool"] {
+			for _, t := range splitNonEmpty(tools) {
+				add("tool", t, isErr)
+			}
 		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	out := make([]store.Facet, 0, len(dims))
-	for _, d0 := range dims {
-		fc := store.Facet{Field: d0}
-		for v, it := range acc[d0] {
+	out := make([]store.Facet, 0, len(fields))
+	seen := map[string]bool{}
+	for _, field := range fields {
+		if seen[field] || !want[field] {
+			continue
+		}
+		seen[field] = true
+		fc := store.Facet{Field: field}
+		for v, it := range acc[field] {
 			fc.Items = append(fc.Items, store.FacetItem{Value: v, Count: it.count, Errors: it.errors})
 		}
-		sort.Slice(fc.Items, func(i, j int) bool { return fc.Items[i].Count > fc.Items[j].Count })
+		sort.Slice(fc.Items, func(i, j int) bool {
+			if fc.Items[i].Count != fc.Items[j].Count {
+				return fc.Items[i].Count > fc.Items[j].Count
+			}
+			return fc.Items[i].Value < fc.Items[j].Value
+		})
 		if len(fc.Items) > 12 {
 			fc.Items = fc.Items[:12]
 		}
@@ -1658,6 +1721,53 @@ func (d *DB) TracesFacets(ctx context.Context, f store.Filter) ([]store.Facet, e
 	}
 	markOutliers(out)
 	return out, nil
+}
+
+func (d *DB) scanFacetRows(ctx context.Context, field, q string, args []any) (store.Facet, error) {
+	rows, err := d.r.QueryContext(ctx, q, args...)
+	if err != nil {
+		return store.Facet{}, err
+	}
+	defer rows.Close()
+	fc := store.Facet{Field: field}
+	for rows.Next() {
+		var it store.FacetItem
+		if err := rows.Scan(&it.Value, &it.Count, &it.Errors); err != nil {
+			return store.Facet{}, err
+		}
+		fc.Items = append(fc.Items, it)
+	}
+	return fc, rows.Err()
+}
+
+func (d *DB) traceFacetScalar(ctx context.Context, field, where string, args []any) (store.Facet, error) {
+	expr := map[string]string{
+		"service":   "service",
+		"namespace": "COALESCE(NULLIF(namespace,''),'-')",
+		"app":       "COALESCE(NULLIF(app,''), service)",
+		"agent":     "agent",
+		"env":       "env",
+		"status":    "status",
+	}[field]
+	q := fmt.Sprintf(`SELECT %s AS v, COUNT(*),
+		COALESCE(SUM(CASE WHEN status='error' THEN 1 ELSE 0 END),0)
+		FROM traces WHERE %s GROUP BY v HAVING v <> '' ORDER BY 2 DESC LIMIT 12`, expr, where)
+	return d.scanFacetRows(ctx, field, q, args)
+}
+
+// traceFacetSplit 用递归 CTE 把 models/tools 的逗号串展开成行：与旧实现
+// splitNonEmpty 的计数口径一致（同一链路对同一取值只计一次），但不再把
+// 原始行拉进 Go、也不再受 200000 行静态上限影响。
+func (d *DB) traceFacetSplit(ctx context.Context, field, col, where string, args []any) (store.Facet, error) {
+	q := fmt.Sprintf(`WITH RECURSIVE split(val, rest, is_err) AS (
+		SELECT '', %s || ',', CASE WHEN status='error' THEN 1 ELSE 0 END
+		FROM traces WHERE %s
+		UNION ALL
+		SELECT substr(rest, 1, instr(rest, ',') - 1), substr(rest, instr(rest, ',') + 1), is_err
+		FROM split WHERE rest <> ''
+	) SELECT val, COUNT(*), COALESCE(SUM(is_err),0)
+	FROM split WHERE val <> '' GROUP BY val ORDER BY 2 DESC LIMIT 12`, col, where)
+	return d.scanFacetRows(ctx, field, q, args)
 }
 
 // exactAvgTraces 按 traces 明细算平均耗时（单次顺序聚合，不排序）。

@@ -550,6 +550,7 @@ type Store interface {
 	// TracesFacets counts traces per facet value (the trace explorer lists
 	// traces, so facet counts must match the rows the user will see).
 	TracesFacets(ctx context.Context, f Filter) ([]Facet, error)
+	TracesFacetsFields(ctx context.Context, f Filter, fields []string) ([]Facet, error)
 	// TraceDistribution buckets trace durations (log scale) for the latency
 	// histogram in the trace explorer.
 	TraceDistribution(ctx context.Context, f Filter) ([]HistBucket, error)

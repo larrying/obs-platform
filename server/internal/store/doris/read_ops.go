@@ -251,13 +251,36 @@ func (d *DB) Facets(ctx context.Context, f store.Filter) ([]store.Facet, error) 
 
 // TracesFacets 返回 trace 维度的分面。
 func (d *DB) TracesFacets(ctx context.Context, f store.Filter) ([]store.Facet, error) {
+	return d.tracesFacetsFields(ctx, f, traceFacetFields)
+}
+
+// TracesFacetsFields 只统计请求的维度；Doris 周期表只支持 traceFacetFields
+// 里的维度，未支持的（model/tool）按旧行为跳过。
+func (d *DB) TracesFacetsFields(ctx context.Context, f store.Filter, fields []string) ([]store.Facet, error) {
+	if len(fields) == 0 {
+		fields = traceFacetFields
+	}
+	set := make(map[string]bool, len(fields))
+	for _, fld := range fields {
+		set[fld] = true
+	}
+	all := make([]string, 0, len(traceFacetFields))
+	for _, fld := range traceFacetFields {
+		if set[fld] {
+			all = append(all, fld)
+		}
+	}
+	return d.tracesFacetsFields(ctx, f, all)
+}
+
+func (d *DB) tracesFacetsFields(ctx context.Context, f store.Filter, fields []string) ([]store.Facet, error) {
 	f.Normalize()
 	if err := unsupportedFilter(f); err != nil {
 		return nil, err
 	}
 	w, args := d.whereTraces(f)
-	out := make([]store.Facet, 0, len(traceFacetFields))
-	for _, field := range traceFacetFields {
+	out := make([]store.Facet, 0, len(fields))
+	for _, field := range fields {
 		col, ok := traceCol(field)
 		if !ok {
 			continue

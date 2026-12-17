@@ -88,6 +88,7 @@ func Open(path string, readConns, cacheKiB int, busy time.Duration) (*DB, error)
 		"ALTER TABLE traces ADD COLUMN agent_id TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE traces ADD COLUMN agent_type TEXT NOT NULL DEFAULT ''",
 		"ALTER TABLE sessions ADD COLUMN type TEXT NOT NULL DEFAULT ''",
+		"ALTER TABLE traces ADD COLUMN kind_mask INTEGER NOT NULL DEFAULT 0",
 	} {
 		_, _ = w.Exec(m) // 列已存在时报错，忽略
 	}
@@ -105,6 +106,35 @@ func Open(path string, readConns, cacheKiB int, busy time.Duration) (*DB, error)
 	if _, err := w.Exec(schemaSQL); err != nil {
 		w.Close()
 		return nil, fmt.Errorf("apply schema: %w", err)
+	}
+	// 一次性回填 trace 的 kind_mask，并建立 LLM 部分索引（新库空表，成本为 0）。
+	// 分 kind 做 IN 更新，幂等且不会把已有位清掉；7 次都是按 ix_spans_kind 扫描。
+	var kindMigrated string
+	_ = w.QueryRow(`SELECT v FROM meta WHERE k='trace_kind_mask_v1'`).Scan(&kindMigrated)
+	if kindMigrated != "1" {
+		for _, km := range []struct {
+			kind string
+			bit  int64
+		}{
+			{"llm", 1}, {"tool", 2}, {"agent", 4}, {"chain", 8},
+			{"retriever", 16}, {"embedding", 32}, {"other", 64},
+		} {
+			if _, err := w.Exec(`UPDATE traces SET kind_mask = kind_mask | ?
+				WHERE trace_id IN (SELECT trace_id FROM spans WHERE kind = ?)`, km.bit, km.kind); err != nil {
+				w.Close()
+				return nil, fmt.Errorf("backfill trace kind_mask(%s): %w", km.kind, err)
+			}
+		}
+		if _, err := w.Exec(`INSERT INTO meta(k,v) VALUES('trace_kind_mask_v1','1')
+			ON CONFLICT(k) DO UPDATE SET v='1'`); err != nil {
+			w.Close()
+			return nil, fmt.Errorf("mark trace kind_mask: %w", err)
+		}
+	}
+	if _, err := w.Exec(`CREATE INDEX IF NOT EXISTS ix_traces_llm_ns_end ON traces(namespace, end_ms) WHERE (kind_mask & 1) <> 0;
+		CREATE INDEX IF NOT EXISTS ix_traces_llm_end ON traces(end_ms) WHERE (kind_mask & 1) <> 0`); err != nil {
+		w.Close()
+		return nil, fmt.Errorf("apply trace partial indexes: %w", err)
 	}
 	// 一次性回填：老评分记录的 app 为空（列是后加的），
 	// 不补的话「按应用过滤评分」永远是 0 条，和 /applications 的通过率对不上。
@@ -284,8 +314,8 @@ const insertSpanSQL = `INSERT OR IGNORE INTO spans (
 const upsertTraceSQL = `INSERT INTO traces (
  trace_id, tenant, env, namespace, team, service, agent, agent_id, agent_type, app, name, session_id, user_id,
  start_ms, end_ms, duration_ms, span_count, error_count, input_tokens,
- output_tokens, cost_usd, status, models, tools, is_root, updated_ms
-) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+ output_tokens, cost_usd, status, models, tools, kind_mask, is_root, updated_ms
+) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT(trace_id) DO UPDATE SET
  start_ms     = MIN(traces.start_ms, excluded.start_ms),
  end_ms       = MAX(traces.end_ms, excluded.end_ms),
@@ -305,6 +335,7 @@ ON CONFLICT(trace_id) DO UPDATE SET
                      WHEN traces.tools='' THEN excluded.tools
                      WHEN instr(traces.tools, excluded.tools)>0 THEN traces.tools
                      ELSE traces.tools || ',' || excluded.tools END,
+ kind_mask    = traces.kind_mask | excluded.kind_mask,
  namespace       = CASE WHEN excluded.namespace<>'' THEN excluded.namespace ELSE traces.namespace END,
  service      = CASE WHEN excluded.is_root=1 THEN excluded.service ELSE traces.service END,
  agent        = CASE
@@ -345,6 +376,7 @@ type traceAgg struct {
 	cost                                                                                           float64
 	status                                                                                         string
 	models, tools                                                                                  map[string]struct{}
+	kindMask                                                                                       int64
 	isRoot                                                                                         int
 }
 
@@ -410,6 +442,7 @@ func (d *DB) InsertSpans(ctx context.Context, spans []*model.Span) error {
 			}
 			traces[s.TraceID] = a
 		}
+		a.kindMask |= spanKindMask(string(s.Kind))
 		if s.StartMs < a.startMs {
 			a.startMs = s.StartMs
 		}
@@ -552,7 +585,7 @@ func (d *DB) InsertSpans(ctx context.Context, spans []*model.Span) error {
 			a.name, a.sessionID, a.userID, a.startMs, a.endMs, a.endMs-a.startMs,
 			a.spans, a.errors, a.inTok, a.outTok, a.cost, status,
 			strings.Join(keys(a.models), ","), strings.Join(keys(a.tools), ","),
-			a.isRoot, now); err != nil {
+			a.kindMask, a.isRoot, now); err != nil {
 			return fmt.Errorf("upsert trace %s: %w", id, err)
 		}
 	}
@@ -749,6 +782,26 @@ func applyExclude(c []string, a []any, f store.Filter, allowed map[string]string
 	return c, a
 }
 
+func spanKindMask(kind string) int64 {
+	switch model.SpanKind(kind) {
+	case model.KindLLM:
+		return 1
+	case model.KindTool:
+		return 2
+	case model.KindAgent:
+		return 4
+	case model.KindChain:
+		return 8
+	case model.KindRetriever:
+		return 16
+	case model.KindEmbedding:
+		return 32
+	case model.KindOther:
+		return 64
+	}
+	return 0
+}
+
 func whereTraces(f store.Filter) (string, []any) {
 	var c []string
 	var a []any
@@ -808,11 +861,15 @@ func whereTraces(f store.Filter) (string, []any) {
 	// 最常见的过滤会被静默丢掉（数据里只有 LLM 链路时看不出来，一旦混入标准
 	// 服务链路，"LLM 视图"就会把全部链路都列出来）。这里补 EXISTS 子查询。
 	if f.Kind != "" {
-		c = append(c, "EXISTS (SELECT 1 FROM spans s WHERE s.trace_id = traces.trace_id AND s.tenant = traces.tenant AND s.kind = ?)")
-		a = append(a, f.Kind)
+		if bit := spanKindMask(f.Kind); bit != 0 {
+			c = append(c, fmt.Sprintf("(kind_mask & %d) <> 0", bit))
+		} else {
+			c = append(c, "EXISTS (SELECT 1 FROM spans s INDEXED BY ix_spans_trace_kind WHERE s.trace_id = traces.trace_id AND s.tenant = traces.tenant AND s.kind = ?)")
+			a = append(a, f.Kind)
+		}
 	}
 	if f.Tool != "" {
-		c = append(c, "EXISTS (SELECT 1 FROM spans s WHERE s.trace_id = traces.trace_id AND s.tenant = traces.tenant AND s.tool_name = ?)")
+		c = append(c, "EXISTS (SELECT 1 FROM spans s INDEXED BY ix_spans_trace_tool WHERE s.trace_id = traces.trace_id AND s.tenant = traces.tenant AND s.tool_name = ?)")
 		a = append(a, f.Tool)
 	}
 	// 评分过滤：一条链路可以有多条 eval_scores 行，所以用 EXISTS 而不是 JOIN
@@ -839,7 +896,7 @@ func whereTraces(f store.Filter) (string, []any) {
 		// 全文搜索必须覆盖输入/输出：用户搜「退款」命中的是 prompt/completion，
 		// 不是 "agent.run" 这种 span 名。只搜 name 时这类查询恒为 0 条，看起来像搜索坏了。
 		t := "%" + strings.ToLower(f.Text) + "%"
-		c = append(c, "(lower(name) LIKE ? OR lower(service) LIKE ? OR EXISTS (SELECT 1 FROM spans s "+
+		c = append(c, "(lower(name) LIKE ? OR lower(service) LIKE ? OR EXISTS (SELECT 1 FROM spans s INDEXED BY ix_spans_trace_kind "+
 			"WHERE s.trace_id = traces.trace_id AND s.tenant = traces.tenant AND (lower(s.input_preview) LIKE ? OR lower(s.output_preview) LIKE ?)))")
 		a = append(a, t, t, t, t)
 	}
@@ -914,10 +971,10 @@ func (d *DB) ListTraces(ctx context.Context, f store.Filter) ([]model.TraceSumma
 	preview := ""
 	if f.Preview {
 		preview = `,
-		COALESCE((SELECT substr(s.input_preview,1,160) FROM spans s
+		COALESCE((SELECT substr(s.input_preview,1,160) FROM spans s INDEXED BY ix_spans_trace_kind
 			WHERE s.trace_id = traces.trace_id AND s.tenant = traces.tenant AND s.kind = 'llm'
 			ORDER BY s.start_ms DESC LIMIT 1), ''),
-		COALESCE((SELECT substr(s.output_preview,1,160) FROM spans s
+		COALESCE((SELECT substr(s.output_preview,1,160) FROM spans s INDEXED BY ix_spans_trace_kind
 			WHERE s.trace_id = traces.trace_id AND s.tenant = traces.tenant AND s.kind = 'llm'
 			ORDER BY s.start_ms DESC LIMIT 1), '')`
 	}

@@ -262,6 +262,40 @@ func writeFacetsErr(w http.ResponseWriter, err error) {
 // traceFacetFields 是链路侧栏允许的字段（与 store.TracesFacets 的维度同名）。
 var traceFacetFields = []string{"service", "namespace", "app", "agent", "env", "status", "model", "tool"}
 
+// traceFacetFieldsFromQuery parses GET /api/v1/facets?scope=trace&fields=namespace.
+func traceFacetFieldsFromQuery(raw string) ([]string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return traceFacetFields, nil
+	}
+	allowed := make(map[string]bool, len(traceFacetFields))
+	for _, f := range traceFacetFields {
+		allowed[f] = true
+	}
+	seen := map[string]bool{}
+	out := make([]string, 0, len(traceFacetFields))
+	for _, part := range strings.Split(raw, ",") {
+		f := strings.TrimSpace(part)
+		if f == "" {
+			continue
+		}
+		if !allowed[f] {
+			return nil, fmt.Errorf("traces 不支持字段 %q；可选：%s", f, strings.Join(traceFacetFields, " / "))
+		}
+		if !seen[f] {
+			seen[f] = true
+			out = append(out, f)
+		}
+	}
+	if len(out) == 0 {
+		return traceFacetFields, nil
+	}
+	if len(out) > facetsMaxFields {
+		return nil, fmt.Errorf("一次最多统计 %d 个字段（收到 %d 个）", facetsMaxFields, len(out))
+	}
+	return out, nil
+}
+
 // handleTracesFacets 给链路页的 facets 侧栏提供数据。
 // 口径：一个取值 count = 命中该取值的**链路条数**（与列表行数一致），不是 span 数。
 func (s *Server) handleTracesFacets(w http.ResponseWriter, r *http.Request, req facetsRequest, began time.Time) {
@@ -293,7 +327,7 @@ func (s *Server) handleTracesFacets(w http.ResponseWriter, r *http.Request, req 
 		writeErr(w, http.StatusBadRequest, "filter 不是合法的查询表达式："+err.Error())
 		return
 	}
-	all, err := s.st.TracesFacets(r.Context(), f)
+	all, err := s.st.TracesFacetsFields(r.Context(), f, fields)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "分类统计失败："+err.Error())
 		return

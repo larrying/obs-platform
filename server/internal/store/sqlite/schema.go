@@ -57,6 +57,10 @@ CREATE INDEX IF NOT EXISTS ix_spans_start     ON spans(start_ms);
 CREATE INDEX IF NOT EXISTS ix_spans_app      ON spans(app, start_ms);
 CREATE INDEX IF NOT EXISTS ix_spans_namespace   ON spans(namespace, start_ms);
 CREATE INDEX IF NOT EXISTS ix_spans_trace     ON spans(trace_id);
+-- 链路过滤/预览按 trace_id + tenant(+kind/tool) 命中，避免 N 条链路反复扫
+-- 全表 kind 索引形成 O(N^2)；键集查询必须覆盖 trace_id/tenant 前缀。
+CREATE INDEX IF NOT EXISTS ix_spans_trace_kind ON spans(trace_id, tenant, kind, start_ms DESC);
+CREATE INDEX IF NOT EXISTS ix_spans_trace_tool ON spans(trace_id, tenant, tool_name, start_ms DESC);
 CREATE INDEX IF NOT EXISTS ix_spans_session   ON spans(session_id);
 CREATE INDEX IF NOT EXISTS ix_spans_service   ON spans(service, start_ms);
 CREATE INDEX IF NOT EXISTS ix_spans_kind      ON spans(kind, start_ms);
@@ -91,6 +95,9 @@ CREATE TABLE IF NOT EXISTS traces (
   status        TEXT    NOT NULL DEFAULT 'unset',
   models        TEXT    NOT NULL DEFAULT '',
   tools         TEXT    NOT NULL DEFAULT '',
+  -- 位掩码：llm=1 tool=2 agent=4 chain=8 retriever=16 embedding=32 other=64。
+  -- 链路列表按 kind:llm 过滤时直接命中部分索引，不再对每条 trace 做 EXISTS。
+  kind_mask     INTEGER NOT NULL DEFAULT 0,
   is_root       INTEGER NOT NULL DEFAULT 0,
   updated_ms    INTEGER NOT NULL DEFAULT 0
 );
@@ -100,6 +107,13 @@ CREATE INDEX IF NOT EXISTS ix_traces_start    ON traces(start_ms);
 CREATE INDEX IF NOT EXISTS ix_traces_service  ON traces(service, start_ms);
 CREATE INDEX IF NOT EXISTS ix_traces_session  ON traces(session_id);
 CREATE INDEX IF NOT EXISTS ix_traces_status   ON traces(status, start_ms);
+-- 时间窗语义是 end_ms >= from AND start_ms <= to；只有 start_ms 索引时
+-- 上界 open（start_ms <= now）会扫完整段历史。end_ms 范围从 from 开始，
+-- 24h 查询只扫描最近 24h 的行。
+CREATE INDEX IF NOT EXISTS ix_traces_end      ON traces(end_ms);
+CREATE INDEX IF NOT EXISTS ix_traces_namespace_end ON traces(namespace, end_ms);
+CREATE INDEX IF NOT EXISTS ix_traces_service_end   ON traces(service, end_ms);
+CREATE INDEX IF NOT EXISTS ix_traces_status_end    ON traces(status, end_ms);
 -- Hotspot sampling sorts a window by duration; without this it filesorts every
 -- trace in the window.
 CREATE INDEX IF NOT EXISTS ix_traces_duration ON traces(duration_ms);

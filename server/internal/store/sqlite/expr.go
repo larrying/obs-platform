@@ -227,18 +227,29 @@ func renderLeafTrace(l *store.Leaf) (string, []any) {
 		// 而不是 "agent.run" 这种名字（实测旧实现搜 退款 = 0 条，看起来像搜索坏了）。
 		pat := pattern(l)
 		return "(lower(name) LIKE ? OR lower(service) LIKE ? OR EXISTS (" +
-				"SELECT 1 FROM spans s WHERE s.trace_id = traces.trace_id AND " +
+				"SELECT 1 FROM spans s INDEXED BY ix_spans_trace_kind WHERE s.trace_id = traces.trace_id AND s.tenant = traces.tenant AND " +
 				"(lower(s.input_preview) LIKE ? OR lower(s.output_preview) LIKE ?)))",
 			[]any{pat, pat, pat, pat}
 	}
 	// span 属性（@field）：走 span 的 EXISTS 子查询（不静默退化成全文）
 	if strings.HasPrefix(l.Field, "attr.") {
 		s, a := renderLeafSpan(l)
-		return "EXISTS (SELECT 1 FROM spans s WHERE s.trace_id = traces.trace_id AND " + s + ")", a
+		return "EXISTS (SELECT 1 FROM spans s INDEXED BY ix_spans_trace_kind WHERE s.trace_id = traces.trace_id AND s.tenant = traces.tenant AND " + s + ")", a
+	}
+	// kind 是高频过滤：已知 kind 直接用 traces.kind_mask（位掩码/部分索引），
+	// 只有 wildcard 或未知取值才回退到 span EXISTS。
+	if l.Field == "kind" && (l.Cmp == "" || l.Cmp == "eq" || l.Cmp == "=") {
+		if bit := spanKindMask(l.Value); bit != 0 {
+			return fmt.Sprintf("(kind_mask & %d) <> 0", bit), nil
+		}
 	}
 	if col, ok := traceSpanOnly[l.Field]; ok {
 		s, a := renderLeafSpan(l)
-		return "EXISTS (SELECT 1 FROM spans s WHERE s.trace_id = traces.trace_id AND " +
+		idx := "ix_spans_trace_kind"
+		if l.Field == "tool" {
+			idx = "ix_spans_trace_tool"
+		}
+		return "EXISTS (SELECT 1 FROM spans s INDEXED BY " + idx + " WHERE s.trace_id = traces.trace_id AND s.tenant = traces.tenant AND " +
 			strings.ReplaceAll(s, col, "s."+col) + ")", a
 	}
 	col, ok := traceLeafCols[l.Field]

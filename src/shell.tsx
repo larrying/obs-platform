@@ -215,7 +215,7 @@ export default function Shell() {
       (/^#\/traces/.test(h) && /kind(%3A|:)\s*llm/i.test(decodeURIComponent(h).replace(/%3A/gi, ':')));
     const llmQ = llmLand ? '&query=kind:llm' : '';
     const envQ = currentEnv() ? `&env=${encodeURIComponent(currentEnv())}` : '';
-    fetch(`/api/v1/facets?from=24h&scope=trace&raw=1${llmQ}${envQ}`, { cache: 'no-store' })
+    fetch(`/api/v1/facets?from=24h&scope=trace&raw=1&fields=namespace${llmQ}${envQ}`, { cache: 'no-store' })
       .then(r => r.json())
       .then(j => {
         if (!alive) return;

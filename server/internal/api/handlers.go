@@ -400,7 +400,12 @@ func (s *Server) handleFacets(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("scope") == "trace" {
 		// 链路列表一行 = 一条链路：分面数字必须是“点进去能看到多少行”。
 		// span 口径会把一次调用数 3 遍（agent/llm/tool 各一个 span）。
-		fs, err := s.st.TracesFacets(r.Context(), f)
+		fields, err := traceFacetFieldsFromQuery(r.URL.Query().Get("fields"))
+		if err != nil {
+			writeErr(w, 400, err.Error())
+			return
+		}
+		fs, err := s.st.TracesFacetsFields(r.Context(), f, fields)
 		if err != nil {
 			writeErr(w, 500, err.Error())
 			return
