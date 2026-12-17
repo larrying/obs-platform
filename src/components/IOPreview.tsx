@@ -259,6 +259,26 @@ function Bubble({ msg }: { msg: IOMsg }) {
   );
 }
 
+/** Langfuse 的 SystemPromptCollapse：系统提示词常是整段模板，默认折叠，避免把真正的对话顶出首屏。 */
+function SystemBubble({ msg }: { msg: IOMsg }) {
+  const [open, setOpen] = useState(false);
+  const chars = msg.parts.reduce((n, p) => n + (p.kind === 'text' ? p.text.length : p.name.length + p.args.length), 0);
+  const preview = msg.parts.map(p => (p.kind === 'text' ? p.text : `[${p.name}] ${p.args}`)).join(' ').replace(/\s+/g, ' ').trim();
+  return (
+    <div data-testid="io-system" style={{ marginBottom: 8 }}>
+      <button type="button" className="io-system-head" onClick={() => setOpen(v => !v)}
+        aria-expanded={open} title={open ? '收起系统提示词' : '展开系统提示词'}>
+        <span style={{ fontWeight: 600, fontSize: 11.5 }}>系统提示词</span>
+        <span className="dim" style={{ fontSize: 11 }}>{chars} 字符</span>
+        {!open && preview && <span className="dim io-system-preview">{preview}</span>}
+        <span className="spacer" />
+        <span style={{ fontSize: 11.5, color: 'var(--primary)' }}>{open ? '收起' : '展开'}</span>
+      </button>
+      {open && <div style={{ marginTop: 8 }}><Bubble msg={msg} /></div>}
+    </div>
+  );
+}
+
 // ---------- 一栏（输入 / 输出） ----------
 function readView(): IOView {
   try {
@@ -333,7 +353,12 @@ function IOPane({ side, title, text, rawValue, view, onView }: {
       </div>
 
       <div style={{ maxHeight: 460, overflow: 'auto' }}>
-        {effView === 'dialog' && shownMessages.map((m, i) => <Bubble key={i} msg={m} />)}
+        {effView === 'dialog' && shownMessages.map((m, i) => {
+          const r = m.role.toLowerCase();
+          return r === 'system' || r === 'developer'
+            ? <SystemBubble key={i} msg={m} />
+            : <Bubble key={i} msg={m} />;
+        })}
         {effView === 'markdown' && (shownMd.trim() ? <Markdown text={shownMd} /> : <span className="dim" style={{ fontSize: 12 }}>—</span>)}
         {effView === 'json' && (shownJson ? (
           <pre className="md-pre" style={{ margin: 0 }}><code>{shownJson}</code></pre>

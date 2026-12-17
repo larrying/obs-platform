@@ -35,9 +35,13 @@ const mono = (v: ReactNode) => <span className="sg-mono">{v}</span>;
 // 每列的目标宽度（px）。表格是 auto layout，不给宽度时 14 列会被均分，
 // 结果每格都是「llm-…」「22:…」。给了宽度后按内容伸缩，超宽时横向滚动。
 const COL_W: Record<string, number> = {
-  trace_id: 132, service: 140, name: 160, agent: 90, agent_type: 84, app: 120, namespace: 120, env: 72,
-  session_id: 100, status: 72, duration_ms: 84, span_count: 68, error_count: 64,
-  models: 140, io: 340, user_id: 92, score: 92, cost_usd: 84, tokens: 100, start_ms: 116, tags: 150,
+  trace_id: 132, service: 140, name: 140, agent: 90, agent_type: 84, app: 120, namespace: 120, env: 72,
+  session_id: 100, status: 72, duration_ms: 72, span_count: 68, error_count: 50,
+  models: 100, io: 240, user_id: 92, score: 92, cost_usd: 70, tokens: 80, start_ms: 104, tags: 150,
+};
+/** LLM 视图按 Langfuse 首屏信息密度压缩：1280 宽 + 展开筛选分面时 8 列仍不横滚裁切。 */
+const LLM_COL_W: Record<string, number> = {
+  start_ms: 88, name: 104, io: 150, duration_ms: 60, tokens: 64, cost_usd: 66, error_count: 38, models: 78,
 };
 
 /**
@@ -121,7 +125,8 @@ export const TRACE_COLUMNS: TraceColumn[] = [
 ];
 
 export const TRACE_COL_KEYS = TRACE_COLUMNS.map(c => c.key);
-/** 默认可见列：链路 ID / 服务 / 类型 / 入口 / 耗时 / Span / 错误 / 开始。其余在「列」里打开。 */
+/** APM 默认可见列：链路 ID / 服务 / 类型 / 入口 / 耗时 / Span / 错误 / 开始。
+ * LLM 视图使用 ApmTraceExplorer 里的 Langfuse 风格默认列（时间/名称/IO/耗时/Token/成本/错误/模型）。 */
 export const DEFAULT_TRACE_COLS = ['trace_id', 'service', 'agent_type', 'name', 'duration_ms', 'span_count', 'error_count', 'start_ms'];
 
 export function TraceTableView({
@@ -154,8 +159,15 @@ export function TraceTableView({
   /** LLM 视图：Ask AI 的链路深链带 type=llm，详情页导航归属 AI。 */
   llm?: boolean;
 }) {
-  const cols = TRACE_COLUMNS.filter(c => visible.has(c.key));
+  
+  // LLM 首屏顺序按可见集合插入顺序（Langfuse：时间 → 名称 → IO → …），
+  // 普通 APM 保持 TRACE_COLUMNS 的固定顺序。
+  const colMap = new Map(TRACE_COLUMNS.map(c => [c.key, c]));
+  const cols = llm
+    ? Array.from(visible).map(k => colMap.get(k)).filter((c): c is TraceColumn => !!c)
+    : TRACE_COLUMNS.filter(c => visible.has(c.key));
   const hidden = new Set(TRACE_COL_KEYS.filter(k => !visible.has(k)));
+  const widths = llm ? LLM_COL_W : COL_W;
   // 标签不在链路列表的返回体里（不重写 sqlite 的 ListTraces）：一屏一次批量查。
   const tags = useTagBatch('trace', rows.map(r => r.trace_id));
 
@@ -175,7 +187,7 @@ export function TraceTableView({
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
         <table className="tbl dense sg-table" data-testid="traces-table-grid"
-          style={{ minWidth: 74 + cols.reduce((n, c) => n + (COL_W[c.key] ?? 110), 0) }}>
+          style={{ minWidth: 74 + cols.reduce((n, c) => n + (widths[c.key] ?? 110), 0) }}>
           <thead>
             <tr>
               <th className="sg-th" style={{ width: 34 }} title="选择全部">
@@ -190,7 +202,7 @@ export function TraceTableView({
                   <th
                     key={c.key}
                     className={'sg-th' + (c.right ? ' sg-num' : '') + (c.sort ? ' sortable' : '')}
-                    style={{ width: COL_W[c.key] }}
+                    style={{ width: widths[c.key] ?? 110 }}
                     aria-sort={on && c.sort ? (dir === 'asc' ? 'ascending' : 'descending') : undefined}
                     data-testid={c.sort ? `traces-sort-${c.key}` : undefined}
                     title={c.sort ? `按${c.label}排序（服务端）` : undefined}

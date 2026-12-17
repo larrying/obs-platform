@@ -296,11 +296,12 @@ export default function ApmTraceExplorer() {
 
   const defaultCols = useMemo(() => {
     if (!llmView) return DEFAULT_TRACE_COLS;
-    // LLM 视图默认多带 模型 / Token / 成本 / Agent / 应用 / 会话（这些是 LLM 排障要看的第一屏）
-    // 默认列对齐 Langfuse 的 trace 列表（Name / Input / Output / Model / Tokens / Cost / Session）：
-    // 其余维度（agent/app/namespace/env/user）在「列」里按需打开，避免 14 列挤成一排省略号。
-    const extra = ['io', 'models', 'tokens', 'cost_usd', 'session_id'];
-    return [...DEFAULT_TRACE_COLS, ...extra.filter(k => TRACE_COL_KEYS.includes(k))];
+    // LLM 视图首屏对齐 Langfuse TracesTable：时间 / 名称 / IO / 耗时 / Token / 成本 /
+    // 错误数 / 模型。trace_id、service、agent_type、span_count、session_id、user_id
+    // 等维度放「列」里按需打开（Langfuse 默认也隐藏 id / sessionId / userId），避免
+    // 13~14 列把输入输出和成本挤出首屏。模型与 IO 保留在默认列是既有回归断言。
+    const want = ['start_ms', 'name', 'io', 'duration_ms', 'tokens', 'cost_usd', 'error_count', 'models'];
+    return want.filter(k => TRACE_COL_KEYS.includes(k));
   }, [llmView]);
 
   const visibleCols = useMemo<Set<string>>(() => {
@@ -311,15 +312,12 @@ export default function ApmTraceExplorer() {
   }, [u.cols, defaultCols]);
 
   const toggleColumn = (key: string) => {
-    const next = new Set(visibleCols);
-    if (next.has(key)) {
-      // 至少留一列：全关掉的表既没有信息也没有 UI 能点回来
-      if (next.size === 1) return;
-      next.delete(key);
-    } else {
-      next.add(key);
-    }
-    setU({ cols: TRACE_COL_KEYS.filter(k => next.has(k)).join(',') });
+    const current = Array.from(visibleCols);
+    if (current.length === 1 && current[0] === key) return;
+    // 保持当前列序：LLM 首屏的顺序（时间/名称/IO/...）在点「列」增删后不应跳回
+    // TRACE_COLUMNS 的旧顺序。APM 表视图本身仍按 TRACE_COLUMNS 固定顺序渲染。
+    const next = current.includes(key) ? current.filter(k => k !== key) : [...current, key];
+    setU({ cols: next.join(',') });
   };
 
   const applyChips = (chips: TraceChip[]) => {

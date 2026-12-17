@@ -571,7 +571,7 @@ export default function Quality() {
               <Kpi key={st.evaluator} label={st.evaluator}
                 value={pct((st.count ? st.passed / st.count : 0) * 100, 1)}
                 tone={(st.count ? st.passed / st.count : 0) >= 0.8 ? 'neutral' : 'warn'}
-                foot={`${st.count} 条 · 均分 ${st.avg_score.toFixed(2)}${judgeMode ? ' · ' + judgeMode : ''}`} />
+                foot={`${st.count} 条 · 均分 ${st.avg_score.toFixed(2)}${judgeMode ? ' · ' + ({ 'rules-only': '规则', llm: 'LLM 评估', mock: '模拟' }[judgeMode] || judgeMode) : ''}`} />
             ))}
           </div>
         )}

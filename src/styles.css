@@ -380,6 +380,11 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
 .legend-bar i { display: block; height: 4px; background: var(--brand); border-radius: 2px; opacity: .75; }
 .legend-foot { margin-top: 10px; font-size: 11px; color: var(--t3); line-height: 1.5; }
 
+/* IO 对话视图里的系统提示词折叠（Langfuse SystemPromptCollapse）：常是整段模板，默认收成一行 */
+.io-system-head { width: 100%; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); color: var(--t1); cursor: pointer; text-align: left; font: inherit; }
+.io-system-head:hover { background: var(--surface-3); }
+.io-system-preview { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 /* 刻度尺与瀑布轨道严格对齐：名称列由 --wf-name-w 提供（桌面 420，窄屏 300）+ 右侧耗时 68 */
 .wf-wrap-head { display: flex; align-items: flex-end; gap: 0; padding: 2px 0 0; }
 .wf-head-name { width: var(--wf-name-w, 420px); flex: 0 0 var(--wf-name-w, 420px); padding-left: 12px; font-size: 11px; color: var(--t3); }
@@ -1466,4 +1471,16 @@ html[data-switching]::before {
 [data-theme="dark"] .fd-row:hover { background: var(--surface-3); }
 [data-theme="dark"] .fd-row.on, [data-theme="dark"] .fd-row.on:hover { background: var(--primary-weak); }
 
-@media (max-width: 1180px) { .trace-main { --wf-name-w: 300px; } }
+@media (max-width: 1360px) {
+  /* 13 寸屏以下：右侧服务图例从 300 收到 220，让瀑布轨道不被挤成细条 */
+  .trace-main { --wf-name-w: 360px; }
+  .legend-col { width: 220px; flex: 0 0 220px; }
+}
+@media (max-width: 1280px) {
+  /* 窄屏时间轴只有 ~200px，刻度标签 6 个会叠成 "0100020003000"；隔一个显示一个 */
+  .wf-ruler span:nth-child(even) { display: none; }
+}
+@media (max-width: 1180px) {
+  .trace-main { --wf-name-w: 300px; }
+  .legend-col { width: 220px; flex: 0 0 220px; }
+}

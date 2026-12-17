@@ -254,11 +254,14 @@ export default function TracePage() {
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
   // span 侧栏的 tab 跟着 URL 走（?spanTab=overview|attributes|events|links|io|sc）：刷新和分享都停在
-  // 同一个 tab。默认 tab（概览）不写进 URL，链接保持干净。
-  const spanTab = parseSpanTab(sp.get('spanTab'));
+  // 同一个 tab。普通链路默认概览；LLM 链路默认直接看「输入/输出」（Langfuse 的 trace detail
+  // 默认就是 IO 预览），默认 tab 不写进 URL，链接保持干净。
+  const isLlmView = sp.get('type') === 'llm';
+  const defaultSpanTab: SpanTabKey = isLlmView ? 'io' : 'overview';
+  const spanTab = parseSpanTab(sp.get('spanTab') ?? defaultSpanTab);
   const setSpanTab = (k: SpanTabKey) => {
     const next = new URLSearchParams(sp);
-    if (k === 'overview') next.delete('spanTab'); else next.set('spanTab', k);
+    if (k === defaultSpanTab) next.delete('spanTab'); else next.set('spanTab', k);
     setSp(next, { replace: true });
   };
   const [view, setView] = useState('waterfall');
@@ -418,9 +421,29 @@ export default function TracePage() {
     if (!id || spans.length === 0 || picked.current === id) return;
     picked.current = id;
     const want = sp.get('span');
-    const target = want ? spans.find(x => x.spanId === want) : (spans.find(x => x.status === 'error') ?? null);
-    setSel(target ?? null);
-    if (target && !want) { sp.set('span', target.spanId); setSp(sp, { replace: true }); }
+    // 默认选中：明确指定的 ?span= → 第一个错误 span → 根 span → 第一条。
+    // 以前没有 error 时是 null，导致打开链路后详情区和 IO 预览整块消失，右侧图例空着。
+    const root = spans.find(x => !x.parentSpanId || !spans.some(p => p.spanId === x.parentSpanId));
+    const rawSpans = d?.spans ?? [];
+    const hasPreview = (id: string) => {
+      const r = rawSpans.find(x => x.span_id === id);
+      return !!(r && (r.input_preview || r.output_preview
+        || r.attributes?.['gen_ai.input.messages'] || r.attributes?.['gen_ai.output.messages']
+        || r.attributes?.['gen_ai.prompt'] || r.attributes?.['gen_ai.completion']));
+    };
+    let fallback = spans.find(x => x.status === 'error') ?? root ?? spans[0] ?? null;
+    // LLM 链路：如果根 span 没带输入/输出（如只把 prompt 挂在 LLM 子 span 的 demo/SDK 数据），
+    // 自动选第一条有 IO 的 LLM span，避免首屏 IO 预览是空的；根 span 有 IO 时仍优先根。
+    if (isLlmView && fallback === root && root && !hasPreview(root.spanId)) {
+      const withIo = spans.find(x => x.kind === 'llm' && hasPreview(x.spanId))
+        ?? spans.find(x => hasPreview(x.spanId));
+      if (withIo) fallback = withIo;
+    }
+    const target = (want ? spans.find(x => x.spanId === want) : undefined) ?? fallback;
+    setSel(target);
+    if (target && want !== target.spanId) {
+      const next = new URLSearchParams(sp); next.set('span', target.spanId); setSp(next, { replace: true });
+    }
   }, [id, spans]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 键盘快捷键（对标 Jaeger keyboard-mappings 的精简集）：w/s 上一/下一 span、f/b、

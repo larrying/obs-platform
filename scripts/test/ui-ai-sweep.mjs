@@ -94,6 +94,8 @@ await b.ev(`(()=>{document.querySelector('[data-testid="trace-peek-open"]')?.cli
 await sleep(1800);
 const detail = await b.ev(`(()=>({hash:location.hash, tabs:[...document.querySelectorAll('.tabs .tab, .tab')].map(t=>t.innerText.trim()), spans:document.querySelectorAll('.wf-row, [data-testid="span-row"]').length}))()`);
 chk('链路详情：能打开且瀑布有 span', /\/trace\//.test(detail.hash) && detail.spans > 0, JSON.stringify(detail).slice(0, 160));
+const llmDefault = await b.ev(`(()=>({span: /[?&]span=/.test(location.hash), io: !!document.querySelector('[data-testid="span-tab-io"].on')}))()`);
+chk('链路详情：LLM 默认选中有 IO 的 span 并停在输入/输出', llmDefault.span && llmDefault.io, JSON.stringify(llmDefault));
 const spanTabs = await b.ev(`[...document.querySelectorAll('[role="tab"], .span-tabs .tab, .tabs .tab')].map(t=>t.innerText.trim())`);
 chk('链路详情：span 侧栏有 概览/属性/事件 等 tab', ['概览', '属性'].every(x => spanTabs.some(t => t.startsWith(x))), JSON.stringify(spanTabs));
 const io = await text();

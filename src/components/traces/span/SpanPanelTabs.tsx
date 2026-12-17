@@ -3,7 +3,7 @@
 // （输入输出 / 评分）——对齐不删功能，所以它们是第 5、6 个 tab。
 //
 // tab 的 key 同时是 URL ?spanTab= 的取值（刷新后停在同一个 tab，链接可分享）。
-// 默认 tab（概览）不写进 URL，保持链接干净。
+// 默认 tab 由页面决定（APM=概览，LLM=输入/输出）；等于默认时不写进 URL，保持链接干净。
 export type SpanTabKey = 'overview' | 'attributes' | 'events' | 'links' | 'io' | 'sc' | 'comments';
 
 const SPAN_TABS: [SpanTabKey, string][] = [
