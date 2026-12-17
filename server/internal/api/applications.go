@@ -10,7 +10,7 @@ func (s *Server) handleApplications(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
-	// ?system= 是应用清单的常用筛选（系统是应用上面的层级）
+	// ?namespace= 是应用清单的常用筛选（命名空间是应用上面的层级）
 	if v := r.URL.Query().Get("namespace"); v != "" && f.Namespace == "" {
 		f.Namespace = v
 	}

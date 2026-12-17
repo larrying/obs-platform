@@ -98,7 +98,7 @@ func (s *Server) createManualScore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 回读一次只为拿自增 id：DELETE 按 id 定位，前端拿到响应就能撤销这一条。
-	// 只取 id，不要把回读结果整体覆盖回去：ScoresForTrace 不选 app/system，
+	// 只取 id，不要把回读结果整体覆盖回去：ScoresForTrace 不选 app/namespace，
 	// 整行覆盖会让刚写入的归因字段在响应里凭空变空。
 	if list, err := s.st.ScoresForTrace(r.Context(), traceID); err == nil {
 		for _, x := range list {
@@ -245,7 +245,7 @@ type scoreAttribution struct {
 }
 
 // traceAttribution fills the attribution for a score on spanID ("" = trace
-// level). The root span names the trace's service/app/system/agent; the scored
+// level). The root span names the trace's service/app/namespace/agent; the scored
 // span — or, for a trace-level score, the last LLM span (same rule as the
 // evaluation worker) — names the model and prompt version. The second result is
 // false when an explicit spanID is not part of the trace.

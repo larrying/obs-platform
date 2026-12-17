@@ -56,8 +56,8 @@ export const qk = {
     types: () => ['services', 'types'] as const,
     /** GET /api/v1/applications（ml_app 口径的应用清单）。 */
     apps: (params: ListParams = {}) => ['services', 'apps', params] as const,
-    /** GET /api/v1/systems。 */
-    systems: (params: ListParams = {}) => ['services', 'systems', params] as const,
+    /** GET /api/v1/namespaces（命名空间注册表）。 */
+    namespaces: (params: ListParams = {}) => ['services', 'namespaces', params] as const,
     /** GET /api/v1/servicemap。 */
     map: (params: ListParams = {}) => ['services', 'map', params] as const,
   },

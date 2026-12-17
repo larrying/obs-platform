@@ -237,7 +237,7 @@ chk('链路芯片是 <a> 且 href 指向 #/trace/<trace_id>（键盘可直接激
 await b.ev(`(()=>{ document.querySelector('[data-testid="entity-chip-trace-link"]').click(); return 1 })()`);
 await waitHash('#/trace/' + ids.traceId);
 const s5 = await hashState();
-chk('点击链路芯片 → hash 跳到 #/trace/ 且保留 system/env/时间窗',
+chk('点击链路芯片 → hash 跳到 #/trace/ 且保留 namespace/env/时间窗',
   s5.path === '#/trace/' + ids.traceId && s5.namespace === ids.namespace && s5.env === ids.env &&
     s5.from === String(from) && s5.to === String(to),
   JSON.stringify({ path: s5.path, namespace: s5.namespace, env: s5.env, from: s5.from, to: s5.to }));
@@ -253,7 +253,7 @@ await b.ev(`(()=>{ document.querySelector('[data-testid="entity-chip-span-link"]
 await waitHash('#/trace/' + ids.traceId);
 await until(`new URLSearchParams(location.hash.split('?')[1]||'').get('span')`);
 const s6 = await hashState();
-chk('点击 Span 芯片 → hash 带 ?span= 且保留 system/env',
+chk('点击 Span 芯片 → hash 带 ?span= 且保留 namespace/env',
   s6.path === '#/trace/' + ids.traceId && s6.span === ids.spanId && s6.namespace === ids.namespace && s6.env === ids.env,
   JSON.stringify({ path: s6.path, span: s6.span, namespace: s6.namespace, env: s6.env }));
 

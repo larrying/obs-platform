@@ -10,7 +10,7 @@ import (
 	"github.com/obsplatform/obs/server/internal/store"
 )
 
-// 应用主键是 (namespace, app)：两个系统里同名的应用必须是两行，否则会把两边
+// 应用主键是 (namespace, app)：两个命名空间里同名的应用必须是两行，否则会把两边
 // 的调用/成本合成一行（用户看到的数字就错了）。app 为空的老数据回退 service。
 const (
 	appNamespaceExpr = "COALESCE(NULLIF(`namespace`,''),'')"
@@ -166,7 +166,7 @@ func (d *DB) appP95Hist(ctx context.Context, f store.Filter) (map[string]float64
 
 // ObservedServiceNamespaces 返回窗口内观测到的 service → namespace 归属
 // （链路口径）。映射表只覆盖手工配置的服务，服务列表要显示「这个服务属于哪个
-// 系统」必须以实际数据为准；一个服务出现在多个系统下时全部返回，由 UI 提示。
+// 命名空间」必须以实际数据为准；一个服务出现在多个命名空间下时全部返回，由 UI 提示。
 func (d *DB) ObservedServiceNamespaces(ctx context.Context, f store.Filter) ([]store.SvcNamespace, error) {
 	f.Normalize()
 	if err := unsupportedFilter(f); err != nil {

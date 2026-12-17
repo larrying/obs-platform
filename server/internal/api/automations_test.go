@@ -292,8 +292,8 @@ func TestAutomationEventDeepLink(t *testing.T) {
 	if ev.Rule.Name != "错误率过高" || ev.Event != "alert" || ev.TimeMs != 1700000000000 {
 		t.Errorf("event = %+v", ev)
 	}
-	// 规则已删、scope 没有 service/system/env 时留空，不拿租户冒充环境
+	// 规则已删、scope 没有 service/namespace/env 时留空，不拿租户冒充环境
 	if ev.Service != "" || ev.Namespace != "" || ev.Env != "" {
-		t.Errorf("service/system/env 无来源时应为空: %+v", ev)
+		t.Errorf("service/namespace/env 无来源时应为空: %+v", ev)
 	}
 }

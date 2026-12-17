@@ -179,7 +179,7 @@ const BASE = '/api/v1';
 
 // 多环境门户：选中某个环境后，所有 API 请求自动带 ?env=，
 // 由门户转发到该环境的实例（三个环境网络隔离、数据互不可见）。
-// 系统作用域：和 env 一样随每个请求下发，避免逐页手工透传漏掉
+// 命名空间作用域：和 env 一样随每个请求下发，避免逐页手工透传漏掉
 export function currentNamespace(): string {
   try { return localStorage.getItem('obs:namespace') || ''; } catch { return ''; }
 }

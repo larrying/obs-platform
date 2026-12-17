@@ -15,6 +15,8 @@ export interface PromResult { series: MetricSeries[]; source: 'prometheus' }
 export interface Span {
   spanId: string; parentSpanId: string; name: string; service: string;
   kind: SpanKind; start: number; duration: number; status: 'ok' | 'error';
+  /** 后端原始状态（ok/error/unset）；瀑布统一把非 error 画成 ok，详情页需要区分 unset */
+  statusRaw?: string;
   source: TraceSource; attrs: Record<string, string | number | boolean>;
   /** 后端并行归并后的自身耗时（可选） */
   self_ms?: number;

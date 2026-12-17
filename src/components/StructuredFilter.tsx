@@ -30,7 +30,7 @@ const FIELDS: { key: string; label: string }[] = [
   { key: 'model', label: '模型 model' },
   { key: 'status', label: '状态 status' },
   { key: 'kind', label: '类型 kind' },
-  { key: 'namespace', label: '系统 namespace' },
+  { key: 'namespace', label: '命名空间 namespace' },
   { key: 'env', label: '环境 env' },
   // 查询语言的会话字段叫 session（session_id:… 会被当成全文检索，所以不生成它）
   { key: 'session', label: '会话 session_id' },

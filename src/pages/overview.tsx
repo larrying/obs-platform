@@ -22,8 +22,8 @@ export default function Overview() {
   useEffect(() => { if (autoTick) setTick(v => v + 1); }, [autoTick]);
   const [at, setAt] = useState<number>(0);
 
-  // 系统作用域来自 URL（顶栏是唯一真源）。它变化时必须重新取数：
-  // 之前依赖数组里没有 namespace，切系统后概览会一直显示上一个系统的数字
+  // 命名空间作用域来自 URL（顶栏是唯一真源）。它变化时必须重新取数：
+  // 之前依赖数组里没有 namespace，切命名空间后概览会一直显示上一个命名空间的数字
   // （实测：切到 S支付平台后 p95 仍显示全量的 3040ms，而接口是 2100ms）。
   const [sys, setSys] = useState(() => new URLSearchParams(location.hash.split('?')[1] || '').get('namespace') || currentNamespace());
   useEffect(() => {

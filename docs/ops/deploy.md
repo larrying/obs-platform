@@ -24,7 +24,7 @@ docker compose up -d
 ```
 
 - 不要直接 `docker build .`：干净 clone 里 `server/web/ui/assets` 不在 git 中，会嵌到缺失/过期 UI；
-- 首次空库且 `OBS_DEMO_SEED=1` 会灌演示数据（6 系统 × 5 链路，含 LLM 应用/模型/会话/错误）。演示数据的 `env` 取实例的 `OBS_ENV_NAME`（默认 `prod`）；内部测试实例建议在 `.env` 里设 `OBS_ENV_NAME=test`、`OBS_ENV_LABEL=测试环境`；
+- 首次空库且 `OBS_DEMO_SEED=1` 会灌演示数据（6 个命名空间 × 5 链路，含 LLM 应用/模型/会话/错误）。演示数据的 `env` 取实例的 `OBS_ENV_NAME`（默认 `prod`）；内部测试实例建议在 `.env` 里设 `OBS_ENV_NAME=test`、`OBS_ENV_LABEL=测试环境`；
 - 演示数据只在**空库首次启动**写一次；已经有数据后改 `OBS_DEMO_SEED` 不会重灌，需要换卷；接真实数据前可设 `OBS_DEMO_SEED=0`；
 - 启动后先看：`curl -s localhost:18700/healthz`、`curl -s localhost:18700/readyz`、`curl -s localhost:18700/api/v1/platform/storage`。
 
@@ -56,7 +56,7 @@ docker compose up -d
 ```
 
 - 不建议在运行中直接 `cp obs.db`：WAL 可能没合并，拷出来可能不一致；要么停服，要么用 SQLite 的 `.backup`；
-- 备份文件含审计、Prompt、标注、系统注册表，按内部数据管理；
+- 备份文件含审计、Prompt、标注、命名空间注册表，按内部数据管理；
 - 升级前必须先备份；升级本身见 1.5。
 
 ### 1.5 升级与回滚
@@ -107,7 +107,7 @@ curl localhost:18700/api/v1/platform/storage | jq .   # 应显示 doris
 - `OBS_DORIS_DSN` 走 MySQL 协议（FE 默认 `9030`），格式
   `user:pass@tcp(host:9030)/obs?parseTime=true`；
 - 每个环境用独立 database（`obs_dev` / `obs_test` / `obs_prod`），账号只授权自己的库（SQL 见 2.3）；
-- **控制面永远是 SQLite**（审计/标注/Prompt/系统注册表），路径由 `OBS_SQLITE_PATH` 派生，必须挂卷；
+- **控制面永远是 SQLite**（审计/标注/Prompt/命名空间注册表），路径由 `OBS_SQLITE_PATH` 派生，必须挂卷；
 - 保留与分区：天分区 + 保留期 DROP（整天粒度，见 2.5），`OBS_RETENTION_KEEP` / `OBS_RETENTION_CONTENT_DAYS` 对 Doris 已生效。
 
 ### 2.1 本地/预发一键起 Doris（all-in-one）
@@ -212,8 +212,8 @@ OBS_ENVS: "test:测试环境=http://obs-test:18700#token,dev:开发环境=http:/
 
 ## 4. 演示数据
 
-`OBS_DEMO_SEED=1` 时首次启动会灌一批演示数据（多系统 × 多服务 × LLM 应用），便于打开就能看到 AI 可观测效果。
-演示数据的 `env` 取实例的 `OBS_ENV_NAME`，命名空间取演示目录里的系统名；只在空库首次启动写一次。
+`OBS_DEMO_SEED=1` 时首次启动会灌一批演示数据（多命名空间 × 多服务 × LLM 应用），便于打开就能看到 AI 可观测效果。
+演示数据的 `env` 取实例的 `OBS_ENV_NAME`，命名空间取演示目录里的命名空间名；只在空库首次启动写一次。
 内部测试建议 `OBS_ENV_NAME=test`；接真实数据前设 `OBS_DEMO_SEED=0` 或换一个空卷。
 
 ## 存储后端选择（2026-12 起：SQLite 开发 / Doris 生产）

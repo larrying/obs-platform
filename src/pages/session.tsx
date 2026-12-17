@@ -4,6 +4,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { agentApi, type ATrace, type ASession } from '../data/agentApi';
 import { EntityChip } from '../components/EntityChip';
 import { Card, Empty, Kpi, ms, nf, PageWrap, Pill, SkeletonRows, Table, TagChip, TitleRow, ts, tsFull, usd } from '../ui';
+import { decodeDisplayText } from '../lib/displayText';
 
 export default function SessionPage() {
   const { id = '' } = useParams();
@@ -115,8 +116,8 @@ export default function SessionPage() {
                     <span style={{ flex: 1, minWidth: 0 }}>
                       {showTranscript && (t.preview_in || t.preview_out) ? (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                          <span className="clamp1" style={{ fontSize: 12.5 }}><span className="dim">问 </span>{t.preview_in || '—'}</span>
-                          <span className="clamp1 dim" style={{ fontSize: 11.5 }}><span className="dim">答 </span>{t.preview_out || '—'}</span>
+                          <span className="clamp1" style={{ fontSize: 12.5 }}><span className="dim">问 </span>{t.preview_in ? decodeDisplayText(t.preview_in) : '—'}</span>
+                          <span className="clamp1 dim" style={{ fontSize: 11.5 }}><span className="dim">答 </span>{t.preview_out ? decodeDisplayText(t.preview_out) : '—'}</span>
                         </div>
                       ) : <span className="clamp1">{t.name}</span>}
                     </span>

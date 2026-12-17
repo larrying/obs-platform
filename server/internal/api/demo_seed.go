@@ -16,9 +16,9 @@ import (
 // 而不是一堆空态。只在“库是空的 + 没灌过”时执行一次，写进控制面 settings 做幂等标记。
 // ---------------------------------------------------------------------------
 
-type demoSys struct{ system, service, app, model string }
+type demoNS struct{ namespace, service, app, model string }
 
-var demoCatalog = []demoSys{
+var demoCatalog = []demoNS{
 	{"S支付平台", "pay-gateway", "pay-assistant", "gpt-4o"},
 	{"S动卡空间", "card-center", "card-assistant", "qwen-max"},
 	{"S风控中台", "risk-engine", "risk-copilot", "deepseek-chat"},
@@ -49,8 +49,8 @@ func (s *Server) SeedDemoIfNeeded(ctx context.Context) {
 	if len(spans) == 0 {
 		return
 	}
-	// 系统名 → 系统 id（和真实摄入走同一套解析：未登记会自动登记）
-	s.applySystemDefaults(ctx, spans)
+	// 命名空间名 → 命名空间 id（和真实摄入走同一套解析：未登记会自动登记）
+	s.applyNamespaceDefaults(ctx, spans)
 	if err := s.st.InsertSpans(ctx, spans); err != nil {
 		log.Printf("demo seed: write spans: %v", err)
 		return
@@ -58,19 +58,19 @@ func (s *Server) SeedDemoIfNeeded(ctx context.Context) {
 	if s.ctl != nil {
 		_ = s.ctl.SetSetting(ctx, "demo_seed_v1", "1")
 	}
-	log.Printf("demo seed: 已写入 %d 条 span（%d 个系统，仅供演示）", len(spans), len(demoCatalog))
+	log.Printf("demo seed: 已写入 %d 条 span（%d 个命名空间，仅供演示）", len(spans), len(demoCatalog))
 }
 
-// buildDemoSpans 造「多系统 × 多服务 × LLM 应用」的数据：每个系统 5 条链路，每条 3 个 span。
+// buildDemoSpans 造「多命名空间 × 多服务 × LLM 应用」的数据：每个命名空间 5 条链路，每条 3 个 span。
 func buildDemoSpans(now time.Time, env string) []*model.Span {
-	const perSys = 5
+	const perNS = 5
 	env = firstNonEmpty(env, "prod")
-	out := make([]*model.Span, 0, len(demoCatalog)*perSys*3)
-	// 6 个系统 × 5 条链路跨度 19 分钟：最早约 20 分钟前、最晚约 1 分钟前，
+	out := make([]*model.Span, 0, len(demoCatalog)*perNS*3)
+	// 6 个命名空间 × 5 条链路跨度 19 分钟：最早约 20 分钟前、最晚约 1 分钟前，
 	// 避免刚灌完就显示「停更 30+ 分钟」，也落在启动时 rollup 修复的 20 分钟窗口内。
 	base := now.Add(-20 * time.Minute).UnixMilli()
 	for si, d := range demoCatalog {
-		for k := 0; k < perSys; k++ {
+		for k := 0; k < perNS; k++ {
 			start := base + int64(si*3+k)*60_000
 			dur := int64(800 + si*120 + k*90)
 			traceID := demoID(64, si, k)
@@ -78,11 +78,11 @@ func buildDemoSpans(now time.Time, env string) []*model.Span {
 			llmID := demoID(32, si, k+100)
 			toolID := demoID(32, si, k+200)
 			errSpan := (si+k)%7 == 0
-			sess := d.system + "-sess-" + string(rune('A'+k%4))
+			sess := d.namespace + "-sess-" + string(rune('A'+k%4))
 
 			mk := func(spanID, parent, name string, kind model.SpanKind, st, en int64, status model.Status, attrs map[string]any) *model.Span {
 				return &model.Span{
-					Tenant: "default", Env: env, Namespace: d.system,
+					Tenant: "default", Env: env, Namespace: d.namespace,
 					TraceID: traceID, SpanID: spanID, ParentID: parent,
 					SessionID: sess, UserID: "user-" + string(rune('1'+k%5)),
 					Service: d.service, Agent: d.service + "-agent", App: d.app,
@@ -96,7 +96,7 @@ func buildDemoSpans(now time.Time, env string) []*model.Span {
 				"user.id":                "user-" + string(rune('1'+k%5)),
 				"gen_ai.request.model":   d.model,
 				"ml_app":                 d.app,
-				"obs.namespace":          d.system,
+				"obs.namespace":          d.namespace,
 			})
 			st := model.StatusOK
 			if errSpan {

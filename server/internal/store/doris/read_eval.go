@@ -180,7 +180,7 @@ func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, 
 		args = append(args, app)
 	}
 	if system != "" {
-		// 接口参数名是历史遗留的 system（业务「系统」已改名 namespace），列名以库为准。
+		// 接口参数名是历史遗留的 system（业务维度已改名为 namespace），列名以库为准。
 		q += " AND `namespace` = ?"
 		args = append(args, system)
 	}

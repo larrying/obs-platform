@@ -30,8 +30,8 @@ type batchStore interface {
 	// DeleteTraces 删给定链路的全部落地数据（traces/spans/eval_scores/annotations）。
 	// deleted 是从 traces 真正删掉的行数，failed 是没删掉的 id 数。
 	DeleteTraces(ctx context.Context, traceIDs []string) (deleted, failed int, err error)
-	// ScoreIDsInWindow 列出窗口内（可按评估器/系统收窄）的评分行 id。
-	ScoreIDsInWindow(ctx context.Context, evaluator string, fromMs, toMs int64, system string, limit int) ([]int64, error)
+	// ScoreIDsInWindow 列出窗口内（可按评估器/命名空间收窄）的评分行 id。
+	ScoreIDsInWindow(ctx context.Context, evaluator string, fromMs, toMs int64, namespace string, limit int) ([]int64, error)
 	// DeleteScoresByIDs 按行 id 分批删评分。
 	DeleteScoresByIDs(ctx context.Context, ids []int64) (deleted, failed int, err error)
 }
@@ -181,10 +181,10 @@ func (s *Server) enqueueScoreDelete(w http.ResponseWriter, r *http.Request, st b
 			"score_delete 需要 evaluator，或显式的 from/to 时间窗（避免一次删掉全部评分）")
 		return
 	}
-	system := strings.TrimSpace(r.URL.Query().Get("namespace"))
+	ns := strings.TrimSpace(r.URL.Query().Get("namespace"))
 	// 上限必须在请求里判定（400），所以 id 列表同步取：这是一条带索引的
 	// LIMIT 查询（上限+1 条用来判断超限），毫秒级；耗时的是删除，交给任务。
-	ids, err := st.ScoreIDsInWindow(r.Context(), evaluator, body.From, body.To, system, batch.MaxScoreIDs+1)
+	ids, err := st.ScoreIDsInWindow(r.Context(), evaluator, body.From, body.To, ns, batch.MaxScoreIDs+1)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "读取待删评分失败："+err.Error())
 		return
@@ -283,8 +283,8 @@ func exportRow(t model.TraceSummary) []string {
 }
 
 // batchTraceFilter 把请求体的 filter DSL + 时间窗翻成 store.Filter。
-// 作用域（tenant/env/system/team）与其它接口一致取自 URL 查询参数：
-// 多环境门户转发时会自动带上，批量动作不能因为换了个入口就越权删到别的系统。
+// 作用域（tenant/env/namespace/team）与其它接口一致取自 URL 查询参数：
+// 多环境门户转发时会自动带上，批量动作不能因为换了个入口就越权删到别的命名空间。
 func (s *Server) batchTraceFilter(r *http.Request, body batchRequest) (store.Filter, error) {
 	f, err := query.Parse(body.Filter, store.Filter{FromMs: body.From, ToMs: body.To})
 	if err != nil {

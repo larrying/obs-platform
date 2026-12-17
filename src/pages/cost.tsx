@@ -8,7 +8,7 @@ import { namespaceName, useNamespaces } from '../data/namespaces';
 import { modelApi, type ModelDocument } from '../components/models/modelApi';
 import { Card, Chart, Empty, ErrorState, Kpi, NextSteps, PageWrap, pct, Pill, SkeletonRows, Table, TimeRange, TitleRow, nf, ts, usd, winToRange, winLabel, toast } from '../ui';
 
-type Dim = 'Agent' | '模型' | '服务' | '应用' | '系统';
+type Dim = 'Agent' | '模型' | '服务' | '应用' | '命名空间';
 
 // 数据源用量：Postem 接入计量后才能填真值，现在明确标注「未接入」
 const SOURCE_USAGE = [
@@ -18,7 +18,7 @@ const SOURCE_USAGE = [
 ];
 
 export default function Cost() {
-  useNamespaces(); // 订阅系统注册表：加载完成后把 id 渲染成中文名
+  useNamespaces(); // 订阅命名空间注册表：加载完成后把 id 渲染成中文名
   const nav = useNavigate();
   const [win, setWin] = useGlobalWin('6h');
   // 价目表编辑（A9）：接口已有 POST /prices，页面此前只读。
@@ -51,10 +51,10 @@ export default function Cost() {
   const rows: Row[] = useMemo(() => {
     if (!full) return [];
     if (dim === '应用') return (full.by_app ?? []).map(a => ({
-      // 应用主键是 (系统, 应用)：只显示 app 会分不清两个系统里的同名应用
+      // 应用主键是 (命名空间, 应用)：只显示 app 会分不清两个命名空间里的同名应用
       key: a.namespace ? `${namespaceName(a.namespace)} / ${a.app}` : a.app,
       count: a.requests, errors: a.errors, avg_ms: 0, p95: a.p95, tokens: a.tokens, cost_usd: a.cost_usd, share: 0 } as Row));
-    if (dim === '系统') return (full.by_namespace ?? []).map(x => ({ ...x, key: namespaceName(x.key), share: 0 } as Row));
+    if (dim === '命名空间') return (full.by_namespace ?? []).map(x => ({ ...x, key: namespaceName(x.key), share: 0 } as Row));
     if (dim === '模型') return full.by_model ?? [];
     if (dim === '服务') return full.by_service ?? full.by_model ?? [];
     return full.by_agent ?? [];
@@ -74,7 +74,7 @@ export default function Cost() {
       <TitleRow title="成本与用量" actions={<TimeRange value={win} onChange={setWin} />} />
       <div className="queryrow">
         <div className="seg" role="group" aria-label="成本维度">
-          {(['Agent', '模型', '服务', '应用', '系统'] as Dim[]).map(d => (
+          {(['Agent', '模型', '服务', '应用', '命名空间'] as Dim[]).map(d => (
             <button key={d} className={dim === d ? 'on' : ''} onClick={() => setDim(d)} aria-pressed={dim === d}>{d}</button>
           ))}
         </div>

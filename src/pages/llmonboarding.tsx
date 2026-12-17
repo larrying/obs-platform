@@ -1,10 +1,11 @@
 // 平台 › AI 接入指南：回答「发什么、发到哪、发完在哪看」。
-// 判据是硬的：三个 resource 属性决定数据落到哪个应用/系统/环境，
+// 判据是硬的：三个 resource 属性决定数据落到哪个应用/命名空间/环境，
 // gen_ai.* 决定模型、token 与成本能不能算出来 —— 少一个就在对应页面看不到东西。
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Card, NextSteps, PageWrap, Table, TitleRow, toast } from '../ui';
 import { copyText } from '../lib/clipboard';
+import { decodeDisplayText } from '../lib/displayText';
 
 /** 一键复制：失败时也给出可执行的手动复制提示。 */
 async function copyCode(text: string, okMsg: string) {
@@ -27,7 +28,7 @@ interface DialectRow {
 const DIALECTS: DialectRow[] = [
   { attr: '服务（resource）', otel: 'service.name', phoenix: 'service.name', langfuse: 'service.name', target: 'service' },
   { attr: '应用（resource）', otel: 'ml_app · gen_ai.app.name', phoenix: '—（退化为 service，靠 service→app 映射）', langfuse: '—（不采纳 project）', target: 'app' },
-  { attr: '系统（resource）', otel: 'service.namespace · obs.namespace · sys', phoenix: 'service.namespace', langfuse: 'service.namespace', target: 'namespace' },
+  { attr: '命名空间（resource）', otel: 'service.namespace · obs.namespace · sys', phoenix: 'service.namespace', langfuse: 'service.namespace', target: 'namespace' },
   { attr: '环境（resource）', otel: 'deployment.environment.name · deployment.environment', phoenix: 'deployment.environment.name', langfuse: 'langfuse.environment', target: 'env' },
   { attr: 'span 类型', otel: 'gen_ai.operation.name（chat→llm / execute_tool→tool / invoke_agent→agent / embed→embedding）；obs.span_kind 可显式覆盖', phoenix: 'openinference.span.kind（LLM/TOOL/AGENT/CHAIN/RETRIEVER/EMBEDDING；RERANKER→retriever）', langfuse: 'langfuse.observation.type（generation→llm、tool、agent、chain；span/event→chain，evaluator/guardrail→chain）', target: 'kind' },
   { attr: '模型', otel: 'gen_ai.request.model · gen_ai.response.model', phoenix: 'llm.model_name（embedding.model_name）', langfuse: 'langfuse.observation.model.name', target: 'model' },
@@ -70,11 +71,11 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 
-# 这 4 个 resource 属性决定数据落到哪个应用/系统/环境（缺一个就会进「未归属」）
+# 这 4 个 resource 属性决定数据落到哪个应用/命名空间/环境（缺一个就会进「未归属」）
 resource = Resource.create({
     "service.name": "my-llm-service",
     "ml_app": "order-assistant",              # → AI 可观测 › LLM 应用
-    "service.namespace": "S支付平台",          # → 顶栏「系统」
+    "service.namespace": "S支付平台",          # → 顶栏「命名空间」
     "deployment.environment.name": "prod",    # → 顶栏「环境」
 })
 provider = TracerProvider(resource=resource)
@@ -124,7 +125,7 @@ ctx := context.Background()
 res, _ := resource.New(ctx, resource.WithAttributes(
     semconv.ServiceName("my-llm-service"),
     attribute.String("ml_app", "order-assistant"),            // → LLM 应用
-    semconv.ServiceNamespace("S支付平台"),                     // → 顶栏「系统」
+    semconv.ServiceNamespace("S支付平台"),                     // → 顶栏「命名空间」
     semconv.DeploymentEnvironmentName("prod"),                // → 顶栏「环境」
 ))
 exp, _ := otlptracehttp.New(ctx,
@@ -316,8 +317,8 @@ function DryRun() {
               { key: 'kind', label: 'kind', render: r => <span className="mono" style={{ fontSize: 11 }}>{r.kind}</span> },
               { key: 'model', label: 'model', render: r => <span className="mono" style={{ fontSize: 11 }}>{r.model || <span className="dim">—</span>}</span> },
               { key: 'tokens', label: 'token 入/出', render: r => <span className="mono" style={{ fontSize: 11 }}>{r.input_tokens} / {r.output_tokens}</span> },
-              { key: 'in', label: '输入预览', render: r => r.input_preview ? <span title={r.input_preview} style={{ fontSize: 11 }}>{cut(r.input_preview)}</span> : <span className="dim">—</span> },
-              { key: 'out', label: '输出预览', render: r => r.output_preview ? <span title={r.output_preview} style={{ fontSize: 11 }}>{cut(r.output_preview)}</span> : <span className="dim">—</span> },
+              { key: 'in', label: '输入预览', render: r => r.input_preview ? (() => { const t = decodeDisplayText(r.input_preview); return <span title={t} style={{ fontSize: 11 }}>{cut(t)}</span>; })() : <span className="dim">—</span> },
+              { key: 'out', label: '输出预览', render: r => r.output_preview ? (() => { const t = decodeDisplayText(r.output_preview); return <span title={t} style={{ fontSize: 11 }}>{cut(t)}</span>; })() : <span className="dim">—</span> },
               { key: 'app', label: 'app', render: r => <span className="mono" style={{ fontSize: 11 }}>{r.app || <span className="dim">—</span>}</span> },
               { key: 'namespace', label: 'namespace', render: r => <span className="mono" style={{ fontSize: 11 }}>{r.namespace || <span className="dim">—</span>}</span> },
               { key: 'session', label: 'session', render: r => <span className="mono" style={{ fontSize: 11 }}>{r.session_id || <span className="dim">—</span>}</span> },
@@ -363,7 +364,7 @@ export default function LLMOnboarding() {
               ]}
               rows={DIALECTS} />
             <ul className="notelist">
-              <li>三家都发 resource：<code className="mono">service.name</code> 必需；应用/系统/环境三家都不一致，按上表补。</li>
+              <li>三家都发 resource：<code className="mono">service.name</code> 必需；应用/命名空间/环境三家都不一致，按上表补。</li>
               <li>除上表外还认这些别名：<code className="mono">llm.model_name · llm.token_count.* · llm.provider · llm.finish_reason</code>、<code className="mono">usage.prompt_tokens/completion_tokens</code>、<code className="mono">ai.model.id · ai.usage.inputTokens · ai.operationId</code>（Vercel AI SDK）、<code className="mono">tool_name · prompt_name</code>。</li>
             </ul>
             <div style={{ marginTop: 10 }}>
@@ -396,7 +397,7 @@ export default function LLMOnboarding() {
             </ul>
           </Card>
 
-          <Card title="粘贴样本，看看会被解析成什么" sub="发之前先自检：属性名、token、应用/系统名一眼就能看出来">
+          <Card title="粘贴样本，看看会被解析成什么" sub="发之前先自检：属性名、token、应用/命名空间名一眼就能看出来">
             <DryRun />
           </Card>
 

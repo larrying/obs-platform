@@ -272,11 +272,13 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
 .wf-head { display: flex; height: 28px; align-items: center; padding: 0 12px; color: var(--t3); font-size: 11px; border-bottom: 1px solid var(--line); background: var(--surface-2); }
 .wf-row { display: flex; height: 26px; align-items: center; cursor: pointer; }
 .wf-row:hover { background: var(--surface-3); }
-.wf-name { width: 420px; flex: 0 0 420px; display: flex; align-items: center; gap: 6px; overflow: hidden; }
+.wf-name { width: var(--wf-name-w, 420px); flex: 0 0 var(--wf-name-w, 420px); min-width: 0; display: flex; align-items: center; gap: 6px; overflow: hidden; }
 .wf-name .dot { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 7px; }
 .wf-kind { font-size: 10px; color: var(--t3); width: 44px; flex: 0 0 44px; text-transform: uppercase; }
-.wf-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; }
-.wf-dur { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--t2); padding-right: 8px; }
+/* span 名称优先：吃掉剩余宽度并省略；服务名次要，可收缩但封顶；状态/耗时永不收缩 */
+.wf-text { flex: 1 1 0; min-width: 48px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; }
+.wf-dur { flex: 0 0 auto; margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--t2); padding-right: 8px; }
+.wf-name > .pill { flex: 0 0 auto; white-space: nowrap; }
 .wf-track { flex: 1; position: relative; height: 14px; }
 .wf-bar { position: absolute; top: 0; height: 14px; border-radius: 2px; opacity: .85; }
 .wf-bar.err { outline: 1.5px solid var(--bad); }
@@ -364,7 +366,7 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
 
 /* ---------- Trace：上瀑布 + 右 300 图例 + 时间刻度尺 ---------- */
 .trace-split { display: flex; flex: 1; min-height: 0; border-top: 0; }
-.trace-main { flex: 1; min-width: 0; overflow: auto; }
+.trace-main { flex: 1; min-width: 0; overflow: auto; --wf-name-w: 420px; }
 .wf-wrap-head { display: flex; align-items: center; padding: 4px 12px 0; }
 .wf-ruler { position: relative; height: 16px; border-bottom: 1px solid var(--chart-axis); }
 .wf-ruler span { position: absolute; transform: translateX(-50%); font-size: 10px; color: var(--t3); }
@@ -378,9 +380,9 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
 .legend-bar i { display: block; height: 4px; background: var(--brand); border-radius: 2px; opacity: .75; }
 .legend-foot { margin-top: 10px; font-size: 11px; color: var(--t3); line-height: 1.5; }
 
-/* 刻度尺与瀑布轨道严格对齐：名称列 420（与 .wf-name 一致）+ 右侧耗时 68 */
+/* 刻度尺与瀑布轨道严格对齐：名称列由 --wf-name-w 提供（桌面 420，窄屏 300）+ 右侧耗时 68 */
 .wf-wrap-head { display: flex; align-items: flex-end; gap: 0; padding: 2px 0 0; }
-.wf-head-name { width: 420px; flex: 0 0 420px; padding-left: 12px; font-size: 11px; color: var(--t3); }
+.wf-head-name { width: var(--wf-name-w, 420px); flex: 0 0 var(--wf-name-w, 420px); padding-left: 12px; font-size: 11px; color: var(--t3); }
 .wf-head-ruler { flex: 1; position: relative; }
 .wf-head-dur { width: 68px; flex: 0 0 68px; text-align: right; padding-right: 8px; font-size: 11px; color: var(--t3); }
 
@@ -425,11 +427,11 @@ textarea.input { height: auto; padding: 8px 10px; min-height: 84px; resize: vert
 .msg-role { font-size: 11px; color: var(--t3); margin-bottom: 3px; }
 .msg-text { font-size: 13px; line-height: 1.55; white-space: pre-wrap; background: var(--surface-2); border-radius: 6px; padding: 8px 10px; }
 .msg.user .msg-text { background: var(--sel-bg); }
-.wf-caret { width: 12px; height: 12px; border: 0; background: none; color: var(--t3); cursor: pointer; padding: 0; font-size: 10px; }
+.wf-caret { width: 12px; height: 12px; flex: 0 0 12px; border: 0; background: none; color: var(--t3); cursor: pointer; padding: 0; font-size: 10px; }
 .wf-caret:hover { color: var(--primary); }
 /* 时间轴刷选带：只覆盖条形区，不与行点击冲突 */
 .wf-vscroll { max-height: min(70vh, 860px); overflow-y: auto; overflow-x: hidden; }
-.wf-brush { position: relative; height: 10px; margin-left: 420px; margin-right: 68px; background: var(--surface-2); border-bottom: 1px solid var(--line); cursor: crosshair; }
+.wf-brush { position: relative; height: 10px; margin-left: var(--wf-name-w, 420px); margin-right: 68px; background: var(--surface-2); border-bottom: 1px solid var(--line); cursor: crosshair; }
 .wf-brush:hover { background: var(--sel-bg); }
 /* 瀑布条行右侧与刷选带对齐（68px 耗时列） */
 .wf-row { padding-right: 68px; }
@@ -461,7 +463,7 @@ textarea.input { height: auto; padding: 8px 10px; min-height: 84px; resize: vert
 
 /* 瀑布行内 token / 成本 / 跨服务标记 */
 .wf-meta { font-size: 10.5px; color: var(--t3); font-variant-numeric: tabular-nums; margin-left: 6px; white-space: nowrap; }
-.wf-cross { color: var(--primary); font-size: 11px; margin-left: 2px; }
+.wf-cross { color: var(--primary); font-size: 11px; margin-left: 2px; flex: 0 0 auto; }
 
 /* Copilot 步骤 / 引用 / 追问 */
 .cp-steps { margin-top: 6px; border-left: 2px solid var(--line); padding-left: 8px; }
@@ -558,8 +560,8 @@ textarea.input { height: auto; padding: 8px 10px; min-height: 84px; resize: vert
 .grouptbl tr.noclick { cursor: default; color: var(--t3); }
 
 /* 瀑布：服务名、聚焦按钮、图例配色 */
-.wf-svc { font-size: 10.5px; color: var(--t3); margin-left: 6px; flex: 0 0 auto; }
-.wf-focus { opacity: 0; border: 0; background: none; cursor: pointer; color: var(--t3); font-size: 12px; padding: 0 2px; }
+.wf-svc { font-size: 10.5px; color: var(--t3); flex: 0 1 auto; min-width: 0; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wf-focus { opacity: 0; border: 0; background: none; cursor: pointer; color: var(--t3); font-size: 12px; padding: 0 2px; flex: 0 0 auto; }
 .wf-row:hover .wf-focus { opacity: 1; }
 .wf-focus:hover { color: var(--primary); }
 .jt-click { cursor: pointer; border-radius: 2px; }
@@ -977,7 +979,7 @@ body.tv-mode .dash-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 .qx:hover { border-color: var(--primary); color: var(--primary); }
 
-/* 顶栏：业务系统作用域选择器（不是筛选器，改 URL 后各页面按需消费） */
+/* 顶栏：命名空间作用域选择器（不是筛选器，改 URL 后各页面按需消费） */
 .nspick { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--t3); }
 .nspick select {
   height: 28px; border: 1px solid var(--line-2); border-radius: var(--r);
@@ -1136,7 +1138,7 @@ body { font-size: 14.5px; line-height: 1.6; }
 .rail-l2 { font-size: 13px; }
 .topbar-right .btn, .nspick select, .envpick select, .timerange { font-size: 13px; }
 
-/* U11：系统切换遮罩（替代整页 reload 的闪白）—— 有意的切换态，而不是白屏 */
+/* U11：命名空间切换遮罩（替代整页 reload 的闪白）—— 有意的切换态，而不是白屏 */
 html[data-switching]::after {
   content: ""; position: fixed; inset: 0; z-index: 9999;
   background: color-mix(in srgb, var(--page) 92%, transparent);
@@ -1150,7 +1152,7 @@ html[data-switching]::before {
   box-shadow: 0 8px 30px var(--shadow-2);
 }
 
-/* 顶栏分组：数据域（时间/环境/系统）｜视图（自动刷新/主题）｜工具（AI/⌘K/帮助/用户） */
+/* 顶栏分组：数据域（时间/环境/命名空间）｜视图（自动刷新/主题）｜工具（AI/⌘K/帮助/用户） */
 .topbar-sep { width: 1px; height: 18px; background: var(--line); margin: 0 4px; flex: 0 0 1px; }
 .topbar-user { font-size: 12px; color: var(--t2); padding: 0 8px 0 4px; display: inline-flex; align-items: center; height: 24px; border-left: 1px solid var(--line); margin-left: 2px; }
 .topbar-right .btn-ghost { padding: 0 8px; }
@@ -1262,7 +1264,7 @@ html[data-switching]::before {
     padding-bottom: 4px;
     vertical-align: middle;
   }
-  /* 顶栏：只隐藏说明性文字（「环境」「系统」两个 label 前缀、当前用户名 admin），
+  /* 顶栏：只隐藏说明性文字（「环境」「命名空间」两个 label 前缀、当前用户名 admin），
      下拉与按钮等可点控件全部保留；时间标签用 truncate，max-w-260px 在窄屏太宽，收到 140px。 */
   .envpick > span, .nspick > span, .topbar-user { display: none; }
   .topbar .timerange > span { max-width: 140px; }
@@ -1463,3 +1465,5 @@ html[data-switching]::before {
 .fd-err { padding: 0 9px 8px; font-size: 11px; color: var(--bad); }
 [data-theme="dark"] .fd-row:hover { background: var(--surface-3); }
 [data-theme="dark"] .fd-row.on, [data-theme="dark"] .fd-row.on:hover { background: var(--primary-weak); }
+
+@media (max-width: 1180px) { .trace-main { --wf-name-w: 300px; } }

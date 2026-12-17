@@ -50,7 +50,7 @@ function queryString(query: ApiRequest['query']): string {
  * 多环境门户的作用域参数。
  *
  * 后端按 `?env=` 把请求路由到对应环境实例（prod/test 是独立进程、独立库），
- * 按 `?system=` 做业务系统过滤。这两个值只存在 localStorage 里（顶栏选择器写），
+ * 按 `?namespace=` 做命名空间过滤。这两个值只存在 localStorage 里（顶栏选择器写），
  * 所以任何「直接 fetch」的页面都必须自己补上 —— 漏掉的表现是：切到测试环境后
  * 页面永远是 0 条（请求一直打到 prod）。这里统一补，页面不用各自记。
  */
@@ -59,8 +59,8 @@ function scopeParams(): Record<string, string> {
   try {
     const env = localStorage.getItem('obs:env');
     if (env) out.env = env;
-    const sys = localStorage.getItem('obs:system');
-    if (sys) out.system = sys;
+    const ns = localStorage.getItem('obs:namespace');
+    if (ns) out.namespace = ns;
   } catch {
     /* 非浏览器环境（测试/SSR）：不加作用域 */
   }

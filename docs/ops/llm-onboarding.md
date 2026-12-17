@@ -10,7 +10,7 @@
 |---|---|---|---|---|
 | 服务（resource） | `service.name` | `service.name` | `service.name` | `service` |
 | 应用（resource） | `ml_app` · `gen_ai.app.name` | —（退化为 service，靠 service→app 映射） | —（不采纳 project） | `app` |
-| 系统（resource） | `service.namespace` · `obs.namespace` · `sys` | `service.namespace` | `service.namespace` | `namespace` |
+| 命名空间（resource） | `service.namespace` · `obs.namespace` · `sys` | `service.namespace` | `service.namespace` | `namespace` |
 | 环境（resource） | `deployment.environment.name` · `deployment.environment` | `deployment.environment.name` | `langfuse.environment` | `env` |
 | span 类型 | `gen_ai.operation.name`（chat→llm / execute_tool→tool / invoke_agent→agent / embed→embedding）；`obs.span_kind` 可显式覆盖 | `openinference.span.kind`（LLM/TOOL/AGENT/CHAIN/RETRIEVER/EMBEDDING；RERANKER→retriever） | `langfuse.observation.type`（generation→llm、tool、agent、chain；span/event→chain，evaluator/guardrail→chain） | `kind` |
 | 模型 | `gen_ai.request.model` · `gen_ai.response.model` | `llm.model_name`（`embedding.model_name`） | `langfuse.observation.model.name` | `model` |
@@ -50,12 +50,12 @@ export LANGFUSE_HOST=http://<obs-host>:14320        # 有的版本读这个
 
 ### 2) 必须配的两件事（否则数字会"看起来对、其实不对"）
 
-1. **业务系统归属**：两家都没有 `ml_app` / `service.namespace`，`namespace` 只会来自平台映射表：
+1. **命名空间归属**：两家都没有 `ml_app` / `service.namespace`，`namespace` 只会来自平台映射表：
 
    ```bash
    curl -X POST http://<obs-host>:18700/api/v1/service-namespaces \
      -H 'Content-Type: application/json' \
-     -d '{"service":"your-service-name","namespace":"<系统 id>"}'
+     -d '{"service":"your-service-name","namespace":"<命名空间 id>"}'
    ```
 2. **应用维度**：同理，用 `service → app` 映射表把服务归到一个应用（否则应用名会退化成服务名）：
 
@@ -68,7 +68,7 @@ export LANGFUSE_HOST=http://<obs-host>:14320        # 有的版本读这个
 ### 3) 明确不采纳 / 不支持的东西
 
 - **不采纳 Langfuse 自带 cost**：`langfuse.observation.cost_details` 一律不用，成本用平台价目表（`/api/v1/prices`）按 model × tokens 算，避免同一链路两个成本口径；属性仍原样留在 `attributes` 里可查；
-- **不采纳 Langfuse 的 project / Phoenix 的 project_name 作为系统**：`namespace` 只来自 resource 的 `service.namespace` / `obs.namespace` / `sys`，或下面的 service→namespace 映射表；
+- **不采纳 Langfuse 的 project / Phoenix 的 project_name 作为命名空间**：`namespace` 只来自 resource 的 `service.namespace` / `obs.namespace` / `sys`，或下面的 service→namespace 映射表；
 - **不加列的方言属性**：`gen_ai.request.max_tokens` / `temperature` / `top_p` / `gen_ai.response.id`、Phoenix 的 `llm.invocation_parameters` / `llm.prompt_template.template` / `tool.parameters` / `input.mime_type` / `output.mime_type` 全部原样留在 `attributes`（键名不改），不参与任何指标计算 —— 加列等于把某一家的方言固化成 schema；
 - **不支持 logs / metrics 信号**：见下一节（HTTP 501 / gRPC Unimplemented）。
 

@@ -69,7 +69,7 @@ func (s *Server) handleNativeIngest(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	s.applySystemDefaults(r.Context(), spans)
+	s.applyNamespaceDefaults(r.Context(), spans)
 	res := s.pipe.Enqueue(spans)
 	out := map[string]any{
 		"accepted":     res.Accepted + res.Spooled,
@@ -552,7 +552,7 @@ func (s *Server) handleProblems(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
-	// 以前这里重新拼了一个 Filter，只带 tenant/status/时间——service/env/system 全被丢掉，
+	// 以前这里重新拼了一个 Filter，只带 tenant/status/时间——service/env/namespace 全被丢掉，
 	// 于是「按服务看异常」永远是全量。直接用 s.filter 的结果并补上状态。
 	status := r.URL.Query().Get("status")
 	if status != "" && status != "open" && status != "ignored" && status != "closed" {

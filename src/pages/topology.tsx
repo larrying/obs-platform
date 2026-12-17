@@ -15,7 +15,7 @@ const edgeKey = (e: AMapEdge) => e.from + '>' + e.to;
 export default function Topology() {
   const nav = useNavigate();
   const [sp] = useSearchParams();
-  // 系统作用域的唯一真源是顶栏（写进 ?namespace=）；页面只读，不重复给选择器
+  // 命名空间作用域的唯一真源是顶栏（写进 ?namespace=）；页面只读，不重复给选择器
   const namespace = sp.get('namespace') ?? '';
   const [winObj, setWinObj] = useUrlState({ win: '6h' });
   const win = winObj.win;

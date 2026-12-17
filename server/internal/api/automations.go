@@ -217,7 +217,7 @@ func (s *Server) runAutomations(ctx context.Context, a *store.Alert, now int64) 
 	}
 }
 
-// buildAutomationEvent 把告警映射成事件负载。service/system/env 不在 alerts 表里，
+// buildAutomationEvent 把告警映射成事件负载。service/namespace/env 不在 alerts 表里，
 // 只能从命中规则的 scope 取；规则已删或没配就是空串——不猜、不拿租户冒充环境。
 func (s *Server) buildAutomationEvent(ctx context.Context, a *store.Alert, event string, now int64) automationEvent {
 	ev := automationEvent{

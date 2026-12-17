@@ -53,7 +53,7 @@ const TRACE_FACET_FIELDS = ['service', 'status', 'namespace', 'agent', 'app', 'm
 const TRACE_FACET_LABEL: Record<(typeof TRACE_FACET_FIELDS)[number], string> = {
   service: '服务',
   status: '状态',
-  namespace: '业务系统',
+  namespace: '业务命名空间',
   agent: 'Agent',
   app: '应用',
   model: '模型',

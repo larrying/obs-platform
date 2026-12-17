@@ -14,6 +14,7 @@ import { AskAI } from '../AskAI';
 import { useTagBatch } from '../tags/useTags';
 import type { TraceRow, TraceSortKey } from './traceQuery';
 import { shortTraceId } from './TraceListView';
+import { decodeDisplayText } from '../../lib/displayText';
 
 /** 渲染一行的上下文：标签是批量查来的（一个请求填满一列），逐行传入。 */
 export interface TraceCellCtx {
@@ -73,7 +74,7 @@ export const TRACE_COLUMNS: TraceColumn[] = [
   // 类型列：对齐 Dify 监控截图的类型列，只展示不参与筛选（后端没有按 agent_type 过滤的条件）。
   { key: 'agent_type', label: '类型', render: r => mono(agentTypeLabel(r.agent_type)) },
   { key: 'app', label: '应用', render: r => mono(r.app || '—') },
-  { key: 'namespace', label: '系统', render: r => mono(r.namespace || '—') },
+  { key: 'namespace', label: '命名空间', render: r => mono(r.namespace || '—') },
   { key: 'env', label: '环境', render: r => mono(r.env || '—') },
   { key: 'session_id', label: '会话', render: r => mono(r.session_id ? `…${r.session_id.slice(-8)}` : '—') },
   { key: 'status', label: '状态', render: r => (r.status === 'ok' || !r.status ? <Badge variant="muted">ok</Badge> : <Badge variant="bad">{r.status}</Badge>) },
@@ -91,12 +92,16 @@ export const TRACE_COLUMNS: TraceColumn[] = [
   {
     key: 'io',
     label: '输入 / 输出',
-    render: r => (
-      <span className="sg-io" title={`输入：${r.preview_in || '—'}\n输出：${r.preview_out || '—'}`}>
-        <span className="sg-io-in">{r.preview_in || '—'}</span>
-        <span className="sg-io-out">{r.preview_out || '—'}</span>
-      </span>
-    ),
+    render: r => {
+      const pin = r.preview_in ? decodeDisplayText(r.preview_in) : '';
+      const pout = r.preview_out ? decodeDisplayText(r.preview_out) : '';
+      return (
+        <span className="sg-io" title={`输入：${pin || '—'}\n输出：${pout || '—'}`}>
+          <span className="sg-io-in">{pin || '—'}</span>
+          <span className="sg-io-out">{pout || '—'}</span>
+        </span>
+      );
+    },
   },
   { key: 'user_id', label: '用户', render: r => mono(r.user_id || '—') },
   // 评分：显示"平均分 · N 条"；没有评分显示 —（不要显示 0 分，0 分和没评是两件事）

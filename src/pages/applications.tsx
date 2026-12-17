@@ -8,7 +8,7 @@ import { errText, useUrlState, useGlobalWin } from '../hooks';
 import { Card, Empty, ErrorState, Kpi, NextSteps, PageWrap, Pill, SkeletonRows, Table, TimeRange, TitleRow, ms, nf, pct, usd } from '../ui';
 
 export default function Applications() {
-  useNamespaces(); // 订阅系统注册表：加载完成后把 id 渲染成中文名
+  useNamespaces(); // 订阅命名空间注册表：加载完成后把 id 渲染成中文名
   const nav = useNavigate();
   const [sp] = useSearchParams();
   const sysParam = sp.get('namespace') ?? '';
@@ -82,7 +82,7 @@ export default function Applications() {
               // LLM 链路 = 统一链路页 + filter（app: 就是 ml_app，chips 里能显示、能改）
               onRow={r => nav('/traces?panel=table&filter=' + encodeURIComponent(`kind:llm app:${r.app}`))}
               cols={[
-                { key: 'namespace', label: '系统', render: r => <span className="dim">{namespaceName(r.namespace)}</span> },
+                { key: 'namespace', label: '命名空间', render: r => <span className="dim">{namespaceName(r.namespace)}</span> },
                 { key: 'app', label: '应用', render: r => <b className="mono">{r.app}</b> },
                 { key: 'services', label: '所属服务', render: r => <span className="dim">{(r.services ?? []).slice(0, 2).join(', ') || '—'}</span> },
                 { key: 'requests', label: '调用', right: true, sortable: true, render: r => nf(r.requests) },

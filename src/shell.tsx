@@ -7,7 +7,7 @@ import { setTheme, TimeRange, useTheme } from './ui';
 import { IcChevron, IcCommand, IcGear, IcGrid, IcHelp, IcLayers, IcMoon, IcSearch, IcSun } from './icons';
 import { refreshNow, setAutoRefresh, useAutoRefreshSetting, useGlobalWin } from './hooks';
 import { currentEnv, currentNamespace, setCurrentEnv, setCurrentNamespace } from './data/agentApi';
-import { useNamespaces } from './data/namespaces';
+import { useNamespaceRegistry } from './data/namespaces';
 
 // 左栏两级：L1 = 可折叠分组（带图标与计数），L2 = 分组内的页面。
 // 只有当前路由所在组默认展开，其余收起 —— 30+ 项全平铺时看不出层级。
@@ -189,10 +189,10 @@ export default function Shell() {
   // 顶栏是时间范围的唯一真源（B+）：页面里只显示只读标签
   const [winTop, setWinTop] = useGlobalWin('6h');
   const loc = useLocation();
-  // 全局「系统」作用域：写进 ?namespace=，页面按需消费（应用清单/链路查询/成本）
+  // 全局「命名空间」作用域：写进 ?namespace=，页面按需消费（应用清单/链路查询/成本）
   const sp0 = new URLSearchParams(loc.search);
   const nsSel = sp0.get('namespace') ?? '';
-  const allNamespaces = useNamespaces();
+  const { list: allNamespaces, loading: nsLoading } = useNamespaceRegistry();
   const [nsUnknown, setNsUnknown] = useState(false);
   const [envs, setEnvs] = useState<{ name: string; reachable: boolean; local: boolean; latency_ms: number }[]>([]);
   // 每次渲染都读 localStorage：另一个标签页切了环境后再点回来也能同步
@@ -205,11 +205,11 @@ export default function Shell() {
   }, []);
   useEffect(() => {
     let alive = true;
-    // 选项来自系统注册表（id + 中文名）；默认选中量最大的系统，
-    // 不允许“全部系统”，否则跨命名空间求和会算不准。
-    // 落地页是 LLM 相关时按 kind:llm 计数选默认，避免选中“APM 量大但无 LLM 调用”的系统导致首屏空页。
+    // 选项来自命名空间注册表（id + 中文名）；默认选中量最大的命名空间，
+    // 不允许“全部命名空间”，否则跨命名空间求和会算不准。
+    // 落地页是 LLM 相关时按 kind:llm 计数选默认，避免选中“APM 量大但无 LLM 调用”的命名空间导致首屏空页。
     // 「LLM 落地页」也包括合并后的统一链路页：/#/traces?filter=kind:llm（LLM 链路入口）。
-    // 否则切环境后会按「总链路数」挑命名空间，挑中一个没有 LLM 调用的系统 → 首屏 0 条。
+    // 否则切环境后会按「总链路数」挑命名空间，挑中一个没有 LLM 调用的命名空间 → 首屏 0 条。
     const h = location.hash || '';
     const llmLand = /^#\/(llm|sessions|cost)/.test(h) ||
       (/^#\/traces/.test(h) && /kind(%3A|:)\s*llm/i.test(decodeURIComponent(h).replace(/%3A/gi, ':')));
@@ -221,14 +221,14 @@ export default function Shell() {
         if (!alive) return;
         const g = (j.facets ?? []).find((f: { field: string }) => f.field === 'namespace');
         // 必须按计数降序：facets 返回的顺序不是稳定的，直接取 items[0] 可能选中
-        // 一个 0 条的系统（切到 test 环境后实测首屏 0 条）。
+        // 一个 0 条的命名空间（切到 test 环境后实测首屏 0 条）。
         const items = ((g?.items ?? []) as { value: string; count: number }[])
           .slice().sort((a, b) => b.count - a.count);
         setNsUnknown(items.some(i => i.value === '-' || i.value === ''));
-        // 命名空间作用域的真源顺序：URL 的 ?namespace= → localStorage 的当前系统 → 第一个系统。
+        // 命名空间作用域的真源顺序：URL 的 ?namespace= → localStorage 的当前命名空间 → 第一个命名空间。
         // 顶栏 select 与页面查询读的是同一个顺序，所以不会"顶栏 A、数据全量"。
         //
-        // 首次访问（两边都没有）时，把第一个系统**写进 localStorage** 并 reload 一次：
+        // 首次访问（两边都没有）时，把第一个命名空间**写进 localStorage** 并 reload 一次：
         // 只写不刷的话，页面首帧已经按"全量"查过了，之后不会自己重取（实测 20 行 vs 8 行）。
         if (!sp0.get('namespace') && !currentNamespace() && items.length) {
           setCurrentNamespace(items[0].value);
@@ -238,7 +238,7 @@ export default function Shell() {
       }).catch(() => {});
     return () => { alive = false; };
   }, []);
-  // 恢复切换系统前的滚动位置（配合上面的 reload 遮罩）
+  // 恢复切换命名空间前的滚动位置（配合上面的 reload 遮罩）
   useEffect(() => {
     try {
       const y = sessionStorage.getItem('obs:restoreScroll');
@@ -257,9 +257,9 @@ export default function Shell() {
     // 只改 namespace：?win= 与其它参数原样保留，否则切命名空间会偷偷把时间窗口拉回默认
     if (v) q.set('namespace', v); else q.delete('namespace');
     const next = `${hpath}${q.toString() ? '?' + q.toString() : ''}`;
-    // 系统是“作用域”，换作用域等于换一次数据视图：整页重取。
+    // 命名空间是“作用域”，换作用域等于换一次数据视图：整页重取。
     // U11：整页 reload 无法避免（data router 的 navigate 在 select onChange 下不生效，见 known-issues），
-    // 但可以把“闪白”变成“有意的切换态”：先盖上遮罩（含系统名）+ 记住滚动位置，重载后恢复。
+    // 但可以把“闪白”变成“有意的切换态”：先盖上遮罩（含命名空间名）+ 记住滚动位置，重载后恢复。
     history.replaceState(null, '', location.pathname + location.search + next);
     try { sessionStorage.setItem('obs:restoreScroll', String(window.scrollY || 0)); } catch { /* ignore */ }
     const label = allNamespaces.find(x => x.id === v)?.name || (v === '-' ? '未归属命名空间' : v);
@@ -479,9 +479,9 @@ export default function Shell() {
               onChange={e => {
                 setCurrentEnv(e.target.value);
                 // 换环境后原来的命名空间作用域可能在新环境不存在（id 是按名字派生的），
-                // 直接清掉，让新环境自动选到自己的系统 —— 避免“切过去一片空白”。
+                // 直接清掉，让新环境自动选到自己的命名空间 —— 避免“切过去一片空白”。
                 try { localStorage.removeItem('obs:namespace'); } catch { /* ignore */ }
-                // URL 里也要去掉 namespace，否则页面会拿旧环境的系统 id 去查新环境（空列表）
+                // URL 里也要去掉 namespace，否则页面会拿旧环境的命名空间 id 去查新环境（空列表）
                 const [hp, hq] = (location.hash || '#/').split('?');
                 const q = new URLSearchParams(hq || '');
                 q.delete('namespace');
@@ -499,14 +499,19 @@ export default function Shell() {
           </label>
           <label className="nspick" title="命名空间作用域（来自 service.namespace / obs.namespace）">
             <span>命名空间</span>
-            <select value={nsSel || currentNamespace() || (allNamespaces[0]?.id ?? '')} onChange={e => setNs(e.target.value)} data-testid="namespace-pick">
+            <select
+              value={allNamespaces.length
+                ? (nsSel || currentNamespace() || allNamespaces[0].id)
+                : (nsLoading ? (nsSel || currentNamespace() || '') : '')}
+              onChange={e => setNs(e.target.value)} data-testid="namespace-pick">
               {/* 命名空间是强制单选（跨命名空间求和会算不准，见 docs/product/design-system.md）。
-                  默认选中第一个系统，并在初始化时把它写进 URL，避免"顶栏显示 A、页面查全量"。 */}
-              {!allNamespaces.length && <option value="">（没有命名空间数据）</option>}
+                  默认选中第一个命名空间，并在初始化时把它写进 URL，避免"顶栏显示 A、页面查全量"。 */}
+              {nsLoading && !allNamespaces.length && <option value={nsSel || currentNamespace() || ''}>加载中…</option>}
+              {!nsLoading && !allNamespaces.length && <option value="">默认命名空间</option>}
               {allNamespaces.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
-              {nsUnknown && <option value="-">未归属命名空间</option>}
+              {allNamespaces.length > 0 && nsUnknown && <option value="-">未归属命名空间</option>}
               {/* URL 里的未知 id：显示「未知命名空间」而不是裸 id，避免误当成合法选项 */}
-              {nsSel && nsSel !== '-' && !allNamespaces.some(x => x.id === nsSel) && <option value={nsSel}>未知命名空间（{nsSel}）</option>}
+              {allNamespaces.length > 0 && nsSel && nsSel !== '-' && !allNamespaces.some(x => x.id === nsSel) && <option value={nsSel}>未知命名空间（{nsSel}）</option>}
             </select>
           </label>
           <span className="topbar-sep" aria-hidden="true" />

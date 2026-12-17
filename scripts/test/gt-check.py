@@ -152,7 +152,7 @@ chk("评估带归因（service/model/prompt_version）",
     scores[0] if scores else None)
 
 # ---------- 业务系统（service.namespace）与 (system, app) 复合键 ----------
-# 参数一律用系统 id（ns_xxx），中文名只用于展示。
+# 参数一律用命名空间 id（ns_xxx），中文名只用于展示。
 SYS = {x["name"]: x["id"] for x in get("/namespaces")["namespaces"]}
 PAY_ID, CARD_ID = SYS.get("S支付平台", ""), SYS.get("S动卡空间", "")
 pay = get(f"/traces?from=6h&limit=1&namespace={PAY_ID}")["total"]

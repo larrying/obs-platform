@@ -40,7 +40,7 @@ import (
 // 为什么 series/scalar 是"扫链路明细 + 内存里分桶"，而不是直接用 trace_1m 预聚合
 // （store.TracesBreakdown）：
 //   - TracesBreakdown 的 WHERE 只由 5 个扁平字段拼出来（sqlite rollup.go:
-//     traceRollupWhere 只认 tenant/env/system/service/status），filter 里的
+//     traceRollupWhere 只认 tenant/env/namespace/service/status），filter 里的
 //     duration:>2000、kind:、全文搜索、OR/NOT 全被**静默丢掉**。列表按
 //     duration:>2000 过滤出 12 条、图表却画全量 5000 条 —— 这种"看起来成功、数字
 //     不对"的结果比报错更难发现。
@@ -206,7 +206,7 @@ func (s *Server) queryTraces(w http.ResponseWriter, r *http.Request, req queryRe
 	case "scalar":
 		if len(req.GroupBy) > 0 {
 			writeErr(w, http.StatusBadRequest,
-				"requestType=scalar 是一个数，不接受 groupBy；按服务/系统的曲线请用 requestType=series")
+				"requestType=scalar 是一个数，不接受 groupBy；按服务/命名空间的曲线请用 requestType=series")
 			return
 		}
 		if req.Having != nil {

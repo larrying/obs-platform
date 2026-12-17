@@ -152,8 +152,8 @@ func TestScoreIDsInWindowAndDeleteByIDs(t *testing.T) {
 	if n := countSQL(t, db, `SELECT COUNT(*) FROM eval_scores`); n != 2 {
 		t.Fatalf("应只剩窗口外/其它评估器的 2 条, got %d", n)
 	}
-	// 系统作用域外的一条都不该被选中
+	// 命名空间作用域外的一条都不该被选中
 	if got, err := db.ScoreIDsInWindow(ctx, "correctness", now-10_000, now, "S2", 100); err != nil || len(got) != 0 {
-		t.Fatalf("其它系统不应命中: %v %v", got, err)
+		t.Fatalf("其它命名空间不应命中: %v %v", got, err)
 	}
 }

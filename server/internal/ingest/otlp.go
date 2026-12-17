@@ -375,7 +375,7 @@ func applyGenAIAttrs(s *model.Span) {
 	// 结构化 messages 优先：工具入参（gen_ai.tool.call.arguments）只作为最后兜底，
 	// 否则 LLM span 的“输入”会显示成一段 JSON 参数。
 	s.InputPreview = firstNonEmpty(
-		messagesPreview(s.Attrs["gen_ai.input.messages"], []string{"user", "human", "namespace"}),
+		messagesPreview(s.Attrs["gen_ai.input.messages"], []string{"user", "human", "system"}),
 		get(aGenAIPrompt0Content, aInputValue, aLLMInput),
 		get(aGenAIPromptLegacy), // OTel 1.27 之前存量 SDK 的整段 gen_ai.prompt
 		get(aInput, semconv.GenAIToolCallArgumentsKey))
@@ -633,7 +633,7 @@ func ParseSpansJSON(body []byte, tenant, env string, now time.Time) ([]*model.Sp
 			// OTel 的 gen_ai.input.messages/output.messages 是结构化数组，
 			// 不是字符串；get() 取不到，导致很多 SDK 的输入/输出预览是空的。
 			if s.InputPreview == "" {
-				s.InputPreview = messagesPreview(s.Attrs["gen_ai.input.messages"], []string{"user", "human", "namespace"})
+				s.InputPreview = messagesPreview(s.Attrs["gen_ai.input.messages"], []string{"user", "human", "system"})
 			}
 			if s.OutputPreview == "" {
 				s.OutputPreview = messagesPreview(s.Attrs["gen_ai.output.messages"], []string{"assistant", "ai", "model"})
@@ -924,10 +924,10 @@ func truncRunes(s string, n int) string {
 
 // normalizeNamespace 给"没有命名空间归属"的链路兜底。
 //
-// 为什么必须兜底：页面按系统作用域强制单选（不允许"全部系统"，否则跨系统求和不准）。
+// 为什么必须兜底：页面按命名空间作用域强制单选（不允许"全部命名空间"，否则跨命名空间求和不准）。
 // 一条只带 service.name 的普通 OTLP trace 如果没有 obs.namespace / service.namespace，
-// system 会是空串 —— 它不属于任何系统，用户默认视角永远看不到，会误以为"数据没进来"。
-// 兜底值可用 OBS_DEFAULT_NAMESPACE 覆盖（例如公司只有一个系统时直接设成它）。
+// namespace 会是空串 —— 它不属于任何命名空间，用户默认视角永远看不到，会误以为"数据没进来"。
+// 兜底值可用 OBS_DEFAULT_NAMESPACE 覆盖（例如公司只有一个命名空间时直接设成它）。
 func normalizeNamespace(v string) string {
 	if v = strings.TrimSpace(v); v != "" {
 		return v
@@ -935,7 +935,7 @@ func normalizeNamespace(v string) string {
 	if d := strings.TrimSpace(os.Getenv("OBS_DEFAULT_NAMESPACE")); d != "" {
 		return d
 	}
-	// 不在这里兜底「默认系统」：交给 API 层在 service→namespace 映射之后再兜底，
+	// 不在这里兜底「默认命名空间」：交给 API 层在 service→namespace 映射之后再兜底，
 	// 否则空 namespace 会先被填成默认值，映射表永远不生效。
 	return ""
 }

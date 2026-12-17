@@ -419,7 +419,7 @@ type alertHistoryEvent struct {
 
 // GET /api/v1/alert-history?from=&to=&severity=&status=&limit=
 //
-//	→ {"items":[{id,rule_id,rule_name,severity,status,service,system,env,
+//	→ {"items":[{id,rule_id,rule_name,severity,status,service,namespace,env,
 //	             started_ms,resolved_ms,message}], "total":n}
 //
 // from/to 与其它页面同一套口径（支持 3h/绝对毫秒/RFC3339）；total 是同一组

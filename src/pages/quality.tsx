@@ -17,6 +17,7 @@ import { agentApi, type AEvaluator, type AExperiment, type ADatasetItem, type AP
 import type { MetricPoint } from '../types';
 import { Chart, ErrorState, usd, winMs, NextSteps, winToRange } from '../ui';
 import { Card, Drawer, Empty, Field, Input, Kpi, Modal, PageWrap, Pill, Select, SkeletonRows, Table, TabRow, TitleRow, nf, pct, toast } from '../ui';
+import { decodeDisplayText } from '../lib/displayText';
 
 // ---------- 评估器评分类型（A1）：数值区间 / 分类 / 布尔 / 文本 ----------
 // 接口字段为 evaluator.scale；后端先于前端上线，未下发时按老行为（0–1 数值）兜底。
@@ -1102,7 +1103,7 @@ export default function Quality() {
                   <span className="mono" style={{ fontSize: 11.5 }}>{t.trace_id.slice(0, 16)}</span>
                   <span className="dim" style={{ fontSize: 11.5, marginLeft: 8 }}>{t.service || '—'}</span>
                   <span className="dim" style={{ fontSize: 11.5, marginLeft: 8, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {(t.preview_in ?? '').slice(0, 40)}
+                    {(t.preview_in ? decodeDisplayText(t.preview_in) : '').slice(0, 40)}
                   </span>
                 </button>
               ))}

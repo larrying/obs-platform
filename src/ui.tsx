@@ -8,6 +8,7 @@ import { CircleAlert, Inbox } from 'lucide-react';
 import { TimeRangePicker } from './components/TimeRangePicker';
 import type { MetricPoint, MetricSeries, Span } from './types';
 import { IcSearch, IcViews, IcChevron } from './icons';
+import { decodeDisplayText } from './lib/displayText';
 
 export function PageWrap({ children }: { children: ReactNode }) { return <div className="page">{children}</div>; }
 
@@ -221,7 +222,7 @@ export interface FacetItem { label: string; count: number; on?: boolean; rate?: 
 const FIELD_LABEL: Record<string, string> = {
   service: '服务', agent: 'Agent', model: '模型', tool: '工具', kind: '类型',
   status: '状态', env: '环境', provider: '供应商', prompt: 'Prompt', tenant: '租户', name: '名称',
-  namespace: '系统',
+  namespace: '命名空间',
 };
 
 export interface FacetGroup { title: string; label?: string; items: FacetItem[] }
@@ -592,7 +593,7 @@ export function JsonTree({ data, name, depth = 0, onValueClick }: { data: unknow
     // 长文本截断（Langfuse 的做法）：几 KB 的 prompt/output 直接渲染会拖慢面板，
     // 默认只显示前 2000 字符，可展开；复制按钮拿的是完整值。
     const STR_CAP = 2000;
-    const raw = JSON.stringify(data);
+    const raw = JSON.stringify(typeof data === 'string' ? decodeDisplayText(data) : data);
     const long = typeof data === 'string' && raw.length > STR_CAP;
     const v = long ? raw.slice(0, STR_CAP) + `…（${raw.length} 字符，点击展开）` : raw;
     return (
@@ -791,8 +792,8 @@ export function Waterfall({ spans, onSelect, bare, collapsed, onToggle, zoom, on
                 )}
                 <i className="dot" style={{ background: colorBy === 'service' ? serviceColor(s.service, serviceList) : (KIND_COLOR[s.kind] ?? '#8a949e') }} />
                 <span className="wf-kind" title={s.kind}>{KIND_SHORT[s.kind] ?? s.kind}</span>
-                <span className="wf-text">{s.name}</span>
-                <span className="wf-svc mono">{s.service}</span>
+                <span className="wf-text" title={s.name}>{s.name}</span>
+                <span className="wf-svc mono" title={s.service}>{s.service}</span>
               {(s as unknown as { crossService?: boolean }).crossService && <span className="wf-cross" title="跨服务调用">⇢</span>}
                 {s.status === 'error' && <Pill state="bad">error</Pill>}
                 {typeof (s as unknown as { self_ms?: number }).self_ms === 'number' && (

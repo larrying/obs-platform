@@ -7,6 +7,7 @@ import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { toast } from '../ui';
 import { copyText } from '../lib/clipboard';
+import { decodeDisplayText, decodeDisplayValue } from '../lib/displayText';
 
 export type IOView = 'dialog' | 'markdown' | 'json';
 
@@ -47,6 +48,17 @@ function parseMaybeJson(v: unknown): unknown {
   try { return JSON.parse(s) as unknown; } catch { return v; }
 }
 
+/** 先按 JSON 解析再递归解码字段里的字面转义；双重编码时允许再解析一层。 */
+function decodeMaybeJson(v: unknown): unknown {
+  const parsed = parseMaybeJson(v);
+  const decoded = decodeDisplayValue(parsed);
+  if (typeof decoded === 'string' && decoded !== parsed) {
+    const again = parseMaybeJson(decoded);
+    if (again !== decoded) return decodeDisplayValue(again);
+  }
+  return decoded;
+}
+
 function toolPart(o: Record<string, unknown>): IOPart {
   const fn = (o.function && typeof o.function === 'object') ? o.function as Record<string, unknown> : undefined;
   const name = str(o.name ?? o.tool_name ?? fn?.name) || 'tool';
@@ -73,13 +85,13 @@ function partsOf(v: unknown, out: IOPart[]): void {
 }
 
 function toMessages(v: unknown): IOMsg[] {
-  const val = parseMaybeJson(v);
+  const val = decodeMaybeJson(v);
   if (val == null) return [];
   const list = Array.isArray(val) ? val : [val];
   const out: IOMsg[] = [];
   for (const item of list) {
     const parts: IOPart[] = [];
-    const msg = parseMaybeJson(item);
+    const msg = decodeMaybeJson(item);
     if (typeof msg === 'string') {
       partsOf(msg, parts);
       if (parts.length) out.push({ role: '', parts });
@@ -201,8 +213,8 @@ function Markdown({ text }: { text: string }) {
 
 // ---------- 气泡 ----------
 const ROLE_LABEL: Record<string, string> = {
-  user: 'user', human: 'user', assistant: 'assistant', ai: 'assistant', model: 'assistant', bot: 'assistant',
-  namespace: 'namespace', developer: 'namespace', tool: 'tool', function: 'tool',
+  user: '用户', human: '用户', assistant: '助手', ai: '助手', model: '助手', bot: '助手',
+  system: '系统', developer: '开发者', tool: '工具', function: '工具',
 };
 
 function roleKind(role: string): 'user' | 'assistant' | 'other' {
@@ -287,7 +299,8 @@ function IOPane({ side, title, text, rawValue, view, onView }: {
   const [expanded, setExpanded] = useState(false);
   // 结构化 messages（gen_ai.*.messages）与纯文本分开算，只有依赖变化才重算
   const messages = useMemo(() => toMessages(rawValue), [rawValue]);
-  const fullText = useMemo(() => (text.trim() ? text : plainOf(messages)), [text, messages]);
+  const decodedText = useMemo(() => decodeDisplayText(text), [text]);
+  const fullText = useMemo(() => (decodedText.trim() ? decodedText : plainOf(messages)), [decodedText, messages]);
   const jsonText = useMemo(() => prettyJson(fullText), [fullText]);
   const effView: IOView = view === 'dialog' && messages.length === 0 ? 'markdown' : view;
   const longest = Math.max(fullText.length, jsonText.length);

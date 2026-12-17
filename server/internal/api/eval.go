@@ -61,7 +61,7 @@ func (s *Server) handleEvaluationsPage(w http.ResponseWriter, r *http.Request) {
 
 // handleEvalSeries is the trend endpoint: pass rate per evaluator (or for the
 // whole set), optionally split by an attribution column (model / prompt_version /
-// app / system) so a regression can be pinned on "which model got worse"
+// app / namespace) so a regression can be pinned on "which model got worse"
 // instead of on the global average. The series embedded in /evaluations could not
 // be broken down and collapsed to a single point when scores shared a timestamp.
 func (s *Server) handleEvalSeries(w http.ResponseWriter, r *http.Request) {
@@ -74,7 +74,7 @@ func (s *Server) handleEvalSeries(w http.ResponseWriter, r *http.Request) {
 	// 白名单与列名映射都在 store.EvalGroupColumn：group_by 会被拼进 SQL 列名，
 	// 不能在 handler 里另写一份判断。
 	if _, ok := store.EvalGroupColumn(groupBy); !ok {
-		writeErr(w, 400, "group_by 只能是 evaluator / all / model / prompt_version / app / system")
+		writeErr(w, 400, "group_by 只能是 evaluator / all / model / prompt_version / app / namespace")
 		return
 	}
 	f, err := s.filter(r)

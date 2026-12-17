@@ -1350,11 +1350,11 @@ func (s *Store) ListNamespaces(ctx context.Context) ([]Namespace, error) {
 	return out, rows.Err()
 }
 
-// EnsureNamespace 按名字登记系统并返回 id（已存在则直接返回）。
+// EnsureNamespace 按名字登记命名空间并返回 id（已存在则直接返回）。
 func (s *Store) EnsureNamespace(ctx context.Context, name, source string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return "", fmt.Errorf("系统名不能为空")
+		return "", fmt.Errorf("命名空间名不能为空")
 	}
 	if source == "" {
 		source = "auto"
@@ -1368,6 +1368,28 @@ func (s *Store) EnsureNamespace(ctx context.Context, name, source string) (strin
 	_, err := s.db.ExecContext(ctx, `INSERT INTO namespaces (id, name, source, created_ms)
 		VALUES (?,?,?,?) ON CONFLICT(id) DO NOTHING`, id, name, source, time.Now().UnixMilli())
 	return id, err
+}
+
+// MigrateNamespaceReferences 把历史默认命名空间（如「默认系统」）的映射和注册项
+// 合并到新的默认命名空间名下。调用方需先 EnsureNamespace(newName)。
+func (s *Store) MigrateNamespaceReferences(ctx context.Context, oldName, newName string) error {
+	oldName, newName = strings.TrimSpace(oldName), strings.TrimSpace(newName)
+	if oldName == "" || newName == "" || oldName == newName {
+		return nil
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `UPDATE service_namespaces SET namespace = ? WHERE namespace = ?`, newName, oldName); err != nil {
+		return err
+	}
+	// 删除旧默认命名空间注册项：它的旧 id 在 analytics 侧已由数据迁移改写。
+	if _, err := tx.ExecContext(ctx, `DELETE FROM namespaces WHERE name = ?`, oldName); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // NamespaceIDMap 返回 name → id（摄入热路径用，带缓存由调用方负责）。

@@ -1,26 +1,26 @@
 # 演示数据集（LLM 应用 + 标准应用）
 
-一句话：`scripts/demo/demo-dataset.py` 造「多系统 × 多服务 × LLM 应用 × 标准应用」的数据，
+一句话：`scripts/demo/demo-dataset.py` 造「多命名空间 × 多服务 × LLM 应用 × 标准应用」的数据，
 链路深（9–14 个 span、5 层嵌套）、含**数据库调用**与**外部调用**，用来演示服务页、
 链路瀑布、外部/数据库调用面板、异常、漏斗、服务地图。
 
 ## 造多少
 
 ```bash
-# 默认：6 个系统 × 2 个服务后缀 × (10 条 LLM + 10 条标准) = 240 条链路
+# 默认：6 个命名空间 × 2 个服务后缀 × (10 条 LLM + 10 条标准) = 240 条链路
 DEMO_SERVICES_PER_SYS=2 python3 scripts/demo/demo-dataset.py http://127.0.0.1:14350 \
   --systems 6 --per-sys 10 --std-per-sys 10
 
-# 只造 2 个系统的小样本（改代码后自测用）
+# 只造 2 个命名空间的小样本（改代码后自测用）
 python3 scripts/demo/demo-dataset.py http://127.0.0.1:14320 --systems 2 --per-sys 2 --std-per-sys 2
 ```
 
 参数：
-- `--systems N`：用 CATALOG 前 N 个系统（每个系统有自己的标准服务 / LLM 服务 / 应用 / 模型）
+- `--systems N`：用 CATALOG 前 N 个命名空间（每个命名空间有自己的标准服务 / LLM 服务 / 应用 / 模型）
 - `--per-sys M`：每个（服务）造 M 条 LLM 链路
 - `--std-per-sys K`：每个标准服务造 K 条链路
 - `--seed`：随机种子（只影响时间微抖与错误落点；trace/span id 用 uuid4，跨运行不冲突）
-- `DEMO_SERVICES_PER_SYS=n`：每个系统派生 n 个服务后缀（`pay-gateway` / `pay-gateway-b`）
+- `DEMO_SERVICES_PER_SYS=n`：每个命名空间派生 n 个服务后缀（`pay-gateway` / `pay-gateway-b`）
 
 `scripts/_fresh.sh` 在 **test 环境实例**（:14350）自动灌这份数据；prod 仍只灌 `gt-dataset.py`
 （12 条、可手算），避免破坏精确断言。

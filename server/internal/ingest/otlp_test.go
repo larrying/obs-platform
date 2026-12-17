@@ -99,3 +99,10 @@ func contains(s, sub string) bool {
 		return false
 	})()
 }
+
+func TestMessagesPreviewSystemRole(t *testing.T) {
+	v := []any{map[string]any{"role": "system", "content": "你是助手"}, map[string]any{"role": "assistant", "content": "ok"}}
+	if got := messagesPreview(v, []string{"user", "human", "system"}); got != "你是助手" {
+		t.Fatalf("system role preview = %q", got)
+	}
+}

@@ -28,7 +28,7 @@ export type TraceChipField = (typeof TRACE_CHIP_FIELDS)[number];
 export const TRACE_CHIP_FIELD_LABEL: Record<TraceChipField, string> = {
   service: '服务',
   status: 'ok / error',
-  namespace: '业务系统',
+  namespace: '业务命名空间',
   agent: 'Agent',
   app: '应用',
   kind: 'span 类型',

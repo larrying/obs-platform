@@ -1,4 +1,4 @@
-// 业务系统维度 UI 回归：作用域选择器 / 强制单选 / 列 / 应用清单
+// 命名空间维度 UI 回归：作用域选择器 / 强制单选 / 列 / 应用清单
 import { start } from '../pwlib.mjs';
 const B = (process.argv[2] || 'http://127.0.0.1:18700').replace(/\/$/, '');
 const b = await start(); const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -12,7 +12,7 @@ await b.nav(B + '/#/llm/traces?t=' + Date.now()); await sleep(3600);
 const sel = await b.ev(`(()=>{const s=document.querySelector('.nspick select');
   return s ? {opts:[...s.options].map(o=>o.textContent.trim()), val:s.value} : null})()`);
 chk('顶栏有「命名空间」选择器', !!sel, '未找到 .nspick');
-chk('系统是强制单选（没有“全部系统”）', !!sel && !sel.opts.some(o => /全部系统/.test(o)), JSON.stringify(sel?.opts));
+chk('命名空间是强制单选（没有“全部”选项）', !!sel && !sel.opts.some(o => /全部系统/.test(o)), JSON.stringify(sel?.opts));
 chk('系统选项来自真实数据（S支付平台 / S动卡空间）',
   !!sel && sel.opts.some(o => /S支付平台/.test(o)) && sel.opts.some(o => /S动卡空间/.test(o)), JSON.stringify(sel?.opts));
 chk('系统参数是 ASCII id（不是中文）', !!sel && /^ns_[0-9a-f]{10}$/.test(sel.val), JSON.stringify(sel?.val));
@@ -27,7 +27,7 @@ chk(`列表只显示当前系统的链路（接口 ${total} 行）`, rows === to
 
 // 3) 分面里不再出现「系统」分组（避免和全局作用域打架）
 const facetTitles = await b.ev(`[...document.querySelectorAll('.facet-group h5')].map(h=>h.innerText.trim())`);
-chk('分面里没有「系统」分组', !facetTitles.some(t => /^系统/.test(t)), JSON.stringify(facetTitles));
+chk('分面里没有旧「系统」分组', !facetTitles.some(t => /^系统/.test(t)), JSON.stringify(facetTitles));
 
 // 4) 切换系统 → 数字随之变化
 await b.ev(`(()=>{const s=document.querySelector('.nspick select');
@@ -43,12 +43,12 @@ chk(`切到另一系统后行数 = 该接口条数（${total2}）`, rows2 === to
 await b.nav(B + '/#/llm/apps'); await sleep(3000);
 const app = await b.ev(`(()=>{const hs=[...document.querySelectorAll('.tbl thead th')].map(x=>x.innerText.trim());
   return {cols:hs, rows:[...document.querySelectorAll('.tbl tbody tr')].map(tr=>tr.innerText.replace(/\\t/g,' ').trim())}})()`);
-chk('应用清单有「系统」列', app.cols.some(c => /^系统/.test(c)), JSON.stringify(app.cols));
+chk('应用清单有「命名空间」列', app.cols.some(c => /^命名空间/.test(c)), JSON.stringify(app.cols));
 chk('应用清单只剩当前系统的应用', app.rows.length === 1 && app.rows[0].includes('search-bot'), JSON.stringify(app.rows));
 
 // 6) 系统列值只可能是真实系统名
 const sysCells = await b.ev(`(()=>{const hs=[...document.querySelectorAll('.tbl thead th')];
-  const i=hs.findIndex(h=>/^系统/.test(h.innerText)); if(i<0) return [];
+  const i=hs.findIndex(h=>/^命名空间/.test(h.innerText)); if(i<0) return [];
   return [...document.querySelectorAll('.tbl tbody tr')].map(tr=>tr.children[i]?.innerText.trim()).filter(Boolean)})()`);
 chk('系统列取值合法', sysCells.length > 0 && sysCells.every(v => v === 'S支付平台' || v === 'S动卡空间'), JSON.stringify(sysCells));
 

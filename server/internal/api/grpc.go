@@ -54,7 +54,7 @@ func (t *traceServiceServer) Export(ctx context.Context, req *collectorv1.Export
 	}
 
 	spans := ingest.SpansFromOTLP(req, tenant, env, time.Now())
-	t.s.applySystemDefaults(context.Background(), spans)
+	t.s.applyNamespaceDefaults(context.Background(), spans)
 	res := t.s.pipe.Enqueue(spans)
 
 	// RESOURCE_EXHAUSTED is the retryable code; exporters back off and resend.

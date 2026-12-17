@@ -70,9 +70,9 @@ func (s *Server) handleIngestParse(w http.ResponseWriter, r *http.Request) {
 		fail("OTLP/JSON 解析成功但没有任何 span：检查 resourceSpans[].scopeSpans[].spans 是否为空")
 		return
 	}
-	// service→namespace / service→app 映射表是入库时补的（见 applySystemDefaults）：
-	// 干跑不补的话，system/app 永远显示为空，用户会以为配置没生效。
-	s.applySystemDefaults(r.Context(), spans)
+	// service→namespace / service→app 映射表是入库时补的（见 applyNamespaceDefaults）：
+	// 干跑不补的话，namespace/app 永远显示为空，用户会以为配置没生效。
+	s.applyNamespaceDefaults(r.Context(), spans)
 	out := make([]ingestParseSpan, 0, len(spans))
 	for _, sp := range spans {
 		out = append(out, ingestParseSpan{

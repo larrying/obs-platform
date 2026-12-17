@@ -252,7 +252,7 @@ func (d *DB) tracesBreakdownRaw(ctx context.Context, f store.Filter, col string,
 }
 
 // Agents 聚合智能体清单（trace 口径）：智能体 = (namespace, app, agent_id) 的一组链路。
-// 同名 agent 出现在两个应用/系统下必须是两行，否则量会被合并。
+// 同名 agent 出现在两个应用/命名空间下必须是两行，否则量会被合并。
 func (d *DB) Agents(ctx context.Context, f store.Filter, typ string, q string, includeUnknown bool, limit int, offset int) ([]store.AgentSummary, int64, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100

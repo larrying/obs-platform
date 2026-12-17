@@ -731,7 +731,7 @@ var BreakdownFields = map[string]string{
 }
 
 // PruneReport is what `obs prune` (and the retention worker) reports.
-// SvcNamespace 是“某个服务在某个系统下”的观测结果。
+// SvcNamespace 是“某个服务在某个命名空间下”的观测结果。
 type SvcNamespace struct {
 	Service   string `json:"service"`
 	Namespace string `json:"namespace"`
@@ -769,7 +769,7 @@ type AlertHistoryQuery struct {
 
 // AlertHistoryRow 是一行告警历史。
 //
-// alerts 表存的是「当前态 + 起止时间」，没有 service/system/env 列，也没有
+// alerts 表存的是「当前态 + 起止时间」，没有 service/namespace/env 列，也没有
 // 独立的事件表：Service/Namespace/Env 取自命中规则的 scope（可为空），
 // ResolvedMs 就是 ended_ms（未结束为 0，绝不按“现在”推算恢复时间）。
 type AlertHistoryRow struct {

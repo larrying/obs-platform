@@ -141,7 +141,7 @@ func (s *Server) handleOTLPHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 没有 obs.namespace / service.namespace 的服务，用平台映射表补命名空间
-	s.applySystemDefaults(r.Context(), spans)
+	s.applyNamespaceDefaults(r.Context(), spans)
 	res := s.pipe.Enqueue(spans)
 	s.recordOTLPResult(w, res, enc)
 }

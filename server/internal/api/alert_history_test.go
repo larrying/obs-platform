@@ -93,7 +93,7 @@ func TestAlertHistoryWindowAndSeverityFilter(t *testing.T) {
 		t.Errorf("service = %q, want 规则 scope 里的 checkout-api", got)
 	}
 	if got := all.Items[1]; got.Namespace != "sys_pay" || got.Env != "prod" {
-		t.Errorf("system/env = %q/%q, want sys_pay/prod", got.Namespace, got.Env)
+		t.Errorf("namespace/env = %q/%q, want sys_pay/prod", got.Namespace, got.Env)
 	}
 
 	// 时间窗：只留最近 15 分钟 → 2 条

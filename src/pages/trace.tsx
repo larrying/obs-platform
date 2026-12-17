@@ -351,7 +351,7 @@ export default function TracePage() {
     name: s.tool_name ? `${s.name} · ${s.tool_name}` : s.name,
     service: s.service,
     kind: displayKind(s),
-    start: s.start_ms, duration: s.duration_ms, status: (s.status === 'error' ? 'error' : 'ok') as Span['status'], source: 'obs' as Span['source'],
+    start: s.start_ms, duration: s.duration_ms, status: (s.status === 'error' ? 'error' : 'ok') as Span['status'], statusRaw: s.status, source: 'obs' as Span['source'],
     attrs: { model: s.model ?? '', tool: s.tool_name ?? '', tokens: `${s.input_tokens ?? 0}/${s.output_tokens ?? 0}`, cost: s.cost_usd ?? 0, ...(s.error_msg ? { error: s.error_msg } : {}) },
   })).map(sp => ({
     ...sp,
@@ -411,17 +411,17 @@ export default function TracePage() {
     return [...m.entries()].map(([service, dur]) => ({ service, dur, pct: (dur / total) * 100 })).sort((a, b) => b.dur - a.dur);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spans]);
-  const picked = useRef(false);
+  // 同一个 Trace 页面组件在切换 trace id 时不会卸载：picked 必须按 trace 记录，
+  // 否则从旧链路跳到新链路会继续显示上一条链路的选中 span（数据已换、详情还是旧的）。
+  const picked = useRef('');
   useEffect(() => {
-    if (picked.current || spans.length === 0) return;
-    picked.current = true;
+    if (!id || spans.length === 0 || picked.current === id) return;
+    picked.current = id;
     const want = sp.get('span');
     const target = want ? spans.find(x => x.spanId === want) : (spans.find(x => x.status === 'error') ?? null);
-    if (target) {
-      setSel(target);
-      if (!want) { sp.set('span', target.spanId); setSp(sp, { replace: true }); }
-    }
-  }, [spans]); // eslint-disable-line react-hooks/exhaustive-deps
+    setSel(target ?? null);
+    if (target && !want) { sp.set('span', target.spanId); setSp(sp, { replace: true }); }
+  }, [id, spans]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 键盘快捷键（对标 Jaeger keyboard-mappings 的精简集）：w/s 上一/下一 span、f/b、
   // [ / ] 展开·折叠全部、o / p 展开·折叠一层、Esc 清除搜索/选择、? 打开帮助
@@ -540,7 +540,9 @@ export default function TracePage() {
             两段信息，namespace 那段已经在 URL 里了）。 */}
         <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 6 }} data-testid="trace-entities">
           <EntityChip kind="service" id={sm.service} />
-          {sm.app ? <EntityChip kind="app" id={sm.app} /> : null}
+          {/* Dify 等未单独上报 ml_app 的链路 app 会兜底成 service；同名时不再重复显示一枚芯片，
+              API 的 app 字段本身保留，过滤/聚合仍可正常使用。 */}
+          {sm.app && sm.app.trim() !== sm.service.trim() ? <EntityChip kind="app" id={sm.app} /> : null}
           {sm.session_id ? <EntityChip kind="session" id={sm.session_id} /> : null}
         </div>
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
@@ -648,7 +650,7 @@ export default function TracePage() {
                           </dd>
                           <dt>开始</dt><dd className="mono">{ts(sel.start)}</dd>
                           <dt>耗时</dt><dd className="mono">{ms(sel.duration)}（自身 {ms(sel.self_ms ?? sel.duration)}，{((sel.self_ms ?? sel.duration) / Math.max(1, sel.duration) * 100).toFixed(0)}%）</dd>
-                          <dt>状态</dt><dd>{sel.status === 'error' ? <Pill state="bad">error</Pill> : <Pill state="ok">{sel.status || 'ok'}</Pill>}</dd>
+                          <dt>状态</dt><dd>{sel.status === 'error' ? <Pill state="bad">error</Pill> : (sel.statusRaw || sel.status) === 'unset' ? <Pill state="nodata">unset</Pill> : <Pill state="ok">{sel.statusRaw || sel.status || 'ok'}</Pill>}</dd>
                           {(sel as unknown as { model?: string }).model && <div style={{ display: 'contents' }}><dt>模型</dt><dd className="mono">{(sel as unknown as { model?: string }).model}</dd></div>}
                           {(sel.in_tok != null || sel.out_tok != null) && <div style={{ display: 'contents' }}><dt>Token</dt><dd className="mono">{nf(sel.in_tok ?? 0)} 入 / {nf(sel.out_tok ?? 0)} 出</dd></div>}
                           {sel.cost_usd != null && <div style={{ display: 'contents' }}><dt>成本</dt><dd className="mono">${Number(sel.cost_usd).toFixed(6)}</dd></div>}

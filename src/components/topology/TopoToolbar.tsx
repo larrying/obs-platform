@@ -1,4 +1,4 @@
-// 服务地图顶部收窄工具条（高 40）：搜索服务名 / 只看有错误 / 流量门槛 / 自检流量 / 系统作用域。
+// 服务地图顶部收窄工具条（高 40）：搜索服务名 / 只看有错误 / 流量门槛 / 自检流量 / 命名空间作用域。
 // 时间窗与 env 由顶栏负责（全站唯一入口），这里只读 URL 上的 ?namespace=，不重复给第二个选择器。
 import type { ReactNode } from 'react';
 
@@ -65,8 +65,8 @@ export function TopoToolbar({
         <input type="checkbox" checked={showSelfTest} onChange={e => onShowSelfTest(e.target.checked)} />
         含自检流量
       </label>
-      <Chip title="系统作用是顶栏的事：这里读 URL 的 ?namespace=，与全站一致；env 同样由顶栏下发，页内不再给第二个入口">
-        系统 {namespace || '全部'}
+      <Chip title="命名空间作用是顶栏的事：这里读 URL 的 ?namespace=，与全站一致；env 同样由顶栏下发，页内不再给第二个入口">
+        命名空间 {namespace || '全部'}
       </Chip>
       {filtered && (
         <button className="btn btn-ghost" style={{ height: 24, fontSize: 11.5 }} onClick={onResetFilters}>清除筛选</button>

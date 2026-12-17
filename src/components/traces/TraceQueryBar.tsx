@@ -186,7 +186,7 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
           ) : null}
         </span>
 
-        {/* 搜索范围：原生 select（与顶栏环境/系统选择器一致）。切换只改 placeholder 与
+        {/* 搜索范围：原生 select（与顶栏环境/命名空间选择器一致）。切换只改 placeholder 与
             提交时的语义，不重跑查询 —— 与「回车/运行才查」保持一致。 */}
         <span className="shrink-0" title={scopeMeta?.hint}>
           <select

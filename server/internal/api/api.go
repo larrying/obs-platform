@@ -178,6 +178,24 @@ func New(cfg *config.Config, st store.Store, pipe *ingest.Pipeline, costs *cost.
 	}
 	if ctl, err := control.Open(ctlPath + ".control"); err == nil {
 		s.ctl = ctl
+		// 兼容升级：旧版把缺失命名空间的明细落成原始字符串「默认系统」，且默认名
+		// 未登记；新版默认命名空间固定登记为 id（ns_xxx）。启动时一次性把旧值
+		// （原始名/旧 id/空串）和映射表合并到新默认命名空间，避免历史链路失联。
+		if defaultName := defaultNamespace(); defaultName != legacyDefaultNamespace {
+			if newID, err := ctl.EnsureNamespace(context.Background(), defaultName, "auto"); err == nil && newID != "" {
+				if err := ctl.MigrateNamespaceReferences(context.Background(), legacyDefaultNamespace, defaultName); err != nil {
+					log.Printf("namespace migration (control): %v", err)
+				}
+				if m, ok := st.(interface {
+					MigrateNamespaceAliases(context.Context, []string, string) error
+				}); ok {
+					aliases := []string{legacyDefaultNamespace, control.NamespaceID(legacyDefaultNamespace), ""}
+					if err := m.MigrateNamespaceAliases(context.Background(), aliases, newID); err != nil {
+						log.Printf("namespace migration (analytics): %v", err)
+					}
+				}
+			}
+		}
 		// 告警投递配置持久化在控制面：重启后不能退回“未配置”，否则规则触发了也不发事件
 		if v, ok := ctl.GetSetting(context.Background(), "alert_webhook"); ok && v != "" {
 			var wc alert.WebhookConfig
@@ -1018,7 +1036,7 @@ func (s *Server) filter(r *http.Request) (store.Filter, error) {
 		case "tool":
 			f.Tool = val
 		default:
-			return f, fmt.Errorf("field=%s 不支持（可选 service/app/agent/model/kind/status/env/system/user/session/trace/tool）", fld)
+			return f, fmt.Errorf("field=%s 不支持（可选 service/app/agent/model/kind/status/env/namespace/user/session/trace/tool）", fld)
 		}
 	}
 	// Convenience params so scripts/clients don't have to build query strings.

@@ -194,7 +194,7 @@ SQLite 版实测：**spans ≤ 70 万、库 ≤ 500MB** 时全部接口亚秒；
 
 旧项目 `agentobs` 的设计文档与部署模板（compose/helm）已在 2026-11 清理。需要时从 git 历史取：`git log --diff-filter=D -- 'docs/legacy/*' 'server/legacy/*'`，或 `git show <commit>:<path>`。当前唯一入口见 `docs/ops/deploy.md` 与 `docs/product/ia.md`。
 
-## 顶栏切换系统是整页 reload（有意保留）
+## 顶栏切换命名空间是整页 reload（有意保留）
 
 试过「navigate + Outlet key 软刷新」：`createHashRouter`（data router）的 `navigate()` 在
 `<select>` onChange 场景下 URL 与数据都不更新（Playwright 实测三次：localStorage 已写入、
@@ -215,7 +215,7 @@ router location 不动、页面继续用旧 namespace 拉数）。为保证“�
 | gen_ai 评分归因 app 恒空 | `tracesForEval` SELECT 漏 `t.app`（同"列清单硬编码"族） | 补列 + Scan |
 | 评分 API 返回 app/namespace 恒空 | `EvalScores` SELECT/Scan 漏两列 | 补列 |
 | 错误归属错服务 | `errors/top` 按 (type,msg) GROUP BY + MAX(service)，三服务的同款错误合并记给一个服务 | GROUP BY 加 service（SQLite+CH） |
-| 语义测试数据未归属系统 | 造数没配 service.namespace → namespace='' → 顶栏选系统后看不到 | 造数补 namespace；同时确认"未归属"是设计行为 |
+| 语义测试数据未归属系统 | 造数没配 service.namespace → namespace='' → 顶栏选命名空间后看不到 | 造数补 namespace；同时确认"未归属"是设计行为 |
 | gen_ai.input.messages 400 | 脚本没按 OTLP 包 arrayValue/kvlistValue | 按真实 SDK 编码修 |
 
 验证过的方言差异行为（设计如此）：
@@ -243,7 +243,7 @@ omitempty 字段）后，日志自然带上 trace 上下文，此时应把 ui-en
 默认 6h 窗口内越来越空，隔夜后所有页面变空态（曾连续 9.5 小时巡检记录到
 "no traces in 6h window"，一轮不缺）。
 
-影响：演示/验收前必须手动重灌（`python3 scripts/test/gt-dataset.py`），否则看到空系统。
+影响：演示/验收前必须手动重灌（`python3 scripts/test/gt-dataset.py`），否则看到空命名空间。
 
 候选修法（未实施）：
 1. `OBS_DEMO_SEED_INTERVAL=10m`：服务端定时续灌（幂等、可关）——推荐；

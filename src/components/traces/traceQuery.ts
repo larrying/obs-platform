@@ -292,7 +292,7 @@ export function stepFor(spanMs: number): string {
   return '6h';
 }
 
-/** 顶栏「系统」作用域：URL 的 ?namespace= 是定义域，查询时折算成 DSL 里的 namespace: 条件。 */
+/** 顶栏「命名空间」作用域：URL 的 ?namespace= 是定义域，查询时折算成 DSL 里的 namespace: 条件。 */
 export function withNamespaceScope(filter: string, namespace: string): string {
   if (!namespace) return filter;
   if (/(^|\s|\()-?namespace:/.test(filter)) return filter;

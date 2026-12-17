@@ -194,20 +194,20 @@ APM
 | 不做什么 | 不再有 LLM tab（信息归 LLM 应用） | 不做 RED 排障大页（那是 APM 的职责） |
 
 
-## 业务系统（namespace）
+## 命名空间（namespace）
 
 - 来源优先级：`obs.namespace` > `service.namespace`（OTel 标准）> `sys` > `service → namespace` 映射表（平台维护）> `unknown`
 - 存储：`spans/traces/metrics_1m/eval_scores` 的 `namespace` 列 + `(namespace, start_ms)` 索引
-- 口径：**应用主键是 `(namespace, app)`**，两个系统里同名的应用是两行（否则调用数/成本/评估会合并）
-- 查询：DSL `namespace:` / `sys:` / `namespace:`；`/applications?namespace=`；分面「系统」
+- 口径：**应用主键是 `(namespace, app)`**，两个命名空间里同名的应用是两行（否则调用数/成本/评估会合并）
+- 查询：DSL `namespace:`（别名 `ns:` / `sys:`）；`/applications?namespace=`；分面「命名空间」
 - 映射表：`GET|POST /api/v1/service-namespaces`（支持 `items[]` 批量导入，用于环境间同步）
 
-## 系统 / 环境的标识与展示（约定）
+## 命名空间 / 环境的标识与展示（约定）
 
 - **参数一律用 id，界面显示中文**：
-  - 系统：`namespace=ns_xxxxxxxxxx`（由系统名稳定派生：`sha1(name)[:10]`），中文名存在 `systems` 注册表，`GET /api/v1/namespaces` 提供 id→name
+  - 命名空间：`namespace=ns_xxxxxxxxxx`（由命名空间名稳定派生：`sha1(name)[:10]`），中文名存在 `namespaces` 注册表，`GET /api/v1/namespaces` 提供 id→name
   - 环境：`env=prod|test|dev`，展示名来自配置（`OBS_ENV_LABEL` / `OBS_ENVS` 的 `name:label` 语法），如「生产环境」「测试环境」
-- **系统是强制单选作用域**：没有「全部系统」，否则跨系统求和必然失真；切环境时会清掉系统作用域并自动选新环境的系统。
-- 绑定系统的两种方式：
+- **命名空间是强制单选作用域**：没有「全部命名空间」，否则跨命名空间求和必然失真；切环境时会清掉命名空间作用域并自动选新环境的命名空间。
+- 绑定命名空间的两种方式：
   1. 数据侧：`obs.namespace` / `service.namespace`（Collector 可统一注入），摄入时换成 id；
   2. 平台侧：`POST /api/v1/service-namespaces`（service → namespace），仅在没有属性时兜底。

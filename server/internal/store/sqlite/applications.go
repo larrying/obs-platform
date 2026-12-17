@@ -14,7 +14,7 @@ import (
 // 老数据 app 为空时按 service 兜底。
 func (d *DB) Applications(ctx context.Context, f store.Filter) ([]store.AppStat, error) {
 	w, args := whereTraces(f)
-	// 应用主键是 (namespace, app)：两个系统里都叫 support-bot 的应用必须是两行，
+	// 应用主键是 (namespace, app)：两个命名空间里都叫 support-bot 的应用必须是两行，
 	// 否则会把两边的调用/成本/评估合成一个（用户看到的数字就错了）。
 	q := `SELECT COALESCE(NULLIF(namespace,''),'') sys, COALESCE(NULLIF(app,''), service) k, COUNT(*),
 		COALESCE(SUM(CASE WHEN error_count>0 THEN 1 ELSE 0 END),0),
@@ -111,8 +111,8 @@ func (d *DB) Applications(ctx context.Context, f store.Filter) ([]store.AppStat,
 }
 
 // ObservedServiceNamespaces 返回窗口内观测到的 service → namespace 归属（链路口径）。
-// 服务列表要显示“这个服务属于哪个系统”，映射表只覆盖手工配置的服务，
-// 这里以实际数据为准；一个服务出现多个系统时全部返回，由 UI 决定如何提示。
+// 服务列表要显示“这个服务属于哪个命名空间”，映射表只覆盖手工配置的服务，
+// 这里以实际数据为准；一个服务出现多个命名空间时全部返回，由 UI 决定如何提示。
 func (d *DB) ObservedServiceNamespaces(ctx context.Context, f store.Filter) ([]store.SvcNamespace, error) {
 	w, args := whereTraces(f)
 	q := `SELECT service, COALESCE(NULLIF(namespace,''),'') sys, COUNT(*)

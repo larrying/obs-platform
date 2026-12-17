@@ -73,8 +73,8 @@ poll(lambda: bool(_orph()), 8000)
 orph = _orph()
 # 可重复跑：每轮 uuid 不同会累加。
 # 2026-12 改版：没有 system 归属的链路不再留空串（留空会让它不属于任何系统、
-# 在强制单选的系统作用域下永远不可见），摄入时兜底到「默认系统」（OBS_DEFAULT_SYSTEM 可覆盖）。
-chk("无 namespace → system 兜底到「默认系统」", bool(orph) and all(x["namespace"] != "" and x["namespace"].startswith("ns_") for x in orph), [(x["namespace"]) for x in orph])
+# 在强制单选的命名空间作用域下永远不可见），摄入时兜底到已登记的「默认命名空间」（OBS_DEFAULT_NAMESPACE 可覆盖）。
+chk("无 namespace → 默认命名空间（已登记 id）", bool(orph) and all(x["namespace"] != "" and x["namespace"].startswith("ns_") for x in orph), [(x["namespace"]) for x in orph])
 
 # 7) 超长属性值（100KB 单属性）→ 摄入不崩、预览截断
 big="L"*100_000

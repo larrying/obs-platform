@@ -13,11 +13,11 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// 命名空间（system）补齐
+// 命名空间补齐
 //
 // 优先级：obs.namespace > service.namespace > sys（都在摄入侧解析好了），
 // 三条都缺失时用平台维护的 service → namespace 映射表补齐。
-// 老系统不再改埋点也能有正确的系统维度；映射表 10s 缓存，热路径不做查询。
+// 老服务不再改埋点也能有正确的命名空间维度；映射表 10s 缓存，热路径不做查询。
 // ---------------------------------------------------------------------------
 
 type namespaceCache struct {
@@ -50,55 +50,92 @@ func (c *namespaceCache) get(ctx context.Context, s *Server) map[string]string {
 	return c.svc
 }
 
-// applySystemDefaults 把 span 上的“系统名”统一成系统 id：
-// 1) 没有系统名 → 用 service→namespace 映射表补名字；
-// 2) 有名字 → 查注册表换成 id（没有就自动登记，id 由名字稳定派生）。
-func (s *Server) applySystemDefaults(ctx context.Context, spans []*model.Span) {
+const (
+	defaultNamespaceName   = "默认命名空间"
+	legacyDefaultNamespace = "默认系统"
+)
+
+// normalizeNamespaceName 把历史兜底名「默认系统」归一成当前默认命名空间名。
+func normalizeNamespaceName(v string) string {
+	if strings.TrimSpace(v) == legacyDefaultNamespace {
+		return defaultNamespace()
+	}
+	return v
+}
+
+// applyNamespaceDefaults 把 span 上的命名空间名统一成注册表 id：
+// 1) 没有命名空间名 → 用 service→namespace 映射表补名字；
+// 2) 历史兜底名「默认系统」→ 当前默认命名空间；
+// 3) 有名字 → 查注册表换成 id（没有就自动登记，id 由名字稳定派生）；
+// 4) 仍然为空 → 登记默认命名空间并归到它的稳定 id。
+func (s *Server) applyNamespaceDefaults(ctx context.Context, spans []*model.Span) {
+	if len(spans) == 0 {
+		return
+	}
 	// 应用映射：没有上报 ml_app 的服务（app 退化成服务名）按 service→app 映射归到应用
 	s.applyAppDefaults(ctx, spans)
-	needSvc, needID := false, false
+	needSvc := false
 	for _, sp := range spans {
 		if sp.Namespace == "" {
 			needSvc = true
-		} else {
-			needID = true
+			break
 		}
 	}
-	if !needSvc && !needID {
-		return
-	}
-	var svcMap map[string]string
 	if needSvc {
-		svcMap = s.nsCache.get(ctx, s)
-	}
-	if len(svcMap) > 0 {
-		for _, sp := range spans {
-			if sp.Namespace == "" {
-				if v, ok := svcMap[sp.Service]; ok {
-					sp.Namespace = v // 映射表里存的是系统名，下一步换成 id
+		if svcMap := s.nsCache.get(ctx, s); len(svcMap) > 0 {
+			for _, sp := range spans {
+				if sp.Namespace == "" {
+					if v, ok := svcMap[sp.Service]; ok {
+						sp.Namespace = v // 映射表里存的是命名空间名，下一步换成 id
+					}
 				}
 			}
 		}
 	}
+	// 历史数据里的兜底名与新默认名指同一个命名空间，先归一再查注册表。
+	for _, sp := range spans {
+		sp.Namespace = normalizeNamespaceName(sp.Namespace)
+	}
+	defaultName := defaultNamespace()
 	// 名字 → id（缓存 10s；未登记的名字在这里自动登记）
 	nameToID := s.nsCache.getIDs(ctx, s)
+	// ensured 只记录本次调用新登记的 id：缓存里的 map 会被并发读，不能原地写。
+	ensured := map[string]string{}
+	lookup := func(name string) (string, bool) {
+		if id, ok := ensured[name]; ok {
+			return id, true
+		}
+		id, ok := nameToID[name]
+		return id, ok
+	}
+	defaultID := ""
+	if id, ok := lookup(defaultName); ok {
+		defaultID = id
+	}
+	ensureDefault := func() string {
+		if defaultID != "" {
+			return defaultID
+		}
+		if id, err := s.ctl.EnsureNamespace(ctx, defaultName, "auto"); err == nil && id != "" {
+			defaultID = id
+			ensured[defaultName] = id
+			s.nsCache.invalidate()
+		}
+		return defaultID
+	}
 	for _, sp := range spans {
 		if sp.Namespace == "" {
+			sp.Namespace = ensureDefault()
 			continue
 		}
-		if id, ok := nameToID[sp.Namespace]; ok {
+		if id, ok := lookup(sp.Namespace); ok {
 			sp.Namespace = id
 			continue
 		}
 		if id, err := s.ctl.EnsureNamespace(ctx, sp.Namespace, "auto"); err == nil && id != "" {
 			sp.Namespace = id
+			ensured[sp.Namespace] = id
 			s.nsCache.invalidate()
-		}
-	}
-	// 最后兜底：映射表也补不到的服务，归到「默认系统」（可用 OBS_DEFAULT_NAMESPACE 覆盖）。
-	for _, sp := range spans {
-		if sp.Namespace == "" {
-			sp.Namespace = defaultNamespace()
 		}
 	}
 }
@@ -107,7 +144,7 @@ func defaultNamespace() string {
 	if v := strings.TrimSpace(os.Getenv("OBS_DEFAULT_NAMESPACE")); v != "" {
 		return v
 	}
-	return "默认系统"
+	return defaultNamespaceName
 }
 
 func (c *namespaceCache) invalidate() {
@@ -208,10 +245,20 @@ func (s *Server) handleServiceNamespaces(w http.ResponseWriter, r *http.Request)
 
 // GET /api/v1/namespaces —— 命名空间注册表（id + 中文名），UI 用来把 id 显示成名字。
 func (s *Server) handleNamespaces(w http.ResponseWriter, r *http.Request) {
-	list, err := s.ctl.ListNamespaces(r.Context())
+	ctx := r.Context()
+	// 默认命名空间始终登记：空库时页面也必须有一项可选，不能返回空列表。
+	if _, err := s.ctl.EnsureNamespace(ctx, defaultNamespace(), "auto"); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	s.nsCache.invalidate()
+	list, err := s.ctl.ListNamespaces(ctx)
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
+	}
+	if list == nil {
+		list = []control.Namespace{}
 	}
 	writeJSON(w, 200, map[string]any{"namespaces": list})
 }

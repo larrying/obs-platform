@@ -2,7 +2,7 @@
 //
 // 保存是整份替换（POST 提交的就是页面看到的全量 configs），所以这里没有
 // 单条增删改的调用：新建 / 编辑 / 归档 / 删除都落成「改完整份再提交」。
-// apiFetch 会自动带上环境与业务系统（?env=&namespace=），页面不自己拼 query。
+// apiFetch 会自动带上环境与业务命名空间（?env=&namespace=），页面不自己拼 query。
 import { apiFetch } from '@obs/data';
 
 /** 三种打分方式：数值（连续分）/ 分类（互斥标签）/ 布尔（是 / 否）。 */

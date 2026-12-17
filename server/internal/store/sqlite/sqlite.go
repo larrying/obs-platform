@@ -91,7 +91,7 @@ func Open(path string, readConns, cacheKiB int, busy time.Duration) (*DB, error)
 	} {
 		_, _ = w.Exec(m) // 列已存在时报错，忽略
 	}
-	// rollup 表加了 namespace 维度后，历史汇总行没有这个值（全空）→ 按系统过滤会得 0。
+	// rollup 表加了 namespace 维度后，历史汇总行没有这个值（全空）→ 按命名空间过滤会得 0。
 	// 用一次性标记做自愈：清空两张汇总表 + 回退水位，让后台 worker 从 spans 重建。
 	var migrated string
 	_ = w.QueryRow(`SELECT v FROM meta WHERE k='rollup_system_v1'`).Scan(&migrated)
@@ -244,6 +244,29 @@ func (d *DB) Close() error {
 		d.r.Close()
 	}
 	return d.w.Close()
+}
+
+// MigrateNamespaceAliases 把历史命名空间值（旧兜底名/旧 id/空串）改写为新的
+// 默认命名空间 id。旧版摄入把「默认系统」作为原始字符串落在明细/聚合表里，
+// 新版按稳定 id（ns_xxx）查询，不迁移会导致历史链路在默认命名空间下不可见。
+func (d *DB) MigrateNamespaceAliases(ctx context.Context, aliases []string, target string) error {
+	if target == "" || len(aliases) == 0 {
+		return nil
+	}
+	tx, err := d.w.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	ph := placeholders(len(aliases))
+	args := append([]any{target}, toAny(aliases)...)
+	for _, tbl := range []string{"spans", "traces", "eval_scores", "metrics_1m", "trace_1m"} {
+		q := fmt.Sprintf("UPDATE %s SET namespace = ? WHERE namespace IN (%s)", tbl, ph)
+		if _, err := tx.ExecContext(ctx, q, args...); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // ---------------------------------------------------------------------------
@@ -603,7 +626,7 @@ func whereSpans(f store.Filter) (string, []any) {
 	}
 	if f.Namespace != "" {
 		if f.Namespace == "-" {
-			add("COALESCE(namespace,'') = ?", "") // “未归属”哨兵：查没有系统归属的数据
+			add("COALESCE(namespace,'') = ?", "") // “未归属”哨兵：查没有命名空间归属的数据
 		} else {
 			add("namespace = ?", f.Namespace)
 		}
@@ -742,7 +765,7 @@ func whereTraces(f store.Filter) (string, []any) {
 	}
 	if f.Namespace != "" {
 		if f.Namespace == "-" {
-			add("COALESCE(namespace,'') = ?", "") // “未归属”哨兵：查没有系统归属的数据
+			add("COALESCE(namespace,'') = ?", "") // “未归属”哨兵：查没有命名空间归属的数据
 		} else {
 			add("namespace = ?", f.Namespace)
 		}
@@ -1446,8 +1469,8 @@ func (d *DB) ListSessions(ctx context.Context, f store.Filter) ([]model.Session,
 		c = append(c, "agent = ?")
 		a = append(a, f.Agent)
 	}
-	// 系统作用域：sessions 表没有 namespace 列，用同一批链路的 session_id 反查，
-	// 否则切系统后会话数/轮次仍是全局的（和链路/应用口径不一致）。
+	// 命名空间作用域：sessions 表没有 namespace 列，用同一批链路的 session_id 反查，
+	// 否则切命名空间后会话数/轮次仍是全局的（和链路/应用口径不一致）。
 	if f.Namespace != "" {
 		if f.Namespace == "-" {
 			c = append(c, "session_id IN (SELECT DISTINCT session_id FROM traces WHERE COALESCE(namespace,'') = '' AND session_id <> '' AND tenant = sessions.tenant)")

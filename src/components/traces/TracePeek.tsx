@@ -14,6 +14,7 @@ import type { ASpan, AScore, ATraceDetail } from '../../data/agentApi';
 import { ms, nf, toast, tsFull, usd } from '../../ui';
 import { shortTraceId } from './TraceListView';
 import { copyText } from '../../lib/clipboard';
+import { decodeDisplayText } from '../../lib/displayText';
 
 /** 抽屉宽度（px）：与 Langfuse peek 的窄抽屉同档，够放 I/O 预览又不遮住半张表。 */
 const PEEK_W = 420;
@@ -46,16 +47,17 @@ function toolsText(tools: string[]): string {
 
 /** 输入/输出的一段：等宽、最多 6 行、可滚动、title 给全文；空时给「—」+ 一句为什么是空的。 */
 function IOBlock({ label, text, emptyHint }: { label: string; text: string; emptyHint: string }) {
+  const shown = text ? decodeDisplayText(text) : '';
   return (
     <div className="min-w-0">
       <div className="mb-1 text-note text-t3">{label}</div>
-      {text ? (
+      {shown ? (
         <div
           className="sg-mono overflow-auto whitespace-pre-wrap break-words rounded-sm border border-line bg-surface-2 px-2 py-1 leading-[15px] text-t2"
           style={{ maxHeight: IO_MAX_H }}
-          title={text}
+          title={shown}
         >
-          {text}
+          {shown}
         </div>
       ) : (
         <div className="rounded-sm border border-line bg-surface-2 px-2 py-1">
@@ -151,7 +153,7 @@ export function TracePeek({
         aria-modal="true"
         aria-label="链路预览"
         data-testid="trace-peek"
-        // 从顶栏下方开始：顶栏是全局导航（时间/环境/系统），peek 不该盖住它
+        // 从顶栏下方开始：顶栏是全局导航（时间/环境/命名空间），peek 不该盖住它
         className="fixed bottom-0 right-0 z-50 flex flex-col border-l border-line bg-surface shadow-2xl"
         style={{ width: PEEK_W, top: 48 }}
       >

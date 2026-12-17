@@ -30,7 +30,7 @@ export const SCORE_LIMIT = 500;
 
 /**
  * 取一个时间窗内的评分明细。win 支持 '6h' 与绝对区间 '<fromMs>~<toMs>'（winParams 拆成 from/to）。
- * env / namespace 与其它页面同一套来源，避免切了系统后统计口径和列表页不一致。
+ * env / namespace 与其它页面同一套来源，避免切了命名空间后统计口径和列表页不一致。
  */
 export async function fetchScores(
   win: string,

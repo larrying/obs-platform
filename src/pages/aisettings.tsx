@@ -134,7 +134,7 @@ export default function AISettings() {
 
             <Card title="这份配置怎么起作用">
               <ul className="notelist">
-                <li>是<b>平台级</b>配置：不随顶栏「系统」变化；切换「环境」时改的是该环境自己那一份。</li>
+                <li>是<b>平台级</b>配置：不随顶栏「命名空间」变化；切换「环境」时改的是该环境自己那一份。</li>
                 <li><b>api_key 只写不读</b>：保存后接口只回「是否已配置」，页面上不会再显示明文。</li>
                 <li>「测试连通性」用的是<b>已保存的</b>配置：改了字段先保存再测，否则测的还是旧值。</li>
                 <li>部署时也可以用环境变量注入（<code className="mono">OBS_AI_BASE_URL</code> / <code className="mono">OBS_AI_MODEL</code> / <code className="mono">OBS_AI_KEY</code>）。</li>

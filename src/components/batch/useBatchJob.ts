@@ -39,8 +39,8 @@ const POLL_TIMEOUT_MS = 5 * 60_000;
 
 /**
  * 带上当前 env/namespace 作用域，与 agentApi 里 withEnv 的口径一致：
- * 多环境门户靠 ?env= 转发到对应实例，系统作用域靠 ?namespace= 收窄；
- * 批量动作少带一个，就可能删到别的系统/环境的数据。
+ * 多环境门户靠 ?env= 转发到对应实例，命名空间作用域靠 ?namespace= 收窄；
+ * 批量动作少带一个，就可能删到别的命名空间/环境的数据。
  */
 function withScope(path: string): string {
   const parts: string[] = [];

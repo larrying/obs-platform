@@ -24,7 +24,7 @@ export type SpanEvent = z.infer<typeof spanEventSchema>;
 export const spanSchema = z.object({
   tenant: z.string(),
   env: z.string(),
-  system: z.string(),
+  namespace: z.string(),
   trace_id: z.string(),
   span_id: z.string(),
   parent_span_id: z.string(),
@@ -68,10 +68,12 @@ export type Span = z.infer<typeof spanSchema>;
 export const traceSummarySchema = z.object({
   tenant: z.string(),
   env: z.string(),
-  system: z.string(),
+  namespace: z.string(),
   trace_id: z.string(),
   service: z.string(),
   agent: z.string(),
+  agent_id: z.string(),
+  agent_type: z.string(),
   app: z.string(),
   name: z.string(),
   session_id: z.string(),
