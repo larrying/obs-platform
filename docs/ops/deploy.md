@@ -70,8 +70,8 @@ docker compose up -d
 # 3) 看 /healthz 和 /api/v1/platform/storage
 ```
 
-- 启动时自动做 schema migration（SQLite 分析面 + `.control` 控制面）；迁移是单向的，回滚要同时回滚镜像和 1.4 的备份；
-- 控制面迁移在 `.control` 文件里，别只恢复 `obs.db` 而漏掉它。
+- 测试阶段不兼容旧 schema：更新涉及表结构时，停服删除 `obs.db` 及同前缀 `.control`/WAL/SHM 后启动，会按新 schema 重建空库（需要保留的数据先按 1.4 备份）；
+- 分析面和控制面是两个库，恢复/清理时别只处理 `obs.db` 而漏掉 `.control`。
 
 ### 1.6 日常巡检
 
@@ -197,7 +197,7 @@ GRANT SELECT_PRIV, LOAD_PRIV, ALTER_PRIV, CREATE_PRIV, DROP_PRIV ON obs_dev.* TO
 > 代码在 git 历史里可随时找回。
 >
 > **Doris 接入进度**：分析接口已按 P2~P6 接完（只剩 `Analytics` / `TableStats` 返回「尚未实现」），
-> 本地实测通过，进度以 `docs/doris/migration-plan.md` 为准；生产集群复跑与保留策略验收完成前，
+> 本地实测通过，进度以 `docs/doris/full-review.md` 为准；生产集群复跑与保留策略验收完成前，
 > 生产继续用 SQLite，Doris 只做开发/预发联调。
 
 ## 3. 多环境（dev/test/prod 同页切换）

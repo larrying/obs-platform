@@ -105,7 +105,7 @@ SELECT dur FROM (
 -v /home/admin/doris-data/be:/opt/apache-doris/be/storage
 ```
 
-## 5. 对迁移方案的影响（已回写 `doris-migration-plan.md`）
+## 5. 对 Doris 后端方案的影响
 
 1. `spans` 唯一键加 `start_ms`；`traces/sessions` 的稳定分区键待定（P0 追加一项）。
 2. 精确分位统一窗口法；`PERCENTILE` 从设计中删除。

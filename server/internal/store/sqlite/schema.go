@@ -114,6 +114,8 @@ CREATE INDEX IF NOT EXISTS ix_traces_end      ON traces(end_ms);
 CREATE INDEX IF NOT EXISTS ix_traces_namespace_end ON traces(namespace, end_ms);
 CREATE INDEX IF NOT EXISTS ix_traces_service_end   ON traces(service, end_ms);
 CREATE INDEX IF NOT EXISTS ix_traces_status_end    ON traces(status, end_ms);
+CREATE INDEX IF NOT EXISTS ix_traces_llm_ns_end ON traces(namespace, end_ms) WHERE (kind_mask & 1) <> 0;
+CREATE INDEX IF NOT EXISTS ix_traces_llm_end    ON traces(end_ms) WHERE (kind_mask & 1) <> 0;
 -- Hotspot sampling sorts a window by duration; without this it filesorts every
 -- trace in the window.
 CREATE INDEX IF NOT EXISTS ix_traces_duration ON traces(duration_ms);
@@ -186,7 +188,9 @@ CREATE TABLE IF NOT EXISTS problems (
   events        TEXT NOT NULL DEFAULT '[]',
   duration_ms   INTEGER NOT NULL DEFAULT 0,
   closed_ms     INTEGER NOT NULL DEFAULT 0,
-  frequent      INTEGER NOT NULL DEFAULT 1
+  frequent      INTEGER NOT NULL DEFAULT 1,
+  ignore_until_ms INTEGER NOT NULL DEFAULT 0,
+  ignore_reason TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS ix_problems_time ON problems(last_ms);
 
@@ -260,9 +264,14 @@ CREATE TABLE IF NOT EXISTS eval_scores (
   label      TEXT NOT NULL DEFAULT '',
   reasoning  TEXT NOT NULL DEFAULT '',
   source     TEXT NOT NULL DEFAULT 'judge',
-  ts_ms      INTEGER NOT NULL
-  , app TEXT NOT NULL DEFAULT ''
-  , namespace TEXT NOT NULL DEFAULT ''
+  ts_ms      INTEGER NOT NULL,
+  threshold  REAL NOT NULL DEFAULT 0.7,
+  service    TEXT NOT NULL DEFAULT '',
+  agent      TEXT NOT NULL DEFAULT '',
+  model      TEXT NOT NULL DEFAULT '',
+  prompt_version TEXT NOT NULL DEFAULT '',
+  app        TEXT NOT NULL DEFAULT '',
+  namespace  TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS ix_scores_trace ON eval_scores(trace_id);
 CREATE INDEX IF NOT EXISTS ix_scores_namespace ON eval_scores(namespace, ts_ms);
@@ -318,17 +327,25 @@ CREATE TABLE IF NOT EXISTS alert_rules (
   tenant     TEXT NOT NULL DEFAULT 'default',
   name       TEXT NOT NULL,
   expr       TEXT NOT NULL,
+  metric     TEXT NOT NULL DEFAULT 'error_rate',
+  comparator TEXT NOT NULL DEFAULT '>',
   threshold  REAL NOT NULL DEFAULT 0,
   window_s   INTEGER NOT NULL DEFAULT 300,
+  for_s      INTEGER NOT NULL DEFAULT 0,
   severity   TEXT NOT NULL DEFAULT 'warning',
+  scope      TEXT NOT NULL DEFAULT '{}',
+  channels   TEXT NOT NULL DEFAULT '[]',
   enabled    INTEGER NOT NULL DEFAULT 1,
   channel    TEXT NOT NULL DEFAULT '',
+  group_by   TEXT NOT NULL DEFAULT '',
+  no_data    TEXT NOT NULL DEFAULT '',
   last_fired_ms INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS alerts (
   id         TEXT PRIMARY KEY,
   rule_id    TEXT NOT NULL DEFAULT '',
+  rule_name  TEXT NOT NULL DEFAULT '',
   tenant     TEXT NOT NULL DEFAULT 'default',
   title      TEXT NOT NULL,
   severity   TEXT NOT NULL DEFAULT 'warning',
@@ -337,7 +354,10 @@ CREATE TABLE IF NOT EXISTS alerts (
   threshold  REAL NOT NULL DEFAULT 0,
   message    TEXT NOT NULL DEFAULT '',
   started_ms INTEGER NOT NULL,
-  ended_ms   INTEGER NOT NULL DEFAULT 0
+  ended_ms   INTEGER NOT NULL DEFAULT 0,
+  silenced   INTEGER NOT NULL DEFAULT 0,
+  notified   INTEGER NOT NULL DEFAULT 0,
+  grp        TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS ix_alerts_start ON alerts(started_ms);
 CREATE INDEX IF NOT EXISTS ix_alerts_status ON alerts(status);

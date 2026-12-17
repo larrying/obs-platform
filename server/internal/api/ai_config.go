@@ -137,7 +137,7 @@ func (s *Server) applyPersistedRuntimeConfig(ctx context.Context) {
 	}
 	ctl := s.ctl
 	// 价目表存的是模型定义文档；cost.Model 的 UnmarshalJSON 同时吃旧的
-	// [输入,输出] 元组，所以老控制面数据不需要迁移。
+	// [输入,输出] 元组，所以老控制面数据无需改写。
 	var prices map[string]cost.Model
 	if ok, err := ctl.GetJSONSetting(ctx, control.SettingPrices, &prices); err != nil {
 		log.Printf("restore prices: %v", err)

@@ -523,7 +523,7 @@ cursor 编解码：`base64(ms)`（`SIG/pkg/querier/builder_query.go:662-673`）�
 
 ## 8. 与我们的 Doris 方案的映射
 
-> 本节是对照设计（B/C 级证据），不是 SigNoz 源码结论。上游依据：`docs/doris/poc-results.md`、`docs/doris/migration-plan.md`、`docs/doris/storage-vs-clickhouse.md`。
+> 本节是对照设计（B/C 级证据），不是 SigNoz 源码结论。上游依据：`docs/doris/poc-results.md`、`docs/doris/storage-vs-clickhouse.md`。
 
 ### 8.1 表模型：Aggregate Key / Unique Key 的对应关系
 
@@ -554,7 +554,7 @@ cursor 编解码：`base64(ms)`（`SIG/pkg/querier/builder_query.go:662-673`）�
 
 ### 8.3 rollup 设计建议（可直接落地的四条）
 
-1. **明细层去重必须在写入前完成**：SigNoz 的 `samples_v4` 是纯追加，同 ts 重复上报会变成两行（§5.3 风险点）。我们的 `spans` 用 Unique Key（`doris-migration-plan.md` §2 「spans (Unique Key, 唯一事实源)」）天然更强 —— 保持这个优势，不要引入追加型明细表。
+1. **明细层去重必须在写入前完成**：SigNoz 的 `samples_v4` 是纯追加，同 ts 重复上报会变成两行（§5.3 风险点）。我们的 `spans` 用 Unique Key（见 `docs/doris/storage-vs-clickhouse.md`）天然更强 —— 保持这个优势，不要引入追加型明细表。
 2. **rollup 用「同步物化视图 / 经典 rollup」而不是异步 MV**，与 SigNoz 的 `samples_v4_agg_5m_mv` 语义一致（插入即聚合）；Doris 的异步 MV 刷新有延迟窗口，会让「最近 5 分钟」的 rollup 查询出现空洞 —— SigNoz 用 flux interval（5min，`querier/config.go:38`）规避同类问题，我们也可以「最近 5min 直读明细、更早读 rollup」。
 3. **rollup 表必须带 `count` 列**，否则 `avg` 不可合并（§4.4）。
 4. **series/元数据表低频写**：SigNoz 靠采集器「每小时最多写一次 + 预写下一小时」（§8.4）把 `time_series_v4` 写入量压到极低。我们可以照抄这个思路：ingest 侧维护 `(fingerprint, hour_bucket)` 的 LRU 集合，只在首次见到时写一行 `metric_series`。

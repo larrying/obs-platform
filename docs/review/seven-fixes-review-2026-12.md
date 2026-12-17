@@ -22,7 +22,7 @@
    - 后端 `messagesPreview` 两处把角色误写成 `"namespace"`（重命名遗留）已改回 `"system"`，并加单测 `TestMessagesPreviewSystemRole`。验证截图 `/tmp/pw-mcp/r2-1100-io.png` 显示「系统」「用户」与解码后的中文。
 6. **没有命名空间的 trace，顶栏显示异常**
    - 默认命名空间固定登记为 `默认命名空间`（id 稳定派生）；`GET /api/v1/namespaces` 空库也至少返回这一项；顶栏加载中不闪空选项。
-   - 旧库兼容迁移：控制面 `MigrateNamespaceReferences`，分析面 `MigrateNamespaceAliases` 改写 spans/traces/eval_scores/metrics_1m/trace_1m 中的旧兜底名/旧 id/空串；启动时幂等合并到新默认命名空间。新增迁移单测与 E2E 验证（旧数据 20 条迁移后在默认命名空间可见，旧值 0 条）。
+   - 默认命名空间固定登记为 `默认命名空间`（id 稳定派生）；测试阶段 schema/数据直接重建。
 7. **API 与所有地方残留旧术语**
    - 清理 OpenAPI 中的旧命名空间参数与 `by_system` 响应字段，spec/内嵌副本同步；`python` 遍历 spec 无旧 key。
    - 清理前端、后端注释/文案、文档、测试断言；保留的“系统”仅为内部/日志系统、设计系统、system prompt、角色「系统」、`db.system` 等合理语义。
@@ -33,7 +33,6 @@
 
 ### Loop 1：实现与正确性
 - `go test ./server/...` 全绿；`npx tsc --noEmit` 0。
-- 迁移单测 + 临时实例旧库 E2E 通过。
 - `ui-namespace 11/11`、`ui-apm-traces 33/33`、`ui-entity 12/12`、`edge-check 13/13`。
 - 用真实 OTLP 灌入含 system 角色/Unicode/中文 span 名的 trace，截图验证 I/O、属性、状态、无 console error。
 
@@ -50,6 +49,5 @@
 - 详情截图归档：`/tmp/pw-mcp/r2-1100-light2.png`、`/tmp/pw-mcp/r2-1100-dark2.png`、`/tmp/pw-mcp/r2-1100-io.png`、`/tmp/pw-mcp/r2-unicode-*.png`。
 
 ## 风险与说明
-- 旧默认命名空间迁移在启动时执行，针对历史 SQLite 数据；若生产库很大，后续可加一次性 marker 避免每次启动扫描。
 - `api-contract` 的 18 条未过均为占位 id 的预期失败，不是新回归。
 - Langfuse 源码参考基于本仓已有对标分析与公开仓结构；本地 sparse checkout 不包含 web 完整源码，未拉取远端。

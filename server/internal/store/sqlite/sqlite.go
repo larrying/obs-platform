@@ -10,7 +10,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"log"
 	"sort"
 	"strings"
 	"sync"
@@ -69,135 +68,13 @@ func Open(path string, readConns, cacheKiB int, busy time.Duration) (*DB, error)
 	w.SetMaxOpenConns(1) // single writer: avoids SQLITE_BUSY storms
 	w.SetMaxIdleConns(1)
 	w.SetConnMaxLifetime(0)
-	// 轻量迁移：老库没有 app 列（Datadog 的 ml_app）时补上，
-	// 否则下面的 CREATE INDEX ON spans(app) 会直接失败。
-	for _, m := range []string{
-		"ALTER TABLE spans ADD COLUMN app TEXT NOT NULL DEFAULT ''",
-		"ALTER TABLE traces ADD COLUMN app TEXT NOT NULL DEFAULT ''",
-		"ALTER TABLE eval_scores ADD COLUMN app TEXT NOT NULL DEFAULT ''",
-		"ALTER TABLE spans ADD COLUMN namespace TEXT NOT NULL DEFAULT ''",
-		"ALTER TABLE traces ADD COLUMN namespace TEXT NOT NULL DEFAULT ''",
-		"ALTER TABLE eval_scores ADD COLUMN namespace TEXT NOT NULL DEFAULT ''",
-		// span_kind 是后加的列（OTel 的 span kind，老数据为空 = 采集端当时没落库）。
-		"ALTER TABLE spans ADD COLUMN span_kind TEXT NOT NULL DEFAULT ''",
-		// trace 口径的平均耗时以前只能给 0（rollup 只有直方图桶）。
-		"ALTER TABLE trace_1m ADD COLUMN sum_dur INTEGER NOT NULL DEFAULT 0",
-		// 智能体实体（Dify app_id）与类型（workflow/chatflow/agent）
-		"ALTER TABLE spans ADD COLUMN agent_id TEXT NOT NULL DEFAULT ''",
-		"ALTER TABLE spans ADD COLUMN agent_type TEXT NOT NULL DEFAULT ''",
-		"ALTER TABLE traces ADD COLUMN agent_id TEXT NOT NULL DEFAULT ''",
-		"ALTER TABLE traces ADD COLUMN agent_type TEXT NOT NULL DEFAULT ''",
-		"ALTER TABLE sessions ADD COLUMN type TEXT NOT NULL DEFAULT ''",
-		"ALTER TABLE traces ADD COLUMN kind_mask INTEGER NOT NULL DEFAULT 0",
-	} {
-		_, _ = w.Exec(m) // 列已存在时报错，忽略
-	}
-	// rollup 表加了 namespace 维度后，历史汇总行没有这个值（全空）→ 按命名空间过滤会得 0。
-	// 用一次性标记做自愈：清空两张汇总表 + 回退水位，让后台 worker 从 spans 重建。
-	var migrated string
-	_ = w.QueryRow(`SELECT v FROM meta WHERE k='rollup_system_v1'`).Scan(&migrated)
-	if migrated != "1" {
-		_, _ = w.Exec("DELETE FROM metrics_1m")
-		_, _ = w.Exec("DELETE FROM trace_1m")
-		_, _ = w.Exec("DELETE FROM meta WHERE k IN ('rollup_watermark','rollup_min_seen')")
-		_, _ = w.Exec(`INSERT INTO meta(k,v) VALUES('rollup_system_v1','1')
-			ON CONFLICT(k) DO UPDATE SET v='1'`)
-	}
 	if _, err := w.Exec(schemaSQL); err != nil {
 		w.Close()
 		return nil, fmt.Errorf("apply schema: %w", err)
 	}
-	// 一次性回填 trace 的 kind_mask，并建立 LLM 部分索引（新库空表，成本为 0）。
-	// 分 kind 做 IN 更新，幂等且不会把已有位清掉；7 次都是按 ix_spans_kind 扫描。
-	var kindMigrated string
-	_ = w.QueryRow(`SELECT v FROM meta WHERE k='trace_kind_mask_v1'`).Scan(&kindMigrated)
-	if kindMigrated != "1" {
-		for _, km := range []struct {
-			kind string
-			bit  int64
-		}{
-			{"llm", 1}, {"tool", 2}, {"agent", 4}, {"chain", 8},
-			{"retriever", 16}, {"embedding", 32}, {"other", 64},
-		} {
-			if _, err := w.Exec(`UPDATE traces SET kind_mask = kind_mask | ?
-				WHERE trace_id IN (SELECT trace_id FROM spans WHERE kind = ?)`, km.bit, km.kind); err != nil {
-				w.Close()
-				return nil, fmt.Errorf("backfill trace kind_mask(%s): %w", km.kind, err)
-			}
-		}
-		if _, err := w.Exec(`INSERT INTO meta(k,v) VALUES('trace_kind_mask_v1','1')
-			ON CONFLICT(k) DO UPDATE SET v='1'`); err != nil {
-			w.Close()
-			return nil, fmt.Errorf("mark trace kind_mask: %w", err)
-		}
-	}
-	if _, err := w.Exec(`CREATE INDEX IF NOT EXISTS ix_traces_llm_ns_end ON traces(namespace, end_ms) WHERE (kind_mask & 1) <> 0;
-		CREATE INDEX IF NOT EXISTS ix_traces_llm_end ON traces(end_ms) WHERE (kind_mask & 1) <> 0`); err != nil {
-		w.Close()
-		return nil, fmt.Errorf("apply trace partial indexes: %w", err)
-	}
-	// 一次性回填：老评分记录的 app 为空（列是后加的），
-	// 不补的话「按应用过滤评分」永远是 0 条，和 /applications 的通过率对不上。
-	var pending int64
-	_ = w.QueryRow(`SELECT COUNT(*) FROM eval_scores WHERE app=''`).Scan(&pending)
-	if pending > 0 {
-		if _, err := w.Exec(`UPDATE eval_scores SET app = COALESCE(
-			(SELECT NULLIF(t.app,'') FROM traces t WHERE t.trace_id = eval_scores.trace_id), '')
-			WHERE app=''`); err != nil {
-			return nil, fmt.Errorf("backfill eval app: %w", err)
-		}
-	}
-	// 一次性回填智能体字段（agent_id/agent_type），然后打标记：
-	// 新数据由 ingest 直接写入，只有历史行需要补。
-	var agentMigrated string
-	_ = w.QueryRow(`SELECT v FROM meta WHERE k='agent_fields_v1'`).Scan(&agentMigrated)
-	if agentMigrated != "1" {
-		_, _ = w.Exec(`UPDATE spans SET agent_type = CASE
-			WHEN lower(name) LIKE 'workflow%' THEN 'workflow'
-			WHEN lower(name) LIKE 'message%' THEN 'chatflow'
-			WHEN lower(name) LIKE '%agent%' OR kind='agent' THEN 'agent'
-			ELSE '' END
-			WHERE agent_type=''`)
-		_, _ = w.Exec(`UPDATE spans SET agent_id = COALESCE(
-			NULLIF(json_extract(attrs,'$.dify.app_id'),''),
-			NULLIF(json_extract(json_extract(attrs,'$.metadata'),'$.app_id'),''), '')
-			WHERE agent_id=''`)
-		_, _ = w.Exec(`UPDATE traces SET agent_id = COALESCE(
-			(SELECT NULLIF(s.agent_id,'') FROM spans s WHERE s.trace_id=traces.trace_id AND s.agent_id<>'' LIMIT 1), agent_id)
-			WHERE agent_id=''`)
-		_, _ = w.Exec(`UPDATE traces SET agent_type = COALESCE(
-			(SELECT NULLIF(s.agent_type,'') FROM spans s WHERE s.trace_id=traces.trace_id AND s.agent_type<>'' LIMIT 1), agent_type)
-			WHERE agent_type=''`)
-		_, _ = w.Exec(`UPDATE sessions SET type = COALESCE(
-			(SELECT NULLIF(t.agent_type,'') FROM traces t WHERE t.session_id=sessions.session_id AND t.agent_type<>'' LIMIT 1), type)
-			WHERE type=''`)
-		_, _ = w.Exec(`INSERT INTO meta(k,v) VALUES('agent_fields_v1','1') ON CONFLICT(k) DO UPDATE SET v='1'`)
-	}
-	// Rollup schema migrations: rollups are derived data, so dropping and
-	// rebuilding them is always safe. This must run *before* metricsSchema is
-	// applied (an old table may lack columns referenced by the new indexes).
-	var ver string
-	_ = w.QueryRow("SELECT v FROM meta WHERE k='schema_version'").Scan(&ver)
-	if ver != "4" {
-		if _, err := w.Exec("DROP TABLE IF EXISTS metrics_1m; DROP TABLE IF EXISTS tool_1m; DROP TABLE IF EXISTS trace_1m; DELETE FROM meta WHERE k='rollup_watermark';"); err != nil {
-			w.Close()
-			return nil, fmt.Errorf("migrate rollups: %w", err)
-		}
-	}
-	migrateAlertColumns(w)
-	migrateProblemColumns(w)
-	if db, ok := any(nil).(*DB); ok {
-		_ = db
-	}
 	if _, err := w.Exec(metricsSchema); err != nil {
 		w.Close()
 		return nil, fmt.Errorf("apply rollup schema: %w", err)
-	}
-	if ver != "4" {
-		if _, err := w.Exec("INSERT INTO meta(k,v) VALUES('schema_version','4') ON CONFLICT(k) DO UPDATE SET v=excluded.v"); err != nil {
-			w.Close()
-			return nil, err
-		}
 	}
 	// IMPORTANT: SQLite page cache is per connection. Giving every reader the
 	// full cache would multiply memory by the pool size (the cause of a real
@@ -225,78 +102,11 @@ func Open(path string, readConns, cacheKiB int, busy time.Duration) (*DB, error)
 	return db, nil
 }
 
-// migrateProblemColumns adds the Dynatrace-style impact/classification fields.
-func migrateProblemColumns(w *sql.DB) {
-	for _, stmt := range []string{
-		"ALTER TABLE problems ADD COLUMN category TEXT NOT NULL DEFAULT ''",
-		"ALTER TABLE problems ADD COLUMN root_entity TEXT NOT NULL DEFAULT ''",
-		"ALTER TABLE problems ADD COLUMN impacted TEXT NOT NULL DEFAULT '[]'",
-		"ALTER TABLE problems ADD COLUMN events TEXT NOT NULL DEFAULT '[]'",
-		"ALTER TABLE problems ADD COLUMN duration_ms INTEGER NOT NULL DEFAULT 0",
-		"ALTER TABLE problems ADD COLUMN closed_ms INTEGER NOT NULL DEFAULT 0",
-		"ALTER TABLE problems ADD COLUMN frequent INTEGER NOT NULL DEFAULT 1",
-	} {
-		if _, err := w.Exec(stmt); err != nil && !strings.Contains(err.Error(), "duplicate column") {
-			log.Printf("migrate problems: %v", err)
-		}
-	}
-}
-
-func migrateAlertColumns(w *sql.DB) {
-	stmts := []string{
-		"ALTER TABLE alert_rules ADD COLUMN metric TEXT NOT NULL DEFAULT 'error_rate'",
-		"ALTER TABLE alert_rules ADD COLUMN comparator TEXT NOT NULL DEFAULT '>'",
-		"ALTER TABLE alert_rules ADD COLUMN for_s INTEGER NOT NULL DEFAULT 0",
-		"ALTER TABLE alert_rules ADD COLUMN scope TEXT NOT NULL DEFAULT '{}'",
-		"ALTER TABLE alert_rules ADD COLUMN channels TEXT NOT NULL DEFAULT '[]'",
-		"ALTER TABLE alert_rules ADD COLUMN group_by TEXT NOT NULL DEFAULT ''",
-		"ALTER TABLE alert_rules ADD COLUMN no_data TEXT NOT NULL DEFAULT ''",
-		"ALTER TABLE alerts ADD COLUMN rule_name TEXT NOT NULL DEFAULT ''",
-		"ALTER TABLE alerts ADD COLUMN grp TEXT NOT NULL DEFAULT ''",
-		"ALTER TABLE eval_scores ADD COLUMN threshold REAL NOT NULL DEFAULT 0.7",
-		"ALTER TABLE eval_scores ADD COLUMN service TEXT NOT NULL DEFAULT ''",
-		"ALTER TABLE eval_scores ADD COLUMN agent TEXT NOT NULL DEFAULT ''",
-		"ALTER TABLE eval_scores ADD COLUMN model TEXT NOT NULL DEFAULT ''",
-		"ALTER TABLE eval_scores ADD COLUMN prompt_version TEXT NOT NULL DEFAULT ''",
-		"ALTER TABLE problems ADD COLUMN ignore_until_ms INTEGER NOT NULL DEFAULT 0",
-		"ALTER TABLE problems ADD COLUMN ignore_reason TEXT NOT NULL DEFAULT ''",
-		"ALTER TABLE alerts ADD COLUMN threshold REAL NOT NULL DEFAULT 0",
-		"ALTER TABLE alerts ADD COLUMN silenced INTEGER NOT NULL DEFAULT 0",
-		"ALTER TABLE alerts ADD COLUMN notified INTEGER NOT NULL DEFAULT 0",
-	}
-	for _, q := range stmts {
-		_, _ = w.Exec(q)
-	}
-}
-
 func (d *DB) Close() error {
 	if d.r != nil {
 		d.r.Close()
 	}
 	return d.w.Close()
-}
-
-// MigrateNamespaceAliases 把历史命名空间值（旧兜底名/旧 id/空串）改写为新的
-// 默认命名空间 id。旧版摄入把「默认系统」作为原始字符串落在明细/聚合表里，
-// 新版按稳定 id（ns_xxx）查询，不迁移会导致历史链路在默认命名空间下不可见。
-func (d *DB) MigrateNamespaceAliases(ctx context.Context, aliases []string, target string) error {
-	if target == "" || len(aliases) == 0 {
-		return nil
-	}
-	tx, err := d.w.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	ph := placeholders(len(aliases))
-	args := append([]any{target}, toAny(aliases)...)
-	for _, tbl := range []string{"spans", "traces", "eval_scores", "metrics_1m", "trace_1m"} {
-		q := fmt.Sprintf("UPDATE %s SET namespace = ? WHERE namespace IN (%s)", tbl, ph)
-		if _, err := tx.ExecContext(ctx, q, args...); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
 }
 
 // ---------------------------------------------------------------------------

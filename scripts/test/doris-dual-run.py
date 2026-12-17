@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Doris 双跑对账（docs/doris/migration-plan.md P8-1）：同一份 fixture 灌
+"""Doris 双跑对账：同一份 fixture 灌
 SQLite 实例与 Doris 实例，对 12 条核心查询逐字段比对，差值必须为 0。
 
 用法：

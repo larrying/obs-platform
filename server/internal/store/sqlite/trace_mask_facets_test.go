@@ -2,7 +2,6 @@ package sqlite
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -79,48 +78,5 @@ func TestTraceKindMaskAndFacetsFields(t *testing.T) {
 	}
 	if len(ns[0].Items) != 1 || ns[0].Items[0].Count != 2 {
 		t.Errorf("namespace items = %+v, want count 2", ns[0].Items)
-	}
-}
-
-// 老库升级：kind_mask 列被补上且历史 span 回填；之后再按 kind 过滤必须对。
-func TestTraceKindMaskMigrationBackfill(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "old-kind.db")
-	db, err := Open(path, 4, 8192, 5*time.Second)
-	if err != nil {
-		t.Fatalf("open: %v", err)
-	}
-	ctx := context.Background()
-	now := time.Now().UnixMilli()
-	rows := []*model.Span{
-		span("old-t1", "old-l1", "", model.KindLLM, now-1000, 500, 0),
-		span("old-t2", "old-x2", "", model.KindTool, now-1000, 500, 0),
-	}
-	if err := db.InsertSpans(ctx, rows); err != nil {
-		t.Fatalf("insert: %v", err)
-	}
-	// 模拟升级前老数据：没有 kind_mask 回填标记，mask 全 0。
-	if _, err := db.w.Exec(`UPDATE traces SET kind_mask = 0`); err != nil {
-		t.Fatalf("clear masks: %v", err)
-	}
-	if _, err := db.w.Exec(`DELETE FROM meta WHERE k = 'trace_kind_mask_v1'`); err != nil {
-		t.Fatalf("clear meta: %v", err)
-	}
-	db.Close()
-
-	db2, err := Open(path, 4, 8192, 5*time.Second)
-	if err != nil {
-		t.Fatalf("reopen: %v", err)
-	}
-	defer db2.Close()
-	f := store.Filter{Tenant: "default", Env: "prod", FromMs: now - 60_000, ToMs: now, Limit: 10}
-	for kind, want := range map[string]int64{"llm": 1, "tool": 1} {
-		f.Kind = kind
-		_, total, err := db2.ListTraces(ctx, f)
-		if err != nil {
-			t.Fatalf("list after migration kind=%s: %v", kind, err)
-		}
-		if total != want {
-			t.Errorf("after migration kind=%s total = %d, want %d", kind, total, want)
-		}
 	}
 }

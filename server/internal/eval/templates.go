@@ -12,7 +12,7 @@ import (
 // EvalTemplate is an editable LLM-as-judge prompt: the prompt text, the trace
 // variables it interpolates and the shape of its verdict. Templates are stored
 // as one JSON document in the control plane (control.SettingEvalTemplates), so
-// editing a prompt needs no schema migration.
+// editing a prompt needs no schema change.
 type EvalTemplate struct {
 	ID          string             `json:"id"`
 	Name        string             `json:"name"`

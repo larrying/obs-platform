@@ -51,23 +51,13 @@ func (c *namespaceCache) get(ctx context.Context, s *Server) map[string]string {
 }
 
 const (
-	defaultNamespaceName   = "默认命名空间"
-	legacyDefaultNamespace = "默认系统"
+	defaultNamespaceName = "默认命名空间"
 )
-
-// normalizeNamespaceName 把历史兜底名「默认系统」归一成当前默认命名空间名。
-func normalizeNamespaceName(v string) string {
-	if strings.TrimSpace(v) == legacyDefaultNamespace {
-		return defaultNamespace()
-	}
-	return v
-}
 
 // applyNamespaceDefaults 把 span 上的命名空间名统一成注册表 id：
 // 1) 没有命名空间名 → 用 service→namespace 映射表补名字；
-// 2) 历史兜底名「默认系统」→ 当前默认命名空间；
-// 3) 有名字 → 查注册表换成 id（没有就自动登记，id 由名字稳定派生）；
-// 4) 仍然为空 → 登记默认命名空间并归到它的稳定 id。
+// 2) 有名字 → 查注册表换成 id（没有就自动登记，id 由名字稳定派生）；
+// 3) 仍然为空 → 登记默认命名空间并归到它的稳定 id。
 func (s *Server) applyNamespaceDefaults(ctx context.Context, spans []*model.Span) {
 	if len(spans) == 0 {
 		return
@@ -91,10 +81,6 @@ func (s *Server) applyNamespaceDefaults(ctx context.Context, spans []*model.Span
 				}
 			}
 		}
-	}
-	// 历史数据里的兜底名与新默认名指同一个命名空间，先归一再查注册表。
-	for _, sp := range spans {
-		sp.Namespace = normalizeNamespaceName(sp.Namespace)
 	}
 	defaultName := defaultNamespace()
 	// 名字 → id（缓存 10s；未登记的名字在这里自动登记）

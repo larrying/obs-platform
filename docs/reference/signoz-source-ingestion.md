@@ -234,11 +234,11 @@ DDL：`traces_migrations.go:235-258` / `:259-272`。
 
 ## 6. 与我们 Doris 后端的逐项映射
 
-我们的目标 schema：`spans` Unique(MoW) `(tenant, trace_id, span_id)`，天分区，`attrs` VARIANT，NGRAM/倒排索引（`docs/doris/storage-vs-clickhouse.md:114,383-396`；`docs/doris/migration-plan.md:114,136`）。
+我们的目标 schema：`spans` Unique(MoW) `(tenant, trace_id, span_id)`，天分区，`attrs` VARIANT，NGRAM/倒排索引（`docs/doris/storage-vs-clickhouse.md:114,383-396`）。
 
 | # | SigNoz 做法 | 证据 | Doris 对应 | 判断 |
 |---|---|---|---|---|
-| 1 | 主索引表 `MergeTree` + `ORDER BY` 无唯一键，重复靠上游不重试 | `traces_migrations.go:127-129` | `spans` 是 **Unique Key(MoW) `(tenant,trace_id,span_id)`** | **不可借鉴，我们更强**：我们天然幂等（INV-1，`doris-migration-plan.md:136`）；SigNoz 是"重试即重复" |
+| 1 | 主索引表 `MergeTree` + `ORDER BY` 无唯一键，重复靠上游不重试 | `traces_migrations.go:127-129` | `spans` 是 **Unique Key(MoW) `(tenant,trace_id,span_id)`** | **不可借鉴，我们更强**：我们天然幂等（INV-1）；SigNoz 是"重试即重复" |
 | 2 | 一次写 5 张表（index/error/attrKV/attrKey/resource），3 goroutine | `writer.go:517-569,571-622` | 我们单写 `spans`，rollup 由读侧/微批派生 | **不可借鉴**：多表并发写入带来跨表不一致（tag 失败被吞）与 6 个 MV 写放大 |
 | 3 | 资源维度折叠成 `resource_fingerprint` 参与排序键 | `fingerprint.go:225-241`、`traces_migrations.go:129` | 我们有独立 `service/agent/app/namespace` 列 + `env` | **部分可借鉴**：不建议引入指纹（Doris 前缀索引靠 Key 列，`service` 已是列）；但"把高基数字符串折叠成哈希以利于前缀压缩"的思路可用于 `attrs` 之外的超宽标签 |
 | 4 | `attributes` 用 CH `JSON` 类型 + 路径 tokenbf | `traces_migrations.go:1183-1192,1220-1229` | `attrs` VARIANT + NGRAM/倒排 | **可借鉴的是"双写"**：SigNoz 同时写扁平 Map 与完整 JSON。我们目前只有 VARIANT，**建议对 5-8 个高频维度额外建真实列**（等价于我们的 `attribute_string_*` 投影列），避免 VARIANT 每次解引用 |
@@ -251,7 +251,7 @@ DDL：`traces_migrations.go:235-258` / `:259-272`。
 | 11 | 同步批量写入（无 async_insert），batch 1000 / 5 consumers / 3 并发 / 5s timeout | `conf/default.yaml:24-26,61-64`、`writer.go:521-551` | 我们是 Go 应用直写/流式写，需要自己控批 | **可借鉴（参数）**：1000 spans/批 + 5 并发 + 5s 超时是保守可用值；Doris 侧建议再压大（Stream Load 建议 ≥ 10MB/批），因为 Doris 每次导入的版本开销比 CH block 更高 |
 | 12 | 重试重发整批，靠 MergeTree 容忍重复 | `factory.go:289-297`、`writer.go:562-566` | 我们 Unique Key(MoW) 天然去重 | **我们更强**：但要注意 MoW 的删除标记/版本列开销，以及"同 key 不同批"的乱序覆盖（后到覆盖先到）——需保证 span 内容幂等 |
 | 13 | TTL 15 天 + `ttl_only_drop_parts=1` | `traces_migrations.go:130-133` | 天分区 + 动态分区 DROP | **可借鉴**：`ttl_only_drop_parts` 等价于我们"整分区 DROP"的策略，一致 |
-| 14 | 6 个写入期 MV（其中 2 个自连接） | `traces_migrations.go:339-512`、`squashed_traces_migrations.go:817-843` | 我们"无一张表需要异步物化视图"（`doris-migration-plan.md:128`），rollup 由微批任务算 | **不可借鉴**：我们的设计已刻意避开写入期 MV，这是我们的优势，别倒退 |
+| 14 | 6 个写入期 MV（其中 2 个自连接） | `traces_migrations.go:339-512`、`squashed_traces_migrations.go:817-843` | 我们"无一张表需要异步物化视图"，rollup 由微批任务算 | **不可借鉴**：我们的设计已刻意避开写入期 MV，这是我们的优势，别倒退 |
 | 15 | Distributed 表 + `cityHash64(trace_id)` 分片 | `traces_migrations.go:229-233` | `DISTRIBUTED BY HASH(trace_id) BUCKETS 32` | **完全对应**，可借鉴（我们已经是 trace_id 哈希） |
 
 ---

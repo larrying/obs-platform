@@ -18,8 +18,8 @@
 
 
 > 范围：`server/internal/store/doris/`（schema/001_core.sql、db.go、connector.go、insert.go、rollup.go、read_traces.go、where.go、stubs.go、db_test.go）
-> 方法：只读代码；对照仓库内既有核对记录（`docs/doris/migration-plan.md` §2.5 官方 3.x 文档页内原文转抄、`docs/doris/poc-results.md` 4.1.5 实测、`docs/reference/signoz-source-ingestion.md`、`docs/reference/signoz-source-metrics.md`）。
-> **证据等级声明**：本车道任务约束禁止浏览器，且工具集无网络抓取能力；`/tmp/doris41.html`、`/tmp/doris-mv.txt` 为此前抓取缓存，其中 MV 页捕获为 404 空壳（“页面不存在”），无可引用正文。因此本文官方依据分两类：① **已核对页内原文**（转抄自 `doris-migration-plan.md` §2.5，当时已对 3.x 在线文档核对）与 **A 级实测**（POC 4.1.5 报错原文，`doris-poc-results.md`）；② 仅给官方文档 URL 供人工点开复核的条目，标注「URL 待人工复核」。全部判断不以“印象”作为证据。
+> 方法：只读代码；对照仓库内既有核对记录（`docs/doris/storage-vs-clickhouse.md` 与早期方案文档中的官方 3.x 文档页内原文转抄、`docs/doris/poc-results.md` 4.1.5 实测、`docs/reference/signoz-source-ingestion.md`、`docs/reference/signoz-source-metrics.md`）。
+> **证据等级声明**：本车道任务约束禁止浏览器，且工具集无网络抓取能力；`/tmp/doris41.html`、`/tmp/doris-mv.txt` 为此前抓取缓存，其中 MV 页捕获为 404 空壳（“页面不存在”），无可引用正文。因此本文官方依据分两类：① **已核对页内原文**（转抄自早期方案文档，当时已对 3.x 在线文档核对）与 **A 级实测**（POC 4.1.5 报错原文，`doris-poc-results.md`）；② 仅给官方文档 URL 供人工点开复核的条目，标注「URL 待人工复核」。全部判断不以“印象”作为证据。
 
 
 ## 1. 总体结论
@@ -45,7 +45,7 @@
 | 3 | 分桶 | 分桶列选查询常用的高基数列；按数据量控制单 tablet 1–2GB 量级的桶数。URL：`docs/4.1/data-table/data-partition` ※ | `spans` HASH(`trace_id`) BUCKETS 8（:54）——分布列选择正确（同 trace 聚拢，对齐 SigNoz `cityHash64(trace_id)`，signoz-source-ingestion.md §3.1），但 8 桶×无分区，按目标量级单 tablet 达 TB 级 | △ | 选型文档 §1.2：明细 0.7–1.0TB/天；8 桶显然按演示量级拍的，须随分区一起重定 |
 | 4 | 索引 | 前缀索引（KEY 序）之外提供 BloomFilter（等值点查）、倒排索引（文本，中文 `parser="chinese"`）。URL：`docs/4.1/data-table/index`（3.x：`docs/3.0/data-table/index/*`）※ | 除 UNIQUE KEY 前缀索引外**零索引**：`session_id/user_id/agent_id` 等值过滤、`input_preview/output_preview/error_msg` 的 LIKE（where.go:143-152）全部全扫 | ✘ | POC 已验证 `INDEX … USING INVERTED PROPERTIES("parser"="chinese")` 在 4.1.5 建表可用、`unicode/ngram` 报错（POC §2.3）；10 万行 LIKE 78ms 的数字**不可外推**到千万/亿行 |
 | 5 | 导入方式 | 高频小批量写入推荐 Group Commit；大批量推荐 Stream Load / Routine Load(Kafka)。URL：`docs/4.1/data-operate/import/group-commit-manual`（3.x 同名）※ | 应用层 multi-row `INSERT INTO … VALUES`，500 行/批（insert.go:29,109），未用 group commit，无 Stream Load | △ | 选型文档 §1.3 已写明「115k rows/s 不能逐条 INSERT；生产建议 Kafka+Routine Load」；当前实现只满足演示/中期量级 |
-| 6 | 物化视图 | 异步 MV「无法实时同步」；官方「不推荐使用场景」包括「基础表频繁更新（如每分钟多次更新）」「需要实时（1~5 分钟内）数据的场景」「简单查询」；同步 MV 在 Unique 基表上「只能改变列的顺序，不能起到聚合的作用」、条件列在 MV 中则「不能进行删除操作」 | 应用层分钟批 + Aggregate 表（rollup.go），未建 MV | ✔ | 页内原文转抄自 doris-migration-plan.md §2.5（当时对 3.x 文档核对；4.1/3.x MV 页现已 404，URL 形式：`docs/3.x/query-acceleration/materialized-view`）※ |
+| 6 | 物化视图 | 异步 MV「无法实时同步」；官方「不推荐使用场景」包括「基础表频繁更新（如每分钟多次更新）」「需要实时（1~5 分钟内）数据的场景」「简单查询」；同步 MV 在 Unique 基表上「只能改变列的顺序，不能起到聚合的作用」、条件列在 MV 中则「不能进行删除操作」 | 应用层分钟批 + Aggregate 表（rollup.go），未建 MV | ✔ | 页内原文转抄自早期方案文档（当时对 3.x 文档核对；4.1/3.x MV 页现已 404，URL 形式：`docs/3.x/query-acceleration/materialized-view`）※ |
 | 7 | compaction | MoW 写入 + 高频 DELETE/重插会放大 compaction 负担，需按写放大调参监控。URL：`docs/4.1/advanced/compaction`（3.x：`docs/3.0/advanced/compaction`）※ | 每分钟对 5 张 Aggregate 表各做一次 DELETE + INSERT-SELECT（rollup.go:104 及 5 条 INSERT）；**POC 环境是关闭 auto compaction 测的**（POC 标题注记） | △ | 生产 compaction 压力完全未验证（选型文档「生产在独立库复跑 POC」待办未完成） |
 | 8 | Unique MoW 写入参数 | 开启 `enable_unique_key_merge_on_write`；乱序/迟到场景建议指定 **sequence 列**决定同 key 保留版本。URL：`docs/4.1/data-table/unique-key` ※ | MoW 全开 ✔；**无 sequence 列**；无批量大小等 load 侧参数 | △ | schema 001_core.sql 各表 PROPERTIES 仅 MoW 一项；同 key 乱序重投语义 = 后到版本覆盖，当前 span 不可变可接受，迟到乱序需按 POC 待办「sequence 列 需验证」 |
 | 9 | DELETE 支持范围 | DELETE 条件须落在 key 列（Aggregate/Unique 表）。URL：`docs/4.1/sql-manual/sql-reference/DML/DELETE` ※ | `DELETE FROM *_1m WHERE bucket_ms = ?`：`bucket_ms` 均为各表 AGGREGATE KEY 首列（:138,158,174,190,202） | ✔ | POC「P0-6 DELETE by key ✅ / 分区 DROP ✅」（POC §1） |
@@ -68,7 +68,7 @@
 ### 3.2 insert.go
 
 - **[P0] insert.go 配套 read_traces.go:86-89 — 跨租户 preview 泄漏**（详见 3.4 第 1 条）。
-- **[P1] insert.go:37-60（InsertSpans）→ deriveRolls — 并发“重算”存在丢更新窗口**。机制：两条并发批次 A/B 触及同一 trace 时，各自“整行覆盖” traces；若 A 的 derive 查询快照早于 B 的 spans 提交、且 A 的写入晚于 B 的 derive 完成，最终行缺 B 的 span（直到该 trace 下次被触碰才收敛）。证据：`deriveRolls` 无锁（对比 `rollupMu` 只锁 rollup 侧，rollup.go:31）；SQLite 版本靠单事务原子完成（sqlite.go:343 `BeginTx` + 同事务 rolls 更新），Doris 无跨表事务是已知取舍（doris-migration-plan 铁律 3）但缺收敛保证。→ 修复：短期给 `deriveRolls` 加单飞互斥（同 `rollupMu` 模式）并在单飞内循环重读；中期按注释计划落 `deriver.go` 有界队列 + 最后一次全量重算。
+- **[P1] insert.go:37-60（InsertSpans）→ deriveRolls — 并发“重算”存在丢更新窗口**。机制：两条并发批次 A/B 触及同一 trace 时，各自“整行覆盖” traces；若 A 的 derive 查询快照早于 B 的 spans 提交、且 A 的写入晚于 B 的 derive 完成，最终行缺 B 的 span（直到该 trace 下次被触碰才收敛）。证据：`deriveRolls` 无锁（对比 `rollupMu` 只锁 rollup 侧，rollup.go:31）；SQLite 版本靠单事务原子完成（sqlite.go:343 `BeginTx` + 同事务 rolls 更新），Doris 无跨表事务是已知取舍（前期方案约束）但缺收敛保证。→ 修复：短期给 `deriveRolls` 加单飞互斥（同 `rollupMu` 模式）并在单飞内循环重读；中期按注释计划落 `deriver.go` 有界队列 + 最后一次全量重算。
 - **[P2] insert.go:52-54（dedupeSpans）vs 001_core.sql:53 — 应用去重键与存储键不一致**。应用按 `(tenant,trace_id,span_id)` 去重，存储按 `(tenant,trace_id,span_id,start_ms)` 去重：同一 span_id 若重投时 `start_ms` 不同（时钟修正/规范化差异），会落两行，`loadTraceAggs` 的 `a.spans++` 双计。→ 修复：摄入侧把 span 的 start_ms 视为不可变（同 span_id 后到但 start_ms 不同的按旧值丢弃），或 dedupeSpans 同时按两键去重并留告警。
 - **[P2] insert.go:45-49 — retry 只覆盖 spans 明细块，derive 链路（loadTraceAggs/upsertTraces/deriveSessions，:124-160、:298-、:351-）无重试**。瞬时 `mem_limit`/超时会让整批 InsertSpans 失败，调用方须重投整批。→ 修复：derive 三步共用 `d.retry`（均为幂等重算，重试安全）。
 - **[P2] insert.go:124-160 — 写后读热点（“派生 N+1”）**。每批对每个 trace 全量重读 spans（含刚写入的行），批内有 ~3 次额外往返（loadTraceAggs + upsertTraces + session 聚合）。代码注释已自我声明并排期 P2（insert.go:118-122）。→ 修复：按计划落 deriver 单飞 + 批内预聚合（batch 内 spans 已在手，可少读一部分）。

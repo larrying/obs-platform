@@ -103,7 +103,7 @@ func Open(path string) (*Store, error) {
 	}
 	db.SetMaxOpenConns(1)
 	s := &Store{db: db}
-	if err := s.migrate(context.Background()); err != nil {
+	if err := s.initSchema(context.Background()); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -112,7 +112,7 @@ func Open(path string) (*Store, error) {
 
 func (s *Store) Close() error { return s.db.Close() }
 
-func (s *Store) migrate(ctx context.Context) error {
+func (s *Store) initSchema(ctx context.Context) error {
 	_, err := s.db.ExecContext(ctx, `
 CREATE TABLE IF NOT EXISTS prompts (
   id TEXT PRIMARY KEY, tenant TEXT NOT NULL DEFAULT 'default',
@@ -190,7 +190,7 @@ func newID(prefix string) string {
 // ---------- prompts ----------
 
 // promptRelease 是一个版本的发布信息。它和正文分开存：正文在 prompts 表里，
-// 而 prompts 表的 schema 已冻结（加列要迁移），所以 labels/tags/config/commit_message
+// 而 prompts 表保持固定列，所以 labels/tags/config/commit_message
 // 单个 JSON 文档存在 settings 里，读取时按 name+version 拼回 Prompt。
 type promptRelease struct {
 	Name          string         `json:"name"`
@@ -847,7 +847,7 @@ const (
 	SettingAIConfig = "ai_config"
 	SettingPIIRules = "pii_rules"
 	// SettingEvaluatorScales 存评估器的评分类型（numeric / categorical / boolean）。
-	// evaluator_configs 表没有 scale 列，加列要迁移，不值得。
+	// evaluator_configs 表没有 scale 列，不值得为单值改动表结构。
 	SettingEvaluatorScales = "evaluator_scales"
 	// SettingEvalTemplates 存 LLM-as-judge 的 prompt 模板数组。模板是用户编辑的
 	// 文档（版本化、可删），不是关系数据：一个 JSON 文档比一张表更贴近它的生命周期。
@@ -1368,28 +1368,6 @@ func (s *Store) EnsureNamespace(ctx context.Context, name, source string) (strin
 	_, err := s.db.ExecContext(ctx, `INSERT INTO namespaces (id, name, source, created_ms)
 		VALUES (?,?,?,?) ON CONFLICT(id) DO NOTHING`, id, name, source, time.Now().UnixMilli())
 	return id, err
-}
-
-// MigrateNamespaceReferences 把历史默认命名空间（如「默认系统」）的映射和注册项
-// 合并到新的默认命名空间名下。调用方需先 EnsureNamespace(newName)。
-func (s *Store) MigrateNamespaceReferences(ctx context.Context, oldName, newName string) error {
-	oldName, newName = strings.TrimSpace(oldName), strings.TrimSpace(newName)
-	if oldName == "" || newName == "" || oldName == newName {
-		return nil
-	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `UPDATE service_namespaces SET namespace = ? WHERE namespace = ?`, newName, oldName); err != nil {
-		return err
-	}
-	// 删除旧默认命名空间注册项：它的旧 id 在 analytics 侧已由数据迁移改写。
-	if _, err := tx.ExecContext(ctx, `DELETE FROM namespaces WHERE name = ?`, oldName); err != nil {
-		return err
-	}
-	return tx.Commit()
 }
 
 // NamespaceIDMap 返回 name → id（摄入热路径用，带缓存由调用方负责）。
