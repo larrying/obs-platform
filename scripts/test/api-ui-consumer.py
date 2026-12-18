@@ -86,6 +86,17 @@ s_rows, q_rows = post('/api/v1/query', {**body, 'requestType': 'rows', 'limit': 
 s_sc, q_sc = post('/api/v1/query', {**body, 'requestType': 'scalar', 'agg': 'count'})
 s_ser, q_ser = post('/api/v1/query', {**body, 'requestType': 'series', 'agg': 'count', 'step': '5m', 'groupBy': ['service']})
 chk('/query rows：type=rows + rows 数组 + total', s_rows == 200 and q_rows.get('type') == 'rows' and isinstance(q_rows.get('rows'), list) and isinstance(q_rows.get('total'), int), (s_rows, q_rows.get('type')))
+# traces rows 分页：offset 翻页不重复，total 不变，limit/offset 回显
+_, q_o1 = post('/api/v1/query', {**body, 'requestType': 'rows', 'limit': 3, 'offset': 0})
+_, q_o2 = post('/api/v1/query', {**body, 'requestType': 'rows', 'limit': 3, 'offset': 3})
+r1 = [r.get('trace_id') for r in (q_o1.get('rows') or [])]
+r2 = [r.get('trace_id') for r in (q_o2.get('rows') or [])]
+chk('/query rows：offset 分页回显 limit/offset 且 total 不变',
+    q_o1.get('limit') == 3 and q_o2.get('limit') == 3 and (q_o1.get('offset') in (0, None)) and q_o2.get('offset') == 3
+    and q_o1.get('total') == q_o2.get('total') and not (set(r1) & set(r2)) and len(r2) <= 3,
+    (q_o1.get('limit'), q_o2.get('offset'), q_o1.get('total'), q_o2.get('total'), len(set(r1) & set(r2))))
+s_neg, q_neg = post('/api/v1/query', {**body, 'requestType': 'rows', 'limit': 3, 'offset': -1})
+chk('/query rows：负 offset 返回 400 中文', s_neg == 400 and has_cn(q_neg.get('error')), (s_neg, q_neg.get('error')))
 chk('/query scalar：type=scalar + value 是数字', s_sc == 200 and q_sc.get('type') == 'scalar' and is_num(q_sc.get('value')), (s_sc, q_sc.get('value')))
 chk('/query series：points 是 [ts, v] 数字对', s_ser == 200 and q_ser.get('type') == 'series' and all(
     isinstance(p, list) and len(p) == 2 and is_num(p[0]) and is_num(p[1])
@@ -95,8 +106,36 @@ bucket_sum = sum(p[1] for sr in (q_ser.get('series') or []) for p in (sr.get('po
 chk('/query 口径：series 分桶之和 = scalar', is_num(q_sc.get('value')) and bucket_sum == q_sc.get('value'), (bucket_sum, q_sc.get('value')))
 
 # ---------- 4. 应用 / 服务 / 会话 ----------
-st, apps = get('/api/v1/applications', **{'from': '6h'})
+st, apps = get('/api/v1/applications', **{'from': '6h', 'limit': 500})
 chk('applications：applications 数组', st == 200 and isinstance(apps.get('applications'), list), (st, list(apps)[:5]))
+chk('applications：分页响应含 total/limit/offset/summary/sort/dir',
+    st == 200 and isinstance(apps.get('total'), int) and apps.get('limit') == 500 and apps.get('offset') == 0
+    and isinstance(apps.get('summary'), dict) and apps.get('sort') == 'requests' and apps.get('dir') == 'desc',
+    {k: apps.get(k) for k in ('total', 'limit', 'offset', 'sort', 'dir')})
+st, ap1 = get('/api/v1/applications', **{'from': '6h', 'limit': 1, 'offset': 0, 'llm': 1})
+st2, ap2 = get('/api/v1/applications', **{'from': '6h', 'limit': 1, 'offset': 1, 'llm': 1})
+o1 = (ap1.get('applications') or [{}])[0].get('app'); o2 = (ap2.get('applications') or [{}])[0].get('app')
+chk('applications：offset 翻页不重复、total/summary 不随页码变化',
+    st == 200 and st2 == 200 and ap1.get('total') == ap2.get('total') and ap1.get('summary') == ap2.get('summary')
+    and (o1 is None or o2 is None or o1 != o2) and ap2.get('offset') == 1,
+    (ap1.get('total'), ap2.get('total'), o1, o2, ap1.get('summary') == ap2.get('summary')))
+st, apb = get('/api/v1/applications', **{'from': '6h', 'limit': 1, 'offset': 999, 'llm': 1})
+chk('applications：越界页返回空数组但保留 total/summary',
+    st == 200 and apb.get('applications') == [] and apb.get('total') == ap1.get('total') and apb.get('summary') == ap1.get('summary'),
+    (st, apb.get('total'), apb.get('summary') == ap1.get('summary')))
+st, apbig = get('/api/v1/applications', **{'from': '6h', 'limit': 9999})
+chk('applications：limit=9999 夹紧为 500 并回显', st == 200 and apbig.get('limit') == 500 and len(apbig.get('applications') or []) <= 500, (st, apbig.get('limit')))
+st, apa = get('/api/v1/applications', **{'from': '6h', 'llm': 1, 'limit': 500, 'sort': 'p95', 'dir': 'asc'})
+p95s = [a.get('p95') for a in (apa.get('applications') or [])]
+chk('applications：sort=p95&dir=asc 按 p95 升序', st == 200 and p95s == sorted(p95s) and apa.get('sort') == 'p95' and apa.get('dir') == 'asc', p95s)
+st, apd = get('/api/v1/applications', **{'from': '6h', 'llm': 1, 'limit': 500, 'sort': 'requests', 'dir': 'desc'})
+reqs = [a.get('requests') for a in (apd.get('applications') or [])]
+chk('applications：sum(applications.requests) = summary.requests（全量一页）',
+    st == 200 and sum(reqs) == (apd.get('summary') or {}).get('requests'), (sum(reqs), (apd.get('summary') or {}).get('requests')))
+st, apbad = get('/api/v1/applications', **{'from': '6h', 'sort': 'nope'})
+chk('applications：非法 sort 返回 400 中文', st == 400 and has_cn(apbad.get('error')), (st, apbad.get('error')))
+st, apbad2 = get('/api/v1/applications', **{'from': '6h', 'dir': 'sideways'})
+chk('applications：非法 dir 返回 400 中文', st == 400 and has_cn(apbad2.get('error')), (st, apbad2.get('error')))
 st, svc = get('/api/v1/service-apps')
 maps = svc.get('mappings')
 chk('service-apps：mappings 是数组且元素有 service/app',

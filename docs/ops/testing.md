@@ -282,6 +282,8 @@ exit 0
 | `gt-check` | 数据口径（53 条，含三方言） | 需 `--fresh` 灌的确定性数据 |
 | `ui-nav` / `ui-nav-groups` | 导航归属、高亮、菜单项 | — |
 | `ui-llm` | AI 可观测主链路 | 20 条演示链路 |
+| `ui-ai-pagination` | LLM 应用/链路服务端分页与排序、评分标签语义、评分维度校验、Peek 通过率 | 需 6h 内 LLM 数据与评分 |
+| `ui-ai-review` | AI 页面逐按钮巡检：模型 CRUD/匹配、评估器开关、会话筛选/详情、评分分析、应用行跳转、链路详情开关 | 会临时建/删模型探测项、切换并复原评估器开关 |
 | `ui-apm` / `ui-apm-traces` / `ui-apm-services` / `ui-apm-errors` | APM 四页（服务/链路/服务地图/异常） | 链路卡列表、服务详情 6 tab |
 | `ui-logs` | 日志页（真实数据 + 列选择 + CSV） | `/api/v1/query` 的 logs 信号 |
 | `ui-facets` | facets 侧栏（点值 → URL + 计数一致） | 同上 |

@@ -1,7 +1,9 @@
 // 共用：Playwright MCP（stdio）驱动
 import { spawn } from 'node:child_process';
 export async function start() {
-  const p = spawn('playwright-mcp', ['--headless','--no-sandbox','--isolated','--executable-path','/usr/bin/chromium-browser','--output-dir','/tmp/pw-mcp','--ignore-https-errors'], { stdio: ['pipe','pipe','pipe'] });
+  // detached：让 playwright-mcp 与它拉起的 Chromium 处于同一个独立进程组，
+  // 结束时按进程组回收，避免只杀 MCP 留下孤儿 Chromium（单个可达 ~1GB）。
+  const p = spawn('playwright-mcp', ['--headless','--no-sandbox','--isolated','--executable-path','/usr/bin/chromium-browser','--output-dir','/tmp/pw-mcp','--ignore-https-errors'], { stdio: ['pipe','pipe','pipe'], detached: true });
   let buf=''; const waiters=new Map(); let id=0; const logs=[];
   p.stdout.on('data', d=>{ buf+=d.toString(); let i; while((i=buf.indexOf('\n'))>=0){ const line=buf.slice(0,i).trim(); buf=buf.slice(i+1); if(!line) continue; try{ const m=JSON.parse(line); if(m.id&&waiters.has(m.id)){ waiters.get(m.id)(m); waiters.delete(m.id);} }catch{} } });
   p.stderr.on('data', d=>logs.push(String(d)));
@@ -13,6 +15,8 @@ export async function start() {
     nav: async (url) => call('browser_navigate',{url}),
     ev: async (fn) => { const r = await call('browser_evaluate',{function: fn}); const m = /### Result\n([\s\S]*?)(\n### |$)/.exec(r.text); const js = m ? m[1].trim() : ''; try { return JSON.parse(js); } catch { return js; } },
     shot: (f) => call('browser_take_screenshot',{filename:f}),
-    close: () => { p.kill('SIGKILL'); },
+    close: () => {
+      try { process.kill(-p.pid, 'SIGKILL'); } catch { try { p.kill('SIGKILL'); } catch {} }
+    },
   };
 }

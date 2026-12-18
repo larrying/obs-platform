@@ -56,11 +56,15 @@ const an = await b.ev(`(()=>({
 chk('A7 标注表有「指派」列', an.cols.includes('指派'), JSON.stringify(an.cols));
 chk('A7 标注页有「复核进度」', an.progress, JSON.stringify(an));
 
-// A12：勾选链路后批量条有「加入标注队列」
-await b.nav(B + '/#/llm/traces'); await sleep(2800);
-await b.ev(`(()=>{document.querySelector('.tbl tbody tr input[type=checkbox]')?.click();})()`); await sleep(700);
-const batch = await b.ev(`[...document.querySelectorAll('.viewsbar button')].map(x=>x.innerText.trim())`);
-chk('A12 批量操作含「加入标注队列」', batch.includes('加入标注队列'), JSON.stringify(batch));
+// A12：勾选链路后批量条有「加入标注队列」（统一链路页表格视图，批量条不再挂在 .viewsbar）
+await b.nav(B + '/#/traces?panel=table&filter=kind%3Allm'); await sleep(2500);
+for (let i = 0; i < 40; i++) {
+  if (await b.ev(`document.querySelectorAll('[data-testid="traces-row-select"]').length > 0`)) break;
+  await sleep(250);
+}
+await b.ev(`(()=>{document.querySelector('[data-testid="traces-row-select"]')?.click();})()`); await sleep(600);
+const batch = String(await b.ev(`document.querySelector('[data-testid="traces-bulk"]')?.innerText || ''`));
+chk('A12 批量操作含「加入标注队列」', /加入标注队列/.test(batch), batch);
 
 // A9：成本页价目表可编辑
 await b.nav(B + '/#/cost'); await sleep(2600);

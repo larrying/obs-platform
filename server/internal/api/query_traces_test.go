@@ -921,3 +921,45 @@ func TestServiceCallsRejectsBadKind(t *testing.T) {
 		}
 	}
 }
+
+func TestQueryTracesRowsOffsetPagination(t *testing.T) {
+	tr := []model.TraceSummary{
+		mkTrace("t1", "svc-a", traceBaseMs, 1000, 0),
+		mkTrace("t2", "svc-a", traceBaseMs+30_000, 2000, 0),
+		mkTrace("t3", "svc-a", traceBaseMs+60_000, 3000, 0),
+		mkTrace("t4", "svc-a", traceBaseMs+90_000, 4000, 0),
+		mkTrace("t5", "svc-a", traceBaseMs+120_000, 5000, 0),
+	}
+	s := newTracesServer(tr...)
+	code, page1, body := queryTraces(t, s,
+		`{"signal":"traces","from":1700000040000,"to":1700000280000,"requestType":"rows","limit":2}`)
+	if code != http.StatusOK {
+		t.Fatalf("page1 status=%d body=%s", code, body)
+	}
+	code, page2, body := queryTraces(t, s,
+		`{"signal":"traces","from":1700000040000,"to":1700000280000,"requestType":"rows","limit":2,"offset":2}`)
+	if code != http.StatusOK {
+		t.Fatalf("page2 status=%d body=%s", code, body)
+	}
+	if page1.Total != 5 || page2.Total != 5 || len(page2.Rows) != 2 {
+		t.Fatalf("paging totals: %+v", page2)
+	}
+	if page2.Limit != 2 || page2.Offset != 2 {
+		t.Fatalf("echo limit/offset = %d/%d, want 2/2", page2.Limit, page2.Offset)
+	}
+	if page1.Rows[0].TraceID != "t5" || page1.Rows[1].TraceID != "t4" ||
+		page2.Rows[0].TraceID != "t3" || page2.Rows[1].TraceID != "t2" {
+		t.Fatalf("ordering wrong: p1=%s,%s p2=%s,%s", page1.Rows[0].TraceID, page1.Rows[1].TraceID, page2.Rows[0].TraceID, page2.Rows[1].TraceID)
+	}
+	// 两页不能有重复行；最后一页不足 limit 但 total 仍为全量。
+	code, page3, body := queryTraces(t, s,
+		`{"signal":"traces","from":1700000040000,"to":1700000280000,"requestType":"rows","limit":2,"offset":4}`)
+	if code != http.StatusOK || len(page3.Rows) != 1 || page3.Rows[0].TraceID != "t1" {
+		t.Fatalf("page3 status=%d rows=%+v body=%s", code, page3.Rows, body)
+	}
+	code, _, body = queryTraces(t, s,
+		`{"signal":"traces","from":1700000040000,"to":1700000280000,"requestType":"rows","limit":2,"offset":-1}`)
+	if code != http.StatusBadRequest || !strings.Contains(body, "offset 不能为负数") {
+		t.Fatalf("negative offset status=%d body=%s", code, body)
+	}
+}

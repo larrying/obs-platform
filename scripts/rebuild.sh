@@ -4,6 +4,17 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export OBS_RETENTION_KEEP=${OBS_RETENTION_KEEP:-7d}
 export PATH=$PATH:/home/admin/.local/go/bin
+# 3.5GB 主机保护：Vite 8/Rolldown + Go 编译与长期运行的 pi/Chromium 叠加时会触发内核 OOM。
+# 显式限制 Node 堆与 Go 编译并行度/内存，避免默认配置把整机顶爆。
+export NODE_OPTIONS="${NODE_OPTIONS:-} --max-old-space-size=1024"
+export GOFLAGS="${GOFLAGS:--p=1}"
+export GOMAXPROCS="${GOMAXPROCS:-2}"
+export GOMEMLIMIT="${GOMEMLIMIT:-700MiB}"
+export GOGC="${GOGC:-40}"
+avail_mb=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 0)
+if [ "${avail_mb:-0}" -lt 400 ]; then
+  echo "[mem] 警告：可用内存仅 ${avail_mb}MB，构建可能失败；建议先关闭浏览器/测试实例" >&2
+fi
 # 本地密钥/模型配置（不进 git）
 if [ -f scripts/dev-env.sh ]; then . scripts/dev-env.sh; fi
 # 先写 build 戳，再构建：vite 会把它注入 __BUILD_ID__，与 /api/v1/meta 的 ui_build 必须同一个字符串

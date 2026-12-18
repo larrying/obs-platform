@@ -5,6 +5,7 @@ import { IOPreview } from '../components/IOPreview';
 import { agentApi, apiMissing, type AEvalConfig, type ASpan, type ATraceDetail } from '../data/agentApi';
 import { errText } from '../hooks';
 import { copyText } from '../lib/clipboard';
+import { scoreLabelText } from '../lib/scores';
 import { Card, Empty, exportCsv, KIND_COLOR, ms, nf, PageWrap, Pill, serviceColor, SkeletonRows, Table, TabRow, TagChip, TitleRow, toast, ts, tsFull, usd, Waterfall } from '../ui';
 import type { Span } from '../types';
 import { FlameView, TraceStatsView } from '../components/TraceStats';
@@ -897,7 +898,7 @@ export default function TracePage() {
                 {evals.length === 0 ? <Empty main="还没有评估" why="在质量页跑一次评估，或在 worker 覆盖窗口内等待" /> : (
                   <Table dense cols={[
                     { key: 'evaluator', label: '评估器' },
-                    { key: 'label', label: '结论', render: r => <Pill state={Number(r.score) >= 0.8 ? 'ok' : Number(r.score) >= 0.5 ? 'warn' : 'bad'}>{String(r.label)}</Pill> },
+                    { key: 'label', label: '结论', render: r => <Pill state={Number(r.score) >= 0.8 ? 'ok' : Number(r.score) >= 0.5 ? 'warn' : 'bad'}>{scoreLabelText(String(r.label))}</Pill> },
                     { key: 'score', label: '得分', right: true, render: r => Number(r.score).toFixed(2) },
                     { key: 'reasoning', label: '理由' },
                   ]} rows={evals as unknown as Record<string, unknown>[]} />

@@ -1564,7 +1564,10 @@ paths:
       tags:
       - 应用与服务
       summary: LLM 应用清单（主键 = namespace + app）
-      description: 链路口径；评估通过率为窗口内全部评分。
+      description: |
+        链路口径；评估通过率为窗口内全部评分。服务端分页（`limit`/`offset`），
+        `total` 与 `summary` 都按当前筛选条件（含 `llm=1`、`service`、`namespace`）在全量窗口上计算，
+        不随页码变化；`sort`/`dir` 在分页前对全量匹配应用生效（`sort=p95` 先按整窗精确 p95 排序）。
       parameters:
       - name: from
         in: query
@@ -1581,6 +1584,41 @@ paths:
         schema:
           type: string
         description: 按服务过滤（与链路页同源；服务名来自 span 的 service.name）
+      - name: llm
+        in: query
+        schema:
+          type: string
+          enum: ['1']
+        description: 只返回有模型或 token 的 LLM 应用（在分页前过滤）
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 500
+          default: 50
+        description: 每页条数；超出 1..500 会被钳制并回显真实值
+      - name: offset
+        in: query
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+        description: 偏移（从 0 开始）
+      - name: sort
+        in: query
+        schema:
+          type: string
+          enum: [requests, error_rate, p95, tokens, cost_usd]
+          default: requests
+        description: 排序字段；同值按 namespace、app 升序
+      - name: dir
+        in: query
+        schema:
+          type: string
+          enum: [asc, desc]
+          default: desc
+        description: 排序方向
       operationId: GET_api_v1_applications
       responses:
         '200':
@@ -6253,7 +6291,8 @@ paths:
                   type: array
                   description: '仅 signal=spans：每个分桶返回的指标，缺省 [count]'
                   items: { type: string, enum: [count, errors, avg_ms, p95_ms, tokens_in, tokens_out, tokens, cost_usd] }
-                limit: { type: integer, description: 'rows 行数上限；logs 最大 5000，traces 最大 500' }
+                limit: { type: integer, description: 'rows 行数上限；logs 最大 5000，traces 最大 500（默认 50）' }
+                offset: { type: integer, minimum: 0, description: '仅 signal=traces 的 rows：分页偏移（从 0 开始）；logs 用 nextCursor' }
                 order: { type: string, description: 'asc/desc（时间序）或列名' }
                 dir: { type: string, enum: [asc, desc] }
                 requestType: { type: string, enum: [scalar, series, rows] }
@@ -6267,6 +6306,7 @@ paths:
                   filter: 'service:pay-agent status:error'
                   requestType: rows
                   limit: 50
+                  offset: 0
                   order: duration_ms
                   dir: desc
               traces_scalar:
@@ -6307,7 +6347,9 @@ paths:
                             minItems: 2
                             maxItems: 2
                   rows: { type: array, items: { type: object } }
-                  total: { type: integer, description: 'traces rows 的命中总数' }
+                  total: { type: integer, description: 'traces rows 的命中总数（与 offset 无关）' }
+                  limit: { type: integer, description: '仅在 traces rows 出现：归一化后的页大小（超过 500 会钳制）' }
+                  offset: { type: integer, description: '仅在 traces rows 出现：归一化后的偏移；0 省略' }
                   nextCursor: { type: string, description: 'logs rows 的游标（无更多时为空串）' }
                   scores:
                     type: object
@@ -8500,6 +8542,18 @@ components:
           type: number
         p95:
           type: number
+        avg_ms:
+          type: number
+        sessions:
+          type: integer
+        agent_count:
+          type: integer
+        active_agents:
+          type: integer
+        tokens_in:
+          type: integer
+        tokens_out:
+          type: integer
         tokens:
           type: integer
         cost_usd:
@@ -8520,6 +8574,19 @@ components:
           type: number
       description: LLM 应用（主键 namespace+app）
       title: App
+    AppSummary:
+      type: object
+      properties:
+        requests: { type: integer }
+        tokens_in: { type: integer }
+        tokens_out: { type: integer }
+        tokens: { type: integer }
+        cost_usd: { type: number }
+        evals: { type: integer }
+        eval_passed: { type: integer }
+        eval_pass_rate: { type: number, description: '0-100' }
+      description: 当前筛选条件下的全窗口汇总（不随页码变化）
+      title: AppSummary
     AppList:
       type: object
       properties:
@@ -8527,7 +8594,21 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/App'
-      description: 应用清单
+        total:
+          type: integer
+          description: 当前筛选条件下的应用总数（不是当前页条数）
+        limit:
+          type: integer
+        offset:
+          type: integer
+        sort:
+          type: string
+        dir:
+          type: string
+          enum: [asc, desc]
+        summary:
+          $ref: '#/components/schemas/AppSummary'
+      description: 应用清单（服务端分页响应）
       title: AppList
     CostBreakdown:
       type: object

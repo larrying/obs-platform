@@ -36,7 +36,8 @@ export function ScoreConfigDialog({ draft, isNew, saving, error, onChange, onSav
         {!isNew && <button className="btn btn-ghost" data-testid="sc-delete" disabled={saving} onClick={onDelete}>删除</button>}
         <span className="spacer" />
         <button className="btn" onClick={onClose}>取消</button>
-        <button className="btn btn-primary" data-testid="sc-save" disabled={saving} onClick={onSave}>
+        <button className="btn btn-primary" data-testid="sc-save" disabled={saving}
+          onClick={() => { setTouched(true); if (problem) return; onSave(); }}>
           {saving ? '保存中…' : '保存'}
         </button>
       </>}

@@ -28,6 +28,7 @@ import { TraceTableView, DEFAULT_TRACE_COLS, TRACE_COL_KEYS } from './TraceTable
 import { TraceTimeseriesView, type TraceGroup, TRACE_GROUPS } from './TraceTimeseriesView';
 import { TraceFlameView } from './TraceFlameView';
 import { TracePeek } from './TracePeek';
+import PaginationBar, { DEFAULT_PAGE_SIZE, paginate } from '../PaginationBar';
 import { useLiveTail } from './useLiveTail';
 import { TraceEmpty, TraceErrorBanner, TraceErrorBlock, TraceHitCount, TraceSkeleton } from './TraceStates';
 import { BatchTools } from '../batch/BatchTools';
@@ -115,12 +116,18 @@ export default function ApmTraceExplorer() {
     having: '',
     // J1 实时跟随：?live=1 进 URL（可分享），页面据此每 3s 重跑当前查询
     live: '',
+    // 分页（默认第 1 页 / 每页 50 条，默认值不写 URL；对齐 Langfuse 的 page/pageSize）
+    page: '1',
+    size: String(DEFAULT_PAGE_SIZE),
   });
 
   const panel = asPanel(u.panel);
   const sortKey = asSort(u.sort);
   const dir = asDir(u.dir);
   const group = asGroup(u.group);
+  const rawPage = Math.max(1, Math.floor(Number(u.page) || 1));
+  const rawSize = Math.min(TRACE_ROWS_MAX, Math.max(1, Math.floor(Number(u.size) || DEFAULT_PAGE_SIZE)));
+  const [pageWindow, setPageWindow] = useState<{ from: number; to: number } | null>(null);
   const [runTick, setRunTick] = useState(0);
   const [draft, setDraft] = useState(u.filter || u.query);
   const [commitError, setCommitError] = useState<string | null>(null);
@@ -148,7 +155,9 @@ export default function ApmTraceExplorer() {
   const liveAllowed = pinned === null;
   const live = liveAllowed && u.live === '1';
   // 定时器只负责推一格 tick；重跑走的是「刷新/重试」同一条 runTick 路径（useTraceQuery 未改）。
-  const liveTick = useLiveTail(live);
+  // 翻页期间冻结时间窗，实时跟随暂停打 tick（Langfuse usePaginationWindowPin 的语义）；
+  // 回到第 1 页恢复 live。
+  const liveTick = useLiveTail(live && rawPage === 1);
   const refreshTick = runTick + liveTick;
 
   const range = useMemo(
@@ -164,7 +173,7 @@ export default function ApmTraceExplorer() {
   useEffect(() => {
     if (lastWin.current === gwin) return;
     lastWin.current = gwin;
-    if (u.from || u.to) setU({ from: '', to: '' });
+    if (u.from || u.to) setU({ from: '', to: '', page: '' });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gwin]);
 
@@ -182,10 +191,31 @@ export default function ApmTraceExplorer() {
   const namespaceScope = sp.get('namespace') ?? currentNamespace();
   const effectiveFilter = parsed.ok ? withNamespaceScope(parsed.dsl, namespaceScope) : '';
 
-  const rowsLimit = panel === 'table' ? TRACE_ROWS_MAX : 200;
+  // 筛选/排序/页大小/视图/全局时间窗变化 -> 回到第 1 页（只在变化时触发，初始深链 ?page=N 保留）
+  const queryResetKey = `${filterText}\x1f${sortKey}\x1f${dir}\x1f${rawSize}\x1f${panel}\x1f${gwin}`;
+  const prevResetKey = useRef(queryResetKey);
+  useEffect(() => {
+    if (prevResetKey.current !== queryResetKey) {
+      prevResetKey.current = queryResetKey;
+      if (rawPage > 1) setU({ page: '' });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queryResetKey]);
+
+  // 第 2 页起固定时间窗（页面初次进入第 2 页时抓一次当前 range），第 1 页清空。
+  useEffect(() => {
+    if (panel === 'timeseries' || !parsed.ok) { setPageWindow(null); return; }
+    if (rawPage > 1) setPageWindow(prev => prev ?? { from: range.from, to: range.to });
+    else setPageWindow(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rawPage, panel, parsed.ok]);
+
+  const queryRange = rawPage > 1 && pageWindow ? pageWindow : range;
+  const rowsLimit = rawSize;
+  const rowsOffset = (rawPage - 1) * rawSize;
   const rowsParams: TraceQueryParams | null =
     parsed.ok && panel !== 'timeseries'
-      ? { from: range.from, to: range.to, filter: effectiveFilter, requestType: 'rows', limit: rowsLimit, sort: sortKey, dir }
+      ? { from: queryRange.from, to: queryRange.to, filter: effectiveFilter, requestType: 'rows', limit: rowsLimit, offset: rowsOffset, sort: sortKey, dir }
       : null;
   const step = u.step || stepFor(range.to - range.from);
   const seriesCommon = { from: range.from, to: range.to, filter: effectiveFilter, step, groupBy: [group] as string[] };
@@ -226,7 +256,7 @@ export default function ApmTraceExplorer() {
   const rows = useMemo<TraceRow[]>(() => (rowsQ.data?.type === 'rows' ? rowsQ.data.rows : []), [rowsQ.data]);
   // 多选：只对「当前这一页的行」有效，条件一变就清空（否则会偷偷把上一次筛选的行也入队）
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  useEffect(() => { setSelected(new Set()); }, [u.filter, u.from, u.to, panel]);
+  useEffect(() => { setSelected(new Set()); }, [u.filter, u.from, u.to, panel, u.page, u.size]);
   const toggleSelect = (id: string) => setSelected(prev => {
     const next = new Set(prev);
     if (next.has(id)) next.delete(id); else next.add(id);
@@ -244,6 +274,14 @@ export default function ApmTraceExplorer() {
     } catch (e) { toast('加入失败：' + errText(e)); }
   };
   const rowsTotal = rowsQ.data?.type === 'rows' ? rowsQ.data.total : 0;
+  // 数据变少或末页被删空：退到最后一页（同 Langfuse/现有 sessions 的末页回退）
+  const pg = paginate(rowsTotal, rawSize, rawPage);
+  useEffect(() => {
+    if (!rowsQ.loading && rowsQ.data?.type === 'rows' && rawPage > pg.totalPages) {
+      setU({ page: pg.totalPages > 1 ? String(pg.totalPages) : '' });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rowsQ.loading, rowsQ.data, rawPage, pg.totalPages]);
   // chips 的取值建议只来自当前结果（不额外发接口）：同屏里能看到的值才是真能选的值。
   const suggestions = useMemo<Partial<Record<TraceChipField, string[]>>>(() => {
     const pick = (f: (r: TraceRow) => string) => [...new Set(rows.map(f).filter(Boolean))].slice(0, 20);
@@ -322,7 +360,7 @@ export default function ApmTraceExplorer() {
 
   const applyChips = (chips: TraceChip[]) => {
     setCommitError(null);
-    setU({ filter: chipsToTraceDsl(chips) });
+    setU({ filter: chipsToTraceDsl(chips), page: '' });
     setRunTick(t => t + 1);
   };
 
@@ -340,7 +378,7 @@ export default function ApmTraceExplorer() {
       : (cur ? `${cur} ${clause}` : clause);
     setDraft(next);
     setCommitError(null);
-    setU({ filter: next });
+    setU({ filter: next, page: '' });
     setRunTick(t => t + 1);
   };
 
@@ -354,7 +392,7 @@ export default function ApmTraceExplorer() {
       return;
     }
     setCommitError(null);
-    setU({ filter: next.dsl });
+    setU({ filter: next.dsl, page: '' });
     setDraft(next.dsl);
     setRunTick(t => t + 1);
   };
@@ -417,7 +455,7 @@ export default function ApmTraceExplorer() {
   const clearAll = () => {
     setCommitError(null);
     setDraft('');
-    setU({ filter: '', trace: '' });
+    setU({ filter: '', trace: '', page: '' });
   };
 
   /** 换聚合函数：离开 count 时把 having 一起清掉（界面上看不见的值不许继续生效）。 */
@@ -437,7 +475,7 @@ export default function ApmTraceExplorer() {
   const emptyAction = chips.length ? '清除筛选' : pinned ? '跟随顶栏时间窗' : '扩大到过去 24 小时';
   const onEmptyAction = () => {
     if (chips.length) clearAll();
-    else if (pinned) setU({ from: '', to: '' });
+    else if (pinned) setU({ from: '', to: '', page: '' });
     else setGwin('24h');
   };
 
@@ -496,7 +534,7 @@ export default function ApmTraceExplorer() {
           from={range.from}
           to={range.to}
           stepMs={countQ.data?.type === 'series' ? countQ.data.stats.stepMs ?? 0 : 0}
-          onDrill={(from, to) => setU({ from: String(from), to: String(to) })}
+          onDrill={(from, to) => setU({ from: String(from), to: String(to), page: '' })}
         />
       );
   } else if (rows.length === 0) {
@@ -547,7 +585,7 @@ export default function ApmTraceExplorer() {
           onToggleColumn={toggleColumn}
           sort={sortKey}
           dir={dir}
-          onSortChange={key => setU({ sort: key, dir: key === sortKey && dir === 'desc' ? 'asc' : 'desc' })}
+          onSortChange={key => setU({ sort: key, dir: key === sortKey && dir === 'desc' ? 'asc' : 'desc', page: '' })}
           onOpen={openTrace}
           onPeek={r => setPeekId(r.trace_id)}
           selected={selected}
@@ -596,14 +634,14 @@ export default function ApmTraceExplorer() {
         onChipsChange={applyChips}
         onQuickFilter={quickToggle}
         scope={asScope(u.scope)}
-        onScopeChange={next => setU({ scope: next })}
+        onScopeChange={next => setU({ scope: next, page: '' })}
         valueSuggestions={suggestions}
         panel={panel}
-        onPanelChange={next => setU({ panel: next })}
+        onPanelChange={next => setU({ panel: next, page: '' })}
         rangeLabel={pinned ? absLabel(`${pinned.from}~${pinned.to}`) : winLabel(gwin)}
         rangeDetail={`${range.from} → ${range.to}（${pinned ? 'URL 固定的绝对区间' : '跟随顶栏 ' + gwin}）`}
         pinned={!!pinned}
-        onClearPin={() => setU({ from: '', to: '' })}
+        onClearPin={() => setU({ from: '', to: '', page: '' })}
         loading={loading}
         onRefresh={() => setRunTick(t => t + 1)}
         live={live}
@@ -658,11 +696,6 @@ export default function ApmTraceExplorer() {
               <TraceHitCount n={hitCount} source={hitSource} />
             )}
 
-            {!chartMode && rowsTotal > rows.length ? (
-              <span className="text-note text-warn" data-testid="traces-limit-note">
-                统一查询没有 offset：这里展示前 {rows.length} 条（上限 {rowsLimit}），共 {rowsTotal.toLocaleString('zh-CN')} 条命中；缩小时间窗或加条件看其余部分
-              </span>
-            ) : null}
 
             <span className="ml-auto flex items-center gap-2 text-note text-t3">
               {loading ? <span>查询中…</span> : null}
@@ -675,6 +708,17 @@ export default function ApmTraceExplorer() {
           </div>
 
           {body}
+          {parsed.ok && dataReady && !chartMode && rowsTotal > 0 ? (
+            <div className="shrink-0 border-t border-line">
+              <PaginationBar
+                total={rowsTotal} page={rawPage} pageSize={rawSize} loading={rowsQ.loading}
+                note={rawPage > 1 ? '翻页已固定时间窗，回第 1 页恢复实时范围' : undefined}
+                testId="traces-pager"
+                onPageChange={p => setU({ page: p > 1 ? String(p) : '' })}
+                onPageSizeChange={n => setU({ size: String(n), page: '' })}
+              />
+            </div>
+          ) : null}
         </div>
       </div>
       <TracePeek

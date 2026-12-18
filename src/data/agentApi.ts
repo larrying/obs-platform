@@ -289,6 +289,10 @@ export interface AApplication {
   tokens: number; cost_usd: number; services?: string[]; models?: string[];
   evals: number; eval_passed: number; eval_pass_rate: number;
 }
+export interface AApplicationSummary {
+  requests: number; tokens_in: number; tokens_out: number; tokens: number;
+  cost_usd: number; evals: number; eval_passed: number; eval_pass_rate: number;
+}
 export interface AServiceType { name: string; type: 'llm' | 'standard'; source: 'observed' | 'manual'; updated_ms: number }
 
 export const agentApi = {
@@ -353,8 +357,14 @@ export const agentApi = {
     post<{ evaluators: AEvaluator[] }>('/evaluator-configs', { name, enabled, threshold }),
   // limit=500（后端上限）：窗口内超过 100 条时不能只显示前 100 还不说
   scores: (from: string, app?: string, namespace?: string) => get<{ scores: AScore[]; total?: number }>('/evaluations/scores', { from, limit: 500, ...(app ? { app } : {}), ...(namespace ? { namespace } : {}) }),
-  // LLM 应用清单（ml_app 维度）
-  applications: (from: string, namespace?: string) => get<{ applications: AApplication[] }>('/applications', { from, ...(namespace ? { namespace } : {}) }),
+  // LLM 应用清单（ml_app 维度）：服务端分页 + 服务端 LLM/服务过滤，total/summary 是全量窗口的
+  applications: (from: string, namespace?: string, opts: { limit?: number; offset?: number; service?: string; llm?: boolean; sort?: string; dir?: 'asc' | 'desc' } = {}) =>
+    get<{ applications: AApplication[]; total: number; limit: number; offset: number; summary?: AApplicationSummary; sort?: string; dir?: string }>('/applications', {
+      from, ...(namespace ? { namespace } : {}),
+      ...(opts.limit ? { limit: opts.limit } : {}), ...(opts.offset ? { offset: opts.offset } : {}),
+      ...(opts.service ? { service: opts.service } : {}), ...(opts.llm ? { llm: 1 } : {}),
+      ...(opts.sort ? { sort: opts.sort } : {}), ...(opts.dir ? { dir: opts.dir } : {}),
+    }),
   observedServiceNamespaces: (from: string) => get<{ observed: { service: string; namespace: string; requests: number }[] }>('/service-namespaces', { observed: 1, from }),
   // 服务类型（落库）：LLM 应用 vs 普通服务，与所选时间窗无关
   serviceTypes: () => get<{ services: AServiceType[] }>('/service-types'),

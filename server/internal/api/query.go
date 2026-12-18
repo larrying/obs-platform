@@ -47,6 +47,7 @@ type queryRequest struct {
 	Aggregations []queryAggregation `json:"aggregations"` // 聚合
 	Step         string             `json:"step"`         // "60s"/"5m"；空=整窗
 	Limit        int                `json:"limit"`        // rows / 分组数上限
+	Offset       int                `json:"offset"`       // traces rows 的偏移（分页用，>=0）
 	// Order 双语义：时间序（desc|asc）或列名（start_ms|duration_ms|cost_usd|span_count）。
 	// 列名排序目前只有 traces 支持；logs/metrics 传列名会 400。
 	Order string `json:"order"`

@@ -272,6 +272,25 @@ type AppStat struct {
 	EvalPassRate float64  `json:"eval_pass_rate"`
 }
 
+// AppSummary 是应用清单在「当前筛选条件」下的整窗汇总；分页时 KPI 不能只汇总当前一页。
+type AppSummary struct {
+	Requests     int64   `json:"requests"`
+	TokensIn     int64   `json:"tokens_in"`
+	TokensOut    int64   `json:"tokens_out"`
+	Tokens       int64   `json:"tokens"`
+	Cost         float64 `json:"cost_usd"`
+	Evals        int64   `json:"evals"`
+	EvalPassed   int64   `json:"eval_passed"`
+	EvalPassRate float64 `json:"eval_pass_rate"`
+}
+
+// AppList 是带总数与整窗汇总的应用清单（分页接口用）。
+type AppList struct {
+	Applications []AppStat  `json:"applications"`
+	Total        int64      `json:"total"`
+	Summary      AppSummary `json:"summary"`
+}
+
 type TableStat struct {
 	Name     string `json:"name"`
 	Rows     int64  `json:"rows"`

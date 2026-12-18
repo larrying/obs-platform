@@ -108,6 +108,56 @@ func (d *DB) Applications(ctx context.Context, f store.Filter) ([]store.AppStat,
 	return out, nil
 }
 
+// ListApplications 是应用清单的分页版（Doris 兼容路径）。
+// Doris 的 Applications 仍受原有 LIMIT 200 约束；在窗口内应用数不超过该上限时，
+// 分页/total/summary 与 SQLite 完全同口径。
+func (d *DB) ListApplications(ctx context.Context, f store.Filter, limit, offset int, llmOnly bool, sortKey string, desc bool) (*store.AppList, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 500 {
+		limit = 500
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	apps, err := d.Applications(ctx, f)
+	if err != nil {
+		return nil, err
+	}
+	if llmOnly {
+		filtered := apps[:0]
+		for _, a := range apps {
+			if len(a.Models) > 0 || a.Tokens > 0 {
+				filtered = append(filtered, a)
+			}
+		}
+		apps = filtered
+	}
+	store.SortAppStats(apps, sortKey, desc)
+	list := &store.AppList{Applications: []store.AppStat{}, Total: int64(len(apps))}
+	for _, a := range apps {
+		list.Summary.Requests += a.Requests
+		list.Summary.TokensIn += a.TokensIn
+		list.Summary.TokensOut += a.TokensOut
+		list.Summary.Tokens += a.Tokens
+		list.Summary.Cost += a.Cost
+		list.Summary.Evals += a.Evals
+		list.Summary.EvalPassed += a.EvalPassed
+	}
+	if list.Summary.Evals > 0 {
+		list.Summary.EvalPassRate = float64(list.Summary.EvalPassed) / float64(list.Summary.Evals) * 100
+	}
+	if offset < len(apps) {
+		end := offset + limit
+		if end > len(apps) {
+			end = len(apps)
+		}
+		list.Applications = apps[offset:end]
+	}
+	return list, nil
+}
+
 // appP95Exact 在明细上用窗口函数算精确 p95（最近秩法，与 SQLite 后端同口径：
 // 第 ceil(n*0.95) 个 duration_ms）。比较写成 rn*100 <= n*95+99 而不是
 // CEIL(n*0.95)：Doris 的 `/` 返回浮点，整数乘法比较才能避免 0.95 的精度误差。

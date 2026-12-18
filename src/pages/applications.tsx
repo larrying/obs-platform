@@ -1,11 +1,12 @@
 // LLM 应用清单（Datadog 的 ml_app 维度）：只回答“有哪些应用、各自量级与质量”，
 // 排障/成本/评估各自回对应页面（与 Datadog 的分法一致）。
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { agentApi, type AApplication } from '../data/agentApi';
 import { namespaceName, useNamespaces } from '../data/namespaces';
 import { errText, useUrlState, useGlobalWin } from '../hooks';
 import { Card, Empty, ErrorState, Kpi, NextSteps, PageWrap, Pill, SkeletonRows, Table, TimeRange, TitleRow, ms, nf, pct, usd } from '../ui';
+import PaginationBar, { DEFAULT_PAGE_SIZE, paginate } from '../components/PaginationBar';
 
 export default function Applications() {
   useNamespaces(); // 订阅命名空间注册表：加载完成后把 id 渲染成中文名
@@ -13,9 +14,20 @@ export default function Applications() {
   const [sp] = useSearchParams();
   const sysParam = sp.get('namespace') ?? '';
   const [gwin] = useGlobalWin('6h');
-  const [u, setU] = useUrlState({ win: gwin, service: '' });
+  // page 是 1-based 页码（默认第 1 页不写 URL）；size 默认 50（与 Langfuse Traces 默认页大小一致）
+  const [u, setU] = useUrlState({ win: gwin, service: '', page: '1', size: String(DEFAULT_PAGE_SIZE), sort: 'requests', dir: 'desc' });
   const win = u.win;
+  const sortKey = ['requests', 'error_rate', 'p95', 'tokens', 'cost_usd'].includes(u.sort) ? u.sort : 'requests';
+  const dir: 'asc' | 'desc' = u.dir === 'asc' ? 'asc' : 'desc';
+  const sortLabel: Record<string, string> = { requests: '调用', error_rate: '错误率', p95: 'p95', tokens: 'Token', cost_usd: '成本' };
+  const rawSize = Math.min(500, Math.max(1, Math.floor(Number(u.size) || DEFAULT_PAGE_SIZE)));
+  const rawPage = Math.max(1, Math.floor(Number(u.page) || 1));
+  const offset = (rawPage - 1) * rawSize;
   const [rows, setRows] = useState<AApplication[]>([]);
+  const [total, setTotal] = useState(0);
+  const [summary, setSummary] = useState({
+    requests: 0, tokens_in: 0, tokens_out: 0, tokens: 0, cost_usd: 0, evals: 0, eval_passed: 0, eval_pass_rate: 0,
+  });
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
   const [tick, setTick] = useState(0);
@@ -23,61 +35,96 @@ export default function Applications() {
   useEffect(() => {
     let alive = true;
     setLoading(true); setErr('');
-    agentApi.applications(win, sysParam || undefined)
-      // 这是「LLM 应用」清单：没有模型、也没有 token 的应用只是普通服务（app 回落成服务名），
-      // 放在这里会让人以为「标准服务也是 LLM 应用」。标准服务在 APM › 服务里看。
+    // 过滤全部交给后端：service 只影响当前服务；llm=1 在分页前筛掉没有模型/token 的普通服务，
+    // total 与 summary 都是同一筛选口径，翻页和 KPI 不会跳。
+    agentApi.applications(win, sysParam || undefined, {
+      limit: rawSize,
+      offset: offset || undefined,
+      service: u.service || undefined,
+      llm: true,
+      sort: sortKey,
+      dir,
+    })
       .then(r => {
         if (!alive) return;
-        const onlyLlm = (r.applications ?? []).filter(a => (a.models?.length ?? 0) > 0 || (a.tokens ?? 0) > 0);
-        setRows(onlyLlm);
+        const list = r.applications ?? [];
+        setRows(list);
+        const t = typeof r.total === 'number' ? r.total : list.length;
+        setTotal(t);
+        if (r.summary) setSummary(r.summary);
+        else {
+          const sum = list.reduce((acc, a) => {
+            acc.requests += a.requests; acc.tokens += a.tokens; acc.cost_usd += a.cost_usd;
+            acc.evals += a.evals; acc.eval_passed += a.eval_passed;
+            return acc;
+          }, { requests: 0, tokens_in: 0, tokens_out: 0, tokens: 0, cost_usd: 0, evals: 0, eval_passed: 0, eval_pass_rate: 0 });
+          sum.eval_pass_rate = sum.evals > 0 ? sum.eval_passed / sum.evals * 100 : 0;
+          setSummary(sum);
+        }
       })
       .catch(e => alive && setErr(errText(e)))
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
-  }, [win, tick, sysParam]);
+  }, [win, tick, sysParam, u.service, rawSize, offset, sortKey, dir]);
 
-  const shown = u.service ? rows.filter(r => (r.services ?? []).includes(u.service)) : rows;
-  const reqs = shown.reduce((a, r) => a + r.requests, 0);
-  const tokens = shown.reduce((a, r) => a + r.tokens, 0);
-  const cost = shown.reduce((a, r) => a + r.cost_usd, 0);
-  const withEvals = shown.filter(r => r.evals > 0);
-  const passRate = withEvals.length
-    ? withEvals.reduce((a, r) => a + r.eval_passed, 0) / Math.max(1, withEvals.reduce((a, r) => a + r.evals, 0)) * 100
-    : null;
+  // 筛选/窗口/服务变化时回到第 1 页（初始深链 ?page=N 保留，只在变化时重置）
+  const resetKey = `${win}|${sysParam}|${u.service}|${sortKey}|${dir}`;
+  const prevReset = useRef(resetKey);
+  useEffect(() => {
+    if (prevReset.current !== resetKey) {
+      prevReset.current = resetKey;
+      if (rawPage > 1) setU({ page: '' });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resetKey]);
+
+  // 数据变少/删除后末页超出总数：退到最后一页（Langfuse 的末页回退），避免显示空页
+  const pg = paginate(total, rawSize, rawPage);
+  useEffect(() => {
+    if (!loading && rawPage > pg.totalPages) {
+      setU({ page: pg.totalPages > 1 ? String(pg.totalPages) : '' });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, rawPage, pg.totalPages]);
+
+  const withEvals = summary.evals > 0;
+  const passRate = withEvals ? summary.eval_pass_rate : null;
 
   return (
     <PageWrap>
       <TitleRow title="LLM 应用"
-        actions={<span className="dim" style={{ fontSize: 12 }}>{shown.length} 个应用{u.service ? ` · 服务 ${u.service}` : ''}</span>} />
+        actions={<span className="dim" style={{ fontSize: 12 }}>{total} 个应用{u.service ? ` · 服务 ${u.service}` : ''}</span>} />
       <div className="queryrow">
-        <TimeRange value={win} onChange={v => setU({ win: v })} />
+        <TimeRange value={win} onChange={v => setU({ win: v, page: '' })} />
         {u.service && (
           <>
             <Pill state="plain">服务：{u.service}</Pill>
-            <button className="lnk" onClick={() => setU({ service: '' })}>清除</button>
+            <button className="lnk" onClick={() => setU({ service: '', page: '' })}>清除</button>
           </>
         )}
       </div>
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
         {err && <Card title="加载失败"><ErrorState msg={err} onRetry={() => setTick(t => t + 1)} /></Card>}
         <div className="kpis" style={{ marginBottom: 10 }}>
-          <Kpi label="应用数" value={String(shown.length)} foot={`${win} 窗口`} />
-          <Kpi label="调用" value={nf(reqs)} foot="按请求（链路）统计" />
-          <Kpi label="Token" value={nf(tokens)} foot="输入 + 输出" />
-          <Kpi label="成本" value={usd(cost)} foot="按模型价目估算" />
-          <Kpi label="评估通过率" value={passRate == null ? '—' : pct(passRate)} foot={passRate == null ? '窗口内无评分' : '窗口内全部评分'} />
+          <Kpi label="应用数" value={String(total)} foot={`${win} 窗口${u.service ? ` · ${u.service}` : ''}`} />
+          <Kpi label="调用" value={nf(summary.requests)} foot="按请求（链路）统计 · 全量筛选" />
+          <Kpi label="Token" value={nf(summary.tokens)} foot="输入 + 输出" />
+          <Kpi label="成本" value={usd(summary.cost_usd)} foot="按模型价目估算" />
+          <Kpi label="评估通过率" value={passRate == null ? '—' : pct(passRate)} foot={passRate == null ? '窗口内无评分' : `窗口内 ${nf(summary.evals)} 条评分`} />
         </div>
 
-        <Card title="应用清单" sub={`${win} · 按请求聚合 · 最多 200 个`}>
-          {loading ? <SkeletonRows n={6} /> : shown.length === 0 ? (
+        <Card title="应用清单" sub={`${win} · 按${sortLabel[sortKey]}${dir === 'asc' ? '升序' : '降序'}${u.service ? ` · 服务 ${u.service}` : ''} · 第 ${pg.page} / ${pg.totalPages} 页`}>
+          {loading ? <SkeletonRows n={6} /> : rows.length === 0 ? (
             <Empty main={u.service ? '该服务没有上报 LLM 应用' : '当前窗口没有 LLM 应用'}
               why={u.service ? '这个服务只产生了普通链路（没有 gen_ai / ml_app 属性）' : '接入 OTel gen_ai 或设置 ml_app 属性后会自动出现'}
               action={<div className="row" style={{ gap: 8, justifyContent: 'center' }}>
-                {u.service && <button className="btn" onClick={() => setU({ service: '' })}>看全部应用</button>}
+                {u.service && <button className="btn" onClick={() => setU({ service: '', page: '' })}>看全部应用</button>}
                 <button className="lnk" onClick={() => nav('/datasources')}>看接入指引<span className="nx-ar">→</span></button>
               </div>} />
           ) : (
             <Table<AApplication> dense
+              sort={{ key: sortKey, dir }}
+              onSort={s => setU({ sort: s.key, dir: s.dir, page: '' })}
               rowTone={r => (r.error_rate > 10 ? 'bad' : r.error_rate > 3 ? 'warn' : 'ok')}
               // LLM 链路 = 统一链路页 + filter（app: 就是 ml_app，chips 里能显示、能改）
               onRow={r => nav('/traces?panel=table&filter=' + encodeURIComponent(`kind:llm app:${r.app}`))}
@@ -102,8 +149,18 @@ export default function Applications() {
                   </span>
                 ) },
               ]}
-              rows={shown} />
+              rows={rows} />
           )}
+          {total > 0 ? (
+            <div className="border-t border-line">
+              <PaginationBar
+                total={total} page={rawPage} pageSize={rawSize} loading={loading}
+                testId="apps-pager"
+                onPageChange={p => setU({ page: p > 1 ? String(p) : '' })}
+                onPageSizeChange={n => setU({ size: String(n), page: '' })}
+              />
+            </div>
+          ) : null}
         </Card>
         <NextSteps items={[
           ['看全部 LLM 链路', () => nav('/llm/traces')],

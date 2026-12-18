@@ -254,7 +254,7 @@ export default function Playground() {
                 title={!body.trim() ? '先填模板正文（选一个 Prompt 版本或手写）' : '并发跑这几列：单个模型失败不影响其它列'}>
                 {cmpBusy ? '对比中…' : '运行对比'}
               </button>
-              {missingVars.length > 0 && <span className="dim" style={{ fontSize: 11.5 }}>{missingVars.length} 个变量没填（三列都保留 {`{{${missingVars[0]}}}`} 原文并给 warning）</span>}
+              {missingVars.length > 0 && <span className="dim" style={{ fontSize: 11.5 }}>{missingVars.length} 个变量没填（每个模型都会保留 {`{{${missingVars[0]}}}`} 原文并给 warning）</span>}
             </div>
           </>)}
         </div>

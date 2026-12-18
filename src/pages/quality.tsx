@@ -18,6 +18,7 @@ import type { MetricPoint } from '../types';
 import { Chart, ErrorState, usd, winMs, NextSteps, winToRange } from '../ui';
 import { Card, Drawer, Empty, Field, Input, Kpi, Modal, PageWrap, Pill, Select, SkeletonRows, Table, TabRow, TitleRow, nf, pct, toast } from '../ui';
 import { decodeDisplayText } from '../lib/displayText';
+import { isScorePassed, scoreLabelText } from '../lib/scores';
 
 // ---------- 评估器评分类型（A1）：数值区间 / 分类 / 布尔 / 文本 ----------
 // 接口字段为 evaluator.scale；后端先于前端上线，未下发时按老行为（0–1 数值）兜底。
@@ -431,7 +432,7 @@ export default function Quality() {
   // 应用下拉的候选（来自 /applications，避免只列本页出现过的应用）
   useEffect(() => {
     let alive = true;
-    agentApi.applications(win).then(r => { if (alive) setApps((r.applications ?? []).map(a => a.app).filter(Boolean)); }).catch(() => {});
+    agentApi.applications(win, undefined, { limit: 500 }).then(r => { if (alive) setApps((r.applications ?? []).map(a => a.app).filter(Boolean)); }).catch(() => {});
     return () => { alive = false; };
   }, [win]);
 
@@ -691,10 +692,10 @@ export default function Quality() {
             {loading ? <SkeletonRows n={6} /> : scores.length === 0 ? <Empty main="还没有评分" why="评估 worker 每 60s 跑一次，稍后再看" /> : (
               <Table<AScore>
                 dense
-                rowTone={r => (r.score < (r.threshold ?? 0.7) ? 'bad' : 'ok')}
+                rowTone={r => (isScorePassed(r) ? 'ok' : 'bad')}
                 cols={[
                   { key: 'evaluator', label: '评估器' },
-                  { key: 'label', label: '结论', render: r => <Pill state={r.score >= (r.threshold ?? 0.7) ? 'ok' : 'bad'}>{r.label}</Pill> },
+                  { key: 'label', label: '结论', render: r => <Pill state={isScorePassed(r) ? 'ok' : 'bad'}>{scoreLabelText(r.label)}</Pill> },
                   { key: 'score', label: '得分', right: true, sortable: true, render: r => `${r.score.toFixed(2)} / ${(r.threshold ?? 0.7).toFixed(2)}` },
                   { key: 'service', label: '服务', render: r => <span className="mono">{r.service || '—'}</span> },
                   { key: 'agent', label: 'Agent', render: r => r.agent || '—' },
@@ -972,12 +973,12 @@ export default function Quality() {
       {fail && (
         <Drawer title={<span className="row" style={{ gap: 8 }}>评分 · {fail.evaluator}
           <AskAI label="问这条评分"
-            prompt={`这条链路的「${fail.evaluator}」评估是 ${fail.label}（${fail.score?.toFixed(2) ?? '—'}），理由：${fail.reasoning ?? ''}。为什么没通过？怎么改？`}
+            prompt={`这条链路的「${fail.evaluator}」评估是 ${scoreLabelText(fail.label)}（${fail.score?.toFixed(2) ?? '—'}），理由：${fail.reasoning ?? ''}。为什么没通过？怎么改？`}
             facts={{ chips: [`${fail.score?.toFixed(2) ?? '—'} 分`, fail.service ?? ''] }} />
         </span>} onClose={() => setFail(null)}>
           <div className="pad" style={{ paddingTop: 12 }}>
             <div className="row" style={{ gap: 8, marginBottom: 10 }}>
-              <Pill state={fail.score >= 0.8 ? 'ok' : fail.score >= 0.5 ? 'warn' : 'bad'}>{fail.label}</Pill>
+              <Pill state={isScorePassed(fail) ? 'ok' : 'bad'}>{scoreLabelText(fail.label)}</Pill>
               <span className="mono" style={{ fontSize: 12 }}>trace {fail.trace_id.slice(-16)}</span>
               <span className="spacer" />
               <b>{fail.score.toFixed(2)}</b>
@@ -1188,7 +1189,7 @@ export default function Quality() {
             </Field>
           </div>
           <div className="dim" style={{ fontSize: 11.5, marginBottom: 8 }}>
-            只选名称不选版本算「未绑定」：不会自动桃最新版——那等于替你做了一次你没做的选择
+            只选名称不选版本算「未绑定」：不会自动挑最新版——那等于替你做了一次你没做的选择
           </div>
           <Field label="模型" hint="可留空=沿用线上"><Input value={ef.model} onChange={v => setEf({ ...ef, model: v })} placeholder="gpt-4o" /></Field>
           {formErr && <div className="field-error">{formErr}</div>}

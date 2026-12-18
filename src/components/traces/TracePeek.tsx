@@ -15,6 +15,7 @@ import { ms, nf, toast, tsFull, usd } from '../../ui';
 import { shortTraceId } from './TraceListView';
 import { copyText } from '../../lib/clipboard';
 import { decodeDisplayText } from '../../lib/displayText';
+import { isScorePassed } from '../../lib/scores';
 
 /** 抽屉宽度（px）：与 Langfuse peek 的窄抽屉同档，够放 I/O 预览又不遮住半张表。 */
 const PEEK_W = 420;
@@ -26,11 +27,11 @@ const IO_MAX_H = 6 * 15;
 const SLOW_TOP_N = 5;
 
 /**
- * 评分通过率：`label` 有值就按 `label === 'pass'` 判（评估器写的是 pass/fail 标签）；
- * 没有 label 才退回分值 `score >= 0.5`（我们评估器是 0/1 两档，0.5 正好是分界）。
+ * 评分通过率：兼容不同评估器的 label 方言（ok/true/pass 都算通过，empty/false/fail 算不通过）；
+ * 无法识别 label 时才退回分值 `score >= 0.5`（评估器是 0/1 两档，0.5 正好是分界）。
  */
 function passRate(scores: AScore[]): { total: number; ratio: number } {
-  const passed = scores.filter(s => (s.label ? s.label === 'pass' : s.score >= 0.5)).length;
+  const passed = scores.filter(s => isScorePassed(s)).length;
   return { total: scores.length, ratio: scores.length ? passed / scores.length : 0 };
 }
 

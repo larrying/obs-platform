@@ -107,7 +107,7 @@ export function parseTraceHaving(raw: string): TraceHavingParse {
 export const TRACE_SORT_KEYS = ['start_ms', 'duration_ms', 'cost_usd', 'span_count'] as const;
 export type TraceSortKey = (typeof TRACE_SORT_KEYS)[number];
 
-/** 统一查询里 traces 一次最多回 500 行（traceRowsMaxLimit），且契约没有 offset。 */
+/** 统一查询里 traces 一次最多回 500 行（traceRowsMaxLimit），rows 支持 offset 分页。 */
 export const TRACE_ROWS_MAX = 500;
 
 export interface TraceQueryParams {
@@ -127,6 +127,8 @@ export interface TraceQueryParams {
   /** "60s" / "5m"；series 必填。 */
   step?: string;
   limit?: number;
+  /** rows 的偏移（分页用，从 0 开始；后端限制 offset>=0）。 */
+  offset?: number;
   sort?: TraceSortKey | null;
   dir?: 'asc' | 'desc';
 }
@@ -159,6 +161,7 @@ export async function queryTraces(p: TraceQueryParams, signal?: AbortSignal): Pr
   };
   if (p.requestType === 'rows') {
     body.limit = p.limit ?? TRACE_ROWS_MAX;
+    if ((p.offset ?? 0) > 0) body.offset = p.offset;
     const sort = p.sort ?? 'start_ms';
     const dir = p.dir ?? 'desc';
     // 时间序沿用旧写法（order=asc|desc）：服务端默认就是 desc，所以只在升序时显式传。
@@ -227,6 +230,7 @@ export function useTraceQuery(params: TraceQueryParams | null, runTick: number):
         params.filter,
         params.step ?? '',
         params.limit ?? 0,
+        params.offset ?? 0,
         (params.groupBy ?? []).join(','),
         params.agg ?? '',
         params.having ? `${params.having.op}${params.having.value}` : '',

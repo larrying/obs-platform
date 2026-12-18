@@ -22,7 +22,7 @@ const SYS = systems.find(s => s.name === 'S支付平台') || systems[0];
 await b.ev(`(()=>{localStorage.setItem('obs:env','test'); localStorage.setItem('obs:namespace', ${JSON.stringify(SYS.id)}); localStorage.setItem('obs:win','6h'); return 1})()`);
 const scope = `env=test&namespace=${SYS.id}`;
 const llm = await api(`/traces?from=6h&limit=500&query=${encodeURIComponent('kind:llm')}&${scope}`);
-const apps = (await api(`/applications?from=6h&${scope}`)).applications.filter(a => (a.models || []).length || a.tokens > 0);
+const apps = (await api(`/applications?from=6h&limit=500&${scope}`)).applications.filter(a => (a.models || []).length || a.tokens > 0);
 
 // ── 1. LLM 应用 ─────────────────────────────────────────────
 await open('/llm/apps');

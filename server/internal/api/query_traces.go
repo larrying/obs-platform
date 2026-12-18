@@ -129,7 +129,10 @@ type queryTracesResponse struct {
 	// 只在这一屏的行范围内查（≤500），没有评分的链路不出现（不用 0 冒充）。
 	Scores map[string]any `json:"scores,omitempty"`
 	Total  int64          `json:"total"`
-	Stats  queryStats     `json:"stats"`
+	// Limit/Offset 只在 rows 响应里出现：前端据此确认分页位置（offset=0 省略）。
+	Limit  int        `json:"limit,omitempty"`
+	Offset int        `json:"offset,omitempty"`
+	Stats  queryStats `json:"stats"`
 }
 
 // normalize 把 nil 切片换成空切片：JSON 里始终是 []，前端不用判 undefined。
@@ -229,11 +232,12 @@ func (s *Server) queryTraces(w http.ResponseWriter, r *http.Request, req queryRe
 }
 
 // queryTraceRows 返回链路明细行：字段与 GET /api/v1/traces 的 traces[] 一致，
-// 同一套 ListTraces（排序/过滤/limit），只是多带一个 total 让页面能说"共 N 条"。
-//
-// 已知边界：统一契约里没有 offset 字段，所以这里只做首屏（limit ≤ 500）；真正的翻页
-// 仍走 GET /api/v1/traces?offset=。宁可在注释里写清楚，也不假装支持分页。
+// 同一套 ListTraces（排序/过滤/limit/offset），并带 total 让页面能显示总命中数。
 func (s *Server) queryTraceRows(w http.ResponseWriter, r *http.Request, req queryRequest, began time.Time) {
+	if req.Offset < 0 {
+		writeErr(w, http.StatusBadRequest, "offset 不能为负数（分页偏移从 0 开始）")
+		return
+	}
 	limit := req.Limit
 	if limit <= 0 {
 		limit = traceRowsDefaultLimit
@@ -246,6 +250,7 @@ func (s *Server) queryTraceRows(w http.ResponseWriter, r *http.Request, req quer
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	f.Offset = req.Offset
 	// 明细行是唯一需要输入/输出摘要的地方（Langfuse 的 trace 列表核心列就是 input/output）。
 	// 两条相关子查询，靠 ix_spans_trace 走索引，limit ≤ 500 可控。
 	f.Preview = true
@@ -258,10 +263,12 @@ func (s *Server) queryTraceRows(w http.ResponseWriter, r *http.Request, req quer
 		rows = []model.TraceSummary{}
 	}
 	resp := queryTracesResponse{
-		Type:  "rows",
-		Rows:  rows,
-		Total: total,
-		Stats: queryStats{RowsScanned: int64(len(rows)), DurationMs: time.Since(began).Milliseconds()},
+		Type:   "rows",
+		Rows:   rows,
+		Total:  total,
+		Limit:  limit,
+		Offset: req.Offset,
+		Stats:  queryStats{RowsScanned: int64(len(rows)), DurationMs: time.Since(began).Milliseconds()},
 	}
 	// 评分列：批量一次 IN 查询（store 实现了才用；别为它扩公共接口）
 	if agg, ok := s.st.(interface {
