@@ -110,7 +110,7 @@ export function CorrelationPanel({ points, nameA, nameB, names, onA, onB }: {
   return (
     <Card
       title="两评估器相关性"
-      sub="同一 trace 上两个评估器的分数配对（同一 trace × 同一评估器有多条时取 ts_ms 最新一条）"
+      sub="同一 trace 上两个评估器的分数配对（重复取最新一条）"
       right={<div className="row" style={{ gap: 10, flexShrink: 0, whiteSpace: 'nowrap' }}>
         {/* 下拉给最小宽度：1440 下两块面板并列时曾被挤成 "em"/"late"，看不出选的是谁 */}
         <label className="row" style={{ gap: 4, fontSize: 12, flexShrink: 0 }}>
@@ -140,7 +140,7 @@ export function CorrelationPanel({ points, nameA, nameB, names, onA, onB }: {
       <div data-testid="sa-corr" style={{ marginTop: 6, fontSize: 12 }}>
         {insufficient ? (
           <div data-testid="sa-insufficient" style={{ color: 'var(--warn-ink, #c47a00)' }}>
-            样本不足（n={n}）：相关系数要至少 {MIN_CORR_SAMPLE} 条配对样本才输出，少于此数容易得出虚假的强相关。
+            样本不足（n={n}）：至少需要 {MIN_CORR_SAMPLE} 条配对样本。
           </div>
         ) : (
           <div className="row" style={{ gap: 16, flexWrap: 'wrap' }}>
@@ -151,12 +151,15 @@ export function CorrelationPanel({ points, nameA, nameB, names, onA, onB }: {
         )}
         {degenerate && (
           <div data-testid="sa-corr-undefined" style={{ color: 'var(--warn-ink, #c47a00)', marginTop: 2 }}>
-            无法计算：n={n} 但某侧评分恒定（离差平方和 = 0，公式分母为 0）。
+            无法计算：有一侧评分恒定（n={n}）。
           </div>
         )}
-        <div className="dim" style={{ marginTop: 2, marginBottom: 4, fontSize: 11.5, wordBreak: 'break-word' }}>
-          r = Σ(xᵢ-x̄)(yᵢ-ȳ) / √(Σ(xᵢ-x̄)² · Σ(yᵢ-ȳ)²)；ρ = 把两侧换成平均秩（并列取平均名次）后套同一条公式
-        </div>
+        <details className="dim" style={{ marginTop: 2, fontSize: 11.5 }}>
+          <summary style={{ cursor: 'pointer' }}>计算公式</summary>
+          <div style={{ wordBreak: 'break-word' }}>
+            r = Σ(xᵢ-x̄)(yᵢ-ȳ) / √(Σ(xᵢ-x̄)² · Σ(yᵢ-ȳ)²)；ρ 把两侧换成平均秩（并列取平均名次）后套同一公式。
+          </div>
+        </details>
       </div>
     </Card>
   );

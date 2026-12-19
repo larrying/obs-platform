@@ -26,6 +26,11 @@ export function ConfusionPanel({ points, nameA, nameB, thresholdText, onThreshol
     if (key === 'FN') return `FN = ${aFail} 且 ${bPass}`;
     return `TN = ${aFail} 且 ${bFail}`;
   };
+  const shortFormula = (key: string): string =>
+    key === 'TP' ? 'TP = A通过 且 B通过'
+      : key === 'FP' ? 'FP = A通过 且 B未通过'
+      : key === 'FN' ? 'FN = A未通过 且 B通过'
+      : 'TN = A未通过 且 B未通过';
 
   const cellOf = (i: 0 | 1, j: 0 | 1) => MATRIX_CELLS.find(x => x.i === i && x.j === j)!;
 
@@ -54,7 +59,7 @@ export function ConfusionPanel({ points, nameA, nameB, thresholdText, onThreshol
   return (
     <Card
       title="混淆矩阵"
-      sub={`行 = A「${nameA}」的判定，列 = B「${nameB}」的判定；正类 = 通过（≥ t），A 当预测、B 当参照`}
+      sub={`行 = A「${nameA}」判定，列 = B「${nameB}」判定；通过 = 分数 ≥ t`}
       right={<label className="row" style={{ gap: 4, fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}>
         <span className="dim">阈值 t</span>
         <input className="input" type="number" min={0} max={1} step={0.05} value={thresholdText}
@@ -98,7 +103,7 @@ export function ConfusionPanel({ points, nameA, nameB, thresholdText, onThreshol
                       </div>
                       <div className="dim" title={`${formula}（${cell.note}）`}
                         style={{ fontSize: 11, lineHeight: 1.35, whiteSpace: 'normal', wordBreak: 'break-word' }}>
-                        {formula}（{cell.note}）
+                        {shortFormula(cell.key)}（{cell.note}）
                       </div>
                     </td>
                   );
@@ -125,7 +130,7 @@ export function ConfusionPanel({ points, nameA, nameB, thresholdText, onThreshol
           </tbody>
         </table>
         <div className="dim" style={{ fontSize: 11.5, marginTop: 4 }}>
-          分母为 0 的指标写「—」而不是 0 或 100%：例如没有一条被判通过时，精确率在数学上无定义。
+          分母为 0 时显示「—」（无定义，不是 0 或 100%）。
         </div>
       </div>
     </Card>

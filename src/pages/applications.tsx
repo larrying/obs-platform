@@ -107,7 +107,7 @@ export default function Applications() {
         {err && <Card title="加载失败"><ErrorState msg={err} onRetry={() => setTick(t => t + 1)} /></Card>}
         <div className="kpis" style={{ marginBottom: 10 }}>
           <Kpi label="应用数" value={String(total)} foot={`${win} 窗口${u.service ? ` · ${u.service}` : ''}`} />
-          <Kpi label="调用" value={nf(summary.requests)} foot="按请求（链路）统计 · 全量筛选" />
+          <Kpi label="调用" value={nf(summary.requests)} foot="按链路请求统计" />
           <Kpi label="Token" value={nf(summary.tokens)} foot="输入 + 输出" />
           <Kpi label="成本" value={usd(summary.cost_usd)} foot="按模型价目估算" />
           <Kpi label="评估通过率" value={passRate == null ? '—' : pct(passRate)} foot={passRate == null ? '窗口内无评分' : `窗口内 ${nf(summary.evals)} 条评分`} />

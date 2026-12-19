@@ -378,7 +378,7 @@ export default function Logs() {
     body = (
       <EmptyBlock
         title={parsed.ok && parsed.chips.length ? '没有匹配的日志' : '这个时间范围内没有日志'}
-        desc="后端返回 0 行。可以清除筛选、跟随顶栏时间窗，或直接扩大到过去 24 小时再看。"
+        desc="当前条件下没有日志。可以清除筛选、跟随顶栏时间窗，或直接扩大到过去 24 小时再看。"
         actionLabel={emptyLabel}
         onAction={clearEmpty}
       />

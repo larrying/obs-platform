@@ -114,6 +114,8 @@ export interface FacetsSidePanelProps<F extends string = FacetField> {
   title?: string;
   /** 字段的中文标签，默认取日志的 FACET_FIELD_LABEL。 */
   fieldLabel?: (name: F) => string;
+  /** 取值的显示文本（仅改展示，过滤/URL/title 仍用原始 value）。 */
+  formatValue?: (name: F, value: string) => ReactNode;
 }
 
 export function FacetsSidePanel<F extends string = FacetField>(p: FacetsSidePanelProps<F>) {
@@ -191,6 +193,7 @@ export function FacetsSidePanel<F extends string = FacetField>(p: FacetsSidePane
             interactive={p.interactive}
             isActive={value => isActive(f.name, value)}
             onToggle={value => p.onToggleValue(f.name, value)}
+            formatValue={p.formatValue}
           />
         ))}
       </>
@@ -273,6 +276,7 @@ function FacetFieldGroup<F extends string>(props: {
   interactive: boolean;
   isActive: (value: string) => boolean;
   onToggle: (value: string) => void;
+  formatValue?: (name: F, value: string) => ReactNode;
 }) {
   const { field, interactive } = props;
   return (
@@ -316,7 +320,9 @@ function FacetFieldGroup<F extends string>(props: {
               (interactive ? '' : ' cursor-not-allowed opacity-60')
             }
           >
-            <span className="min-w-0 flex-1 truncate text-left font-mono">{v.value}</span>
+            <span className={'min-w-0 flex-1 truncate text-left' + (props.formatValue ? '' : ' font-mono')}>
+              {props.formatValue ? props.formatValue(field.name, v.value) : v.value}
+            </span>
             <span className="shrink-0 tabular-nums text-t3">{v.count.toLocaleString('zh-CN')}</span>
           </button>
         );

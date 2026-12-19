@@ -1503,6 +1503,17 @@ html[data-switching]::before {
   .trace-detail-pane { width: auto; flex: 0 0 auto; overflow: visible; border-top: 1px solid var(--line); }
 }
 
+
+/* Playground 运行按钮固定在左栏底部，不随表单滚走 */
+.pg-run-bar { flex-wrap: wrap; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line-soft); flex: 0 0 auto; }
+/* 会话详情 6 张 KPI：宽度够时一行排下，窄屏自动折行 */
+.session-kpis { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+/* 链路表行尾的「问 AI」：默认收起，悬浮/聚焦/触屏时显示，避免每行都堆按钮 */
+.trace-ask-ai { opacity: 0; transition: opacity .1s ease; }
+.sg-row:hover .trace-ask-ai, .sg-row:focus-within .trace-ask-ai { opacity: 1; }
+@media (hover: none) { .trace-ask-ai { opacity: 1; } }
+.ev-kpis { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+
 /* 通用分页器（LLM 应用 / 链路列表等）：参考 Langfuse PaginationBar */
 .pg-bar { flex-wrap: wrap; row-gap: 6px; font-size: 12px; color: var(--t2); }
 .pg-info { font-variant-numeric: tabular-nums; white-space: nowrap; }

@@ -90,6 +90,7 @@ export default function Annotations() {
   // 进度条数据：优先用后端 progress；后端还没上该字段时退回 queues 汇总（只能分出“已完成/待复核”）
   const progTotal = progress?.total ?? totalAll;
   const progPending = progress?.pending ?? totalPending;
+  const progDone = progress ? progress.pass + progress.fail : totalDone;
   const progSegments = progress
     ? [{ label: '通过', n: progress.pass, color: 'var(--ok)' },
        { label: '失败', n: progress.fail, color: 'var(--bad)' },
@@ -114,7 +115,7 @@ export default function Annotations() {
         <span className="spacer" />
         <button className="btn" disabled={busy === 'next'} title="按先进先出领取一条并锁定 5 分钟；别人正在复核的会跳过"
           onClick={() => void nextOne()}>{busy === 'next' ? '领取中…' : '下一条'}</button>
-        <span className="dim" style={{ fontSize: 11.5 }}>样本来自 LLM 链路；结论以 human 来源写回评分</span>
+        <span className="dim" style={{ fontSize: 11.5 }}>样本来自 LLM 链路，复核结论记为人工评分</span>
       </div>
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
         {err && <Card title="加载失败"><ErrorState msg={err} onRetry={() => setTick(t => t + 1)} /></Card>}
@@ -122,15 +123,16 @@ export default function Annotations() {
         <div className="kpis" style={{ marginBottom: 10 }}>
           <Kpi label="队列" value={String(queues.length)} foot={`${nf(totalAll)} 个样本`} />
           <Kpi label="待复核" value={nf(progPending)} tone={progPending ? 'warn' : 'neutral'}
-            foot={progTotal ? `${pct((totalDone / Math.max(1, totalAll)) * 100, 0)} 已完成` : '还没有样本'} />
-          <Kpi label="当前筛选" value={nf(items.length)} foot={status === 'all' ? '全部状态' : status === 'pending' ? '待复核' : status === 'pass' ? '已通过' : '已判失败'} />
-          <Kpi label="低分样本" value={nf(lowScore)} tone={lowScore ? 'warn' : 'neutral'} foot="score < 0.7（当前列表）" />
+            foot={progTotal ? `共 ${nf(progTotal)} 个样本` : '还没有样本'} />
+          <Kpi label="已完成" value={nf(progDone)}
+            foot={`通过 ${progress?.pass ?? 0} · 失败 ${progress?.fail ?? 0}`} />
+          <Kpi label="低分样本" value={nf(lowScore)} tone={lowScore ? 'warn' : 'neutral'} foot="score < 0.7" />
         </div>
 
         {/* A7：复核进度条（通过/失败/待复核三段），比例分母是队列总样本数 */}
         <Card title="复核进度" sub={progress
           ? `共 ${nf(progTotal)} 个样本 · 通过 ${nf(progress.pass)} · 失败 ${nf(progress.fail)} · 待复核 ${nf(progress.pending)}`
-          : `共 ${nf(progTotal)} 个样本 · 待复核 ${nf(progPending)}（后端未返回进度明细，只统计已完成/待复核）`}>
+          : `共 ${nf(progTotal)} 个样本 · 待复核 ${nf(progPending)}`}>
           {progTotal === 0 ? <div className="dim" style={{ fontSize: 12 }}>还没有样本：在「LLM 链路」勾选后点「加入标注队列」</div> : (<>
             <div style={{ display: 'flex', height: 10, borderRadius: 5, overflow: 'hidden', background: 'var(--surface-3)' }}
               role="img" aria-label={progSegments.map(s => `${s.label} ${s.n}`).join('，')}
@@ -150,7 +152,7 @@ export default function Annotations() {
           </>)}
         </Card>
 
-        <Card title="样本" sub={`${items.length} 条 · 点一行查看链路，可直接判定`}>
+        <Card title="样本" sub={`${items.length} 条 · 点链路 ID 查看详情，可直接判定`}>
           {loading ? <SkeletonRows n={6} /> : items.length === 0 ? (
             <Empty main={status === 'pending' ? '没有待复核样本' : '没有匹配的样本'}
               why="在「LLM 链路」里挑一条调用点「加入标注队列」，样本就会出现在这里"
@@ -206,11 +208,13 @@ export default function Annotations() {
               ]}
               rows={items} />
           )}
-          <div className="row" style={{ gap: 8, marginTop: 8 }}>
-            <input className="input" style={{ flex: 1, maxWidth: 420 }} value={note}
-              onChange={e => setNote(e.target.value)} placeholder="复核备注（可选，随判定一起保存）" />
-            <span className="dim" style={{ fontSize: 11.5 }}>判定会写入审计，并以 human 来源回写评分（human_review，通过 1 / 失败 0）</span>
-          </div>
+          {items.length > 0 && (
+            <div className="row" style={{ gap: 8, marginTop: 8 }}>
+              <input className="input" style={{ flex: 1, maxWidth: 420 }} value={note}
+                onChange={e => setNote(e.target.value)} placeholder="复核备注（可选，随判定一起保存）" />
+              <span className="dim" style={{ fontSize: 11.5 }}>判定会写入审计并生成人工评分</span>
+            </div>
+          )}
         </Card>
 
         <NextSteps items={[

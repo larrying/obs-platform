@@ -171,7 +171,6 @@ export default function Playground() {
           <button data-testid="pg-mode-compare" className={mode === 'compare' ? 'on' : ''} aria-pressed={mode === 'compare'}
             onClick={() => setMode('compare')} title={`同一份 prompt 并发跑 1–${MAX_COMPARE_ROWS} 个模型，并排比较`}>对比</button>
         </div>
-        <span className="dim" style={{ fontSize: 12 }}>真跑一次模型 · 不写入评估</span>
         <button className="btn" onClick={() => nav('/quality?tab=prompts')}>Prompt 版本</button>
       </>} />
       {fromTrace ? (
@@ -187,44 +186,41 @@ export default function Playground() {
       ) : null}
       <PresetBar draft={{ prompt: body, vars, runs: runsOf() }} onApply={applyPreset} />
       <div className="split" style={{ flex: 1, minHeight: 0, gap: 10, padding: '10px 12px 12px', alignItems: 'stretch' }}>
-        <div style={{ flex: '1 1 48%', minWidth: 0, overflow: 'auto' }}>
-          <Card title="Prompt" sub="选版本会把正文填进下面的编辑区；改这里的正文只影响这次试跑"
-            right={<button className="btn btn-ghost" onClick={() => nav('/quality?tab=prompts')}>新建版本</button>}>
+        <div style={{ flex: '1 1 48%', minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+          <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+          <Card title="Prompt" sub="选择已保存版本会填进正文，也可以直接手写试跑">
             {loading ? <SkeletonRows n={2} /> : (
               <>
-                <Field label="Prompt 版本" hint={loadErr ? `版本列表不可用（${loadErr}），可手填正文` : '来自 /api/v1/prompts'}>
+                <Field label="Prompt 版本" hint={loadErr ? `版本列表不可用（${loadErr}），可手填正文` : undefined}>
                   <select className="input" value={pick} onChange={e => pickVersion(e.target.value)}>
                     <option value="">{versions.length ? '（不选，手填正文）' : '（还没有保存的 Prompt 版本）'}</option>
                     {versions.map(v => <option key={v.key} value={v.key}>{v.name} {v.version}{v.model ? ` · ${v.model}` : ''}</option>)}
                   </select>
                 </Field>
-                {!versions.length && !loadErr && (
-                  <div className="dim" style={{ fontSize: 12, marginBottom: 10 }}>还没有保存的 Prompt 版本，也可以直接在下面手写模板试跑。</div>
-                )}
-                <Field label="模板正文" hint="支持 {{变量}}">
+                <Field label="模板正文" hint="支持 {{变量}}，变量会自动出现输入框">
                   <textarea className="input mono" style={{ minHeight: 170, padding: '8px 10px', lineHeight: 1.6 }}
-                    value={body} placeholder={'你是客服助手，请基于以下上下文回答：\n上下文：{{context}}\n问题：{{question}}'}
+                    value={body} placeholder="输入模板正文（支持 {{变量}}）…"
                     onChange={e => setBody(e.target.value)} />
                 </Field>
               </>
             )}
           </Card>
 
-          <div style={{ height: 10 }} />
-          <Card title="变量" sub={`从模板里识别出 ${names.length} 个`}>
-            {names.length === 0 ? (
-              <div className="dim" style={{ fontSize: 12 }}>模板里没有变量占位符：写 {'{{city}}'} 这样的占位符后，这里会出现对应输入框。</div>
-            ) : (
-              <div className="grid2">
-                {names.map(n => (
-                  <Field key={n} label={`{{${n}}}`} hint={missingVars.includes(n) ? '未填，后端会保留原文并提示' : undefined}>
-                    <input className="input mono" value={vars[n] ?? ''} placeholder={n}
-                      onChange={e => setVars(v => ({ ...v, [n]: e.target.value }))} />
-                  </Field>
-                ))}
-              </div>
-            )}
-          </Card>
+          {names.length > 0 && (
+            <>
+              <div style={{ height: 10 }} />
+              <Card title="变量" sub={`从模板里识别出 ${names.length} 个`}>
+                <div className="grid2">
+                  {names.map(n => (
+                    <Field key={n} label={`{{${n}}}`} hint={missingVars.includes(n) ? '未填，生成结果时会保留占位符并提示' : undefined}>
+                      <input className="input mono" value={vars[n] ?? ''} placeholder={n}
+                        onChange={e => setVars(v => ({ ...v, [n]: e.target.value }))} />
+                    </Field>
+                  ))}
+                </div>
+              </Card>
+            </>
+          )}
 
           <div style={{ height: 10 }} />
           {mode === 'single' ? (<>
@@ -236,27 +232,33 @@ export default function Playground() {
               </div>
             </Card>
 
-            <div className="row" style={{ gap: 8, marginTop: 10 }}>
-              <button className="btn btn-primary" disabled={busy || !body.trim()} onClick={run}
-                title={!body.trim() ? '先填模板正文（选一个 Prompt 版本或手写）' : '真的发一次模型请求'}>
-                {busy ? '运行中…' : '运行'}
-              </button>
-              {missingVars.length > 0 && <span className="dim" style={{ fontSize: 11.5 }}>{missingVars.length} 个变量没填（后端会保留 {`{{${missingVars[0]}}}`} 原文并给 warning）</span>}
-            </div>
           </>) : (<>
             <Card title="对比模型" sub={`1–${MAX_COMPARE_ROWS} 个模型 · 共享上面同一份 prompt 与变量`}
               right={<span className="dim" style={{ fontSize: 11.5 }}>并发调用 · 总超时 60s</span>}>
               <CompareRuns rows={rows} onChange={setRows} />
             </Card>
 
-            <div className="row" style={{ gap: 8, marginTop: 10 }}>
-              <button className="btn btn-primary" data-testid="pg-compare-run" disabled={cmpBusy || !body.trim()} onClick={runCompare}
-                title={!body.trim() ? '先填模板正文（选一个 Prompt 版本或手写）' : '并发跑这几列：单个模型失败不影响其它列'}>
-                {cmpBusy ? '对比中…' : '运行对比'}
-              </button>
-              {missingVars.length > 0 && <span className="dim" style={{ fontSize: 11.5 }}>{missingVars.length} 个变量没填（每个模型都会保留 {`{{${missingVars[0]}}}`} 原文并给 warning）</span>}
-            </div>
           </>)}
+          </div>
+          <div className="row pg-run-bar">
+            {mode === 'single' ? (
+              <>
+                <button className="btn btn-primary" disabled={busy || !body.trim()} onClick={run}
+                  title={!body.trim() ? '先填模板正文（选一个 Prompt 版本或手写）' : '真的发一次模型请求'}>
+                  {busy ? '运行中…' : '运行'}
+                </button>
+                {missingVars.length > 0 && <span className="dim" style={{ fontSize: 11.5 }}>{missingVars.length} 个变量未填，将保留原文</span>}
+              </>
+            ) : (
+              <>
+                <button className="btn btn-primary" data-testid="pg-compare-run" disabled={cmpBusy || !body.trim()} onClick={runCompare}
+                  title={!body.trim() ? '先填模板正文（选一个 Prompt 版本或手写）' : '并发跑这几列：单个模型失败不影响其它列'}>
+                  {cmpBusy ? '对比中…' : '运行对比'}
+                </button>
+                {missingVars.length > 0 && <span className="dim" style={{ fontSize: 11.5 }}>{missingVars.length} 个变量未填，将保留原文</span>}
+              </>
+            )}
+          </div>
         </div>
 
         <div style={{ flex: '1 1 52%', minWidth: 0, overflow: 'auto' }}>
@@ -265,10 +267,10 @@ export default function Playground() {
             right={res ? <button className="btn btn-ghost" onClick={() => { void copyText(res.output ?? '').then(ok => toast(ok ? '已复制输出' : '复制失败：请手动选中输出')); }}>复制</button> : undefined}>
             {needModel ? (
               <Empty main="还没有配置模型，无法试跑"
-                why={`Playground 要真的调一次模型，需要先配置 OpenAI 兼容端点与密钥（后端返回：${err503 || '503 未配置模型'}）。`}
+                why={`Playground 要真的调用模型，需要先配置兼容端点与密钥（${err503 || '当前未配置模型'}）。`}
                 action={<button className="btn btn-primary" onClick={() => nav('/settings/ai')}>去「AI 模型设置」配置</button>} />
             ) : notReady ? (
-              <Empty main="Playground 接口还没就绪" why="后端 /api/v1/playground/run 返回 404/501；接口上线后这里就能直接跑。"
+              <Empty main="Playground 暂不可用" why="服务端未启用该能力，请先配置模型或稍后重试。"
                 action={<button className="btn" onClick={retry}>重试</button>} />
             ) : runErr ? (
               <Empty main="运行失败" why={runErr} action={<button className="btn" onClick={retry}>重试</button>} />
@@ -309,10 +311,10 @@ export default function Playground() {
               }}>复制全部</button> : undefined}>
             {needModel ? (
               <Empty main="还没有配置模型，无法对比"
-                why={`对比要真的并发调几次模型，需要先配置 OpenAI 兼容端点与密钥（后端返回：${err503 || '503 未配置模型'}）。`}
+                why={`对比要真的并发调用模型，需要先配置兼容端点与密钥（${err503 || '当前未配置模型'}）。`}
                 action={<button className="btn btn-primary" onClick={() => nav('/settings/ai')}>去「AI 模型设置」配置</button>} />
             ) : notReady ? (
-              <Empty main="对比接口还没就绪" why="后端 /api/v1/playground/compare 返回 404/501；接口上线后这里就能并排跑。"
+              <Empty main="对比暂不可用" why="服务端未启用该能力，请先配置模型或稍后重试。"
                 action={<button className="btn" onClick={retry}>重试</button>} />
             ) : cmpErr ? (
               <Empty main="对比运行失败" why={cmpErr} action={<button className="btn" onClick={retry}>重试</button>} />

@@ -155,7 +155,7 @@ export default function ModelsPage() {
                 <li>匹配规则与入库计费完全一致：精确 → 最长前缀 → default，都没有就计 0。</li>
                 <li>分档按一次调用的总 token（输入 + 输出）选：第一个「token 上限 ≥ 用量」的档生效，最后一档不设上限。</li>
                 <li>cache_read 价只在调用方上报了缓存 token 时才影响成本；现在 span 只有输入/输出 token，它先作为口径记录。</li>
-                <li>后端对不认识的计价单位（如 per_token）直接 400：宁可不保存，也不静默按百万倍算错钱。</li>
+                <li>不认识的计价单位（如 per_token）会直接报错：宁可不保存，也不静默按百万倍算错钱。</li>
               </ul>
             </Card>
           </div>

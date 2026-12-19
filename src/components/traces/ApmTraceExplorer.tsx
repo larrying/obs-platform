@@ -18,6 +18,7 @@ import { absLabel, winLabel, winToRange } from '../../ui';
 import { FacetsSidePanel } from '../logs/FacetsSidePanel';
 import { Link } from 'react-router-dom';
 import { persistFacetsCollapsed, readFacetsCollapsed } from '../../data/facets';
+import { namespaceName, useNamespaces } from '../../data/namespaces';
 import { agentApi, currentNamespace, type AScore, type ATraceDetail } from '../../data/agentApi';
 import { errText } from '../../hooks';
 import { toast } from '../../ui';
@@ -188,6 +189,7 @@ export default function ApmTraceExplorer() {
   const chips: TraceChip[] = parsed.ok ? parsed.chips : [];
   const chipsEditable = parsed.ok && parsed.represented;
   // 与顶栏同一顺序：URL → localStorage → 空。两边读同一个值，口径才一致。
+  useNamespaces();
   const namespaceScope = sp.get('namespace') ?? currentNamespace();
   const effectiveFilter = parsed.ok ? withNamespaceScope(parsed.dsl, namespaceScope) : '';
 
@@ -607,17 +609,12 @@ export default function ApmTraceExplorer() {
           不加这些时 1100px 宽会把「链路」两个字挤成竖排（每个字一行）。 */}
       <header className="sg-toolbar flex h-12 shrink-0 items-center gap-2 overflow-hidden border-b border-line bg-surface px-4">
         <h1 className="sg-title m-0 shrink-0 whitespace-nowrap font-sans text-[20px] font-semibold tracking-tight text-t1">链路</h1>
-        <Badge variant="muted" className="shrink-0 whitespace-nowrap">真实数据 · POST /api/v1/query</Badge>
         {llmView ? (
           <>
             <Badge variant="muted" className="shrink-0 whitespace-nowrap" data-testid="traces-llm-view">LLM 视图</Badge>
             <Link to="/llm/apps" className="sg-link shrink-0 whitespace-nowrap text-note" data-testid="traces-back-llm">← 回 LLM 应用</Link>
           </>
         ) : null}
-        {namespaceScope ? <Badge variant="muted" className="shrink-0 whitespace-nowrap">命名空间 {namespaceScope}</Badge> : null}
-        <span className="sg-sub ml-auto hidden truncate text-note text-t3 xl:inline">
-          顶栏是时间窗默认值；下钻/固定区间会写进 URL（from/to）
-        </span>
       </header>
 
       <TraceQueryBar
@@ -685,6 +682,7 @@ export default function ApmTraceExplorer() {
           signal="traces"
           fields={TRACE_FACET_FIELDS}
           fieldLabel={name => (TRACE_FACET_LABEL as Record<string, string>)[name] ?? name}
+          formatValue={(name, value) => name === 'namespace' ? (value ? namespaceName(value) : '未设置') : value}
           title="分类统计"
         />
 

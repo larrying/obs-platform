@@ -777,7 +777,7 @@ export default function TracePage() {
                           <>
                             {autoOnly ? <Empty main="该 span 类型不参与自动评估（仅链路根与 LLM span）"
                               why={`当前 span 是 ${sel.kind} 类；评估器只对链路根 span 与 LLM span 打分。你仍可在下方给这段 span 打人工分。`} />
-                              : !list.length ? <Empty main="还没有评分" why="评估 worker 只对链路根/LLM span 打分；可在评估中心手动触发，或用下方人工评分" />
+                              : !list.length ? <Empty main="还没有评分" why="评估只覆盖链路根与 LLM span；可在「评估」页手动触发，或用下方人工评分" />
                               : (
                               <table className="tbl dense">
                                 <thead><tr><th>评估器</th><th>分数</th><th className="num">阈值</th><th>结论</th><th>理由</th><th>来源</th><th style={{ width: 56 }} /></tr></thead>
@@ -895,7 +895,7 @@ export default function TracePage() {
           {view === 'evals' && (
             <div className="pad">
               <Card title="评估结果" sub={`${evals.length} 条`}>
-                {evals.length === 0 ? <Empty main="还没有评估" why="在质量页跑一次评估，或在 worker 覆盖窗口内等待" /> : (
+                {evals.length === 0 ? <Empty main="还没有评估" why="在「评估」页点「立即评估」，或稍后等待自动评估" /> : (
                   <Table dense cols={[
                     { key: 'evaluator', label: '评估器' },
                     { key: 'label', label: '结论', render: r => <Pill state={Number(r.score) >= 0.8 ? 'ok' : Number(r.score) >= 0.5 ? 'warn' : 'bad'}>{scoreLabelText(String(r.label))}</Pill> },

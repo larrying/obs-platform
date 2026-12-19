@@ -115,7 +115,7 @@ export default function ScoreConfigs() {
 
           <Card
             title="维度定义"
-            sub={configs.length > 0 ? `${configs.length} 个维度 · 保存为整份替换` : '还没有维度'}
+            sub={configs.length > 0 ? `${configs.length} 个维度` : '还没有维度'}
             right={<button className="btn btn-ghost" data-testid="sc-refresh" onClick={() => setTick(t => t + 1)}>刷新</button>}
           >
             {loadErr ? <ErrorState msg={loadErr} onRetry={() => setTick(t => t + 1)} />
@@ -133,11 +133,14 @@ export default function ScoreConfigs() {
                     onToggleArchived={(i, archived) => void toggleArchived(i, archived)}
                   />
                 )}
-            <ul className="notelist">
-              <li>保存是整份替换：删掉一行再保存就等于删掉这个维度（后端没有单独的删除接口）。</li>
-              <li>数值维度范围留空时按 0 ~ 1 存；分类维度至少 2 个选项；布尔维度只有「是 / 否」。</li>
-              <li>归档只改状态：引用它的评估器与历史评分都不受影响，行会变灰并标「归档」。</li>
-            </ul>
+            <details className="dim" style={{ fontSize: 12 }}>
+              <summary style={{ cursor: 'pointer' }}>规则说明</summary>
+              <ul className="notelist">
+                <li>保存会提交整份列表；删除一行再保存即删除该维度。</li>
+                <li>数值范围留空按 0–1；分类至少 2 个选项；布尔为「是 / 否」。</li>
+                <li>归档不影响引用它的评估器与历史评分。</li>
+              </ul>
+            </details>
           </Card>
         </div>
       </div>

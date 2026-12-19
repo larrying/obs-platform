@@ -235,8 +235,12 @@ try {
       && String(score2.reasoning).includes(NOTE),
     JSON.stringify(score2).slice(0, 260));
 
-  const noteCleared = await waitFor(async () => (await ev(`(document.querySelector('input[placeholder*="复核备注"]')||{}).value`)) === '', 'note cleared', 6000);
-  chk('判定成功后备注输入框清空（备注已随判定提交）', noteCleared === true, String(noteCleared));
+  // 判完最后一条后样本列表可能为空，备注输入框会随列表卸载；两种都算已清空
+  const noteCleared = await waitFor(async () => {
+    const v = await ev(`(()=>{const el=document.querySelector('input[placeholder*="复核备注"]'); return el ? el.value : 'gone'})()`);
+    return v === '' || v === 'gone' ? v : false;
+  }, 'note cleared', 6000);
+  chk('判定成功后备注输入框清空（备注已随判定提交）', noteCleared === '' || noteCleared === 'gone', String(noteCleared));
   const gone2 = await waitFor(async () => {
     const s = await ev(`(()=>{const rows=[...document.querySelectorAll('.tbl tbody tr')].filter(tr=>tr.querySelector('a'));
       return {n:rows.length, hasRow:rows.some(x=>x.innerText.includes(${JSON.stringify(R2)}))}})()`, 'pending list after fail');

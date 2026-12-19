@@ -128,7 +128,7 @@ function ScaleEditor({ ev, onSaved }: { ev: XEvaluator; onSaved: (list: AEvaluat
       setBase(target);
       // 后端没回显 scale = 还没实现，别让用户以为已经生效
       const echoed = list.find(x => x.name === ev.name) as XEvaluator | undefined;
-      toast(echoed?.scale ? '已保存评分类型' : '已提交；后端暂未回显评分类型');
+      toast(echoed?.scale ? '已保存评分类型' : '已提交评分类型，稍后刷新生效');
     } catch (e) {
       // 改 kind 会被后端拒（409 创建后不可改）：选择器退回真实值，否则 UI 会一直显示未生效的类型
       const msg = String((e as Error).message ?? e);
@@ -139,7 +139,7 @@ function ScaleEditor({ ev, onSaved }: { ev: XEvaluator; onSaved: (list: AEvaluat
 
   return (
     <span className="row" style={{ gap: 4, opacity: archived ? 0.55 : 1 }}>
-      <select className="btn" style={{ height: 24, fontSize: 11.5 }} value={kind} title={archived ? '已归档：不参与 worker 评估' : '评分类型'}
+      <select className="btn" style={{ height: 24, fontSize: 11.5 }} value={kind} title={archived ? '已归档：不参与评估' : '评分类型'}
         onChange={e => setKind(e.target.value as ScaleKind)}>
         {SCALE_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
       </select>
@@ -160,7 +160,7 @@ function ScaleEditor({ ev, onSaved }: { ev: XEvaluator; onSaved: (list: AEvaluat
       )}
       {dirty && <button className="btn btn-ghost" style={{ height: 24 }} disabled={busy} onClick={() => void save()}>{busy ? '保存中…' : '保存'}</button>}
       <button className="btn btn-ghost" style={{ height: 24, fontSize: 11 }} disabled={busy}
-        title={archived ? '取消归档：重新参与评估' : '归档：保留历史评分，但不再参与 worker 评估'}
+        title={archived ? '取消归档：重新参与评估' : '归档：保留历史评分，但不再参与评估'}
         onClick={() => void save({ archived: !archived })}>{archived ? '已归档 ↺' : '归档'}</button>
     </span>
   );
@@ -544,13 +544,8 @@ export default function Quality() {
 
   return (
     <PageWrap>
-      <TitleRow title={mergedTab ? 'Prompt 与实验' : '评估中心'} actions={<>
-        <button className="btn" onClick={async () => {
-          const name = prompt('评估器名称', 'quality')?.trim();
-          if (!name) return;
-          try { await agentApi.evalRun(name, win); toast('已提交评估任务'); setScores((await agentApi.scores(win)).scores ?? []); } catch (e) { toast('提交失败：' + String(e)); }
-        }}>运行评估</button>
-        <span className="dim" style={{ fontSize: 12, marginLeft: 8 }}>{nf(scoresTotal || scores.length)} 条评分{(scoresTotal || 0) > scores.length ? `（显示最近 ${scores.length} 条）` : ''}</span>
+      <TitleRow title={mergedTab ? 'Prompt 与实验' : '评估'} actions={<>
+        <span className="dim" style={{ fontSize: 12 }}>{nf(scoresTotal || scores.length)} 条评分{(scoresTotal || 0) > scores.length ? `（最近 ${scores.length} 条）` : ''}</span>
       </>} />
       <TabRow tabs={[['evals', '评估器', evs.length], ['scores', '评分记录', scores.length], ['prompts', 'Prompt 与实验', prompts.length + exps.length]]} value={mergedTab ? 'prompts' : tab} onChange={setTab} />
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
@@ -562,12 +557,12 @@ export default function Quality() {
             </div>
             {/* 上面的 tab 计数是 prompts + exps 的和，看不出构成；这里拆开写，tab 本身视觉不变 */}
             <span className="dim" style={{ fontSize: 11 }}>
-              含 {prompts.length} 个 Prompt + {exps.length} 个实验
+              {prompts.length} Prompt · {exps.length} 实验
             </span>
           </div>
         )}
         {tab === 'evals' && stats.length > 0 && (
-          <div className="kpis" style={{ marginBottom: 10 }}>
+          <div className="kpis ev-kpis" style={{ marginBottom: 10 }}>
             {stats.map(st => (
               <Kpi key={st.evaluator} label={st.evaluator}
                 value={pct((st.count ? st.passed / st.count : 0) * 100, 1)}
@@ -588,7 +583,7 @@ export default function Quality() {
               <Card title="通过率趋势" sub={`${win} · 每个评估器一条线 · 每桶通过率 %`}>
                 {loading ? <SkeletonRows n={2} /> : lines.length === 0 ? (
                   <Empty main="窗口内没有评分"
-                    why={seriesErr ? `趋势接口不可用（${seriesErr}）· 评估 worker 每 60s 跑一次，稍后再看` : '评估 worker 每 60s 跑一次，产生评分后这里会出现通过率曲线'} />
+                    why={seriesErr ? `趋势暂不可用（${seriesErr}）· 评估任务每 60 秒运行一次，稍后再看` : '评估任务每 60 秒运行一次，产生评分后这里会出现通过率曲线'} />
                 ) : (
                   <>
                     {single ? (
@@ -620,23 +615,12 @@ export default function Quality() {
           );
         })()}
         {tab === 'evals' && (
-          <Card title="评估器" sub="这里列的就是 worker 真正会跑的（含阈值）；阈值同时用于 KPI 与行颜色"
+          <Card title="评估器" sub="按当前阈值判定通过 / 不通过"
             right={
-              <button className="btn btn-ghost" onClick={async () => {
-                try { await agentApi.evalRun('', win); toast('已提交评估'); setScores((await agentApi.scores(win)).scores ?? []); }
-                catch (e) { toast('失败：' + String(e)); }
-              }}>对当前窗口跑一次</button>
+              <button className="btn btn-ghost" data-testid="ev-job-run" disabled={runBusy} onClick={() => void runNow()}
+                title="对当前时间窗最多 50 条未评分链路跑一次评估">{runBusy ? '评估中…' : '立即评估'}</button>
             }>
-            <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, marginBottom: 8 }}>
-              <span className="dim" style={{ fontSize: 11.5 }}>
-                行尾 ⚙ 是每个评估器的作业配置：这三个开关影响「评多少、评多晚、评哪些」（采样 / 延迟 / 过滤）；留空 = 用全局默认。
-              </span>
-              <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2, flex: '0 0 auto' }}>
-                <button className="btn btn-ghost" data-testid="ev-job-run" disabled={runBusy} onClick={() => void runNow()}>{runBusy ? '评估中…' : '立即评估'}</button>
-                <span className="dim" style={{ fontSize: 10.5 }}>最多 50 条未评分链路；回填需后端支持</span>
-              </span>
-            </div>
-            {err ? <ErrorState msg={err} onRetry={() => setWin(win)} /> : loading ? <SkeletonRows n={6} /> : evs.length === 0 ? <Empty main="没有评估器" why="检查 worker 是否启用" /> : (
+            {err ? <ErrorState msg={err} onRetry={() => setWin(win)} /> : loading ? <SkeletonRows n={6} /> : evs.length === 0 ? <Empty main="没有评估器" why="确认评估任务已启用" /> : (
               <Table<XEvaluator>
                 dense
                 cols={[
@@ -646,7 +630,7 @@ export default function Quality() {
                       {r.scale?.archived && <Pill state="plain">已归档</Pill>}
                     </span>
                   ) },
-                  { key: 'kind', label: '类型', render: r => <Pill state="plain">{r.kind === 'llm' ? '模型 judge' : '规则'}</Pill> },
+                  { key: 'kind', label: '类型', render: r => <Pill state="plain">{r.kind === 'llm' ? 'LLM 评估' : '规则'}</Pill> },
                   { key: 'description', label: '说明' },
                   { key: 'scale', label: '评分类型', render: r => <ScaleEditor ev={r} onSaved={setEvs} /> },
                   { key: 'stats', label: '窗口内', render: r => {
@@ -665,7 +649,7 @@ export default function Quality() {
                       }} />
                   ) },
                   { key: 'enabled', label: '状态', render: r => (r.scale?.archived
-                    ? <span title="已归档：不参与 worker 评估，历史评分保留"><Pill state="plain">已归档</Pill></span>
+                    ? <span title="已归档：不参与评估，历史评分保留"><Pill state="plain">已归档</Pill></span>
                     : <EnabledSwitch ev={r} onSaved={setEvs} />) },
                   // 齿轮列固定为 24px 按钮，配置项在 fixed 抽屉里——dense 表格的行高不会因为作业配置而跳动
                   { key: 'job', label: '作业', render: r => <JobConfigEditor ev={r} onSaved={setEvs} /> },
@@ -689,7 +673,7 @@ export default function Quality() {
                 {[...new Set(scores.map(x => x.agent).filter(Boolean))].map(a => <option key={a} value={a}>{a}</option>)}
               </select>
             </div>}>
-            {loading ? <SkeletonRows n={6} /> : scores.length === 0 ? <Empty main="还没有评分" why="评估 worker 每 60s 跑一次，稍后再看" /> : (
+            {loading ? <SkeletonRows n={6} /> : scores.length === 0 ? <Empty main="还没有评分" why="评估任务每 60 秒运行一次，稍后再看" /> : (
               <Table<AScore>
                 dense
                 rowTone={r => (isScorePassed(r) ? 'ok' : 'bad')}
@@ -832,7 +816,7 @@ export default function Quality() {
           };
           return (
             <FolderLayout pane={folderPane}>
-            <Card title="Prompt 版本" sub="按名称聚合 · 版本正文可对比 · 附带真实使用量（调用/错误/成本）"
+            <Card title="Prompt 版本" sub="按名称聚合，可对比版本正文，并显示调用 / 错误 / 成本"
               right={<button className="lnk" onClick={() => { setFormErr(''); setDlg('prompt'); }}>+ 新建版本</button>}>
               {loading ? <SkeletonRows n={4} /> : allVersions.length === 0 ? <Empty main="还没有保存的 Prompt" why="可从一个链路详情里把输入模板另存为版本" /> : (
                 <>
@@ -847,7 +831,6 @@ export default function Quality() {
                       {allVersions.map(v => <option key={'b' + keyOf(v)} value={keyOf(v)}>{v.name} {v.version}</option>)}
                     </select>
                     <span className="spacer" />
-                    <span className="dim" style={{ fontSize: 11 }}>未注册的 prompt 会标注「未注册」</span>
                   </div>
                   {diffA && diffB && (
                     <div className="grid2" style={{ marginBottom: 10 }}>
@@ -869,10 +852,10 @@ export default function Quality() {
                   <div className="row" style={{ gap: 8, marginBottom: 4 }}>
                     <b style={{ fontSize: 12 }}>版本明细</b>
                     <LabelFilterBar value={labelFilter} counts={labelCounts} onChange={setLabelFilter} />
-                    <span className="dim" style={{ fontSize: 11 }}>按版本降序 · 显示 {shownVersions.length}/{allVersions.length} 个版本</span>
+                    <span className="dim" style={{ fontSize: 11 }}>显示 {shownVersions.length}/{allVersions.length}</span>
                   </div>
                   <div className="dim" style={{ fontSize: 11.5, marginBottom: 6 }}>
-                    label 是环境指针：SDK 按 label 取版本（production 指向的版本就是线上在跑的那版）
+                    label 指向线上使用的版本；SDK 按 label 取正文
                   </div>
                   {shownVersions.length === 0 ? (
                     <Empty

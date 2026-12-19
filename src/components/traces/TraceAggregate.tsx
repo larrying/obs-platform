@@ -136,20 +136,20 @@ export function TraceAggPanel(p: TraceAggPanelProps) {
             {!settled ? <span className="sg-sub">计算中…</span> : null}
           </span>
         ) : (
-          <span className="sg-sub ml-auto">选一个聚合函数，按服务出汇总表；count 才支持 having</span>
+          <span className="sg-sub ml-auto">选择聚合方式，按服务汇总</span>
         )}
       </div>
 
       {p.agg !== '' && p.agg !== 'count' && p.havingApplied ? (
         <div className="px-3 pb-1 text-note text-warn">
-          having {p.havingText} 已生效（只列满足条件的组）；输入框只在 count 聚合下显示，切回 count 即可改
+          having {p.havingText} 已生效；仅 count 聚合支持设置
         </div>
       ) : null}
 
       {localError ? (
         <div className="flex items-center gap-2 px-3 py-1 text-note text-bad" role="alert" data-testid="traces-agg-error">
           <span>{localError}</span>
-          <span className="text-t3">（未发请求；结果仍是上一次已应用的 having）</span>
+          <span className="text-t3">（未执行，结果不变）</span>
         </div>
       ) : p.error ? (
         <div className="flex items-center gap-2 px-3 py-1 text-note text-bad" role="alert" data-testid="traces-agg-error">
@@ -157,7 +157,7 @@ export function TraceAggPanel(p: TraceAggPanelProps) {
             {p.error.status ? `HTTP ${p.error.status} · ` : ''}
             {p.error.message}
           </span>
-          <span className="text-t3">（聚合未执行；明细表不受影响）</span>
+          <span className="text-t3">（聚合未执行，明细不受影响）</span>
         </div>
       ) : null}
 

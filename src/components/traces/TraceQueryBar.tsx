@@ -475,10 +475,6 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
             清除全部筛选
           </button>
         ) : null}
-
-        <span className="ml-auto hidden text-t3 xl:inline">
-          全文搜索直接输入关键词（例如 <span className="font-mono">退款</span>，会搜链路名与输入/输出）
-        </span>
       </div>
 
       {p.parseError || p.serverError ? (

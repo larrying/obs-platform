@@ -8,7 +8,7 @@ import { errText, useAutoRefresh, useUrlState } from '../hooks';
 import { Card, Empty, ErrorState, PageWrap, Pill, SkeletonRows, TitleRow, winLabel } from '../ui';
 import { SCORE_LIMIT, fetchScores, type ScoreRow } from '../components/score-analytics/api';
 import {
-  DEFAULT_THRESHOLD, MIN_CORR_SAMPLE, confusion, evaluatorNames, LOW_SCORE_BELOW, pairPoints, parseThreshold, scoresOf,
+  DEFAULT_THRESHOLD, MIN_CORR_SAMPLE, confusion, evaluatorNames, pairPoints, parseThreshold, scoresOf,
 } from '../components/score-analytics/model';
 import { ScoreHistogram } from '../components/score-analytics/ScoreHistogram';
 import { CorrelationPanel } from '../components/score-analytics/CorrelationPanel';
@@ -98,7 +98,7 @@ export default function ScoreAnalytics() {
         <div className="page-header">
           <TitleRow
             title="评分分析"
-            actions={<span className="dim" style={{ fontSize: 12 }}>分布 / 两评估器相关 / 混淆矩阵 · 全部由明细在前端计算</span>}
+            actions={undefined}
           />
         </div>
 
@@ -140,8 +140,7 @@ export default function ScoreAnalytics() {
             <>
               <Card
                 title="分数分布"
-                sub={`每个评估器 10 档（0–1，每档 0.1）· 低分率 = (score < ${LOW_SCORE_BELOW} 的条数)/n`
-                  + (truncated ? ` · 窗口内共 ${total} 条，只分析了最新 ${rows.length} 条（接口上限 ${SCORE_LIMIT}）` : '')}
+                sub={'每个评估器 10 档（0–1）' + (truncated ? ` · 窗口内共 ${total} 条，只分析了最新 ${rows.length} 条（接口上限 ${SCORE_LIMIT}）` : '')}
               >
                 <div className="grid3">
                   {histograms.map(h => <ScoreHistogram key={h.name} evaluator={h.name} scores={h.scores} />)}

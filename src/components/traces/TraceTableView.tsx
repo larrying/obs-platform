@@ -174,9 +174,6 @@ export function TraceTableView({
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="traces-table">
       <div className="sg-toolbar shrink-0 text-note text-t3">
-        <span>
-          服务端排序：点「耗时 / Span / 成本 / 开始」列头切换升降序（写进 URL <span className="sg-mono">?sort=&amp;dir=</span>）
-        </span>
         <span className="ml-auto" />
         <ColumnChooser
           all={TRACE_COLUMNS.map(c => ({ key: c.key, label: c.label }))}
@@ -195,7 +192,6 @@ export function TraceTableView({
                   checked={rows.length > 0 && rows.every(r => selected.has(r.trace_id))}
                   onChange={e => onToggleSelectAll(e.target.checked)} />
               </th>
-              <th className="sg-th" style={{ width: 74 }} aria-label="操作" />
               {cols.map(c => {
                 const on = c.sort === sort;
                 return (
@@ -213,6 +209,7 @@ export function TraceTableView({
                   </th>
                 );
               })}
+              <th className="sg-th" style={{ width: 74 }} aria-label="操作" />
             </tr>
           </thead>
           <tbody>
@@ -233,16 +230,18 @@ export function TraceTableView({
                     checked={selected.has(r.trace_id)}
                     onChange={() => onToggleSelect(r.trace_id)} />
                 </td>
-                <td className="sg-td" onClick={e => e.stopPropagation()}>
-                  <AskAI compact label="问 AI"
-                    prompt={`这条链路（${r.service} ${r.name || ''}，${Math.round(r.duration_ms)}ms，${r.error_count} 个错误）卡在哪一步？根因是什么？`}
-                    entity={{ kind: 'trace', label: r.trace_id, to: `#/trace/${r.trace_id}${llm ? '?type=llm' : ''}` }} />
-                </td>
                 {cols.map(c => (
                   <td key={c.key} className={'sg-td' + (c.right ? ' sg-num' : '')}>
                     {c.render(r, { tags })}
                   </td>
                 ))}
+                <td className="sg-td trace-ask-cell" onClick={e => e.stopPropagation()}>
+                  <span className="trace-ask-ai">
+                    <AskAI compact label="问 AI"
+                      prompt={`这条链路（${r.service} ${r.name || ''}，${Math.round(r.duration_ms)}ms，${r.error_count} 个错误）卡在哪一步？根因是什么？`}
+                      entity={{ kind: 'trace', label: r.trace_id, to: `#/trace/${r.trace_id}${llm ? '?type=llm' : ''}` }} />
+                  </span>
+                </td>
               </tr>
             ))}
           </tbody>

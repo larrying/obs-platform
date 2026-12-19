@@ -73,16 +73,21 @@ await open('/sessions?win=6h', 2000);
 for (let i = 0; i < 30; i++) { if (await b.ev(`!!document.querySelector('[data-testid="sessions-pager"]')`)) break; await sleep(200); }
 const sessRows0 = await b.ev(`document.querySelectorAll('.tbl tbody tr').length`);
 const prevDisabled = await b.ev(`document.querySelector('[data-testid="sessions-prev"]')?.disabled`);
-chk('会话：第一页上一页按钮禁用且说明原因', prevDisabled === true && String(await b.ev(`document.querySelector('[data-testid="sessions-prev"]')?.title || ''`)).includes('第一页'), await b.ev(`document.querySelector('[data-testid="sessions-prev"]')?.title`));
+const prevTitle = await b.ev(`document.querySelector('[data-testid="sessions-prev"]')?.title || ''`);
+chk('会话：第一页上一页按钮禁用', prevDisabled === true && prevTitle === '上一页', JSON.stringify({ prevDisabled, prevTitle }));
 await setInput('input[placeholder="最少轮次"]', '9999'); await sleep(1000);
 const emptyShown = await b.ev(`!!document.querySelector('[data-testid="sessions-clear-filters"]')`);
 chk('会话：筛选无结果出现 empty 清空按钮', emptyShown && String(await b.ev('document.body.innerText')).includes('没有会话'), emptyShown);
 await b.call('browser_click', { element: '清空会话筛选', target: '[data-testid="sessions-clear-filters"]' }); await sleep(900);
 const sessRows1 = await b.ev(`document.querySelectorAll('.tbl tbody tr').length`);
 chk('会话：清空筛选恢复列表', sessRows1 === sessRows0 && sessRows0 > 0, `${sessRows1} vs ${sessRows0}`);
-await setInput('input[placeholder^="搜索 会话"]', '__no_such_session__'); await sleep(400);
+await setInput('input[placeholder^="搜索 会话"]', '__no_such_session__'); await sleep(800);
 const qText = String(await b.ev('document.body.innerText'));
-chk('会话：本页搜索命中 0 提示', qText.includes('本页命中 0'), qText.slice(0, 80));
+const qEmpty = await b.ev(`!document.querySelector('.tbl tbody tr') && !!document.querySelector('[data-testid="sessions-clear-filters"]')`);
+chk('会话：服务端搜索无命中显示空态（不是只过滤本页）', qText.includes('没有会话') && qEmpty, qText.slice(0, 80));
+await setInput('input[placeholder^="搜索 会话"]', 'sess-'); await sleep(800);
+const qHit = await b.ev(`document.querySelectorAll('.tbl tbody tr').length`);
+chk('会话：服务端搜索 sess- 命中列表', qHit === 3, qHit);
 
 // ── 4. 评分分析：评估器多选/全选/阈值/刷新 ──────────────────
 await open('/score-analytics?win=6h', 2200);
