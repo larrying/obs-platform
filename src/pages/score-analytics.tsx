@@ -5,10 +5,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { errText, useAutoRefresh, useUrlState } from '../hooks';
-import { Card, Empty, ErrorState, PageWrap, Pill, SkeletonRows, TitleRow, winLabel } from '../ui';
+import { Card, Empty, ErrorState, PageWrap, Pill, SkeletonRows, TitleRow } from '../ui';
 import { SCORE_LIMIT, fetchScores, type ScoreRow } from '../components/score-analytics/api';
 import {
-  DEFAULT_THRESHOLD, MIN_CORR_SAMPLE, confusion, evaluatorNames, pairPoints, parseThreshold, scoresOf,
+  DEFAULT_THRESHOLD, MIN_CORR_SAMPLE, evaluatorNames, pairPoints, scoresOf,
 } from '../components/score-analytics/model';
 import { ScoreHistogram } from '../components/score-analytics/ScoreHistogram';
 import { CorrelationPanel } from '../components/score-analytics/CorrelationPanel';
@@ -78,7 +78,6 @@ export default function ScoreAnalytics() {
   );
   const visibleRows = useMemo(() => rows.filter(r => selected.includes(r.evaluator)), [rows, selected]);
   const truncated = total > rows.length;
-  const matrix = useMemo(() => confusion(pairs, parseThreshold(u.t)), [pairs, u.t]);
 
   const chip = (name: string) => {
     const on = selected.includes(name);
@@ -111,11 +110,8 @@ export default function ScoreAnalytics() {
               onClick={selectAll} title="全部选中">全选</button>
           )}
           <span className="spacer" />
-          <span className="dim" style={{ flexShrink: 0 }} title="时间窗跟随顶栏（顶栏是时间范围的唯一真源）">
-            时间窗 {winLabel(win)}
-          </span>
-          <span className="dim" style={{ flexShrink: 0 }}>{visibleRows.length}/{rows.length} 条评分</span>
-          {truncated && <Pill state="warn">已截断 {rows.length}/{total}</Pill>}
+          <span className="dim" style={{ flexShrink: 0 }}>{visibleRows.length === rows.length ? `${rows.length} 条评分` : `${visibleRows.length}/${rows.length} 条评分`}</span>
+          {truncated && <Pill state="warn">仅显示最新 {rows.length}/{total} 条</Pill>}
           <button className="btn" style={{ height: 24, flexShrink: 0 }} onClick={() => setReload(v => v + 1)}>刷新</button>
         </div>
 
@@ -127,7 +123,7 @@ export default function ScoreAnalytics() {
           ) : rows.length === 0 ? (
             <div data-testid="sa-empty">
               <Card title="评分分析">
-                <Empty main="当前时间窗没有评分" why={`窗口 ${winLabel(win)} 内 /api/v1/evaluations/scores 返回 0 条；换个时间窗或先跑一次评估器。`} />
+                <Empty main="当前时间窗没有评分" why="当前时间窗内没有评分；换个时间窗，或先运行一次评估器。" />
               </Card>
             </div>
           ) : histograms.length === 0 ? (
@@ -140,7 +136,7 @@ export default function ScoreAnalytics() {
             <>
               <Card
                 title="分数分布"
-                sub={'每个评估器 10 档（0–1）' + (truncated ? ` · 窗口内共 ${total} 条，只分析了最新 ${rows.length} 条（接口上限 ${SCORE_LIMIT}）` : '')}
+                sub={truncated ? `窗口内共 ${total} 条，仅分析最新 ${rows.length} 条（最多 ${SCORE_LIMIT} 条）` : '各评估器 10 档分布（0–1）'}
               >
                 <div className="grid3">
                   {histograms.map(h => <ScoreHistogram key={h.name} evaluator={h.name} scores={h.scores} />)}
@@ -176,7 +172,7 @@ export default function ScoreAnalytics() {
 
               <Card
                 title="评分明细"
-                sub={`${visibleRows.length} 条 · 点表头排序，点行打开链路 · 相关/矩阵用的是同一批明细的配对样本（n=${pairs.length}，至少 ${MIN_CORR_SAMPLE} 条才出系数；矩阵 n=${matrix.n}）`}
+                sub={`${visibleRows.length} 条 · 点表头排序，点行打开链路 · 相关性与混淆矩阵基于同一批配对样本（配对 ${pairs.length} 条；至少 ${MIN_CORR_SAMPLE} 条才计算系数）`}
               >
                 <ScoreDetailTable rows={visibleRows} />
               </Card>

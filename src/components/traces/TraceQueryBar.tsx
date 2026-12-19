@@ -168,13 +168,13 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
   return (
     <div className="flex shrink-0 flex-col gap-1.5 border-b border-line bg-surface px-4 py-2">
       <div className="flex items-center gap-2">
-        <span
-          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-ctl border border-line-2 bg-surface px-2.5 text-note text-t2"
-          title={p.rangeDetail}
-        >
-          <span className="text-t3">时间范围</span>
-          <span className="max-w-[220px] truncate font-medium text-t1">{p.rangeLabel}</span>
-          {p.pinned ? (
+        {p.pinned ? (
+          <span
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-ctl border border-line-2 bg-surface px-2.5 text-note text-t2"
+            title={p.rangeDetail}
+          >
+            <span className="text-t3">固定区间</span>
+            <span className="max-w-[220px] truncate font-medium text-t1">{p.rangeLabel}</span>
             <button
               type="button"
               onClick={p.onClearPin}
@@ -183,8 +183,8 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
             >
               跟随顶栏
             </button>
-          ) : null}
-        </span>
+          </span>
+        ) : null}
 
         {/* 搜索范围：原生 select（与顶栏环境/命名空间选择器一致）。切换只改 placeholder 与
             提交时的语义，不重跑查询 —— 与「回车/运行才查」保持一致。 */}
@@ -319,7 +319,7 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
             onClick={() => p.onLiveChange(!p.live)}
             title={
               p.liveDisabled
-                ? '固定区间不能实时跟随（绝对区间不滚动）；点时间范围旁的「跟随顶栏」后可用'
+                ? '固定区间不能实时跟随（绝对区间不滚动）；点「跟随顶栏」后可用'
                 : p.live
                   ? `正在每 ${LIVE_TAIL_MS / 1000}s 重跑当前查询；切到后台标签页或正在输入时自动暂停`
                   : `每 ${LIVE_TAIL_MS / 1000}s 自动重跑当前查询，窗口跟着「最近 N 分钟」滚动`

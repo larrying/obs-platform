@@ -228,9 +228,6 @@ export function FacetsSidePanel<F extends string = FacetField>(p: FacetsSidePane
         <div className="sg-panel-h flex shrink-0 items-center gap-2 border-b border-line">
           <span className="font-sans text-note font-semibold text-t1">{p.title ?? '分类统计'}</span>
           {q.loading ? <span className="text-note text-t3">更新中…</span> : null}
-          <span className="ml-auto truncate text-note text-t3" data-testid="facets-stats">
-            {q.data ? `${q.data.stats.rowsScanned.toLocaleString('zh-CN')} 行 · ${q.data.stats.durationMs}ms` : ''}
-          </span>
         </div>
 
         {lostData ? (
@@ -287,9 +284,8 @@ function FacetFieldGroup<F extends string>(props: {
       className="flex flex-col gap-px"
     >
       {/* 字段标题行 24px、12px 字 */}
-      <div className="flex h-6 items-center gap-1 px-1 text-note">
-        <span className="truncate font-medium text-t1">{field.name}</span>
-        <span className="truncate text-t3">{props.label}</span>
+      <div className="flex h-6 items-center gap-1 px-1 text-note" title={props.label && props.label !== field.name ? `${field.name} · ${props.label}` : field.name}>
+        <span className="truncate font-medium text-t1">{props.label && props.label !== field.name ? props.label : field.name}</span>
       </div>
 
       {field.values.length === 0 ? (
@@ -307,7 +303,7 @@ function FacetFieldGroup<F extends string>(props: {
             data-testid={facetValueTestId(field.name as FacetField, v.value)}
             title={
               interactive
-                ? `${field.name} = '${v.value}' · ${v.count.toLocaleString('zh-CN')} 行（点击${active ? '取消' : '叠加'}该条件）`
+                ? `${props.label || field.name} = '${v.value}' · ${v.count.toLocaleString('zh-CN')} 行（点击${active ? '取消' : '叠加'}该条件）`
                 : '过滤表达式无效：先修正表达式，再点分面'
             }
             onClick={() => props.onToggle(v.value)}

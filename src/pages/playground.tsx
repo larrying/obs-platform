@@ -1,7 +1,7 @@
 // Prompt Playground（A5 + C3/C4）：选一个 Prompt 版本 → 认出 {{变量}} 逐个填值 → 真跑模型。
 // 顶部可切「单次 / 对比」：对比把同一份 prompt 与变量并发跑 1–3 个模型并排显示；
 // 「保存配置」把模板 + 变量 + 模型行存成预设，下次一键回填。
-// 输出区只显示这一次真实返回（耗时/Token/成本/warnings 都来自后端），不伪造样例。
+// 输出区只显示这一次真实返回（耗时/Token/成本/警告信息都来自后端），不伪造样例。
 // 没配模型时后端返 503：这里给中文引导（去哪里配），不把堆栈甩给用户。
 // 入口除了侧栏，还有链路详情头部的「在 Playground 试跑」（C5）：走 URL 传 prompt/model/fromTrace，
 // 所以刷新/分享都不丢；预填只做一次，用户改过之后不再覆盖。
@@ -226,7 +226,7 @@ export default function Playground() {
           {mode === 'single' ? (<>
             <Card title="模型参数" sub="留空 = 用平台默认配置">
               <div className="grid2">
-                <Field label="模型"><input className="input mono" value={model} placeholder="gpt-4o-mini" onChange={e => setModel(e.target.value)} /></Field>
+                <Field label="模型"><input className="input mono" value={model} placeholder="留空使用平台默认" onChange={e => setModel(e.target.value)} /></Field>
                 <Field label="温度" hint="0–2"><input className="input" value={temp} onChange={e => setTemp(e.target.value)} /></Field>
                 <Field label="最大 token"><input className="input" value={maxTokens} onChange={e => setMaxTokens(e.target.value)} /></Field>
               </div>
@@ -240,7 +240,7 @@ export default function Playground() {
 
           </>)}
           </div>
-          <div className="row pg-run-bar">
+          <div className="row pg-run-bar" data-testid="pg-run-bar" style={{ alignItems: 'center', gap: 8, borderTop: '1px solid var(--line)', marginTop: 8, paddingTop: 8 }}>
             {mode === 'single' ? (
               <>
                 <button className="btn btn-primary" disabled={busy || !body.trim()} onClick={run}
@@ -277,7 +277,7 @@ export default function Playground() {
             ) : busy ? (
               <SkeletonRows n={4} />
             ) : !res ? (
-              <div className="dim" style={{ fontSize: 12 }}>点左侧「运行」后，这里显示模型原文输出、耗时、Token、成本与 warnings。</div>
+              <div className="dim" style={{ fontSize: 12 }}>点左侧「运行」后，这里显示模型原文输出、耗时、Token、成本与警告信息。</div>
             ) : (
               <>
                 <div className="row" style={{ gap: 12, marginBottom: 8, flexWrap: 'wrap' }}>
@@ -289,13 +289,13 @@ export default function Playground() {
                   <div style={{ marginBottom: 8 }}>
                     {(res.warnings ?? []).map((w, i) => (
                       <div key={i} className="row" style={{ gap: 6, fontSize: 12, marginBottom: 4 }}>
-                        <Pill state="warn">warnings</Pill><span>{w}</span>
+                        <Pill state="warn">警告</Pill><span>{w}</span>
                       </div>
                     ))}
                   </div>
                 )}
                 <div className="codeblock">
-                  <div className="codeblock-head"><span className="cb-name">output</span><span className="spacer" /><span className="dim">{String(res.output ?? '').length} 字符</span></div>
+                  <div className="codeblock-head"><span className="cb-name">输出</span><span className="spacer" /><span className="dim">{String(res.output ?? '').length} 字符</span></div>
                   <pre className="mono">{res.output || '(空返回)'}</pre>
                 </div>
               </>
@@ -321,7 +321,7 @@ export default function Playground() {
             ) : cmpBusy ? (
               <SkeletonRows n={4} />
             ) : !cmpItems ? (
-              <div className="dim" style={{ fontSize: 12 }}>点左侧「运行对比」后，这里并排显示每个模型的输出、耗时、Token、成本与 warnings。</div>
+              <div className="dim" style={{ fontSize: 12 }}>点左侧「运行对比」后，这里并排显示每个模型的输出、耗时、Token、成本与警告信息。</div>
             ) : (
               <CompareResults items={cmpItems} />
             )}

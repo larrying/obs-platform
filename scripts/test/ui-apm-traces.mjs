@@ -103,7 +103,7 @@ const listHit = await hitNumber();
 chk('List：卡片已渲染（一条链路一张卡）', cardsReady === true && list.cards > 0, JSON.stringify({ cards: list.cards }));
 chk('List：命中数 = 接口 rows.total（不前端自己加）', listHit === listApi.total && listHit > 0,
   `页面 ${listHit} / 接口 ${listApi.total}`);
-chk('List：卡片写明命中数取自哪个字段', /rows 的 total/.test(list.hitSource), list.hitSource);
+chk('List：卡片写明命中数统计口径（不暴露接口字段名）', /实时统计/.test(list.hitSource) && !/rows/.test(list.hitSource), list.hitSource);
 chk('List：卡片含 服务·操作 / span 数 / 短链路 ID', list.text.includes(service) && /span/.test(list.text) && list.id.length > 12,
   JSON.stringify({ service, text: list.text.replace(/\n/g, ' | ').slice(0, 120), id: list.id }));
 

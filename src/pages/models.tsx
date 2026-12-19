@@ -3,7 +3,7 @@
 // （整份文档替换），所以编辑/删除/新建都是"改完整份再提交"，运行中的成本计算立刻生效。
 import { useEffect, useMemo, useState } from 'react';
 import { errText } from '../hooks';
-import { Card, Empty, ErrorState, Kpi, PageWrap, Pill, SkeletonRows, TitleRow, toast } from '../ui';
+import { Card, Empty, ErrorState, Kpi, PageWrap, SkeletonRows, TitleRow, toast } from '../ui';
 import { modelApi, type ModelDefinition, type ModelDocument } from '../components/models/modelApi';
 import { draftFrom, draftToDefinition, draftProblem, ModelEditor, type ModelDraft } from '../components/models/ModelEditor';
 import { ModelMatcher } from '../components/models/ModelMatcher';
@@ -91,13 +91,13 @@ export default function ModelsPage() {
         />
         <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
           <div className="kpis" style={{ marginBottom: 10 }}>
-            <Kpi label="定义数" value={names.length} foot="整份文档替换保存" />
-            <Kpi label="含分档" value={tiered} foot="按总 token 选档" />
+            <Kpi label="定义数" value={names.length} foot="保存时整表替换" />
+            <Kpi label="含分档" value={tiered} foot="按单次调用总 token" />
             <Kpi label="最便宜" value={cheapest ?? '—'} foot={cheapest ? `${fmt(defs[cheapest].output)}/1M 输出` : ''} />
           </div>
 
           <div style={{ marginBottom: 10 }}>
-            <Card title="模型定义" sub="匹配模式即模型名前缀（最长前缀命中）· 保存后立即影响成本计算"
+            <Card title="模型定义" sub="按模型名前缀匹配，保存后立即影响成本计算"
               right={<button className="btn btn-ghost" data-testid="models-refresh" onClick={() => setTick(t => t + 1)}>刷新</button>}>
               {err ? <ErrorState msg={err} onRetry={() => setTick(t => t + 1)} />
                 : loading ? <SkeletonRows n={4} />
@@ -152,15 +152,15 @@ export default function ModelsPage() {
                     </div>
                   )}
               <ul className="notelist">
-                <li>匹配规则与入库计费完全一致：精确 → 最长前缀 → default，都没有就计 0。</li>
-                <li>分档按一次调用的总 token（输入 + 输出）选：第一个「token 上限 ≥ 用量」的档生效，最后一档不设上限。</li>
-                <li>cache_read 价只在调用方上报了缓存 token 时才影响成本；现在 span 只有输入/输出 token，它先作为口径记录。</li>
-                <li>不认识的计价单位（如 per_token）会直接报错：宁可不保存，也不静默按百万倍算错钱。</li>
+                <li>按模型名精确匹配，找不到时取最长前缀，再回退到 default；都没有则按 0 计费。</li>
+                <li>分档按单次调用的总 token（输入 + 输出）计档：命中第一个上限不小于用量的档，最后一档不封顶。</li>
+                <li>缓存读取价仅在调用方上报缓存 token 时计入成本；当前链路暂未统计缓存 token。</li>
+                <li>计价单位写错会直接保存失败，避免按错误单位放大成本。</li>
               </ul>
             </Card>
           </div>
 
-          <Card title="按名称测试匹配" sub="输入实际出现的模型名，看它命中哪条定义" right={<Pill state="plain">matchPattern</Pill>}>
+          <Card title="按名称测试匹配" sub="输入模型名，查看命中的计价规则">
             <ModelMatcher />
           </Card>
         </div>

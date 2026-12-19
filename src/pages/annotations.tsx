@@ -133,7 +133,7 @@ export default function Annotations() {
         <Card title="复核进度" sub={progress
           ? `共 ${nf(progTotal)} 个样本 · 通过 ${nf(progress.pass)} · 失败 ${nf(progress.fail)} · 待复核 ${nf(progress.pending)}`
           : `共 ${nf(progTotal)} 个样本 · 待复核 ${nf(progPending)}`}>
-          {progTotal === 0 ? <div className="dim" style={{ fontSize: 12 }}>还没有样本：在「LLM 链路」勾选后点「加入标注队列」</div> : (<>
+          {progTotal === 0 ? <div className="dim" style={{ fontSize: 12 }}>添加待复核样本后，这里会显示通过 / 失败 / 待复核的比例。</div> : (<>
             <div style={{ display: 'flex', height: 10, borderRadius: 5, overflow: 'hidden', background: 'var(--surface-3)' }}
               role="img" aria-label={progSegments.map(s => `${s.label} ${s.n}`).join('，')}
               title={progSegments.map(s => `${s.label} ${nf(s.n)}`).join(' · ')}>
@@ -217,10 +217,12 @@ export default function Annotations() {
           )}
         </Card>
 
-        <NextSteps items={[
-          ['去 LLM 链路挑样本', () => nav('/llm/traces')],
-          ['看评分记录', () => nav('/quality?tab=scores')],
-        ]} />
+        {progTotal > 0 ? (
+          <NextSteps items={[
+            ['去 LLM 链路挑样本', () => nav('/llm/traces')],
+            ['看评分记录', () => nav('/quality?tab=scores')],
+          ]} />
+        ) : null}
       </div>
     </PageWrap>
   );

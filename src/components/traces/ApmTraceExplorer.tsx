@@ -55,7 +55,7 @@ const TRACE_FACET_FIELDS = ['service', 'status', 'namespace', 'agent', 'app', 'm
 const TRACE_FACET_LABEL: Record<(typeof TRACE_FACET_FIELDS)[number], string> = {
   service: '服务',
   status: '状态',
-  namespace: '业务命名空间',
+  namespace: '命名空间',
   agent: 'Agent',
   app: '应用',
   model: '模型',
@@ -496,7 +496,7 @@ export default function ApmTraceExplorer() {
   }, []);
 
   const hitCount = chartMode ? countSum : rowsTotal;
-  const hitSource = chartMode ? '取自接口 series 各桶之和' : '取自接口 rows 的 total 字段';
+  const hitSource = chartMode ? '按时间序列各桶合计' : '按当前筛选实时统计';
 
   let body: ReactNode;
   if (!parsed.ok) {
@@ -543,7 +543,7 @@ export default function ApmTraceExplorer() {
     body = (
       <TraceEmpty
         title={chips.length ? '没有匹配的链路' : '这个时间范围内没有链路'}
-        desc="后端在这个窗口返回 0 条链路。可以清除筛选、跟随顶栏时间窗，或直接扩大到过去 24 小时再看。"
+        desc="可以清除筛选、跟随顶栏时间窗，或扩大到过去 24 小时后再试。"
         actionLabel={emptyAction}
         onAction={onEmptyAction}
       />
@@ -697,11 +697,6 @@ export default function ApmTraceExplorer() {
 
             <span className="ml-auto flex items-center gap-2 text-note text-t3">
               {loading ? <span>查询中…</span> : null}
-              {activeQ.data ? (
-                <span data-testid="traces-stats">
-                  耗时 {activeQ.data.stats.durationMs}ms · 扫描 {activeQ.data.stats.rowsScanned.toLocaleString('zh-CN')} 行
-                </span>
-              ) : null}
             </span>
           </div>
 

@@ -15,7 +15,7 @@ export function ScoreDetailTable({ rows }: { rows: ScoreRow[] }) {
         initialSort={{ key: 'ts_ms', dir: 'desc' }}
         cols={[
           {
-            key: 'trace_id', label: 'trace_id', sortable: true,
+            key: 'trace_id', label: '链路 ID', sortable: true,
             render: r => <span className="mono" style={{ color: 'var(--primary)' }} title={`打开链路 ${r.trace_id}`}>{r.trace_id}</span>,
           },
           { key: 'evaluator', label: 'evaluator', sortable: true, render: r => <span className="mono">{r.evaluator}</span> },

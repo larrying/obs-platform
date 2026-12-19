@@ -25,12 +25,15 @@ interface DialectRow {
   target: string;
 }
 
+// 只在属性名的分隔符后插入零宽断点，避免长键名在中间被拆成难读的碎片。
+const brk = (s: string) => s.replace(/([._·/,;()])/g, '$1\u200b');
+
 const DIALECTS: DialectRow[] = [
   { attr: '服务（resource）', otel: 'service.name', phoenix: 'service.name', langfuse: 'service.name', target: 'service' },
-  { attr: '应用（resource）', otel: 'ml_app · gen_ai.app.name', phoenix: '—（退化为 service，靠 service→app 映射）', langfuse: '—（不采纳 project）', target: 'app' },
+  { attr: '应用（resource）', otel: 'ml_app · gen_ai.app.name', phoenix: '—（回退 service）', langfuse: '—（不采纳 project）', target: 'app' },
   { attr: '命名空间（resource）', otel: 'service.namespace · obs.namespace · sys', phoenix: 'service.namespace', langfuse: 'service.namespace', target: 'namespace' },
   { attr: '环境（resource）', otel: 'deployment.environment.name · deployment.environment', phoenix: 'deployment.environment.name', langfuse: 'langfuse.environment', target: 'env' },
-  { attr: 'span 类型', otel: 'gen_ai.operation.name（chat→llm / execute_tool→tool / invoke_agent→agent / embed→embedding）；obs.span_kind 可显式覆盖', phoenix: 'openinference.span.kind（LLM/TOOL/AGENT/CHAIN/RETRIEVER/EMBEDDING；RERANKER→retriever）', langfuse: 'langfuse.observation.type（generation→llm、tool、agent、chain；span/event→chain，evaluator/guardrail→chain）', target: 'kind' },
+  { attr: 'span 类型', otel: 'gen_ai.operation.name（obs.span_kind 可显式覆盖）', phoenix: 'openinference.span.kind（LLM/TOOL/AGENT/CHAIN/RETRIEVER/EMBEDDING；RERANKER→retriever）', langfuse: 'langfuse.observation.type（generation→llm、tool、agent、chain；span/event→chain，evaluator/guardrail→chain）', target: 'kind' },
   { attr: '模型', otel: 'gen_ai.request.model · gen_ai.response.model', phoenix: 'llm.model_name（embedding.model_name）', langfuse: 'langfuse.observation.model.name', target: 'model' },
   { attr: '供应商', otel: 'gen_ai.provider.name（旧 gen_ai.namespace）', phoenix: 'llm.provider', langfuse: '—', target: 'gen_ai_system' },
   { attr: '输入 token', otel: 'gen_ai.usage.input_tokens（旧 gen_ai.usage.prompt_tokens）', phoenix: 'llm.token_count.prompt', langfuse: 'langfuse.observation.usage_details → input', target: 'input_tokens' },
@@ -353,18 +356,19 @@ export default function LLMOnboarding() {
             </ol>
           </Card>
 
-          <Card title="方言矩阵：同一个字段，三家怎么写" sub="以平台代码实际读取的键为准；灰线「—」= 该方言不发这个键，对应列就只能靠别的方式补">
+          <Card title="方言矩阵：同一个字段，三家怎么写" sub="平台实际读取的属性；「—」表示该方言不发送此属性，灰色说明见下方备注">
             <Table<DialectRow> dense
+              widths={{ attr: '13%', otel: '25%', phoenix: '21%', langfuse: '23%', target: '18%' }}
               cols={[
                 { key: 'attr', label: '属性', render: r => <b style={{ fontSize: 12 }}>{r.attr}</b> },
-                { key: 'otel', label: 'OTel gen_ai', render: r => <span className="mono" style={{ fontSize: 11 }}>{r.otel}</span> },
-                { key: 'phoenix', label: 'Phoenix（OpenInference）', render: r => <span className="mono" style={{ fontSize: 11 }}>{r.phoenix}</span> },
-                { key: 'langfuse', label: 'Langfuse v3', render: r => <span className="mono" style={{ fontSize: 11 }}>{r.langfuse}</span> },
-                { key: 'target', label: '→ 平台字段', render: r => <span className="mono" style={{ fontSize: 11, color: 'var(--primary)' }}>{r.target}</span> },
+                { key: 'otel', label: 'OTel gen_ai', render: r => <span className="mono" style={{ fontSize: 11, display: 'inline-block', whiteSpace: 'normal', wordBreak: 'normal' }}>{brk(r.otel)}</span> },
+                { key: 'phoenix', label: 'Phoenix（OpenInference）', render: r => <span className="mono" style={{ fontSize: 11, display: 'inline-block', whiteSpace: 'normal', wordBreak: 'normal' }}>{brk(r.phoenix)}</span> },
+                { key: 'langfuse', label: 'Langfuse v3', render: r => <span className="mono" style={{ fontSize: 11, display: 'inline-block', whiteSpace: 'normal', wordBreak: 'normal' }}>{brk(r.langfuse)}</span> },
+                { key: 'target', label: '→ 平台字段', render: r => <span className="mono" style={{ fontSize: 11, color: 'var(--primary)', display: 'inline-block', whiteSpace: 'normal', wordBreak: 'normal' }}>{brk(r.target)}</span> },
               ]}
               rows={DIALECTS} />
             <ul className="notelist">
-              <li>三家都发 resource：<code className="mono">service.name</code> 必需；应用/命名空间/环境三家都不一致，按上表补。</li>
+              <li>三家都发 resource：<code className="mono">service.name</code> 必需；应用/命名空间/环境三家都不一致，按上表补。Phoenix 的应用列可回退到 service→app 映射。</li>
               <li>除上表外还认这些别名：<code className="mono">llm.model_name · llm.token_count.* · llm.provider · llm.finish_reason</code>、<code className="mono">usage.prompt_tokens/completion_tokens</code>、<code className="mono">ai.model.id · ai.usage.inputTokens · ai.operationId</code>（Vercel AI SDK）、<code className="mono">tool_name · prompt_name</code>。</li>
             </ul>
             <div style={{ marginTop: 10 }}>

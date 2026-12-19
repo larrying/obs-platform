@@ -37,7 +37,7 @@ export function CompareResults({ items }: { items: PlaygroundCompareItem[] }) {
               <div style={{ padding: '5px 10px', borderBottom: '1px solid var(--line)' }}>
                 {(it.warnings ?? []).map((w, k) => (
                   <div key={k} className="row" style={{ gap: 6, fontSize: 12, marginBottom: 2, alignItems: 'flex-start' }}>
-                    <Pill state="warn">warnings</Pill><span>{w}</span>
+                    <Pill state="warn">警告</Pill><span>{w}</span>
                   </div>
                 ))}
               </div>

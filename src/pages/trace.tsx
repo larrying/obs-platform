@@ -189,7 +189,7 @@ function ManualScoreForm({ traceId, spanId, onSaved }: { traceId: string; spanId
         <span className="dim" style={{ fontSize: 11.5 }}>给当前 span 打分 · 量表来自评估器配置</span>
       </div>
       {state === 'missing' ? (
-        <div className="dim" style={{ fontSize: 12 }}>评分接口暂未就绪（/api/v1/scores 返回 501），上线后这里就能直接打分。</div>
+        <div className="dim" style={{ fontSize: 12 }}>评分功能暂未启用，稍后刷新再试。</div>
       ) : state === 'error' ? (
         <div className="field-error">评估器列表加载失败：{loadErr}</div>
       ) : state === 'loading' ? (
@@ -639,7 +639,7 @@ export default function TracePage() {
         <button className={'btn' + (flat ? ' btn-primary' : '')} onClick={() => setFlat(v => !v)} title="按时间平铺，忽略层级">时间线</button>
         {zoom && <button className="btn" onClick={() => setZoom(null)}>取消缩放</button>}
         <span className="dim" style={{ fontSize: 12 }}>{shown.length} / {spans.length} span</span>
-        {truncated && <span className="dim" style={{ fontSize: 12, color: 'var(--warn)' }}>明细接口已达 5000 span 上限，超出部分未展示（列表页数字仍完整）</span>}
+        {truncated && <span className="dim" style={{ fontSize: 12, color: 'var(--warn)' }}>链路明细超过 5000 个 Span，以下仅展示前 5000 个；列表统计仍完整。</span>}
       </div>
       {rootCause.size > 0 && (() => {
         const rc = spans.find(x => rootCause.has(x.spanId));
@@ -656,10 +656,11 @@ export default function TracePage() {
         );
       })()}
       <div className="wf-tools">
-        <span className="dim" style={{ fontSize: 11.5 }}>拖拽刷选缩放 · Ctrl+滚轮缩放 · 双击重置 · <b>w/s 切 span · [ ] 展开/折叠 · / 搜索 · Esc 清除</b></span>
-        <span className="dim" style={{ fontSize: 11.5, marginLeft: 10 }}>上色</span>
+        <span className="dim" style={{ fontSize: 11.5 }}
+          title="w/s 切换 Span · [ ] 展开/折叠 · / 搜索 · Esc 清除 · Ctrl+滚轮缩放">拖拽缩放 · 双击重置</span>
+        <span className="dim" style={{ fontSize: 11.5, marginLeft: 10 }}>着色</span>
         <div className="seg">
-          {([['service', 'service'], ['kind', 'kind']] as const).map(([k, l]) => (
+          {([['service', '按服务'], ['kind', '按类型']] as const).map(([k, l]) => (
             <button key={k} className={colorBy === k ? 'on' : ''} onClick={() => setColorBy(k)}>{l}</button>
           ))}
         </div>
@@ -730,7 +731,7 @@ export default function TracePage() {
               <aside className="trace-detail-pane" aria-label="span 详情">
                 {sel && (
                   <div className="pad" style={{ borderTop: '1px solid var(--line)' }}>
-                    <Card title={`span · ${sel.name}`} sub={`${sel.kind} · ${ms(sel.duration)}`} right={<button className="lnk" onClick={() => setSel(null)}>收起</button>}>
+                    <Card title={`Span · ${sel.name}`} sub={`${sel.kind} · ${ms(sel.duration)}`} right={<button className="lnk" onClick={() => setSel(null)}>收起</button>}>
                       <SpanTabRow value={spanTab} counts={spanTabCounts} onChange={setSpanTab} />
                       {spanTab === 'overview' && (
                         <dl className="kv">
@@ -807,7 +808,7 @@ export default function TracePage() {
                       })()}
                       {spanTab === 'events' && (selRaw
                         ? <SpanEvents span={selRaw} />
-                        : <div data-testid="span-events" className="dim" style={{ fontSize: 12 }}>这段 span 不在明细接口的返回里，读不到事件。</div>)}
+                        : <div data-testid="span-events" className="dim" style={{ fontSize: 12 }}>该 Span 的事件未包含在当前明细中。</div>)}
                       {spanTab === 'attributes' && (() => {
                         // span 没上报 attributes 时，沿用核心字段拼出的等价视图（改造前就是这个兜底），
                         // 但要明说来源，避免把拼装视图当成原始属性。
@@ -817,7 +818,7 @@ export default function TracePage() {
                       })()}
                       {spanTab === 'links' && (selRaw
                         ? <SpanLinks span={selRaw} spans={d?.spans ?? []} onSelect={pickSpan} />
-                        : <div data-testid="span-links" className="dim" style={{ fontSize: 12 }}>这段 span 不在明细接口的返回里，读不到关联 span。</div>)}
+                        : <div data-testid="span-links" className="dim" style={{ fontSize: 12 }}>该 Span 的关联信息未包含在当前明细中。</div>)}
                       {/* Langfuse 的观察级评论：objectType=observation，targetId=span_id */}
                       {spanTab === 'comments' && <SpanComments spanId={sel.spanId} />}
                     </Card>

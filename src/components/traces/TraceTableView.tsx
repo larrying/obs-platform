@@ -120,7 +120,7 @@ export const TRACE_COLUMNS: TraceColumn[] = [
       : <span className="sg-num text-t3">—</span>),
   },
   { key: 'cost_usd', label: '成本', right: true, sort: 'cost_usd', render: r => <span className="sg-num">{r.cost_usd ? usd(r.cost_usd) : '—'}</span> },
-  { key: 'tokens', label: 'Token', right: true, render: r => <span className="sg-num">{r.input_tokens || r.output_tokens ? `${nf(r.input_tokens)} / ${nf(r.output_tokens)}` : '—'}</span> },
+  { key: 'tokens', label: 'Token 入/出', right: true, render: r => <span className="sg-num" title="输入 / 输出">{r.input_tokens || r.output_tokens ? `${nf(r.input_tokens)} / ${nf(r.output_tokens)}` : '—'}</span> },
   { key: 'start_ms', label: '开始', sort: 'start_ms', render: r => <span className="sg-mono sg-num">{ts(r.start_ms)}</span> },
 ];
 

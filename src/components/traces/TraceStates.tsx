@@ -78,8 +78,8 @@ export function TraceEmpty({
 }
 
 /**
- * 命中数自证：N 原样取自接口字段（rows→total、series→分桶之和、scalar→value），
- * 并在旁边写清取的是哪一个，便于用 curl 手工核对。
+ * 命中数：N 原样取自接口字段（rows→total、series→分桶之和、scalar→value），
+ * 页面用自然的统计口径说明，不暴露接口字段名。
  */
 export function TraceHitCount({ n, source, extra }: { n: number; source: string; extra?: ReactNode }) {
   return (
@@ -87,9 +87,11 @@ export function TraceHitCount({ n, source, extra }: { n: number; source: string;
       <span data-testid="traces-hit-count" className="font-medium text-t1">
         本次查询命中 <b className="sg-num font-semibold">{n.toLocaleString('zh-CN')}</b> 条
       </span>
-      <span className="sg-sub" data-testid="traces-hit-source">
-        {source}
-      </span>
+      {source ? (
+        <span className="sg-sub" data-testid="traces-hit-source" title={source}>
+          {source}
+        </span>
+      ) : null}
       {extra}
     </div>
   );

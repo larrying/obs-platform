@@ -18,6 +18,7 @@ import type { MetricPoint } from '../types';
 import { Chart, ErrorState, usd, winMs, NextSteps, winToRange } from '../ui';
 import { Card, Drawer, Empty, Field, Input, Kpi, Modal, PageWrap, Pill, Select, SkeletonRows, Table, TabRow, TitleRow, nf, pct, toast } from '../ui';
 import { decodeDisplayText } from '../lib/displayText';
+import { Settings2 } from 'lucide-react';
 import { isScorePassed, scoreLabelText } from '../lib/scores';
 
 // ---------- 评估器评分类型（A1）：数值区间 / 分类 / 布尔 / 文本 ----------
@@ -138,24 +139,24 @@ function ScaleEditor({ ev, onSaved }: { ev: XEvaluator; onSaved: (list: AEvaluat
   };
 
   return (
-    <span className="row" style={{ gap: 4, opacity: archived ? 0.55 : 1 }}>
-      <select className="btn" style={{ height: 24, fontSize: 11.5 }} value={kind} title={archived ? '已归档：不参与评估' : '评分类型'}
+    <span className="row flex-wrap" style={{ gap: 4, opacity: archived ? 0.55 : 1 }}>
+      <select className="btn" style={{ height: 24, fontSize: 11.5, maxWidth: 82 }} value={kind} title={archived ? '已归档：不参与评估' : '评分类型'}
         onChange={e => setKind(e.target.value as ScaleKind)}>
         {SCALE_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
       </select>
       {kind === 'numeric' && (
         <span className="row" style={{ gap: 2 }}>
-          <input className="input" style={{ width: 46, height: 24, textAlign: 'right' }} value={min} title="最小值" onChange={e => setMin(e.target.value)} />
+          <input className="input" style={{ width: 40, height: 24, textAlign: 'right' }} value={min} title="最小值" onChange={e => setMin(e.target.value)} />
           <span className="dim">–</span>
-          <input className="input" style={{ width: 46, height: 24, textAlign: 'right' }} value={max} title="最大值" onChange={e => setMax(e.target.value)} />
+          <input className="input" style={{ width: 40, height: 24, textAlign: 'right' }} value={max} title="最大值" onChange={e => setMax(e.target.value)} />
         </span>
       )}
       {kind === 'categorical' && (
-        <input className="input" style={{ width: 190, height: 24 }} value={cats} title="分类档位（名字=分值，逗号分隔）"
+        <input className="input" style={{ width: 112, height: 24 }} value={cats} title="分类档位（名字=分值，逗号分隔）"
           placeholder="好=1, 一般=0.6, 差=0" onChange={e => setCats(e.target.value)} />
       )}
       {kind === 'text' && (
-        <input className="input" style={{ width: 190, height: 24 }} value={desc} title="文本量表的说明（自由文本不打分）"
+        <input className="input" style={{ width: 112, height: 24 }} value={desc} title="文本量表的说明（自由文本不打分）"
           placeholder="说明这个评估器该写什么样的文本" onChange={e => setDesc(e.target.value)} />
       )}
       {dirty && <button className="btn btn-ghost" style={{ height: 24 }} disabled={busy} onClick={() => void save()}>{busy ? '保存中…' : '保存'}</button>}
@@ -216,7 +217,7 @@ function JobConfigEditor({ ev, onSaved }: { ev: XEvaluator; onSaved: (list: AEva
   return (
     <>
       <button className="btn btn-ghost" style={{ height: 24, fontSize: 12 }} data-testid="ev-job-open"
-        title="作业配置：评多少 / 评多晚 / 评哪些" onClick={() => setOpen(true)}>⚙</button>
+        title="评估设置：样本量 / 延迟 / 过滤条件" aria-label="评估设置" onClick={() => setOpen(true)}><Settings2 size={13} /></button>
       {open && <JobConfigDrawer ev={ev} onClose={() => setOpen(false)} onSaved={onSaved} />}
     </>
   );
@@ -623,6 +624,7 @@ export default function Quality() {
             {err ? <ErrorState msg={err} onRetry={() => setWin(win)} /> : loading ? <SkeletonRows n={6} /> : evs.length === 0 ? <Empty main="没有评估器" why="确认评估任务已启用" /> : (
               <Table<XEvaluator>
                 dense
+                widths={{ name: '14%', kind: '7%', description: '20%', scale: '24%', stats: '15%', threshold: '8%', enabled: '7%', job: '5%' }}
                 cols={[
                   { key: 'name', label: '评估器', render: r => (
                     <span className="row" style={{ gap: 6, opacity: r.scale?.archived ? 0.55 : 1 }}>
@@ -640,7 +642,7 @@ export default function Quality() {
                     return <span>{nf(st.count)} 条 · 通过 {rate.toFixed(1)}%</span>;
                   } },
                   { key: 'threshold', label: '通过线', right: true, render: r => (
-                    <input className="input" style={{ width: 64, height: 24, textAlign: 'right' }} defaultValue={r.threshold}
+                    <input className="input" style={{ width: 56, height: 24, textAlign: 'right' }} defaultValue={r.threshold}
                       onBlur={async e => {
                         const v = Number(e.target.value);
                         if (!isFinite(v) || v <= 0 || v > 1) { toast('阈值需在 (0,1]'); return; }
@@ -652,7 +654,7 @@ export default function Quality() {
                     ? <span title="已归档：不参与评估，历史评分保留"><Pill state="plain">已归档</Pill></span>
                     : <EnabledSwitch ev={r} onSaved={setEvs} />) },
                   // 齿轮列固定为 24px 按钮，配置项在 fixed 抽屉里——dense 表格的行高不会因为作业配置而跳动
-                  { key: 'job', label: '作业', render: r => <JobConfigEditor ev={r} onSaved={setEvs} /> },
+                  { key: 'job', label: '配置', render: r => <JobConfigEditor ev={r} onSaved={setEvs} /> },
                 ]}
                 rows={evs}
               />
@@ -695,7 +697,8 @@ export default function Quality() {
         )}
         {subTab === 'experiments' && mergedTab && (<>
           <FolderLayout pane={folderPane}>
-          <Card title="数据集" sub={`${shownDatasets.length} 个${folderSel?.kind === 'datasets' ? `（已按文件夹过滤，共 ${datasets.length} 个）` : ''} · 点名称看条目 · 新建时按当前窗口快照（每条链路落一条样本）`}>
+          <Card title="数据集" sub={folderSel?.kind === 'datasets' ? `已按文件夹过滤：${shownDatasets.length} 个（共 ${datasets.length} 个）` : `用于回归测试的固定样本 · ${shownDatasets.length} 个`}
+            right={datasets.length > 0 ? <button className="btn btn-ghost" onClick={() => { setFormErr(''); setDlg('dataset'); }}>+ 新建数据集</button> : undefined}>
             {shownDatasets.length === 0 ? <Empty
               main={folderSel?.kind === 'datasets' ? '这个文件夹下还没有数据集' : '还没有数据集'}
               why={folderSel?.kind === 'datasets'
@@ -738,12 +741,12 @@ export default function Quality() {
             )}
           </Card>
           <div style={{ height: 10 }} />
-          <Card title="离线实验" sub="数据集 × 变体 × 指标对比" right={
+          <Card title="离线实验" sub="数据集 × 变体 × 指标对比" right={exps.length > 0 ? (
             <span className="row" style={{ gap: 6 }}>
               <button className="btn btn-ghost" onClick={() => { setFormErr(''); setDlg('dataset'); }}>+ 新建数据集</button>
               <button className="btn btn-ghost" onClick={() => { setFormErr(''); setDlg('exp'); }}>+ 新建实验</button>
             </span>
-          }>
+          ) : undefined}>
             {loading ? <SkeletonRows n={4} /> : exps.length === 0 ? <Empty main="还没有实验"
               why="选一个数据集 × 两个 Prompt 版本，就能跑一次离线对比（改 Prompt 前后谁更好）"
               action={<button className="btn btn-primary" onClick={() => { setFormErr(''); setDlg('exp'); }}>+ 新建实验</button>} /> : (
@@ -817,7 +820,7 @@ export default function Quality() {
           return (
             <FolderLayout pane={folderPane}>
             <Card title="Prompt 版本" sub="按名称聚合，可对比版本正文，并显示调用 / 错误 / 成本"
-              right={<button className="lnk" onClick={() => { setFormErr(''); setDlg('prompt'); }}>+ 新建版本</button>}>
+              right={<button className="btn btn-primary" style={{ height: 26 }} onClick={() => { setFormErr(''); setDlg('prompt'); }}>+ 新建版本</button>}>
               {loading ? <SkeletonRows n={4} /> : allVersions.length === 0 ? <Empty main="还没有保存的 Prompt" why="可从一个链路详情里把输入模板另存为版本" /> : (
                 <>
                   <div className="row" style={{ gap: 8, marginBottom: 8 }}>
