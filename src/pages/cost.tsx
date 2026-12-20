@@ -1,7 +1,7 @@
 // 成本与用量：LLM 成本（真数据）+ 数据源用量（未接入计量时明确标注）
 // 口径：成本 = Σ(span 的 model 单价 × token)；按 Agent 的成本来自链路归属（不是根 span）。
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { agentApi, type ACost, type Row, type SeriesPoint } from '../data/agentApi';
 import { errText, useGlobalWin } from '../hooks';
 import { namespaceName, useNamespaces } from '../data/namespaces';
@@ -10,16 +10,18 @@ import { Card, Chart, Empty, ErrorState, Kpi, NextSteps, PageWrap, pct, Pill, Sk
 
 type Dim = 'Agent' | '模型' | '服务' | '应用' | '命名空间';
 
-// 数据源用量：Postem 接入计量后才能填真值，现在明确标注「未接入」
+// 数据源用量：接入计量后展示实际用量，未接入时明确标注
 const SOURCE_USAGE = [
-  { key: '链路 Span（OTel）', unit: '条', note: '按明细表计数' },
-  { key: '日志存储', unit: 'GB', note: '由内部日志系统计量' },
-  { key: '指标（Prometheus）', unit: '点', note: '未接入计量' },
+  { key: '链路 Span（OTel）', unit: '条', note: '按链路明细统计' },
+  { key: '日志存储', unit: 'GB', note: '按日志存储量统计' },
+  { key: '指标（Prometheus）', unit: '点', note: '暂未接入' },
 ];
 
 export default function Cost() {
   useNamespaces(); // 订阅命名空间注册表：加载完成后把 id 渲染成中文名
   const nav = useNavigate();
+  const [sp, setSp] = useSearchParams();
+  const appFilter = sp.get('app') ?? '';
   const [win, setWin] = useGlobalWin('6h');
   // 价目表编辑（A9）：接口已有 POST /prices，页面此前只读。
   // 价格表已经是模型定义文档（可能带 unit / cache_read / 分档），所以这里编辑
@@ -41,12 +43,12 @@ export default function Cost() {
     modelApi.load()
       .then(r => { if (alive) setPriceDefs(r.models ?? {}); })
       .catch(() => { if (alive) setPriceDefs(null); });
-    Promise.all([agentApi.cost(win), agentApi.series(win)])
+    Promise.all([agentApi.cost(win, appFilter || undefined), agentApi.series(win, appFilter ? { app: appFilter } : {})])
       .then(([c, sv]) => { if (!alive) return; setFull(c); setTrend(sv.series ?? []); })
       .catch(e => alive && setErr(errText(e)))
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
-  }, [win]);
+  }, [win, appFilter]);
 
   const rows: Row[] = useMemo(() => {
     if (!full) return [];
@@ -67,6 +69,9 @@ export default function Cost() {
   const costSum = rows.reduce((a, r) => a + Number(r.cost_usd ?? 0), 0);
   const costShare = (r: Row) => (costSum > 0 ? (Number(r.cost_usd ?? 0) / costSum) * 100 : 0);
   const top = rows.slice().sort((a, b) => Number(b.cost_usd) - Number(a.cost_usd))[0];
+  // 后端对空维度返回 "(unknown)"（原始占位值）：页面显示成「未归属」，但下钻过滤仍用原始 key
+  const dimLabel = (k: string) => (k === '(unknown)' || k === '' ? '未归属' : k);
+  const topLabel = top ? (dim === 'Agent' ? dimLabel(top.key) : top.key) : '—';
   const teamMissing = (full?.by_team ?? []).every(t => !t.key || t.key === '(unknown)');
 
   return (
@@ -78,6 +83,12 @@ export default function Cost() {
             <button key={d} className={dim === d ? 'on' : ''} onClick={() => setDim(d)} aria-pressed={dim === d}>{d}</button>
           ))}
         </div>
+        {appFilter && <Pill state="plain">应用：{appFilter}</Pill>}
+        {appFilter && <button className="btn btn-ghost" onClick={() => {
+          const next = new URLSearchParams(sp);
+          next.delete('app');
+          setSp(next, { replace: true });
+        }}>清除筛选</button>}
         <span className="spacer" />
         <span className="dim" style={{ fontSize: 11.5 }}>成本 = Σ(模型单价 × token)，窗口 {winLabel(win)}</span>
       </div>
@@ -87,13 +98,13 @@ export default function Cost() {
           <Kpi label="总成本" value={usd(total)} foot={`${winLabel(win)} · 价目表计费`} />
           <Kpi label="调用" value={nf(calls)} foot={`按 ${dim} 汇总`} />
           <Kpi label="Token" value={nf(tokens)} foot="输入 + 输出" />
-          <Kpi label="最贵" value={top?.key ?? '—'} foot={top ? `${usd(Number(top.cost_usd ?? 0))} · ${pct(costShare(top))}（按成本）` : ''} />
+          <Kpi label="最贵" value={topLabel} foot={top ? `${usd(Number(top.cost_usd ?? 0))} · ${pct(costShare(top))}（按成本）` : ''} />
         </div>
 
         {trend.length > 1 && (
           <div style={{ marginBottom: 10 }}>
             <Card title="成本趋势" sub={`${win} · 每桶 USD`}>
-              <Chart height={160} range={winToRange(win)} series={[{ name: '成本 USD', points: trend.map(x => ({ ts: x.ts_ms, value: x.cost_usd ?? 0 })) }]} />
+              <Chart height={160} range={winToRange(win)} valueFmt={usd} series={[{ name: '成本（USD）', points: trend.map(x => ({ ts: x.ts_ms, value: x.cost_usd ?? 0 })) }]} />
             </Card>
           </div>
         )}
@@ -107,7 +118,7 @@ export default function Cost() {
               <Table<Row> dense
                 onRow={r => nav(dim === 'Agent' ? '/traces?filter=' + encodeURIComponent(`agent:${r.key}`) : '/traces?filter=' + encodeURIComponent(`${dim === '模型' ? 'model' : 'service'}:${r.key}`))}
                 cols={[
-                  { key: 'key', label: dim, render: r => <b className="mono">{r.key}</b> },
+                  { key: 'key', label: dim, render: r => <b className="mono" title={r.key}>{dim === 'Agent' ? dimLabel(r.key) : r.key}</b> },
                   { key: 'count', label: '调用', right: true, sortable: true, render: r => nf(r.count) },
                   { key: 'tokens', label: 'Token', right: true, sortable: true, render: r => nf(r.tokens) },
                   { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => usd(Number(r.cost_usd ?? 0)) },
@@ -119,20 +130,20 @@ export default function Cost() {
 
         {teamMissing && (
           <div className="dim" style={{ fontSize: 11.5, marginBottom: 8 }}>
-            上报的 span 还没有 team 属性，所以不展示「团队」维度；补上 team 后会自动出现。
+            当前数据没有携带团队信息，因此暂不展示「团队」维度。
           </div>
         )}
 
         <div className="grid2">
-          <Card title="价目表" sub="每百万 Token（输入 / 输出）· 分档与缓存价在「模型定义」页编辑"
+          <Card title="模型价格表" sub="每百万 Token 的输入 / 输出价格；分档与缓存价格可在「模型定义」中编辑"
             right={<>
-              <button className="btn btn-ghost" onClick={() => nav('/models')}>模型定义</button>
+              <button className="btn btn-ghost" onClick={() => nav('/models')}>管理模型定义</button>
               <button className="btn" onClick={() => {
                 if (priceEdit) { setPriceEdit(false); setDraft({}); return; }
                 // 没有完整定义就开不了编辑：这时保存会把分档/缓存价冲掉
                 if (!priceDefs) { toast('模型定义未加载，请稍后重试或到「模型定义」页编辑'); return; }
                 setPriceEdit(true);
-              }}>{priceEdit ? '完成' : '编辑'}</button>
+              }}>{priceEdit ? '收起' : '编辑价格'}</button>
             </>}>
             {loading ? <SkeletonRows n={4} /> : (<>
               <Table<{ model: string; in: number; out: number }> dense
@@ -150,7 +161,7 @@ export default function Cost() {
                 rows={Object.entries(full?.price_table ?? {}).map(([model, v]) => ({ model, in: v[0], out: v[1] }))} />
               {priceEdit && (
                 <div className="row" style={{ gap: 8, marginTop: 8, justifyContent: 'flex-end' }}>
-                  <span className="dim" style={{ fontSize: 11.5 }}>保存后立即影响成本计算（按 token × 单价）</span>
+                  <span className="dim" style={{ fontSize: 11.5 }}>保存后立即用于成本计算</span>
                   <button className="btn" onClick={() => { setPriceEdit(false); setDraft({}); }}>取消</button>
                   <button className="btn btn-primary" onClick={async () => {
                     // 以完整定义为底，只覆盖改过的 input/output：这里保存一次
@@ -162,20 +173,20 @@ export default function Cost() {
                     try {
                       const res = await modelApi.save(next);
                       setPriceDefs(res.models ?? next);
-                      toast('价目表已保存');
+                    toast('价格表已保存');
                       setPriceEdit(false); setDraft({});
                       setWin(win); // 触发重取，成本与价目表同步
                     } catch (e) { toast('保存失败：' + errText(e)); }
-                  }}>保存价目表</button>
+                  }}>保存价格表</button>
                 </div>
               )}
             </>)}
           </Card>
           {/* U7：数据源计量永远“未接入”，占半屏没有信息量 → 收成脚注 */}
-          <Card title="按数据源用量" sub="接入计量后填真值" right={<Pill state="plain">未接入计量</Pill>}>
+          <Card title="按数据源用量" sub="接入计量后展示实际用量" right={<Pill state="plain">未接入计量</Pill>}>
             <div className="dim" style={{ fontSize: 12, lineHeight: 1.9 }}>
               {SOURCE_USAGE.map(r => `${r.key}（${r.unit}）：${r.note}`).join(' · ')}
-              <div style={{ marginTop: 6 }}>计量接入后此卡片会显示各数据源的实际用量（GB / 条 / 点）。</div>
+              <div style={{ marginTop: 6 }}>接入计量后，这里会展示各数据源的实际用量。</div>
             </div>
           </Card>
         </div>

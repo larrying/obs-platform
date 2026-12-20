@@ -6,7 +6,7 @@ import Copilot from './components/Copilot';
 import { setTheme, TimeRange, useTheme } from './ui';
 import { IcChevron, IcCommand, IcGear, IcGrid, IcHelp, IcLayers, IcMoon, IcSearch, IcSun } from './icons';
 import { refreshNow, setAutoRefresh, useAutoRefreshSetting, useGlobalWin } from './hooks';
-import { currentEnv, currentNamespace, setCurrentEnv, setCurrentNamespace } from './data/agentApi';
+import { currentNamespace, setCurrentNamespace } from './data/agentApi';
 import { useNamespaceRegistry } from './data/namespaces';
 
 // 左栏两级：L1 = 可折叠分组（带图标与计数），L2 = 分组内的页面。
@@ -15,21 +15,30 @@ import { useNamespaceRegistry } from './data/namespaces';
 // 结果就是“点了 LLM 应用，展开的却是 APM”。
 const hashQuery = () => new URLSearchParams(location.hash.split('?')[1] ?? '');
 
-const GROUPS: { title: string; icon: 'grid' | 'layers' | 'search' | 'gear'; items: [string, string, string?][] }[] = [
+type NavLinkItem = [to: string, label: string, soon?: string];
+type NavSection = { section: string };
+type NavItem = NavLinkItem | NavSection;
+type NavGroup = { title: string; icon: 'grid' | 'layers' | 'search' | 'gear'; items: NavItem[] };
+const isNavSection = (item: NavItem): item is NavSection => !Array.isArray(item);
+const navLinks = (group: NavGroup): NavLinkItem[] => group.items.filter((item): item is NavLinkItem => Array.isArray(item));
+const navHome = (group: NavGroup): string => navLinks(group)[0]?.[0] ?? '/';
+const GROUPS: NavGroup[] = [
   { title: '概览', icon: 'grid', items: [['/', '概览']] },
   { title: 'AI 可观测', icon: 'layers', items: [
-    ['/llm/apps', 'LLM 应用'],
+    { section: '观测' },
     ['/traces?filter=kind%3Allm', 'LLM 链路'],
     ['/sessions', '会话'],
-    ['/quality?tab=evals', '评估'],
+    ['/llm/apps', '应用与智能体'],
+    { section: '评估' },
+    ['/quality?tab=evals', '评估器'],
     ['/score-analytics', '评分分析'],
     ['/score-configs', '评分维度'],
-    // Prompt 版本与数据集/实验共用一张 quality 页，侧栏只保留一个入口；
-    // 老的 ?tab=experiments 仍可直达（见下方 qualityEntryMatch）。
-    ['/quality?tab=prompts', 'Prompt 与实验'],
-    ['/llm/playground', 'Playground'],
     ['/annotations', '标注队列'],
-    // 语义三件套必须相邻：属性归一到字段 → 关键词归类（含 PII 脱敏）→ 看聚类结果
+    ['/monitors?kind=eval_schedule', '评估计划'],
+    ['/quality?tab=experiments', '数据集与实验'],
+    { section: '构建' },
+    ['/quality?tab=prompts', 'Prompt'],
+    ['/llm/playground', 'Playground'],
   ] },
   { title: 'APM', icon: 'layers', items: [
     // 「服务」= 全部服务（页内可切 LLM/普通）；LLM 专属视图在 AI 可观测下
@@ -51,9 +60,10 @@ const GROUPS: { title: string; icon: 'grid' | 'layers' | 'search' | 'gear'; item
   ] },
   { title: '告警', icon: 'gear', items: [
     ['/alerts', '告警规则'],
-    ['/monitors', '评估计划'],
-    ['/slo', 'SLO'],
+    ['/monitors?kind=metric', '指标监控'],
+    ['/automations', '告警自动化'],
     ['/alerts?tab=channels', '告警投递'],
+    ['/slo', 'SLO'],
     ['/events', '事件'],
   ] },
   // 平台：6 个独立页面，一页一件事（原来 7 个 tab 被 6 个菜单项切碎）
@@ -77,27 +87,46 @@ function detailGroupFor(path: string, q: URLSearchParams): string {
   // 否则从“LLM 应用 → 链路”打开时会错误地高亮 APM。
   if (/^\/trace\//.test(path)) return q.get('type') === 'llm' ? 'AI 可观测' : 'APM';
   if (/^\/problems\//.test(path)) return 'APM';
+  if (/^\/llm\/agents$/.test(path)) return 'AI 可观测';
   if (/^\/sessions\//.test(path) || /^\/experiments\//.test(path)) return 'AI 可观测';
   if (/^\/alerts\//.test(path)) return '告警';
   if (/^\/containers\//.test(path) || /^\/hosts\//.test(path)) return '基础设施';
   return '';
 }
 
-// 同一路由的第二个入口（main.tsx 里并存两个 path），面包屑不能因为走了别名就消失
-const PATH_ALIAS: Record<string, string> = { '/overview': '/', '/metric': '/metrics' };
+// 同一路由的第二个入口（main.tsx 里并存两个 path），面包屑不能因为走了别名就消失。
+// /llm/agents 是「应用与智能体」页内的智能体 Tab，高亮归到同一入口，面包屑仍显示“智能体”。
+const PATH_ALIAS: Record<string, string> = { '/overview': '/', '/metric': '/metrics', '/llm/agents': '/llm/apps' };
 
 // 当前路由命中的侧栏项：面包屑与「当前分组高亮」共用同一条判定，
 // 否则会出现「左栏高亮服务、面包屑写着 LLM 应用」这种自相矛盾。
 // 同一组里多个入口互为前缀时，取路径最长的那一条。
-// quality 页的三个 tab 与侧栏两个入口不是一一对应：
-//   评估 = evals + scores（评分记录是评估页内的二级 tab）
-//   Prompt 与实验 = prompts + experiments（同一个二级 seg，见 quality.tsx）
-// 所以不能只按 URL 参数严格相等判断，否则 ?tab=scores / 无 tab / ?tab=experiments
-// 都会掉到无高亮、面包屑 fallback。
+// quality 页把评估器/评分记录收在「评估器」，Prompt 与数据集/实验则拆成侧栏两个入口：
+//   评估器 = evals + scores（评分记录是评估器页内的二级 tab）
+//   Prompt = prompts
+//   数据集与实验 = experiments
+// 所以不能只按 URL 参数严格相等判断，否则 ?tab=scores / 无 tab 会掉到无高亮。
 function qualityEntryMatch(to: string, q: URLSearchParams): boolean {
   const tab = q.get('tab') || 'evals';
   if (to === '/quality?tab=evals') return tab === 'evals' || tab === 'scores';
-  if (to === '/quality?tab=prompts') return tab === 'prompts' || tab === 'experiments';
+  if (to === '/quality?tab=prompts') return tab === 'prompts';
+  if (to === '/quality?tab=experiments') return tab === 'experiments';
+  return false;
+}
+
+// 同一张 /monitors 页承载评估计划与指标监控：缺省 kind 归评估计划（兼容旧深链）。
+function monitorEntryMatch(to: string, q: URLSearchParams): boolean {
+  const kind = q.get('kind') === 'metric' ? 'metric' : 'eval_schedule';
+  if (to === '/monitors?kind=eval_schedule') return kind === 'eval_schedule';
+  if (to === '/monitors?kind=metric') return kind === 'metric';
+  return false;
+}
+
+// 告警页只有「告警投递」拆成独立入口；其余内部 tab 都仍属于「告警规则」。
+function alertsEntryMatch(to: string, q: URLSearchParams): boolean {
+  const tab = q.get('tab') || 'alerts';
+  if (to === '/alerts') return tab !== 'channels';
+  if (to === '/alerts?tab=channels') return tab === 'channels';
   return false;
 }
 
@@ -117,9 +146,52 @@ function detailNavEntry(path: string, q: URLSearchParams): { groupTitle: string;
       : { groupTitle: 'APM', to: '/traces', path: '/traces' };
   }
   if (/^\/experiments\//.test(path)) {
-    return { groupTitle: 'AI 可观测', to: '/quality?tab=prompts', path: '/quality' };
+    return { groupTitle: 'AI 可观测', to: '/quality?tab=experiments', path: '/quality' };
   }
   return null;
+}
+
+function navEntryMatches(to: string, path: string, q: URLSearchParams): boolean {
+  path = PATH_ALIAS[path] ?? path;
+  const [p, qs] = to.split('?');
+  const path0 = p || '/';
+  const pathHit = path0 === '/' ? path === '/' : path === path0 || path.startsWith(path0 + '/');
+  if (!pathHit) return false;
+  const want = new URLSearchParams(qs ?? '');
+  let ok = true;
+  if (path0 === '/quality' && want.has('tab')) {
+    ok = qualityEntryMatch(to, q);
+  } else if (path0 === '/monitors' && want.has('kind')) {
+    ok = monitorEntryMatch(to, q);
+  } else if (path0 === '/alerts') {
+    ok = alertsEntryMatch(to, q);
+  } else {
+    for (const [k, v] of want.entries()) {
+      const have = q.get(k) ?? '';
+      // filter 用「包含」匹配：AI 区的 LLM 链路入口是 ?filter=kind:llm，
+      // 从应用页下钻时 URL 会变成 ?filter=kind:llm app:xxx，严格相等就认不出来，
+      // 面包屑会从「AI 可观测」掉到「APM」。
+      if (k === 'filter') {
+        const toks = v.split(/\s+/).filter(Boolean);
+        if (!toks.every(t => have.includes(t))) ok = false;
+      } else if (have !== v) {
+        ok = false;
+      }
+    }
+  }
+  if (!ok) return false;
+  // 不带参数的入口（如 /apps）也能命中它的子集：?type=standard 仍属「服务」，
+  // 只有 ?type=llm 归 AI 可观测（那一条自己带参数，会先命中）。
+  // 注意只有 /apps 把 ?type= 当作服务类型过滤；/llm/agents?type=workflow 之类
+  // 页内筛选不应让侧栏高亮消失。
+  if ([...want.keys()].length === 0 && path0 === '/apps' && q.get('type') && q.get('type') !== 'standard') return false;
+  return true;
+}
+
+function navMatchScore(to: string): number {
+  const [pathPart, queryPart] = to.split('?');
+  const params = queryPart ? [...new URLSearchParams(queryPart).keys()].length : 0;
+  return (pathPart || '/').length * 100 + params;
 }
 
 function findNavHit(path: string, q: URLSearchParams): { group: (typeof GROUPS)[number]; label: string; to: string; path: string } | null {
@@ -127,38 +199,20 @@ function findNavHit(path: string, q: URLSearchParams): { group: (typeof GROUPS)[
   const detail = detailNavEntry(path, q);
   if (detail) {
     const group = GROUPS.find(g => g.title === detail.groupTitle);
-    const item = group?.items.find(([to]) => to === detail.to);
+    const item = group ? navLinks(group).find(([to]) => to === detail.to) : undefined;
     if (group && item) return { group, label: item[1], to: item[0], path: detail.path };
   }
   let best: { group: (typeof GROUPS)[number]; label: string; to: string; path: string } | null = null;
+  let bestScore = -1;
   for (const g of GROUPS) {
-    for (const [to, label] of g.items) {
-      const [p, qs] = to.split('?');
-      const path0 = p || '/';
-      const pathHit = path0 === '/' ? path === '/' : path === path0 || path.startsWith(path0 + '/');
-      if (!pathHit) continue;
-      const want = new URLSearchParams(qs ?? '');
-      let ok = qualityEntryMatch(to, q);
-      if (!ok) {
-        ok = true;
-        for (const [k, v] of want.entries()) {
-          const have = q.get(k) ?? '';
-          // filter 用「包含」匹配：AI 区的 LLM 链路入口是 ?filter=kind:llm，
-          // 从应用页下钻时 URL 会变成 ?filter=kind:llm app:xxx，严格相等就认不出来，
-          // 面包屑会从「AI 可观测」掉到「APM」。
-          if (k === 'filter') {
-            const toks = v.split(/\s+/).filter(Boolean);
-            if (!toks.every(t => have.includes(t))) ok = false;
-          } else if (have !== v) {
-            ok = false;
-          }
-        }
+    for (const [to, label] of navLinks(g)) {
+      if (!navEntryMatches(to, path, q)) continue;
+      const path0 = to.split('?')[0] || '/';
+      const score = navMatchScore(to);
+      if (!best || score > bestScore) {
+        best = { group: g, label, to, path: path0 };
+        bestScore = score;
       }
-      if (!ok) continue;
-      // 不带参数的入口（如 /apps）也能命中它的子集：?type=standard 仍属「服务」，
-      // 只有 ?type=llm 归 AI 可观测（那一条自己带参数，会先命中）。
-      if ([...want.keys()].length === 0 && (q.get('tab') || (q.get('type') && q.get('type') !== 'standard'))) continue;
-      if (!best || path0.length > best.path.length) best = { group: g, label, to, path: path0 };
     }
   }
   return best;
@@ -177,6 +231,7 @@ function detailCrumbLabel(path: string, group: string): string {
   if (/^\/problems\/compare/.test(path)) return '异常对比';
   if (/^\/problems\//.test(path)) return '异常详情';
   if (/^\/alerts\//.test(path)) return '告警详情';
+  if (/^\/llm\/agents$/.test(path)) return '智能体';
   if (/^\/experiments\//.test(path)) return '实验详情';
   if (/^\/hosts\//.test(path)) return '主机详情';
   if (/^\/containers\//.test(path)) return '容器详情';
@@ -194,34 +249,24 @@ export default function Shell() {
   const nsSel = sp0.get('namespace') ?? '';
   const { list: allNamespaces, loading: nsLoading } = useNamespaceRegistry();
   const [nsUnknown, setNsUnknown] = useState(false);
-  const [envs, setEnvs] = useState<{ name: string; reachable: boolean; local: boolean; latency_ms: number }[]>([]);
-  // 每次渲染都读 localStorage：另一个标签页切了环境后再点回来也能同步
-  const curEnv = (() => { try { return localStorage.getItem('obs:env') || ''; } catch { return ''; } })();
-  useEffect(() => {
-    fetch('/api/v1/envs', { cache: 'no-store' })
-      .then(r => r.json())
-      .then(j => setEnvs(j.envs ?? []))
-      .catch(() => {});
-  }, []);
   useEffect(() => {
     let alive = true;
     // 选项来自命名空间注册表（id + 中文名）；默认选中量最大的命名空间，
     // 不允许“全部命名空间”，否则跨命名空间求和会算不准。
     // 落地页是 LLM 相关时按 kind:llm 计数选默认，避免选中“APM 量大但无 LLM 调用”的命名空间导致首屏空页。
     // 「LLM 落地页」也包括合并后的统一链路页：/#/traces?filter=kind:llm（LLM 链路入口）。
-    // 否则切环境后会按「总链路数」挑命名空间，挑中一个没有 LLM 调用的命名空间 → 首屏 0 条。
+    // 否则会按「总链路数」挑命名空间，挑中一个没有 LLM 调用的命名空间 → 首屏 0 条。
     const h = location.hash || '';
     const llmLand = /^#\/(llm|sessions|cost)/.test(h) ||
       (/^#\/traces/.test(h) && /kind(%3A|:)\s*llm/i.test(decodeURIComponent(h).replace(/%3A/gi, ':')));
     const llmQ = llmLand ? '&query=kind:llm' : '';
-    const envQ = currentEnv() ? `&env=${encodeURIComponent(currentEnv())}` : '';
-    fetch(`/api/v1/facets?from=24h&scope=trace&raw=1&fields=namespace${llmQ}${envQ}`, { cache: 'no-store' })
+    fetch(`/api/v1/facets?from=24h&scope=trace&raw=1&fields=namespace${llmQ}`, { cache: 'no-store' })
       .then(r => r.json())
       .then(j => {
         if (!alive) return;
         const g = (j.facets ?? []).find((f: { field: string }) => f.field === 'namespace');
         // 必须按计数降序：facets 返回的顺序不是稳定的，直接取 items[0] 可能选中
-        // 一个 0 条的命名空间（切到 test 环境后实测首屏 0 条）。
+        // 一个 0 条的命名空间（实测首屏 0 条）。
         const items = ((g?.items ?? []) as { value: string; count: number }[])
           .slice().sort((a, b) => b.count - a.count);
         setNsUnknown(items.some(i => i.value === '-' || i.value === ''));
@@ -287,18 +332,10 @@ export default function Shell() {
   useEffect(() => {
     const path = loc.pathname || '/';
     const query = hashQuery();
-    const detail = detailGroupFor(path, query);
-    const hit = GROUPS.find(g => (detail ? g.title === detail : g.items.some(([to]) => {
-      const [p, qs] = to.split('?');
-      const path0 = p || '/';
-      const pathHit = path0 === '/' ? path === '/' : path === path0 || path.startsWith(path0 + '/');
-      if (!pathHit) return false;
-      const want = new URLSearchParams(qs ?? '');
-      for (const [k, v] of want.entries()) if ((query.get(k) ?? '') !== v) return false;
-      return [...want.keys()].length > 0 || (!query.get('tab') && !query.get('type'));
-    })));
+    const groupTitle = detailGroupFor(path, query) || findNavHit(path, query)?.group.title;
+    const hit = GROUPS.find(g => g.title === groupTitle);
     // 只展开当前组：多项同时展开会把左栏顶出可视区（Datadog 也是这个行为）
-    if (hit && hit.items.length > 1) setOpenGroups({ [hit.title]: true });
+    if (hit && navLinks(hit).length > 1) setOpenGroups({ [hit.title]: true });
   }, [loc.pathname, loc.search]);
   // 角标：每 30s 拉一次“未恢复的问题 / 活跃告警”，让人不用挨页点也知道有事。
   const [badge, setBadge] = useState<{ problems: number; alerts: number }>({ problems: 0, alerts: 0 });
@@ -322,13 +359,18 @@ export default function Shell() {
 
   const cmds: Cmd[] = [
     { group: '页面', label: '概览', hint: '/', run: () => nav('/') },
-    { group: '页面', label: 'LLM 链路', hint: '/llm/traces', run: () => nav('/llm/traces') },
+    { group: '页面', label: 'LLM 链路', hint: '/traces?filter=kind%3Allm', run: () => nav('/traces?filter=kind%3Allm') },
     { group: '页面', label: '会话', hint: '/sessions', run: () => nav('/sessions') },
+    { group: '页面', label: '应用与智能体', hint: '/llm/apps', run: () => nav('/llm/apps') },
 
-    { group: '页面', label: '评估', hint: '/quality?tab=evals', run: () => nav('/quality?tab=evals') },
-    { group: '页面', label: 'Prompt 与实验', hint: '/quality?tab=prompts', run: () => nav('/quality?tab=prompts') },
-    { group: '页面', label: 'Playground 试跑', hint: '/llm/playground', run: () => nav('/llm/playground') },
+    { group: '页面', label: '评估器', hint: '/quality?tab=evals', run: () => nav('/quality?tab=evals') },
+    { group: '页面', label: '评分分析', hint: '/score-analytics', run: () => nav('/score-analytics') },
+    { group: '页面', label: '评分维度', hint: '/score-configs', run: () => nav('/score-configs') },
     { group: '页面', label: '标注队列', hint: '/annotations', run: () => nav('/annotations') },
+    { group: '页面', label: '评估计划', hint: '/monitors?kind=eval_schedule', run: () => nav('/monitors?kind=eval_schedule') },
+    { group: '页面', label: '数据集与实验', hint: '/quality?tab=experiments', run: () => nav('/quality?tab=experiments') },
+    { group: '页面', label: 'Prompt', hint: '/quality?tab=prompts', run: () => nav('/quality?tab=prompts') },
+    { group: '页面', label: 'Playground 试跑', hint: '/llm/playground', run: () => nav('/llm/playground') },
     { group: '页面', label: '成本与用量', hint: '/cost', run: () => nav('/cost') },
     { group: '页面', label: '链路', hint: '/traces', run: () => nav('/traces') },
     { group: '页面', label: '服务', hint: '/apps', run: () => nav('/apps') },
@@ -339,8 +381,10 @@ export default function Shell() {
     { group: '页面', label: '指标探索', hint: '/metrics', run: () => nav('/metrics') },
     { group: '页面', label: '主机', hint: '/hosts', run: () => nav('/hosts') },
     { group: '页面', label: '容器', hint: '/containers', run: () => nav('/containers') },
-    { group: '页面', label: '监控器', hint: '/alerts', run: () => nav('/alerts') },
-    { group: '页面', label: '评估计划', hint: '/monitors', run: () => nav('/monitors') },
+    { group: '页面', label: '告警规则', hint: '/alerts', run: () => nav('/alerts') },
+    { group: '页面', label: '指标监控', hint: '/monitors?kind=metric', run: () => nav('/monitors?kind=metric') },
+    { group: '页面', label: '告警自动化', hint: '/automations', run: () => nav('/automations') },
+    { group: '页面', label: '告警投递', hint: '/alerts?tab=channels', run: () => nav('/alerts?tab=channels') },
     { group: '页面', label: '事件', hint: '/events', run: () => nav('/events') },
     { group: '页面', label: 'SLO', hint: '/slo', run: () => nav('/slo') },
     { group: '页面', label: '数据源', hint: '/datasources', run: () => nav('/datasources') },
@@ -407,37 +451,42 @@ export default function Shell() {
   }, [cmdk, help, nav, refreshPage]);
   // 当前命中的导航项（用于面包屑 + 滚动定位 + 判断是否存在“当前分组”）
   const activeHit = findNavHit(loc.pathname || '/', hashQuery());
-  const activeTo = activeHit?.to ?? '';
+  const activeGroupTitle = detailGroupFor(loc.pathname || '/', hashQuery()) || activeHit?.group.title || '';
 
   // 面包屑：组 / 页（例：APM / 服务、基础设施 / 主机），内容全部来自 GROUPS + 当前 path。
   // 一级可点（回分组首页）；第二段是当前页（不可点）。
   const crumbs: { label: string; to?: string }[] = (() => {
     const path = loc.pathname || '/';
     const q = hashQuery();
-    const groupHome = (g: (typeof GROUPS)[number]) => g.items[0][0];
     if (activeHit) {
       const { group, label, path: itemPath } = activeHit;
       // 单页分组（概览/指标）：组名与页名相同，不重复写两遍
-      if (group.items.length === 1 && group.items[0][1] === group.title) return [{ label: group.title }];
+      const links = navLinks(group);
+      if (links.length === 1 && links[0][1] === group.title) return [{ label: group.title }];
       // 比导航项更深（/apps/:name、/trace/:id）→ 详情页：第二段用详情名而非父页名
       const deeper = path !== itemPath;
       if (deeper) {
         const detail = detailCrumbLabel(path, group.title);
-        return [{ label: group.title, to: groupHome(group) }, { label: detail || label }];
+        return [{ label: group.title, to: navHome(group) }, { label: detail || label }];
       }
-      return [{ label: group.title, to: groupHome(group) }, { label }];
+      // 评分记录是「评估器」菜单下的二级 tab：侧栏高亮仍归评估器，
+      // 面包屑第二段要写当前实际所在页，不能还写「评估器」。
+      if (path === '/quality' && q.get('tab') === 'scores') {
+        return [{ label: group.title, to: navHome(group) }, { label: '评分记录' }];
+      }
+      return [{ label: group.title, to: navHome(group) }, { label }];
     }
     // 侧栏里没有的路径：分组由 detailGroupFor 判定，页名由 detailCrumbLabel 给出；
     // 两者任一缺失就不显面包屑，不猜。
     // 先补一类漏洞：一个 path 多个 tab 入口的页（/quality）URL 没带 tab 时，按组内第一条。
     const tabOnly = GROUPS
-      .flatMap(g => g.items.filter(([to]) => (to.split('?')[0] || '/') === path).map(([, label]) => ({ g, label })))[0];
-    if (tabOnly) return [{ label: tabOnly.g.title, to: groupHome(tabOnly.g) }, { label: tabOnly.label }];
+      .flatMap(g => navLinks(g).filter(([to]) => (to.split('?')[0] || '/') === path).map(([, label]) => ({ g, label })))[0];
+    if (tabOnly) return [{ label: tabOnly.g.title, to: navHome(tabOnly.g) }, { label: tabOnly.label }];
     const groupTitle = detailGroupFor(path, q);
     const group = GROUPS.find(g => g.title === groupTitle);
     const label = detailCrumbLabel(path, groupTitle);
     if (!group || !label) return [];
-    return [{ label: group.title, to: groupHome(group) }, { label }];
+    return [{ label: group.title, to: navHome(group) }, { label }];
   })();
 
   // 路由变化后把当前项滚进可视区：左栏滚动位置停留会让“当前分组”跑到屏幕外
@@ -465,37 +514,8 @@ export default function Shell() {
           ))}
         </nav>
         <div className="topbar-right">
-          {/* 环境选择器常驻：单环境时禁用并说明如何配置，避免“入口去哪了” */}
           <label className="winpick" title="全局时间范围（所有页面共用）">
             <TimeRange value={winTop} onChange={setWinTop} editable />
-          </label>
-          <label className={'envpick' + (envs.length > 1 ? '' : ' single')}
-            title={envs.length > 1
-              ? '切换数据源：每个环境是独立实例，数据互不可见'
-              : '当前只有一个环境。用 OBS_ENVS 配置 dev/test/prod 的实例地址后即可切换（见 docs/operations.md）'}>
-            <span>环境</span>
-            <select value={curEnv || (envs.find(e => e.local)?.name ?? '')}
-              disabled={envs.length <= 1}
-              onChange={e => {
-                setCurrentEnv(e.target.value);
-                // 换环境后原来的命名空间作用域可能在新环境不存在（id 是按名字派生的），
-                // 直接清掉，让新环境自动选到自己的命名空间 —— 避免“切过去一片空白”。
-                try { localStorage.removeItem('obs:namespace'); } catch { /* ignore */ }
-                // URL 里也要去掉 namespace，否则页面会拿旧环境的命名空间 id 去查新环境（空列表）
-                const [hp, hq] = (location.hash || '#/').split('?');
-                const q = new URLSearchParams(hq || '');
-                q.delete('namespace');
-                const nh = `${hp}${q.toString() ? '?' + q.toString() : ''}`;
-                history.replaceState(null, '', location.pathname + location.search + nh);
-                location.reload();
-              }}>
-              {envs.length === 0 && <option value="">未配置</option>}
-              {envs.map(e => (
-                <option key={e.name} value={e.name} disabled={!e.reachable}>
-                  {(e as { label?: string }).label || e.name}{e.reachable ? '' : '（不可达）'}
-                </option>
-              ))}
-            </select>
           </label>
           <label className="nspick" title="命名空间作用域（来自 service.namespace / obs.namespace）">
             <span>命名空间</span>
@@ -538,13 +558,9 @@ export default function Shell() {
       <div className="body">
         <aside className="rail">
           {GROUPS.map(g => {
-            const single = g.items.length === 1;
-            // 必须用 react-router 的 location（hash 路由下 window.location.pathname 恒为 '/'）
-            const routePath = loc.pathname || '/';
-            const query = hashQuery();
-            const detailGroup = detailGroupFor(routePath, query);
-            const activeGroup = detailGroup ? detailGroup === g.title : g.items.some(([to]) => to === activeTo);
-            void routePath; void query;
+            const links = navLinks(g);
+            const single = links.length === 1;
+            const activeGroup = activeGroupTitle === g.title;
             // 手动展开要允许（否则点不开别的分组），但切换路由时由 effect 收敛到“只有当前分组”
             // 三态：用户手动开/关优先；没手动过时才按“当前组展开”
             const open = single || (openGroups[g.title] !== undefined ? openGroups[g.title] : activeGroup);
@@ -552,7 +568,7 @@ export default function Shell() {
             return (
               <div className={'rail-group' + (activeGroup ? ' active' : '') + (open ? ' open' : '')} key={g.title}>
                 {single ? (
-                  <NavLink to={g.items[0][0]} end={g.items[0][0] === '/'} className="rail-l1 as-link">
+                  <NavLink to={links[0][0]} end={links[0][0] === '/'} className="rail-l1 as-link">
                     <Icon size={14} /><span className="rail-l1-label">{g.title}</span>
                   </NavLink>
                 ) : (
@@ -561,42 +577,32 @@ export default function Shell() {
                     <Icon size={14} />
                     <span className="rail-l1-label">{g.title}</span>
                     {/* 分组收起时，未处理数量要挂在 L1 上，否则角标会跟着二级项一起消失 */}
-                    {g.items.some(([to]) => to === '/problems') && badge.problems > 0 && <span className="rail-badge">{badge.problems}</span>}
-                    {g.items.some(([to]) => to === '/alerts') && badge.alerts > 0 && <span className="rail-badge bad">{badge.alerts}</span>}
-                    <span className="rail-l1-count">{g.items.length}</span>
+                    {links.some(([to]) => to === '/problems') && badge.problems > 0 && <span className="rail-badge">{badge.problems}</span>}
+                    {links.some(([to]) => to === '/alerts') && badge.alerts > 0 && <span className="rail-badge bad">{badge.alerts}</span>}
+                    <span className="rail-l1-count">{links.length}</span>
                     <IcChevron size={12} className={'rail-chev' + (open ? ' open' : '')} />
                   </button>
                 )}
                 {!single && open && (
                   <div className="rail-l2">
-                    {g.items.map(([to, label, soon]) => (
-                      // /traces 必须用 end：不加的话 /traces/funnel（漏斗）也算「前缀匹配」，
-                      // 点漏斗会同时把「链路」点亮。查询参数不影响 pathname，所以 ?filter= 仍然高亮。
-                      <NavLink key={to} to={to} end={to === '/' || to === '/traces'}
-                        className={({ isActive }) => {
-                          if (!isActive) {
-                            const detail = detailNavEntry(loc.pathname || '/', hashQuery());
-                            return detail?.to === to ? 'rail-item on' : 'rail-item';
-                          }
-                          // 同一 path 的多个入口（评估/Prompt、LLM 应用/普通应用、成本/存储）
-                          // 要比较查询参数，否则会同时高亮
-                          const want = new URLSearchParams(to.split('?')[1] ?? '');
-                          const have = new URLSearchParams(location.hash.split('?')[1] ?? '');
-                          if (qualityEntryMatch(to, have)) return 'rail-item on';
-                          for (const [k, v] of want.entries()) {
-                            if ((have.get(k) ?? '') !== v) return 'rail-item';
-                          }
-                          // 目标链接没带参数（如 /apps 全部）时，只有当前也没有对应参数才算命中
-                          // 与 activeTo 一致：?type=standard 属于「服务」这个入口
-                          if ([...want.keys()].length === 0 && (have.get('tab') || (have.get('type') && have.get('type') !== 'standard'))) return 'rail-item';
-                          return 'rail-item on';
-                        }}>
-                        <span>{label}</span>
-                        {to === '/problems' && badge.problems > 0 && <span className="rail-badge">{badge.problems}</span>}
-                        {to === '/alerts' && badge.alerts > 0 && <span className="rail-badge bad">{badge.alerts}</span>}
-                        {soon && <span className="soon">{soon}</span>}
-                      </NavLink>
-                    ))}
+                    {g.items.map(item => {
+                      if (isNavSection(item)) {
+                        return <div className="rail-sec" key={'sec-' + item.section}>{item.section}</div>;
+                      }
+                      const [to, label, soon] = item;
+                      const on = activeHit?.to === to;
+                      return (
+                        // /traces 必须用 end：不加的话 /traces/funnel（漏斗）也算「前缀匹配」，
+                        // 点漏斗会同时把「链路」点亮。查询参数不影响 pathname，所以 ?filter= 仍然高亮。
+                        <NavLink key={to} to={to} end={to === '/' || to === '/traces'}
+                          className={'rail-item' + (on ? ' on' : '')}>
+                          <span>{label}</span>
+                          {to === '/problems' && badge.problems > 0 && <span className="rail-badge">{badge.problems}</span>}
+                          {to === '/alerts' && badge.alerts > 0 && <span className="rail-badge bad">{badge.alerts}</span>}
+                          {soon && <span className="soon">{soon}</span>}
+                        </NavLink>
+                      );
+                    })}
                   </div>
                 )}
               </div>

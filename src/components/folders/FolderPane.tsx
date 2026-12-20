@@ -209,7 +209,7 @@ function FolderTree({ kind, label, state, keys, sel, busy, onSelect, onSave }: {
 }
 
 /** 窄栏：两棵树 + 面包屑 + 刷新。选中项由页面持有（进 URL 的 ?folder=），这里只报事件。 */
-export function FolderPane({ state, sel, items, busy, err, onSelect, onSave, onReload }: {
+export function FolderPane({ state, sel, items, busy, err, onSelect, onSave, onReload, visibleKind }: {
   state: Record<FolderKind, FolderState>;
   sel: FolderSel | null;
   items: Record<FolderKind, string[]>;
@@ -218,7 +218,9 @@ export function FolderPane({ state, sel, items, busy, err, onSelect, onSave, onR
   onSelect: (sel: FolderSel | null) => void;
   onSave: (kind: FolderKind, folders: FolderNode[]) => void;
   onReload: () => void;
+  visibleKind?: FolderKind;
 }) {
+  const shownSel = visibleKind && sel?.kind !== visibleKind ? null : sel;
   return (
     <div className="card fd-pane" data-testid="fd-pane">
       <div className="fd-head">
@@ -229,12 +231,16 @@ export function FolderPane({ state, sel, items, busy, err, onSelect, onSave, onR
           <RefreshCw size={13} className={busy ? 'fd-spin' : undefined} />
         </button>
       </div>
-      <FolderCrumb state={state} sel={sel} onSelect={onSelect} />
+      <FolderCrumb state={state} sel={shownSel} onSelect={onSelect} />
       <div className="fd-body">
-        <FolderTree kind="prompts" label="Prompt" state={state.prompts} keys={items.prompts}
-          sel={sel} busy={busy} onSelect={onSelect} onSave={onSave} />
-        <FolderTree kind="datasets" label="数据集" state={state.datasets} keys={items.datasets}
-          sel={sel} busy={busy} onSelect={onSelect} onSave={onSave} />
+        {(!visibleKind || visibleKind === 'prompts') && (
+          <FolderTree kind="prompts" label="Prompt" state={state.prompts} keys={items.prompts}
+            sel={sel} busy={busy} onSelect={onSelect} onSave={onSave} />
+        )}
+        {(!visibleKind || visibleKind === 'datasets') && (
+          <FolderTree kind="datasets" label="数据集" state={state.datasets} keys={items.datasets}
+            sel={sel} busy={busy} onSelect={onSelect} onSave={onSave} />
+        )}
       </div>
       {err && <div className="fd-err">{err}</div>}
     </div>

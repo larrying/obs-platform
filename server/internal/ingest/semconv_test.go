@@ -344,7 +344,7 @@ func TestLangfuseUsageDetails(t *testing.T) {
 func TestDifyPhoenixMetadata(t *testing.T) {
 	meta := `{"app_id":"54bf212a","app_name":"5G_企微话术推荐（20260918_1）","workspace_name":"支付平台",` +
 		`"tenant_id":"t1","conversation_id":"conv-9","from_end_user_id":"ht_user_kzx",` +
-		`"level":"ERROR","status_message":"workflow node failed","trace_entity_type":"workflow"}`
+		`"level":"ERROR","status_message":"workflow node failed","trace_entity_type":"workflow","app_mode":"advanced-chat"}`
 	attrs := map[string]any{
 		"openinference.span.kind": "CHAIN",
 		"session.id":              "sess-from-attr",
@@ -353,8 +353,14 @@ func TestDifyPhoenixMetadata(t *testing.T) {
 		"output.value":            `{"answer":"您好"}`,
 	}
 	sp := parseOne(t, attrs, 1, nil)
-	if sp.Agent != "5G_企微话术推荐（20260918_1）" {
-		t.Fatalf("agent = %q, want Dify app_name", sp.Agent)
+	if sp.App != "5G_企微话术推荐（20260918_1）" {
+		t.Fatalf("app = %q, want Dify app_name", sp.App)
+	}
+	if sp.AppID != "54bf212a" || sp.AppMode != "chatflow" {
+		t.Fatalf("app id/mode = %q/%q, want 54bf212a/chatflow", sp.AppID, sp.AppMode)
+	}
+	if sp.Agent != "" || sp.AgentID != "" || sp.AgentType != "" {
+		t.Fatalf("Dify app must not become agent: agent=%q id=%q type=%q", sp.Agent, sp.AgentID, sp.AgentType)
 	}
 	if sp.SessionID != "sess-from-attr" { // 属性优先，metadata 只做兜底
 		t.Fatalf("session = %q", sp.SessionID)
@@ -368,8 +374,73 @@ func TestDifyPhoenixMetadata(t *testing.T) {
 	if sp.Attrs["dify.app_id"] != "54bf212a" || sp.Attrs["dify.workspace_name"] != "支付平台" {
 		t.Fatalf("dify attrs = %v", sp.Attrs)
 	}
-	if sp.App != "svc" { // workspace 不该顶替 app：应用仍按 project/service 归并
-		t.Fatalf("app = %q", sp.App)
+	if sp.Attrs["dify.app_mode"] != "chatflow" {
+		t.Fatalf("dify.app_mode attr = %v", sp.Attrs["dify.app_mode"])
+	}
+}
+
+func TestDifyNodeMetadataIsNotAppOrAgent(t *testing.T) {
+	meta := `{"node_id":"node-1","app_id":"old-app-id","app_name":"LLM 节点","app_mode":"agent"}`
+	sp := parseOne(t, map[string]any{"metadata": meta}, 1, nil)
+	if sp.App != "svc" {
+		t.Fatalf("node app_name leaked into app: %q", sp.App)
+	}
+	if sp.AppID != "" || sp.AppMode != "" {
+		t.Fatalf("node metadata leaked into app columns: id=%q mode=%q", sp.AppID, sp.AppMode)
+	}
+	if sp.Agent != "" || sp.AgentType != "" {
+		t.Fatalf("node metadata leaked into agent: name=%q type=%q", sp.Agent, sp.AgentType)
+	}
+	if sp.Attrs["dify.app_id"] != "old-app-id" {
+		t.Fatalf("dify.app_id attribute should remain available: %v", sp.Attrs["dify.app_id"])
+	}
+}
+
+func TestDifyNodeRealAgentMetadataStillCaptured(t *testing.T) {
+	meta := `{"node_id":"node-1","app_name":"LLM 节点","app_mode":"agent",` +
+		`"agent_name":"SupportAgent","agent_id":"agent-1","agent_type":"custom"}`
+	sp := parseOne(t, map[string]any{"metadata": meta}, 1, nil)
+	if sp.App != "svc" || sp.AppID != "" || sp.AppMode != "" {
+		t.Fatalf("node app metadata leaked into app: app=%q id=%q mode=%q", sp.App, sp.AppID, sp.AppMode)
+	}
+	if sp.Agent != "SupportAgent" || sp.AgentID != "agent-1" || sp.AgentType != "custom" {
+		t.Fatalf("node real agent not captured: name=%q id=%q type=%q", sp.Agent, sp.AgentID, sp.AgentType)
+	}
+}
+
+func TestLangfuseAgentAliases(t *testing.T) {
+	for _, key := range []string{
+		"agent.name", "gen_ai.agent.name", "attributes.agent.name",
+		"attributes.gen_ai.agent.name", "lc_agent_name",
+	} {
+		sp := parseOne(t, map[string]any{
+			key:                         "Researcher",
+			"langfuse.observation.type": "AGENT",
+		}, 0, nil)
+		if sp.Agent != "Researcher" || sp.AgentType != "agent" {
+			t.Fatalf("%s: agent=%q type=%q", key, sp.Agent, sp.AgentType)
+		}
+	}
+}
+
+func TestDifyAppModesNormalizeWithoutAgentType(t *testing.T) {
+	cases := map[string]string{
+		"workflow":        "workflow",
+		"advanced-chat":   "chatflow",
+		"agent-chat":      "agent",
+		"completion":      "text-generation",
+		"text-generation": "text-generation",
+	}
+	for raw, want := range cases {
+		sp := parseOne(t, map[string]any{
+			"metadata": `{"app_id":"app-mode","app_name":"Mode App","app_mode":"` + raw + `"}`,
+		}, 0, nil)
+		if sp.AppMode != want {
+			t.Fatalf("app_mode %q = %q, want %q", raw, sp.AppMode, want)
+		}
+		if sp.Agent != "" || sp.AgentType != "" {
+			t.Fatalf("app_mode %q leaked into agent: name=%q type=%q", raw, sp.Agent, sp.AgentType)
+		}
 	}
 }
 

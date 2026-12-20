@@ -9,6 +9,7 @@ import (
 
 	"github.com/obsplatform/obs/server/internal/control"
 	"github.com/obsplatform/obs/server/internal/eval"
+	"github.com/obsplatform/obs/server/internal/model"
 )
 
 // 评估模板（P0-1，仅 LLM-as-judge）：模板 = 可编辑 prompt + 变量 + 输出类型。
@@ -162,4 +163,74 @@ func (s *Server) handleEvalTemplateByID(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	writeJSON(w, 200, map[string]any{"deleted": id, "templates": rest})
+}
+
+// handleEvalTemplatePreview renders a template against a real trace (or a
+// synthetic sample) and, when an eval judge model is configured, runs it once
+// so the UI can show the verdict before saving/binding the template.
+//
+// POST /api/v1/eval-templates/test
+// {"template": {...}, "trace_id": "optional"}
+func (s *Server) handleEvalTemplateTest(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, 405, "method not allowed")
+		return
+	}
+	var body struct {
+		Template eval.EvalTemplate `json:"template"`
+		TraceID  string            `json:"trace_id"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	t := body.Template
+	if err := eval.NormalizeTemplate(&t); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	detail := &model.TraceDetail{
+		Summary: model.TraceSummary{
+			TraceID: "sample-trace", Name: "chat", Service: "sample-service",
+			App: "sample-app", Models: []string{"gpt-4o"}, Status: model.StatusOK,
+		},
+		Spans: []*model.Span{{
+			SpanID: "sample-span", Name: "llm.chat", Kind: model.KindLLM,
+			Model:         "gpt-4o",
+			InputPreview:  "用户：帮我查一下订单 A1024 的退款进度",
+			OutputPreview: "订单 A1024 已受理退款，预计 3 个工作日到账。",
+			Status:        model.StatusOK,
+		}},
+	}
+	if id := strings.TrimSpace(body.TraceID); id != "" {
+		got, err := s.st.GetTrace(r.Context(), "default", id)
+		if err != nil {
+			writeErr(w, 404, "链路不存在："+id)
+			return
+		}
+		detail = got
+	}
+	system, user := eval.RenderJudgePrompt(t, detail)
+	out := map[string]any{
+		"template": t, "system": system, "user": user,
+		"trace_id": detail.Summary.TraceID,
+	}
+	// 配置了 judge 模型才真的跑分；未配置时只回渲染结果并说明原因（不编造分数）。
+	judgeCfg := eval.JudgeConfig{
+		BaseURL: s.cfg.Eval.Judge.BaseURL, Model: s.cfg.Eval.Judge.Model,
+		APIKey: s.cfg.Eval.Judge.APIKey, SessionID: s.cfg.Eval.Judge.SessionID,
+		Timeout: s.cfg.Eval.Judge.Timeout, Mock: s.cfg.Eval.Judge.Mock,
+	}
+	if judgeCfg.Enabled() {
+		j := eval.NewJudge(judgeCfg)
+		score, label, reasoning, err := j.Score(r.Context(), system, user)
+		if err != nil {
+			out["judge_error"] = err.Error()
+		} else {
+			out["score"], out["label"], out["reasoning"] = score, label, reasoning
+		}
+	} else {
+		out["judge_error"] = "未配置评估模型（OBS_AI_* / eval.judge），仅展示渲染后的评审提示词"
+	}
+	writeJSON(w, 200, out)
 }

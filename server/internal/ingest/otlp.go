@@ -55,12 +55,15 @@ func otelSpanKind(k int) string {
 // buildSpan turns the neutral representation into the stored model.
 // agentName 从 span 属性取 agent（真实 SDK 通常放 span 上），再退回 resource。
 func agentName(spanAttrs, res map[string]any) string {
-	for _, k := range []string{"gen_ai.agent.name", "agent.name", "ai.agent.name", "openinference.span.agent"} {
+	for _, k := range []string{
+		"gen_ai.agent.name", "agent.name", "ai.agent.name", "openinference.span.agent",
+		"attributes.gen_ai.agent.name", "attributes.agent.name", "lc_agent_name",
+	} {
 		if v := attrStr(spanAttrs, k); v != "" {
 			return v
 		}
 	}
-	for _, k := range []string{"gen_ai.agent.name", "agent.name"} {
+	for _, k := range []string{"gen_ai.agent.name", "agent.name", "attributes.gen_ai.agent.name", "attributes.agent.name", "lc_agent_name"} {
 		if v := str(res, k, ""); v != "" {
 			return v
 		}
@@ -68,22 +71,20 @@ func agentName(spanAttrs, res map[string]any) string {
 	return ""
 }
 
-// appName 派生“LLM 应用”（Datadog 的 ml_app）：
-// ml_app → gen_ai.app.name → service 名。
-// 不用 agent 名兜底：agent 是“应用里的执行者”，一个应用可以有多个 agent；
-// 用 agent 当应用会把同一个应用拆成多行（Agent Tracking 是另一个维度）。
-func appName(spanAttrs, res map[string]any, agent, service string) string {
+// appName 只读取显式应用属性：ml_app → gen_ai.app.name → app.name → ai.app.name。
+// Dify metadata.app_name 与 service 兜底由 buildSpan 统一处理，避免把 agent 名当应用。
+func appName(spanAttrs, res map[string]any) string {
 	for _, k := range []string{"ml_app", "gen_ai.app.name", "app.name", "ai.app.name"} {
 		if v := attrStr(spanAttrs, k); v != "" {
 			return v
 		}
 	}
-	for _, k := range []string{"ml_app", "gen_ai.app.name"} {
+	for _, k := range []string{"ml_app", "gen_ai.app.name", "app.name", "ai.app.name"} {
 		if v := str(res, k, ""); v != "" {
 			return v
 		}
 	}
-	return service
+	return ""
 }
 
 // phoenixMeta 解析 OpenInference/Phoenix 的 `metadata` 属性（JSON 字符串）。
@@ -178,6 +179,16 @@ func buildSpan(sp rawSpan, res map[string]any, tenant, env string, now time.Time
 	}
 	s.Namespace = normalizeNamespace(s.Namespace)
 	applyGenAIAttrs(s)
+	if s.AgentID == "" {
+		s.AgentID = firstNonEmpty(attrStr(s.Attrs, "gen_ai.agent.id"), attrStr(s.Attrs, "agent.id"), attrStr(s.Attrs, "ai.agent.id"))
+	}
+	if s.AgentType == "" {
+		s.AgentType = normalizeAgentType(attrStr(s.Attrs, "gen_ai.agent.type"), attrStr(s.Attrs, "agent.type"),
+			attrStr(s.Attrs, "ai.agent.type"), attrStr(s.Attrs, "agent_type"))
+	}
+	if s.AppID == "" {
+		s.AppID = firstNonEmpty(attrStr(s.Attrs, "dify.app_id"), attrStr(s.Attrs, "dify.app.id"), attrStr(s.Attrs, "app.id"))
+	}
 	// Phoenix/Dify：span 上还有一个 dify_project_name（根 span 才有）
 	if s.Service == "" {
 		s.Service = attrStr(s.Attrs, "dify_project_name")
@@ -186,20 +197,33 @@ func buildSpan(sp rawSpan, res map[string]any, tenant, env string, now time.Time
 		s.Service = "unknown"
 	}
 	metaErr := false
+	metaApp := ""
 	if meta := phoenixMeta(s.Attrs); meta != nil {
 		// 陷阱：Dify 的**节点** span 里也有 app_name，但那是 node_execution.title（节点标题），
 		// 不是应用名。节点 metadata 带 node_id，根/实体 span 带 trace_entity_type——据此区分。
 		isNode := metaStr(meta, "node_id") != ""
-		// 智能体 = Dify 应用（app_name）；应用/服务 = Phoenix project（上面的 Service）。
-		// 智能体 ID / 类型（Dify 侧 = Dify 应用的 app_id 与 app mode）
-		if s.AgentID == "" && !isNode {
-			s.AgentID = metaStr(meta, "app_id", "app.id")
+		if !isNode {
+			// Dify 实体 span：app_* 是业务应用维度，不再冒充 agent。
+			if s.AppID == "" {
+				s.AppID = metaStr(meta, "app_id", "app.id")
+			}
+			if s.AppMode == "" {
+				s.AppMode = normalizeAppMode(metaStr(meta, "app_mode", "app_type", "mode"))
+			}
+			if metaApp == "" {
+				metaApp = metaStr(meta, "app_name", "app.name")
+			}
+		}
+		// 节点 metadata.app_name 是节点标题，不参与 app/agent；但真实 agent 标识
+		// 无论在根 span 还是节点 span 上都应进入 agent 字段。
+		if s.Agent == "" {
+			s.Agent = metaStr(meta, "agent_name", "agent.name", "gen_ai.agent.name")
+		}
+		if s.AgentID == "" {
+			s.AgentID = metaStr(meta, "agent_id", "agent.id", "gen_ai.agent.id")
 		}
 		if s.AgentType == "" {
-			s.AgentType = agentTypeFromMeta(meta, s)
-		}
-		if s.Agent == "" && !isNode {
-			s.Agent = metaStr(meta, "app_name", "app.name", "agent_name")
+			s.AgentType = normalizeAgentType(metaStr(meta, "agent_type", "agent.type", "gen_ai.agent.type"))
 		}
 		if s.SessionID == "" {
 			s.SessionID = metaStr(meta, "conversation_id", "trace_session_id", "conversation.id")
@@ -216,6 +240,7 @@ func buildSpan(sp rawSpan, res map[string]any, tenant, env string, now time.Time
 				}
 				return metaStr(meta, "app_name")
 			}()},
+			{"dify.app_mode", normalizeAppMode(metaStr(meta, "app_mode"))},
 			{"dify.workspace_name", metaStr(meta, "workspace_name")},
 			{"dify.trace_entity_type", metaStr(meta, "trace_entity_type")},
 		} {
@@ -232,10 +257,14 @@ func buildSpan(sp rawSpan, res map[string]any, tenant, env string, now time.Time
 			}
 		}
 	}
-	// 没有 metadata 的方言（纯 OTel / gt 数据集）也要能从 span kind / 名字推导类型：
-	// agentTypeFromMeta 只在 metadata 非空时才被调用，会让 kind=agent 的 span 类型为空。
-	if s.AgentType == "" {
-		s.AgentType = agentTypeFromMeta(nil, s)
+	// 真实 agent 且 span kind=agent 时补一个通用 type；否则不凭空编造类型。
+	if s.Agent != "" {
+		if s.AgentType == "" && s.Kind == model.KindAgent {
+			s.AgentType = "agent"
+		}
+	} else {
+		s.AgentID = ""
+		s.AgentType = ""
 	}
 	if s.StartMs == 0 {
 		s.StartMs = now.UnixMilli()
@@ -243,7 +272,15 @@ func buildSpan(sp rawSpan, res map[string]any, tenant, env string, now time.Time
 	if s.EndMs == 0 {
 		s.EndMs = s.StartMs
 	}
-	s.App = appName(sp.Attrs, res, s.Agent, s.Service)
+	explicitApp := appName(sp.Attrs, res)
+	switch {
+	case explicitApp != "":
+		s.App = explicitApp
+	case metaApp != "":
+		s.App = metaApp
+	default:
+		s.App = s.Service
+	}
 	switch sp.StatusCode {
 	case 2:
 		s.Status = model.StatusError
@@ -940,29 +977,31 @@ func normalizeNamespace(v string) string {
 	return ""
 }
 
-// agentTypeFromMeta 推导智能体类型：metadata 显式字段 > 根 span 名 > span kind。
-// Dify 的取值：workflow（workflow_run 根 span）/ chatflow（message 根 span）/ agent（agent 节点）。
-func agentTypeFromMeta(meta map[string]any, s *model.Span) string {
-	for _, k := range []string{"app_mode", "app_type", "mode"} {
-		switch v := strings.ToLower(metaStr(meta, k)); v {
-		case "workflow", "advanced-chat", "chatflow", "agent-chat", "agent", "completion", "text-generation":
-			if v == "advanced-chat" || v == "completion" || v == "text-generation" {
-				return "chatflow"
-			}
+// normalizeAppMode 把各版本 Dify 应用模式收敛成稳定值，供应用页展示与筛选。
+// 这是应用自身的编排模式，不写进 agent_type。
+func normalizeAppMode(v string) string {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "":
+		return ""
+	case "advanced-chat", "chatflow", "chat":
+		return "chatflow"
+	case "agent-chat":
+		return "agent"
+	case "completion", "text-generation":
+		return "text-generation"
+	case "workflow", "agent":
+		return strings.ToLower(strings.TrimSpace(v))
+	default:
+		return strings.ToLower(strings.TrimSpace(v))
+	}
+}
+
+// normalizeAgentType 只接受显式真实 agent 类型；不从 Dify 应用模式或根 span 名推导。
+func normalizeAgentType(values ...string) string {
+	for _, raw := range values {
+		if v := strings.ToLower(strings.TrimSpace(raw)); v != "" {
 			return v
 		}
-	}
-	name := strings.ToLower(s.Name)
-	switch {
-	case strings.HasPrefix(name, "workflow"):
-		return "workflow"
-	case strings.HasPrefix(name, "message"):
-		return "chatflow"
-	case strings.Contains(name, "agent"):
-		return "agent"
-	}
-	if s.Kind == model.KindAgent {
-		return "agent"
 	}
 	return ""
 }

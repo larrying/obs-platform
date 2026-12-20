@@ -7,7 +7,7 @@ import { errText } from '../hooks';
 import { Card, Empty, ErrorState, Kpi, NextSteps, PageWrap, Pill, SkeletonRows, Table, TitleRow, nf, pct, toast, ts } from '../ui';
 
 const QUEUE_LABEL: Record<string, string> = {
-  q_refund: '退款回答复核', q_pii: 'PII 泄漏复核', q_toolerr: '工具失败归因',
+  default: '默认队列', q_refund: '退款回答复核', q_pii: 'PII 泄漏复核', q_toolerr: '工具失败归因',
 };
 
 export default function Annotations() {
@@ -103,7 +103,7 @@ export default function Annotations() {
       <TitleRow title="标注队列"
         actions={<span className="dim" style={{ fontSize: 12 }}>{nf(totalPending)} 个待复核 / 共 {nf(totalAll)}</span>} />
       <div className="queryrow">
-        <select className="btn" style={{ height: 26 }} value={queue} onChange={e => setQueue(e.target.value)}>
+        <select className="btn" style={{ height: 26 }} value={queue} onChange={e => setQueue(e.target.value)} aria-label="按队列筛选" title="按队列筛选">
           <option value="">全部队列</option>
           {queues.map(q => <option key={q.queue} value={q.queue}>{QUEUE_LABEL[q.queue] ?? q.queue}（{q.pending}）</option>)}
         </select>
@@ -160,14 +160,15 @@ export default function Annotations() {
           ) : (
             <Table<AAnnotationItem> dense
               rowTone={r => (r.status === 'fail' ? 'bad' : r.status === 'pass' ? 'ok' : 'warn')}
+              widths={{ trace_id: '11.5%', queue: '10.5%', service: '9.5%', score: '6%', reason: '12%', status: '7%', lock: '13%', assignee: '9%', created_ms: '8.5%', act: '13%' }}
               cols={[
                 { key: 'trace_id', label: '链路', render: r => (
-                  <a className="mono link" onClick={e => { e.stopPropagation(); nav('/trace/' + r.trace_id + '?type=llm'); }}>{r.trace_id.slice(-12)}</a>
+                  <a className="mono link" title={r.trace_id} onClick={e => { e.stopPropagation(); nav('/trace/' + r.trace_id + '?type=llm'); }}>{r.trace_id.slice(-12)}</a>
                 ) },
                 { key: 'queue', label: '队列', render: r => <Pill state="plain">{QUEUE_LABEL[r.queue] ?? r.queue}</Pill> },
-                { key: 'service', label: '服务', render: r => <span className="mono">{r.service || '—'}</span> },
+                { key: 'service', label: '服务', render: r => <span className="mono" title={r.service || ''}>{r.service || '—'}</span> },
                 { key: 'score', label: '分数', right: true, render: r => (r.score > 0 ? r.score.toFixed(2) : '—') },
-                { key: 'reason', label: '入队原因', render: r => <span className="dim clamp1" style={{ maxWidth: 320 }}>{r.reason || '—'}</span> },
+                { key: 'reason', label: '入队原因', render: r => <span className="dim clamp1" title={r.reason || ''} style={{ maxWidth: 320 }}>{r.reason || '—'}</span> },
                 { key: 'status', label: '状态', render: r => <Pill state={r.status === 'pass' ? 'ok' : r.status === 'fail' ? 'bad' : 'warn'}>{r.status === 'pass' ? '通过' : r.status === 'fail' ? '失败' : '待复核'}</Pill> },
                 // 领取锁：我自己的锁 vs 别人锁定（带剩余分钟），避免两个人同时复核同一条
                 { key: 'lock', label: '锁', render: r => {

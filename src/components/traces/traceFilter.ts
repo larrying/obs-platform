@@ -29,7 +29,7 @@ export const TRACE_CHIP_FIELD_LABEL: Record<TraceChipField, string> = {
   service: '服务',
   status: 'ok / error',
   namespace: '命名空间',
-  agent: 'Agent',
+  agent: '智能体',
   app: '应用',
   kind: 'span 类型',
   model: '模型',

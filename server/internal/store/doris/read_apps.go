@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"sort"
 	"strings"
 
 	"github.com/obsplatform/obs/server/internal/model"
@@ -46,7 +47,8 @@ func (d *DB) Applications(ctx context.Context, f store.Filter) ([]store.AppStat,
 		"COUNT(DISTINCT COALESCE(NULLIF(`agent_id`,''),NULLIF(`agent`,''))) AS agents, " +
 		"COUNT(DISTINCT CASE WHEN `start_ms` >= ? THEN COALESCE(NULLIF(`agent_id`,''),NULLIF(`agent`,'')) END) AS active_agents, " +
 		"COALESCE(GROUP_CONCAT(DISTINCT NULLIF(`service`,'')),'') AS services, " +
-		"COALESCE(GROUP_CONCAT(DISTINCT NULLIF(`models`,'')),'') AS models " +
+		"COALESCE(GROUP_CONCAT(DISTINCT NULLIF(`models`,'')),'') AS models, " +
+		"COALESCE(GROUP_CONCAT(DISTINCT NULLIF(`app_mode`,'')),'') AS app_modes " +
 		"FROM `traces` WHERE " + w +
 		" GROUP BY ns, k ORDER BY req DESC LIMIT 200"
 	rows, err := d.db.QueryContext(ctx, q, append([]any{activeCutoff}, args...)...)
@@ -60,9 +62,9 @@ func (d *DB) Applications(ctx context.Context, f store.Filter) ([]store.AppStat,
 	for rows.Next() {
 		var a store.AppStat
 		var sumDur int64
-		var services, models string
+		var services, models, appModes string
 		if err := rows.Scan(&a.Namespace, &a.App, &a.Requests, &a.Errors, &a.TokensIn, &a.TokensOut,
-			&a.Cost, &sumDur, &a.Sessions, &a.AgentCount, &a.ActiveAgents, &services, &models); err != nil {
+			&a.Cost, &sumDur, &a.Sessions, &a.AgentCount, &a.ActiveAgents, &services, &models, &appModes); err != nil {
 			return nil, fmt.Errorf("doris: scan application: %w", err)
 		}
 		a.Tokens = a.TokensIn + a.TokensOut
@@ -73,6 +75,8 @@ func (d *DB) Applications(ctx context.Context, f store.Filter) ([]store.AppStat,
 		// GROUP_CONCAT 展开成 service 列表（models 列本身是逗号串，与写入侧一致）。
 		a.Services = splitList(services)
 		a.Models = splitList(models)
+		a.AppModes = splitList(appModes)
+		sort.Strings(a.AppModes)
 		index[appStatKey(a.Namespace, a.App)] = len(out)
 		out = append(out, a)
 	}
@@ -125,6 +129,7 @@ func (d *DB) ListApplications(ctx context.Context, f store.Filter, limit, offset
 	if err != nil {
 		return nil, err
 	}
+	apps = store.FilterAppStats(apps, f.AppText)
 	if llmOnly {
 		filtered := apps[:0]
 		for _, a := range apps {

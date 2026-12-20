@@ -10,7 +10,7 @@
 - 不要把 `18700`（UI/API）、`14320`（OTLP HTTP）、`14321`（OTLP gRPC）直接暴露到不可信网络；
 - 需要登录时，优先在反向代理做 SSO/Basic Auth（Nginx `auth_basic` / 公司网关），本服务继续用 `OBS_AUTH_MODE=none`；
 - 也可以用 `OBS_AUTH_MODE=ldap`（浏览器会弹 Basic 登录），但不要在无 TLS 的链路上传 LDAP 密码；
-- `OBS_TOKEN` 是门户到上游实例的 `X-Obs-Token` 服务级凭证，**不是给浏览器用的**：给普通 UI 配了它，页面 API 会 401；
+- `OBS_TOKEN` 是 API 服务级凭证（请求头 `X-Obs-Token`），**不是给浏览器用的**：给普通 UI 配了它，页面 API 会 401；
 - OTLP 端口没有单独的鉴权，采集器只应发到内网地址。
 
 ### 1.2 构建与首次启动
@@ -24,7 +24,7 @@ docker compose up -d
 ```
 
 - 不要直接 `docker build .`：干净 clone 里 `server/web/ui/assets` 不在 git 中，会嵌到缺失/过期 UI；
-- 首次空库且 `OBS_DEMO_SEED=1` 会灌演示数据（6 个命名空间 × 5 链路，含 LLM 应用/模型/会话/错误）。演示数据的 `env` 取实例的 `OBS_ENV_NAME`（默认 `prod`）；内部测试实例建议在 `.env` 里设 `OBS_ENV_NAME=test`、`OBS_ENV_LABEL=测试环境`；
+- 首次空库且 `OBS_DEMO_SEED=1` 会灌演示数据（6 个命名空间 × 5 链路，含 LLM 应用/模型/会话/错误），演示数据的 `env` 为 `prod`；
 - 演示数据只在**空库首次启动**写一次；已经有数据后改 `OBS_DEMO_SEED` 不会重灌，需要换卷；接真实数据前可设 `OBS_DEMO_SEED=0`；
 - 启动后先看：`curl -s localhost:18700/healthz`、`curl -s localhost:18700/readyz`、`curl -s localhost:18700/api/v1/platform/storage`。
 
@@ -70,8 +70,8 @@ docker compose up -d
 # 3) 看 /healthz 和 /api/v1/platform/storage
 ```
 
-- 测试阶段不兼容旧 schema：更新涉及表结构时，停服删除 `obs.db` 及同前缀 `.control`/WAL/SHM 后启动，会按新 schema 重建空库（需要保留的数据先按 1.4 备份）；
-- 分析面和控制面是两个库，恢复/清理时别只处理 `obs.db` 而漏掉 `.control`。
+- 新项目不承诺跨版本 schema 迁移：本项目不提供数据迁移工具；更新涉及表结构时，停服删除 `obs.db` 及同前缀 `.control`/WAL/SHM 后启动，会按新 schema 重建空库（需要保留的数据先按 1.4 备份）。
+- 分析面和控制面是两个库，备份、恢复与清理时别只处理 `obs.db` 而漏掉 `.control`。
 
 ### 1.6 日常巡检
 
@@ -84,9 +84,9 @@ curl -s localhost:18700/api/v1/platform/storage | jq '{driver,db_bytes,spans,war
 ```
 
 常见问题：容器 `unhealthy` 先看 `docker inspect --format '{{json .State.Health}}' obs-platform`；
-页面空但接口有数据，先确认时间范围和命名空间/环境作用域；数据不更新看顶栏「数据截至」和采集器是否还在发。
+页面空但接口有数据，先确认时间范围和命名空间作用域；数据不更新看顶栏「数据截至」和采集器是否还在发。
 
-> 多环境同机：compose 里固定了 `container_name: obs-platform`，同一台 Docker 主机不能同时起两套；
+> 多实例同机：compose 里固定了 `container_name: obs-platform`，同一台 Docker 主机不能同时起两套；
 > 要么每个环境一台机器，要么复制 compose 改 `container_name`、`-p <project>` 和三个宿主机端口。
 
 ## 2. Doris 版（生产，集群已存在）
@@ -200,21 +200,11 @@ GRANT SELECT_PRIV, LOAD_PRIV, ALTER_PRIV, CREATE_PRIV, DROP_PRIV ON obs_dev.* TO
 > 本地实测通过，进度以 `docs/doris/full-review.md` 为准；生产集群复跑与保留策略验收完成前，
 > 生产继续用 SQLite，Doris 只做开发/预发联调。
 
-## 3. 多环境（dev/test/prod 同页切换）
-
-每个环境各跑一套 compose（把 `OBS_ENV_NAME` 改成 dev/test），然后在**门户**实例上配置：
-
-```yaml
-OBS_ENVS: "test:测试环境=http://obs-test:18700#token,dev:开发环境=http://obs-dev:18700#token"
-```
-
-门户按 `?env=` 把请求转发到对应实例，数据物理隔离。
-
-## 4. 演示数据
+## 3. 演示数据
 
 `OBS_DEMO_SEED=1` 时首次启动会灌一批演示数据（多命名空间 × 多服务 × LLM 应用），便于打开就能看到 AI 可观测效果。
-演示数据的 `env` 取实例的 `OBS_ENV_NAME`，命名空间取演示目录里的命名空间名；只在空库首次启动写一次。
-内部测试建议 `OBS_ENV_NAME=test`；接真实数据前设 `OBS_DEMO_SEED=0` 或换一个空卷。
+演示数据的 `env` 为 `prod`，命名空间取演示目录里的命名空间名；只在空库首次启动写一次。
+接真实数据前设 `OBS_DEMO_SEED=0` 或换一个空卷。
 
 ## 存储后端选择（2026-12 起：SQLite 开发 / Doris 生产）
 

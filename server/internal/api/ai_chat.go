@@ -514,7 +514,7 @@ func deriveChatActions(req aiChatRequest, ans *aiChatAnswer) []map[string]any {
 		}
 	}
 	if strings.Contains(req.Route, "llm") || req.Kind == "trace" {
-		add("按模型看分布", "/llm/traces?group=model")
+		add("按智能体看分布", "/llm/traces?group=agent")
 	}
 	if strings.Contains(req.Route, "problem") || strings.Contains(req.Route, "overview") {
 		add("看错误链路", "/traces?query="+url.QueryEscape("status:error"))

@@ -8,7 +8,7 @@
 
 ```bash
 # 默认：6 个命名空间 × 2 个服务后缀 × (10 条 LLM + 10 条标准) = 240 条链路
-DEMO_SERVICES_PER_SYS=2 python3 scripts/demo/demo-dataset.py http://127.0.0.1:14350 \
+DEMO_SERVICES_PER_SYS=2 python3 scripts/demo/demo-dataset.py http://127.0.0.1:14320 \
   --systems 6 --per-sys 10 --std-per-sys 10
 
 # 只造 2 个命名空间的小样本（改代码后自测用）
@@ -22,8 +22,8 @@ python3 scripts/demo/demo-dataset.py http://127.0.0.1:14320 --systems 2 --per-sy
 - `--seed`：随机种子（只影响时间微抖与错误落点；trace/span id 用 uuid4，跨运行不冲突）
 - `DEMO_SERVICES_PER_SYS=n`：每个命名空间派生 n 个服务后缀（`pay-gateway` / `pay-gateway-b`）
 
-`scripts/_fresh.sh` 在 **test 环境实例**（:14350）自动灌这份数据；prod 仍只灌 `gt-dataset.py`
-（12 条、可手算），避免破坏精确断言。
+`scripts/_fresh.sh` 只灌 `gt-dataset.py`（20 条、可手算），避免破坏精确断言；
+需要这份深度演示数据时，向目标实例的 OTLP 端口手工运行 `demo-dataset.py`。
 
 ## 一条 LLM 链路长什么样（14 span）
 
@@ -52,17 +52,14 @@ POST /v1/agent/chat            server  http.status_code
 
 ## 怎么在界面上看
 
-1. 顶栏「环境」切到 **测试环境**（demo 数据在 test 实例上，prod 是手算数据集）
-2. 「服务」页：LLM 应用 2 行 + 标准服务 2 行；点行直达详情
-3. 服务详情：**外部调用** tab（redis-cache / inventory-api / payment-api …）、**数据库调用** tab（postgresql / mysql / redis）
-4. 「链路」页默认表格：耗时、错误、模型、输入输出摘要
-5. 点任意链路：瀑布里 kinds = `LLM / RET / EMB / DB / TOOL / RPC / CACHE / INT`
+1. 「服务」页：LLM 应用 2 行 + 标准服务 2 行；点行直达详情
+2. 服务详情：**外部调用** tab（redis-cache / inventory-api / payment-api …）、**数据库调用** tab（postgresql / mysql / redis）
+3. 「链路」页默认表格：耗时、错误、模型、输入输出摘要
+4. 点任意链路：瀑布里 kinds = `LLM / RET / EMB / DB / TOOL / RPC / CACHE / INT`
 
-## 本轮顺带修掉的两个真问题
+## 页面口径说明
 
-1. **统一链路页不认环境**：`packages/data` 的 `apiFetch` 没有把 `?env=` 带上，切到测试环境后
-   `/traces`、`/logs`、`/metrics` 仍然打 prod → 永远是 0 条。已在该 client 里统一补 `env` + `namespace`
-   （`scopeParams()`），页面不用各自记。
+1. **统一查询带命名空间作用域**：`packages/data` 的 `apiFetch` 会自动补 `namespace`（`scopeParams()`），页面不用各自记；`env` 保留为记录字段，可在查询/facets 中按数据过滤，不再有顶栏环境门户。
 2. **LLM 应用清单混进标准服务**：`/llm/apps` 直接展示 `/api/v1/applications` 的全部行，
    标准服务的 app 回落成服务名后被当成「LLM 应用」。现在按「有模型或 token > 0」过滤。
 

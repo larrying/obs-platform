@@ -108,7 +108,6 @@
 | 能力 | 说明 |
 |---|---|
 | **业务系统维度（namespace）** | 从 `service.namespace` / 映射表派生，顶栏强制单选；Langfuse 只有 project + tag |
-| **多环境路由（env）** | 门户把请求代理到 dev/test/prod 实例，切环境=换数据源 |
 | **三方言别名层** | OTel `gen_ai.*` / Phoenix `openinference.*` / Langfuse v3 都能接，且等价性有 44+13 条断言 |
 | **摄入干跑** | `POST /ingest/parse` 用真实解码器预览落库字段（Langfuse 只有 SDK 接入向导） |
 | **Jaeger 式分析视图** | 统计（service×operation 的 Count/Total/Avg/Min/Max/自身耗时）+ 火焰图 |

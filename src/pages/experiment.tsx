@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { agentApi, type AExperimentCompareRun, type AExperimentSummary } from '../data/agentApi';
+import { experimentStatusText, experimentStatusTone } from '../lib/experiments';
 import { Card, type Col, Empty, Kpi, PageWrap, Pill, SkeletonRows, Table, TitleRow, nf, pct, usd } from '../ui';
 
 // A4 实验对比表的行定义：每条指标一格，值来自 /experiments/compare 的 summary。
@@ -116,8 +117,8 @@ export default function ExperimentPage() {
   return (
     <PageWrap>
       <TitleRow
-        crumb={<button className="btn btn-ghost" onClick={() => nav('/quality')}>质量 ›</button>}
-        title={<span className="row" style={{ gap: 8 }}>{d?.name || '实验'}{d?.status && <Pill state={d.status === 'done' ? 'ok' : 'warn'}>{d.status}</Pill>}</span>}
+        crumb={<button className="btn btn-ghost" onClick={() => nav('/quality?tab=experiments')}>数据集与实验 ›</button>}
+        title={<span className="row" style={{ gap: 8 }}>{d?.name || '实验'}{d?.status && <Pill state={experimentStatusTone(d.status)}>{experimentStatusText(d.status)}</Pill>}</span>}
       />
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
         {loading && <Card title="实验"><SkeletonRows n={4} /></Card>}
@@ -139,7 +140,7 @@ export default function ExperimentPage() {
               <Card title="这次实验没评估全部条目" sub={`${pendingText} 条纯文本条目没有链路，已被标记为 skipped_no_trace`}>
                 <div className="row" style={{ gap: 8, alignItems: 'center' }}>
                   <span style={{ fontSize: 12.5 }}>
-                    纯文本条目要先跑一次模型才有输出可评估：质量 › 实验与数据集 › 点数据集名称 › 条目「跑一次」，跑完重跑本实验即可计入。
+                    纯文本条目要先跑一次模型才有输出可评估：AI 可观测 › 数据集与实验 › 点数据集名称 › 条目「跑一次」，跑完重跑本实验即可计入。
                   </span>
                   <span className="spacer" />
                   <button className="btn btn-ghost" onClick={() => nav('/quality?tab=experiments')}>去数据集</button>
@@ -154,10 +155,12 @@ export default function ExperimentPage() {
             <div style={{ height: 10 }} />
             <Card title="评估器通过率" sub={`${evals.length} 个评估器`} right={
               <span className="row" style={{ gap: 6 }}>
-                <select className="btn" value={cmpId} onChange={e => setCmpId(e.target.value)}>
-                  <option value="">对比另一个实验…</option>
-                  {others.map(o => <option key={o.id} value={o.id}>{o.name || o.id}</option>)}
-                </select>
+                {others.length > 0 && (
+                  <select className="btn" value={cmpId} onChange={e => setCmpId(e.target.value)} title="选择另一个实验逐评估器对比通过率">
+                    <option value="">对比另一个实验…</option>
+                    {others.map(o => <option key={o.id} value={o.id}>{o.name || o.id}</option>)}
+                  </select>
+                )}
                 <button className="btn btn-ghost" onClick={async () => {
                   if (!d) return;
                   try {
@@ -202,7 +205,7 @@ export default function ExperimentPage() {
             )}
             <div style={{ marginTop: 10 }} />
             <Card title="与其他实验对比" sub="指标：条数 / 通过率（分数 ≥ 0.7）/ 均分 / P95 / 成本 / Token" right={
-              <select className="btn" multiple size={Math.min(6, Math.max(2, others.length))} value={cmpIds}
+              others.length === 0 ? undefined : <select className="btn" multiple size={Math.min(6, Math.max(2, others.length))} value={cmpIds}
                 title="多选：最多 3 个其他实验（含当前共 4 个）"
                 onChange={e => setCmpIds(Array.from(e.target.selectedOptions, o => o.value).slice(0, 3))}>
                 {others.map(o => (
@@ -212,7 +215,7 @@ export default function ExperimentPage() {
             }>
               {cmpRuns.length > 0 && cmpRuns.every(r => (r.summary?.items ?? 0) === 0) ? (
                 <Empty main="这些实验没有可评估条目" why="实验只评估「有链路」的条目（回放真实输出）；纯文本条目需要先在数据集里「跑一次」，或在新建数据集时按时间窗快照采样。" />
-              ) : others.length === 0 ? <Empty main="没有可对比的实验" why="先跑第二个实验（可用右上角“重跑”）" />
+              ) : others.length === 0 ? <Empty main="没有可对比的实验" why="先跑第二个实验：可点上方「重跑」，或新建一个不同 Prompt 版本的实验" />
                 : cmpIds.length === 0 ? <Empty main="选择其他实验后显示指标对比" why="右上角多选，最多 3 个其他实验" />
                   : cmpErr ? <Empty main="对比加载失败" why={cmpErr} />
                     : cmpRuns.length < 2 ? <SkeletonRows n={3} />

@@ -59,7 +59,7 @@ export function ConfusionPanel({ points, nameA, nameB, thresholdText, onThreshol
   return (
     <Card
       title="混淆矩阵"
-      sub={`行 = A「${nameA}」判定，列 = B「${nameB}」判定；通过 = 分数 ≥ t`}
+      sub="行 = A 判定，列 = B 判定；分数 ≥ t 记为通过"
       right={<label className="row" style={{ gap: 4, fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}>
         <span className="dim">阈值 t</span>
         <input className="input" type="number" min={0} max={1} step={0.05} value={thresholdText}

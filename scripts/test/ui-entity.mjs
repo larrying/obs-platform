@@ -4,7 +4,7 @@
  * 断言口径（对应 docs/product/interaction-design.md §P4 与 §3 跳转矩阵「日志详情 → 链路/span」）：
  *   · 日志抽屉里出现「链路」「Span」芯片，短 ID = trace 后 16 位 / span 后 12 位；
  *   · hover 才浮出完整 ID，并带一个复制按钮（复制失败要有 toast，不能静默）；
- *   · 点芯片真的跳到 #/trace/...，且把当前 system / env / 时间窗带到目标 URL；
+ *   · 点芯片真的跳到 #/trace/...，且把当前 namespace / 时间窗带到目标 URL；
  *   · trace_id/span_id 缺失时不给可点链接（渲染灰色「—」+ 说明），点了不会导航。
  *
  * 为什么需要 mock：服务端 logs fixture 目前**不填** trace_id / span_id（演示日志没有真实
@@ -49,7 +49,7 @@ async function pickRealIds() {
   const t = (q.rows ?? [])[0];
   if (!t?.trace_id) return null;
   const det = await fetch(`${B}/api/v1/traces/${encodeURIComponent(t.trace_id)}`).then(r => r.json());
-  return { traceId: t.trace_id, spanId: (det.spans ?? [])[0]?.span_id ?? '', namespace: t.namespace ?? '', env: t.env ?? '' };
+  return { traceId: t.trace_id, spanId: (det.spans ?? [])[0]?.span_id ?? '', namespace: t.namespace ?? '' };
 }
 
 const ids = await pickRealIds();
@@ -94,7 +94,7 @@ if (install.err) {
   process.exit(1);
 }
 
-const scope = `from=${from}&to=${to}&namespace=${encodeURIComponent(ids.namespace)}&env=${encodeURIComponent(ids.env)}`;
+const scope = `from=${from}&to=${to}&namespace=${encodeURIComponent(ids.namespace)}`;
 const logsUrl = `${B}/#/logs?panel=list&${scope}&entitymock=1`;
 
 /** 页内轮询：直到 fn 返回真值或超时（返回最后一次的值）。
@@ -135,7 +135,6 @@ const hashState = () =>
       hash: location.hash,
       path: location.hash.split('?')[0],
       namespace: q.get('namespace') || '',
-      env: q.get('env') || '',
       from: q.get('from') || '',
       to: q.get('to') || '',
       span: q.get('span') || '',
@@ -228,7 +227,7 @@ chk('无 Clipboard API 时走 execCommand 兜底且仍有成功反馈',
   JSON.stringify(fallback));
 
 // ---------------------------------------------------------------------------
-// 5 · 点链路芯片 → #/trace/<id>，且保留 system / env / 时间窗
+// 5 · 点链路芯片 → #/trace/<id>，且保留 namespace / 时间窗
 // ---------------------------------------------------------------------------
 const before5 = await hashState();
 chk('链路芯片是 <a> 且 href 指向 #/trace/<trace_id>（键盘可直接激活）',
@@ -237,10 +236,10 @@ chk('链路芯片是 <a> 且 href 指向 #/trace/<trace_id>（键盘可直接激
 await b.ev(`(()=>{ document.querySelector('[data-testid="entity-chip-trace-link"]').click(); return 1 })()`);
 await waitHash('#/trace/' + ids.traceId);
 const s5 = await hashState();
-chk('点击链路芯片 → hash 跳到 #/trace/ 且保留 namespace/env/时间窗',
-  s5.path === '#/trace/' + ids.traceId && s5.namespace === ids.namespace && s5.env === ids.env &&
+chk('点击链路芯片 → hash 跳到 #/trace/ 且保留 namespace/时间窗',
+  s5.path === '#/trace/' + ids.traceId && s5.namespace === ids.namespace &&
     s5.from === String(from) && s5.to === String(to),
-  JSON.stringify({ path: s5.path, namespace: s5.namespace, env: s5.env, from: s5.from, to: s5.to }));
+  JSON.stringify({ path: s5.path, namespace: s5.namespace, from: s5.from, to: s5.to }));
 
 // ---------------------------------------------------------------------------
 // 6 · 点 Span 芯片 → #/trace/<trace_id>?span=<span_id>（同样保留作用域）
@@ -253,9 +252,9 @@ await b.ev(`(()=>{ document.querySelector('[data-testid="entity-chip-span-link"]
 await waitHash('#/trace/' + ids.traceId);
 await until(`new URLSearchParams(location.hash.split('?')[1]||'').get('span')`);
 const s6 = await hashState();
-chk('点击 Span 芯片 → hash 带 ?span= 且保留 namespace/env',
-  s6.path === '#/trace/' + ids.traceId && s6.span === ids.spanId && s6.namespace === ids.namespace && s6.env === ids.env,
-  JSON.stringify({ path: s6.path, span: s6.span, namespace: s6.namespace, env: s6.env }));
+chk('点击 Span 芯片 → hash 带 ?span= 且保留 namespace',
+  s6.path === '#/trace/' + ids.traceId && s6.span === ids.spanId && s6.namespace === ids.namespace,
+  JSON.stringify({ path: s6.path, span: s6.span, namespace: s6.namespace }));
 
 // ---------------------------------------------------------------------------
 // 7 · trace_id/span_id 缺失：不给可点链接，点了不导航（不制造 404 死链）

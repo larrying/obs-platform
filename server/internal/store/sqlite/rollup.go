@@ -533,6 +533,10 @@ func rollupExprCond(e *store.Expr, cols map[string]string) (string, []any, bool)
 // rollupWhereFor 按目标表的列构造 where；返回 ok=false 表示该表无法表达当前过滤条件
 // （例如 tool_1m 没有 status/service 列），调用方应跳过该维度而不是退化成全表扫。
 func rollupWhereFor(f store.Filter, table string, cols map[string]string) (string, []any, bool) {
+	// rollup 表没有 app 列：带 app 的过滤不能走预聚合，否则会静默算成全站。
+	if f.App != "" {
+		return "", nil, false
+	}
 	ok := func(field string) bool {
 		if field == "tool" {
 			return table == "tool_1m"
@@ -574,6 +578,9 @@ func pick(v string, ok bool) string {
 
 // rollupWhereFull = 基础条件 + 表达式条件；不可翻译时 ok=false。
 func rollupWhereFull(f store.Filter, cols map[string]string) (string, []any, bool) {
+	if f.App != "" {
+		return "", nil, false
+	}
 	base, args := rollupWhere(f)
 	c, a, ok := rollupExprCond(f.Expr, cols)
 	if !ok {
@@ -596,6 +603,10 @@ func rollupExprSafe(f store.Filter) bool {
 
 func canRollup(f store.Filter) bool {
 	if f.ForceRaw {
+		return false
+	}
+	// rollup 表没有 app 列：带 app 的过滤必须回退 raw，否则成本/曲线会算成全站。
+	if f.App != "" {
 		return false
 	}
 	// rollup 表没有 team 列：带 team 的过滤必须回退 raw，否则会静默算成全租户
@@ -1031,10 +1042,26 @@ func (d *DB) overviewRollup(ctx context.Context, f store.Filter) (*model.Overvie
 		o.AvgCost = o.CostUSD / float64(o.Traces)
 	}
 
-	// Sessions (indexed small table).
-	_ = d.r.QueryRowContext(ctx,
-		"SELECT COUNT(*), COALESCE(AVG(turns),0) FROM sessions WHERE start_ms>=? AND start_ms<=?",
-		f.FromMs, f.ToMs).Scan(&o.Sessions, &o.AvgTurns)
+	// Sessions (indexed small table)：只要带了会话表表达不了的筛选（env/namespace/service/app/
+	// model/agent/query…），必须用 traces 反查 session_id —— 之前这里只按时间过滤，切命名空间或
+	// 按服务看概览时「会话数」仍是全站数字（/sessions 列表却已收窄，两个页面互相打架）。
+	if needsTraceSessionScope(f) {
+		sw, sargs := whereTraces(f)
+		_ = d.r.QueryRowContext(ctx,
+			"SELECT COUNT(DISTINCT session_id), COALESCE(AVG(turns),0) FROM sessions WHERE session_id IN "+
+				"(SELECT session_id FROM traces WHERE "+sw+" AND session_id <> '')", sargs...).
+			Scan(&o.Sessions, &o.AvgTurns)
+	} else {
+		w := "end_ms >= ? AND start_ms <= ?"
+		args := []any{f.FromMs, f.ToMs}
+		if f.Tenant != "" {
+			w += " AND tenant = ?"
+			args = append(args, f.Tenant)
+		}
+		_ = d.r.QueryRowContext(ctx,
+			"SELECT COUNT(*), COALESCE(AVG(turns),0) FROM sessions WHERE "+w, args...).
+			Scan(&o.Sessions, &o.AvgTurns)
+	}
 
 	// Tool success rate from tool_1m.
 	tw2, targs2 := toolWhere(f)
@@ -1046,6 +1073,18 @@ func (d *DB) overviewRollup(ctx context.Context, f store.Filter) (*model.Overvie
 		o.ToolSuccessRate = float64(toolCnt-toolErr) / float64(toolCnt) * 100
 	}
 	return o, nil
+}
+
+// needsTraceSessionScope reports whether f narrows traces beyond time/tenant, so a
+// session count has to go through traces (sessions table only has tenant/time/user/
+// agent/type columns; env/namespace/service/app/model/query live on traces).
+func needsTraceSessionScope(f store.Filter) bool {
+	return f.Env != "" || f.Namespace != "" || f.Team != "" || f.Service != "" || f.Agent != "" ||
+		f.App != "" || f.Kind != "" || f.Model != "" || f.Tool != "" || f.Status != "" ||
+		f.UserID != "" || f.Session != "" || f.TraceID != "" || f.SpanID != "" ||
+		len(f.TraceIDs) > 0 || f.Text != "" || len(f.ExcludeText) > 0 || len(f.Exclude) > 0 ||
+		f.MinDurationMs > 0 || f.MaxDurationMs > 0 || f.MinCost > 0 || f.MinTokens > 0 ||
+		f.ScoreName != "" || f.ScoreMin != nil || f.ScoreMax != nil || f.Expr != nil || len(f.In) > 0
 }
 
 // traceRollupWhere builds the filter for trace_1m (fewer dimensions).
@@ -1804,7 +1843,7 @@ func (d *DB) exactAvgTraces(ctx context.Context, f store.Filter, field string) (
 // trace_1m 只有直方图桶，插值会落在桶内任意位置（可能超过真实最大值）。
 func (d *DB) exactP95Traces(ctx context.Context, f store.Filter, field string) (map[string]float64, error) {
 	col, ok := map[string]string{"service": "service", "env": "env", "status": "status",
-		"tenant": "tenant", "app": "app"}[field]
+		"tenant": "tenant", "app": "app", "namespace": "namespace"}[field]
 	if !ok {
 		return nil, fmt.Errorf("unsupported trace breakdown field %q", field)
 	}

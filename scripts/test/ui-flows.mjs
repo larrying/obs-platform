@@ -36,14 +36,14 @@ chk('LLM 链路点行先出预览，再从预览进详情',
   r==='ok' && peekOpen && String(await b.ev('location.hash')).startsWith('#/trace/'),
   JSON.stringify({ peekOpen, hash: await b.ev('location.hash') }));
 
-// 分组在统一链路页的「时序」视图（group=service|model|…），与 APM 同一套控件
+// 分组在统一链路页的「时序」视图（group=service|agent|…），与 APM 同一套控件
 await b.nav(B+'/?'+Date.now()+'#/traces?panel=timeseries&filter=kind%3Allm'); await sleep(2800);
-r = await b.ev(`document.querySelector('[data-testid="traces-group-model"]') ? 'found' : 'no-group-ui'`);
-chk('LLM 视图的时序分组入口（model）', r==='found', r);
-await b.ev(`(()=>{const btn=document.querySelector('[data-testid="traces-group-model"]');if(!btn)return 0;btn.click();return 1})()`);
+r = await b.ev(`document.querySelector('[data-testid="traces-group-agent"]') ? 'found' : 'no-group-ui'`);
+chk('LLM 视图的时序分组入口（agent）', r==='found', r);
+await b.ev(`(()=>{const btn=document.querySelector('[data-testid="traces-group-agent"]');if(!btn)return 0;btn.click();return 1})()`);
 await sleep(2200);
 const gh = await b.ev('location.hash');
-chk('分组就地渲染并写进 URL', String(gh).includes('group=model'), gh);
+chk('分组就地渲染并写进 URL', String(gh).includes('group=agent'), gh);
 const grouped = await b.ev(`document.querySelectorAll('.sg-panel-h, .chart-box').length`);
 chk('分组后图表有内容（不是空白）', grouped > 0, String(grouped));
 

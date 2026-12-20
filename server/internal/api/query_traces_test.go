@@ -91,6 +91,9 @@ func (f *fakeTraceStore) ListSpans(_ context.Context, fl store.Filter) ([]*model
 		if fl.Service != "" && sp.Service != fl.Service {
 			continue
 		}
+		if fl.Namespace != "" && sp.Namespace != fl.Namespace {
+			continue
+		}
 		hit = append(hit, sp)
 	}
 	total := int64(len(hit))
@@ -103,6 +106,22 @@ func (f *fakeTraceStore) ListSpans(_ context.Context, fl store.Filter) ([]*model
 		hit = hit[:limit]
 	}
 	return hit, total, nil
+}
+
+func (f *fakeTraceStore) Problems(_ context.Context, fl store.Filter) ([]store.Problem, error) {
+	f.nFilter++
+	f.last = fl
+	var out []store.Problem
+	for _, tr := range f.traces {
+		if fl.Service != "" && tr.Service != fl.Service {
+			continue
+		}
+		if fl.Status != "" && tr.Status != model.Status(fl.Status) {
+			continue
+		}
+		out = append(out, store.Problem{ID: tr.TraceID, Service: tr.Service, Status: string(tr.Status)})
+	}
+	return out, nil
 }
 
 func mkTrace(id string, service string, startMs, durMs int64, errorCount int64) model.TraceSummary {
@@ -382,7 +401,7 @@ func TestQueryTracesRejectsUnsupported(t *testing.T) {
 		{
 			name: "分组维度",
 			body: `{` + window + `,"requestType":"series","step":"1m","groupBy":["severity"]}`,
-			want: "支持：service namespace env status tenant agent app",
+			want: "支持：service namespace env status tenant agent app model",
 		},
 		{
 			name: "filter 字段",
@@ -961,5 +980,73 @@ func TestQueryTracesRowsOffsetPagination(t *testing.T) {
 		`{"signal":"traces","from":1700000040000,"to":1700000280000,"requestType":"rows","limit":2,"offset":-1}`)
 	if code != http.StatusBadRequest || !strings.Contains(body, "offset 不能为负数") {
 		t.Fatalf("negative offset status=%d body=%s", code, body)
+	}
+}
+
+// B-03：服务页前端传上来的 namespace 必须真的落到 store.Filter，不能只筛选数。
+// 同一服务在两个 namespace 下的指标要分开；不传 namespace 时不过滤。
+func TestServiceMetricsAppliesNamespace(t *testing.T) {
+	a := mkTrace("n1", "svc-a", traceBaseMs+10_000, 200, 0)
+	a.Namespace = "ns-1"
+	b := mkTrace("n2", "svc-a", traceBaseMs+20_000, 800, 1)
+	b.Namespace = "ns-2"
+	c := mkTrace("n3", "svc-b", traceBaseMs+30_000, 100, 0)
+	c.Namespace = "ns-1"
+	s := newTracesServer(a, b, c)
+
+	code, resp, body := getServiceMetrics(t, s, "svc-a", serviceQueryWindow+"&namespace=ns-1")
+	if code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body = %s", code, body)
+	}
+	if resp.Total != 1 || resp.P99Ms != 200 {
+		t.Errorf("ns-1 total/p99 = %d/%v, want 1/200 (body=%s)", resp.Total, resp.P99Ms, body)
+	}
+
+	code, resp, _ = getServiceMetrics(t, s, "svc-a", serviceQueryWindow+"&namespace=ns-2")
+	if code != http.StatusOK || resp.Total != 1 || resp.ErrorRatePct != 100 {
+		t.Errorf("ns-2 = %d total=%d err=%.1f, want 200/1/100", code, resp.Total, resp.ErrorRatePct)
+	}
+
+	code, resp, _ = getServiceMetrics(t, s, "svc-a", serviceQueryWindow)
+	if code != http.StatusOK || resp.Total != 2 {
+		t.Errorf("no namespace = %d total=%d, want 200/2", code, resp.Total)
+	}
+}
+
+func TestServiceCallsAppliesNamespace(t *testing.T) {
+	spans := []*model.Span{
+		mkSpan("d1", "svc-a", traceBaseMs+10_000, 30, model.StatusOK, map[string]any{"db.system": "postgresql", "db.statement": "select 1"}),
+		mkSpan("d2", "svc-a", traceBaseMs+20_000, 50, model.StatusOK, map[string]any{"db.system": "mysql"}),
+	}
+	spans[0].Namespace = "ns-1"
+	spans[1].Namespace = "ns-2"
+	s := &Server{st: &fakeTraceStore{spans: spans}}
+
+	code, resp, body := getServiceCalls(t, s, "svc-a", serviceQueryWindow+"&kind=db&namespace=ns-1")
+	if code != http.StatusOK || resp.Total != 1 || len(resp.Rows) != 1 || resp.Rows[0].Target != "postgresql" {
+		t.Errorf("ns-1 = %d %+v (body=%s), want only postgresql", code, resp, body)
+	}
+}
+
+// B-09/D-31：前端 APM timeseries 的 TRACE_GROUPS 含 model，后端必须接受并按链路
+// 的 models（逗号串）取首个模型分组，不能 400。空模型归 (unknown)。
+func TestQueryTracesSeriesGroupByModel(t *testing.T) {
+	a := mkTrace("m1", "svc-a", traceBaseMs+10_000, 100, 0)
+	a.Models = []string{"gpt-4o"}
+	b := mkTrace("m2", "svc-a", traceBaseMs+20_000, 200, 0)
+	b.Models = []string{"deepseek"}
+	c := mkTrace("m3", "svc-a", traceBaseMs+30_000, 300, 0)
+	code, resp, body := queryTraces(t, newTracesServer(a, b, c), `{"signal":"traces","from":1700000040000,"to":1700000280000,"requestType":"series","step":"1m","groupBy":["model"]}`)
+	if code != 200 {
+		t.Fatalf("status = %d, body = %s", code, body)
+	}
+	got := map[string]bool{}
+	for _, s := range resp.Series {
+		got[s.Labels["model"]] = true
+	}
+	for _, want := range []string{"gpt-4o", "deepseek", "(unknown)"} {
+		if !got[want] {
+			t.Errorf("series missing group %q: %+v", want, got)
+		}
 	}
 }

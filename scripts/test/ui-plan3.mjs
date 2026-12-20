@@ -78,7 +78,8 @@ chk('X2 旧 URL ?tab=experiments 仍可直达（并选中二级）', legacy.tabs
 await b.nav(B + '/#/llm/playground'); await sleep(2400);
 chk('A5 Playground 页可达且有运行按钮', await b.ev(`[...document.querySelectorAll('button')].some(x=>/运行/.test(x.innerText))`), '');
 await b.nav(B + '/#/monitors'); await sleep(2200);
-chk('A11 监控器页可达', await b.ev(`document.body.innerText.includes('监控器')`), '');
+const monPage = await b.ev(`(()=>({title:(document.querySelector('.ph-title')?.innerText||'').split('\\n')[0].trim(), tabs:[...document.querySelectorAll('.tab')].map(x=>x.innerText.trim())}))()`);
+chk('A11 评估计划页默认打开且可切指标监控', monPage.title === '评估计划' && monPage.tabs.some(t=>/指标监控/.test(t)), JSON.stringify(monPage));
 
 const bad = res.filter(([, ok]) => !ok).map(([n]) => n);
 console.log(`\n${res.length - bad.length}/${res.length} passed` + (bad.length ? '\nFAILED: ' + bad.join(', ') : ''));

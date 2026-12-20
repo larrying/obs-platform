@@ -2,7 +2,6 @@
 // GET 回 { prices: 旧元组视图, models: 完整定义 }；POST 发 { prices: 定义文档 }
 // 整体替换（后端 cost.SetModels）。?match=<name> 让后端用它自己的匹配规则回答
 // "这个名字命中哪条定义"，前端不复制一份最长前缀匹配。
-import { currentEnv } from '../../data/agentApi';
 
 const BASE = '/api/v1';
 
@@ -40,20 +39,14 @@ export interface PricesResponse {
   match?: ModelMatch;
 }
 
-function withEnv(path: string): string {
-  const env = currentEnv();
-  if (!env) return BASE + path;
-  return `${BASE}${path}${path.includes('?') ? '&' : '?'}env=${encodeURIComponent(env)}`;
-}
-
 async function get<T>(path: string): Promise<T> {
-  const res = await fetch(withEnv(path), { headers: { Accept: 'application/json' }, cache: 'no-store' });
+  const res = await fetch(BASE + path, { headers: { Accept: 'application/json' }, cache: 'no-store' });
   if (!res.ok) throw new Error(`${res.status} ${(await res.text()).slice(0, 160)}`);
   return (await res.json()) as T;
 }
 
 async function post<T>(path: string, body: unknown): Promise<T> {
-  const res = await fetch(withEnv(path), {
+  const res = await fetch(BASE + path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),

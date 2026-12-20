@@ -39,12 +39,14 @@ func (d *DB) whereTraces(f store.Filter) (string, []any) {
 		add("`tools` LIKE ?", "%"+escapeLike(f.Tool)+"%")
 	}
 	// 指定 trace_id 时忽略时间窗：详情页按 id 取全量 span，不受默认 1h 窗口影响。
+	// 时间窗与 SQLite 统一为「交集」语义：与窗口有交集的 trace/span 都命中
+	// （窗口开始前已开始、窗口结束后才结束的跨窗口对象也要算进来）。
 	if f.TraceID == "" && len(f.TraceIDs) == 0 {
 		if f.FromMs > 0 {
-			add("`start_ms` >= ?", f.FromMs)
+			add("`end_ms` >= ?", f.FromMs)
 		}
 		if f.ToMs > 0 {
-			add("`start_ms` < ?", f.ToMs)
+			add("`start_ms` <= ?", f.ToMs)
 		}
 	}
 	if f.MinDurationMs > 0 {
@@ -128,7 +130,16 @@ func (d *DB) whereSpans(f store.Filter) (string, []any) {
 	eq("team", f.Team)
 	eq("service", f.Service)
 	eq("agent", f.Agent)
-	eq("app", f.App)
+	if f.App != "" {
+		// app 归属在链路根 span：过滤 span 时把同链路子 span 一并纳入。
+		sub := "SELECT `trace_id` FROM `traces` WHERE COALESCE(NULLIF(`app`,''), `service`) = ?"
+		sa := []any{f.App}
+		if f.Tenant != "" {
+			sub += " AND `tenant` = ?"
+			sa = append(sa, f.Tenant)
+		}
+		add("(COALESCE(NULLIF(`app`,''), `service`) = ? OR `trace_id` IN ("+sub+"))", append(sa, f.App)...)
+	}
 	eq("kind", f.Kind)
 	eq("model", f.Model)
 	eq("tool_name", f.Tool)
@@ -137,12 +148,14 @@ func (d *DB) whereSpans(f store.Filter) (string, []any) {
 	eq("session_id", f.Session)
 	eq("trace_id", f.TraceID)
 	eq("span_id", f.SpanID)
+	// 时间窗与 SQLite 统一为「交集」语义：与窗口有交集的 trace/span 都命中
+	// （窗口开始前已开始、窗口结束后才结束的跨窗口对象也要算进来）。
 	if f.TraceID == "" && len(f.TraceIDs) == 0 {
 		if f.FromMs > 0 {
-			add("`start_ms` >= ?", f.FromMs)
+			add("`end_ms` >= ?", f.FromMs)
 		}
 		if f.ToMs > 0 {
-			add("`start_ms` < ?", f.ToMs)
+			add("`start_ms` <= ?", f.ToMs)
 		}
 	}
 	if f.MinDurationMs > 0 {

@@ -45,7 +45,7 @@ func (s *Server) SeedDemoIfNeeded(ctx context.Context) {
 			}
 		}
 	}
-	spans := buildDemoSpans(time.Now(), s.cfg.EnvName)
+	spans := buildDemoSpans(time.Now(), "prod")
 	if len(spans) == 0 {
 		return
 	}

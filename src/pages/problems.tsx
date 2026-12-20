@@ -41,7 +41,7 @@ export default function Problems() {
     .filter(r => (!q ? true : (r.meta.message + ' ' + r.meta.service + ' ' + r.meta.type + ' ' + (r.root_cause ?? '')).toLowerCase().includes(q.toLowerCase())));
   const cats = ['全部', ...Array.from(new Set(rows.map(categoryLabelOf)))];
   useEffect(() => {
-    setCopilotFacts({ chips: [`${view.length} 个活跃问题`, `${win} 窗口`] });
+    setCopilotFacts({ chips: [`${showClosed ? `${view.length} 个问题` : `${view.length} 个活跃问题`}`, `${win} 窗口`] });
   }, [view.length, win]);
   useEffect(() => {
     let alive = true; setLoading(true);
@@ -54,7 +54,7 @@ export default function Problems() {
   }, [win, tick]);
   return (
     <PageWrap>
-      <TitleRow title="异常" actions={<><button className="btn btn-ghost" onClick={() => setShowClosed(v => !v)}>{showClosed ? '只看活跃' : '含已恢复/已忽略'}</button><span className="dim" style={{ fontSize: 12 }}>{rows.filter(r => r.status !== 'closed').length} 个活跃</span></>} />
+      <TitleRow title="异常" actions={<><button className="btn btn-ghost" onClick={() => setShowClosed(v => !v)}>{showClosed ? '只看活跃' : '含已恢复/已忽略'}</button><span className="dim" style={{ fontSize: 12 }}>{rows.filter(r => r.status !== 'closed' && r.status !== 'ignored').length} 个活跃</span></>} />
       <div className="queryrow">
         <TimeRange value={win} onChange={setWin} />
         <input className="input" style={{ maxWidth: 280 }} value={q} onChange={e => setQ(e.target.value)} placeholder="搜索服务 / 类型 / 消息 / 根因…" />

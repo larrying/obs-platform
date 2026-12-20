@@ -269,7 +269,7 @@ async function run() {
   // 本环境 /api/v1/infra/* 必然 503，浏览器会把失败的请求本身记成一条 console error
   // （网络层噪声，不是页面异常）；favicon.ico 同理。剔除「favicon + 预期内的 infra 503」
   // 后必须一条不剩：React 报错、未捕获异常、渲染崩溃、infra 端点返回非 503 都会落在这里。
-  // 其它端点（shell 的 facets/envs 等）的失败只报告不判定，否则会被别的车道改动带着飘。
+  // 其它端点（shell 的 facets 等）的失败只报告不判定，否则会被别的车道改动带着飘。
   const cons = await b.call('browser_console_messages', { level: 'error' });
   const lines = String(cons.text || '').split('\n').map((s) => s.trim())
     .filter((l) => /^\[(error|ERROR)\]/.test(l));

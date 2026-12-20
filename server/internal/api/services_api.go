@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/obsplatform/obs/server/internal/model"
+	"github.com/obsplatform/obs/server/internal/query"
 	"github.com/obsplatform/obs/server/internal/store"
 )
 
@@ -112,6 +113,7 @@ func (s *Server) handleServiceMetrics(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "时间窗非法：to 必须大于 from（from/to 支持 epoch 毫秒、RFC3339 或 1h/30m 这类相对窗口）")
 		return
 	}
+	namespace := strings.TrimSpace(r.URL.Query().Get("namespace"))
 	tMs, err := serviceApdexT(r.URL.Query().Get("apdex_t_ms"))
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
@@ -127,7 +129,7 @@ func (s *Server) handleServiceMetrics(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "服务不存在："+name+"（该服务名下没有任何链路；服务清单见 /api/v1/service-apps）")
 		return
 	}
-	scan, err := s.scanServiceTraces(ctx, name, from, to)
+	scan, err := s.scanServiceTraces(ctx, name, from, to, namespace, r)
 	if err != nil {
 		writeTracesErr(w, err)
 		return
@@ -178,7 +180,8 @@ func (s *Server) handleServiceCalls(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "时间窗非法：to 必须大于 from（from/to 支持 epoch 毫秒、RFC3339 或 1h/30m 这类相对窗口）")
 		return
 	}
-	rows, total, err := s.collectServiceCalls(r.Context(), name, from, to, kind)
+	namespace := strings.TrimSpace(r.URL.Query().Get("namespace"))
+	rows, total, err := s.collectServiceCalls(r.Context(), name, from, to, kind, namespace, r)
 	if err != nil {
 		writeTracesErr(w, err)
 		return
@@ -250,13 +253,42 @@ type serviceTraceScan struct {
 	errors   int64
 }
 
+// serviceFilter 构造服务页扫描用的 store.Filter：把前端已经传上来的全局
+// 维度（namespace 查询参数 + query DSL 里的其它条件）真正落到存储查询里，
+// 不能只按 service 名扫。namespace 为空表示不按命名空间收窄。
+func serviceFilter(r *http.Request, service string, fromMs, toMs int64, namespace string, offset, limit int) (store.Filter, error) {
+	f := store.Filter{Service: service, Namespace: namespace, FromMs: fromMs, ToMs: toMs, Limit: limit, Offset: offset}
+	if r != nil {
+		q := strings.TrimSpace(r.URL.Query().Get("query"))
+		if q != "" {
+			parsed, err := query.Parse(q, store.Filter{FromMs: fromMs, ToMs: toMs})
+			if err != nil {
+				return f, traceBadRequest("query 无法解析：%s", err.Error())
+			}
+			parsed.FromMs, parsed.ToMs = fromMs, toMs
+			if parsed.Service == "" {
+				parsed.Service = service
+			}
+			if parsed.Namespace == "" {
+				parsed.Namespace = namespace
+			}
+			parsed.Limit, parsed.Offset = limit, offset
+			return parsed, nil
+		}
+	}
+	return f, nil
+}
+
 // scanServiceTraces 分页扫窗口内该服务的链路明细。
 // 以链路（trace）为单位：服务页的 RED 指标是"请求级"，被 span 摊薄会让同一个服务在
 // 列表和概览上给出两个错误率（store.TracesBreakdown 的注释里同样约束）。
-func (s *Server) scanServiceTraces(ctx context.Context, name string, fromMs, toMs int64) (serviceTraceScan, error) {
+func (s *Server) scanServiceTraces(ctx context.Context, name string, fromMs, toMs int64, namespace string, r *http.Request) (serviceTraceScan, error) {
 	var out serviceTraceScan
 	for offset := 0; ; offset += traceScanPageSize {
-		f := store.Filter{Service: name, FromMs: fromMs, ToMs: toMs, Limit: traceScanPageSize, Offset: offset}
+		f, ferr := serviceFilter(r, name, fromMs, toMs, namespace, offset, traceScanPageSize)
+		if ferr != nil {
+			return out, ferr
+		}
 		rows, total, err := s.st.ListTraces(ctx, f)
 		if err != nil {
 			return out, err
@@ -281,12 +313,18 @@ func (s *Server) scanServiceTraces(ctx context.Context, name string, fromMs, toM
 }
 
 // collectServiceCalls 分页扫该服务的 span，按 target 汇总 count / 错误率 / p50 / p99。
+// 服务调用是 span 级口径（DB/External 调用都发生在某个服务发出的 client span 上），
+// 所以直接按 span.service 过滤 + 时间窗交集语义，和 Trace 口径的 /services/{name}/metrics
+// 是两条独立的路径（SigNoz 的 Span 查询 / Span metrics 双路径同构）。
 // total 是命中的调用次数（各 target 之和），不是 target 个数。
-func (s *Server) collectServiceCalls(ctx context.Context, service string, fromMs, toMs int64, kind string) ([]serviceCallRow, int64, error) {
+func (s *Server) collectServiceCalls(ctx context.Context, service string, fromMs, toMs int64, kind, namespace string, r *http.Request) ([]serviceCallRow, int64, error) {
 	acc := map[string]*traceBucketAgg{}
 	var total int64
 	for offset := 0; ; offset += serviceCallScanPageSize {
-		f := store.Filter{Service: service, FromMs: fromMs, ToMs: toMs, Limit: serviceCallScanPageSize, Offset: offset}
+		f, ferr := serviceFilter(r, service, fromMs, toMs, namespace, offset, serviceCallScanPageSize)
+		if ferr != nil {
+			return nil, 0, ferr
+		}
 		spans, count, err := s.st.ListSpans(ctx, f)
 		if err != nil {
 			return nil, 0, err

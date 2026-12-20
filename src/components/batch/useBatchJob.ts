@@ -4,7 +4,7 @@
 // （见 server/internal/api/batch_api.go），把轮询藏在页面里，每个用到的页面都要
 // 再写一遍"多久轮一次、什么时候停、失败原因怎么显示"。
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { currentEnv, currentNamespace } from '../../data/agentApi';
+import { currentNamespace } from '../../data/agentApi';
 
 export type BatchStatus = 'queued' | 'running' | 'completed' | 'partial' | 'failed';
 
@@ -38,18 +38,13 @@ const POLL_MS = 400;
 const POLL_TIMEOUT_MS = 5 * 60_000;
 
 /**
- * 带上当前 env/namespace 作用域，与 agentApi 里 withEnv 的口径一致：
- * 多环境门户靠 ?env= 转发到对应实例，命名空间作用域靠 ?namespace= 收窄；
- * 批量动作少带一个，就可能删到别的命名空间/环境的数据。
+ * 带上当前命名空间作用域，与 agentApi 里 withScope 的口径一致：
+ * 批量动作少带 namespace，就可能删到别的命名空间的数据。
  */
 function withScope(path: string): string {
-  const parts: string[] = [];
-  const env = currentEnv();
-  if (env) parts.push(`env=${encodeURIComponent(env)}`);
   const sys = currentNamespace();
-  if (sys) parts.push(`namespace=${encodeURIComponent(sys)}`);
   const url = `${BASE}${path}`;
-  return parts.length ? `${url}${path.includes('?') ? '&' : '?'}${parts.join('&')}` : url;
+  return sys ? `${url}${path.includes('?') ? '&' : '?'}namespace=${encodeURIComponent(sys)}` : url;
 }
 
 /** 导出下载地址：轮询拿到任务 id 之后直接跳这个地址。 */
@@ -143,7 +138,7 @@ export function useBatchJob() {
       if (cur.status !== 'completed' && alive.current) setError(cur.error ?? '任务失败（后端没给原因）');
       return cur;
     } catch (e) {
-      // 网络层失败（断网、门户不可达）：同样不吞，页面看得见
+      // 网络层失败（断网、服务不可达）：同样不吞，页面看得见
       if (alive.current) setError(e instanceof Error ? e.message : String(e));
       return null;
     } finally {

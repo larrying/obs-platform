@@ -170,11 +170,6 @@ gt-check / acc-check / edge-check / dialect-check / semconv-equiv*
 注意：主实例（:18700）默认没有配 `OBS_PROM_URL`，指标页会显示「未配置数据源」提示——这是**正确行为**，
 不是缺陷；`ui-ux-audit` 已把该错误块视为「可操作内容」。
 
-## 环境套件（ui-env）自愈
-
-`ui-env` 依赖 `:18792`（test 环境实例）。若未监听，脚本会自动执行 `scripts/demo/test-env.sh` 再等就绪，
-避免"上一步刚好没跑 --fresh"造成的假红。
-
 ## 标注队列 E2E（ui-annotations-flow）—— 30 断言，自造数据、可重复跑
 
 `scripts/test/ui-annotations-flow.mjs` 跑完整交互闭环：API 入队（幂等）→ 队列里能看到 →
@@ -282,7 +277,7 @@ exit 0
 | `gt-check` | 数据口径（53 条，含三方言） | 需 `--fresh` 灌的确定性数据 |
 | `ui-nav` / `ui-nav-groups` | 导航归属、高亮、菜单项 | — |
 | `ui-llm` | AI 可观测主链路 | 20 条演示链路 |
-| `ui-ai-pagination` | LLM 应用/链路服务端分页与排序、评分标签语义、评分维度校验、Peek 通过率 | 需 6h 内 LLM 数据与评分 |
+| `ui-ai-pagination` | 应用与智能体（应用 Tab）/链路服务端分页与排序、评分标签语义、评分维度校验、Peek 通过率 | 需 6h 内 LLM 数据与评分 |
 | `ui-ai-review` | AI 页面逐按钮巡检：模型 CRUD/匹配、评估器开关、会话筛选/详情、评分分析、应用行跳转、链路详情开关 | 会临时建/删模型探测项、切换并复原评估器开关 |
 | `ui-apm` / `ui-apm-traces` / `ui-apm-services` / `ui-apm-errors` | APM 四页（服务/链路/服务地图/异常） | 链路卡列表、服务详情 6 tab |
 | `ui-logs` | 日志页（真实数据 + 列选择 + CSV） | `/api/v1/query` 的 logs 信号 |
@@ -291,7 +286,25 @@ exit 0
 | `ui-infra` | 基础设施四页 | **未配 PROM_URL 时应显示 503 降级，且不得出现假数字** |
 | `ui-entity` | 实体芯片跨信号跳转 | 需 6h 内有链路数据（1h 会空） |
 | `ui-time` / `ui-theme` / `ui-flows*` / `ui-annotations` / `ui-ai-model` / `ui-copilot*` / `ui-ux-audit` / `ui-service-types` / `ui-namespace` | 交互/主题/流程/审计 | 部分会写数据（排在前面） |
-| `namespace-check` / `env-check` / `ui-env` | 命名空间维度与多环境门户 | env-check 起 18790/18791，ui-env 需要 18792（缺失时自愈启动） |
+| `namespace-check` | 命名空间维度 | 需要主实例与 OTLP 端口可写 |
+| `ai-3format-accuracy.py` | AI 可观测三方言（OTel / Dify Phoenix / Langfuse）全功能数据准确性：4 条链路×3 方言，核对应用/链路/详情/会话/模型/成本/错误/Prompt/评估/智能体/概览/流量曲线 | 独立空实例（见下），会自动等待分钟 rollup 与评估 worker（约 1–2 分钟） |
+| `ui-ai-extras` | AI 可观测 P0/P1/P2 新能力巡检：应用与智能体单入口/双 Tab/查询保留/类型筛选/下钻、评分分析 V2 三卡、链路人工纠错、评估模板新建/试跑/绑定/删除、Prompt 详情/导出/受保护 labels/导入、Playground 多轮消息与存为 Prompt、自动化新建/启停/删除 | 需主实例有 LLM 链路与 Prompt 数据；临时对象自动清理，可重复跑 |
+
+### AI 可观测三方言数据准确性（独立实例）
+
+`scripts/test/ai-3format-accuracy.py` 用 OTel GenAI、Dify→Phoenix（OpenInference + metadata）、Langfuse v3 三种真实上报形态各发同一份可手算数据，逐项核对 AI 可观测全部读接口，并断言三方言应用/链路/评估/智能体数字一致；其中 Dify 的 `metadata.app_name` / `metadata.app_mode` 只落应用与应用模式，真实智能体由 `agent_name` / `agent_id` / `agent_type` 提供，节点 span 的 `metadata.app_name` 不污染应用。**不要只在主实例上跑**（会多出 12 条链路，影响依赖“20 条链路”的确定性套件）；用独立端口 + 临时库：
+
+```bash
+go build -o bin/obs ./server/cmd/obs
+rm -rf /tmp/ai3-verify && mkdir -p /tmp/ai3-verify
+OBS_SQLITE_PATH=/tmp/ai3-verify/obs.db OBS_INGEST_SPOOL_DIR=/tmp/ai3-verify/spool \
+  setsid nohup ./bin/obs --addr=:18710 --otlp-addr=:14330 --grpc-addr=:14331 \
+  >/tmp/ai3-verify/server.log 2>&1 </dev/null &
+OTLP=http://127.0.0.1:14330 OBS=http://127.0.0.1:18710 \
+  python3 scripts/test/ai-3format-accuracy.py
+```
+
+脚本每轮带随机 `RUN` 后缀，可重复执行；收尾可 `fuser -k 18710/tcp`。
 
 ### 已知不稳定与对策
 

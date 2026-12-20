@@ -20,8 +20,8 @@ const METRIC_OPTS: [string, string][] = [
   ['pii_leak_rate', '敏感信息率 %'],
   ['truncation_rate', '输出截断率 %'],
 ];
-const SCOPE_OPTS: [string, string][] = [['', '全部范围'], ['service', '服务'], ['model', '模型'], ['tool', '工具'], ['agent', 'Agent'], ['team', '团队']];
-const GROUP_OPTS: [string, string][] = [['', '不分组'], ['service', 'service'], ['model', 'model'], ['tool', 'tool'], ['agent', 'agent']];
+const SCOPE_OPTS: [string, string][] = [['', '全部范围'], ['service', '服务'], ['model', '模型'], ['tool', '工具'], ['agent', '智能体'], ['team', '团队']];
+const GROUP_OPTS: [string, string][] = [['', '不分组'], ['service', '服务'], ['model', '模型'], ['tool', '工具'], ['agent', '智能体']];
 const NODATA_OPTS: [string, string][] = [['nodata', '显示无数据'], ['nodata_notify', '显示无数据并通知'], ['ok', '视为正常'], ['zero', '按 0 计算']];
 const SEVERITY_OPTS: [string, string][] = [['warning', '警告'], ['critical', '严重'], ['info', '提示']];
 
@@ -64,6 +64,8 @@ export function RuleEditor({ rule, channels, onClose, onSaved }: {
   // 老规则的指标/范围维度可能不在白名单里：保留原值，别让下拉框替它“变身”
   const metricOpts = METRIC_OPTS.some(([k]) => k === d.metric) ? METRIC_OPTS : [[d.metric, `${d.metric}（未知指标，原样保留）`] as [string, string], ...METRIC_OPTS];
   const scopeOpts = SCOPE_OPTS.some(([k]) => k === d.scopeKey) ? SCOPE_OPTS : [[d.scopeKey, d.scopeKey] as [string, string], ...SCOPE_OPTS];
+  const metricLabel = METRIC_OPTS.find(([k]) => k === d.metric)?.[1] ?? d.metric;
+  const scopeLabel = SCOPE_OPTS.find(([k]) => k === d.scopeKey)?.[1] ?? d.scopeKey;
 
   const save = async () => {
     setFormErr('');
@@ -159,7 +161,7 @@ export function RuleEditor({ rule, channels, onClose, onSaved }: {
       <div className="rule-preview">
         <div className="rule-preview-label">触发文案预览</div>
         <div className="rule-preview-body">
-          <b>{d.name || '规则名'}</b> · {`${d.scopeKey && d.scopeValue ? `${d.scopeKey}=${d.scopeValue} ` : ''}${d.metric} ${d.comparator}${d.threshold || '—'}（${d.windowMin || '5'} 分钟窗口${Number(d.forS) > 0 ? `，持续 ${d.forS}s` : ''}）`}
+          <b>{d.name || '规则名'}</b> · {`${d.scopeKey && d.scopeValue ? `${scopeLabel}=${d.scopeValue} ` : ''}${metricLabel} ${d.comparator}${d.threshold || '—'}（${d.windowMin || '5'} 分钟窗口${Number(d.forS) > 0 ? `，持续 ${d.forS}s` : ''}）`}
           <span className="dim"> → 通知 {d.channels.length ? d.channels.map(id => channels.find(c => c.id === id)?.name ?? id).join('、') : '（未绑定，只走 webhook 出口）'}</span>
         </div>
       </div>

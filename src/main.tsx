@@ -7,7 +7,7 @@ import './sig.css';
 import Shell from './shell';
 import Overview from './pages/overview';
 import Apps from './pages/apps';
-import Applications from './pages/applications';
+import AiEntities from './pages/ai-entities';
 import ServicePage from './pages/service';
 import TracePage from './pages/trace';
 import Sessions from './pages/sessions';
@@ -39,6 +39,7 @@ import DataSources from './pages/datasources';
 import Events from './pages/events';
 import Containers from './pages/containers';
 import Playground from './pages/playground';
+import Automations from './pages/automations';
 import Monitors from './pages/monitors';
 
 // 先建但还没做的页面统一走占位，避免死链（也避免假装有数据）
@@ -56,7 +57,9 @@ const router = createHashRouter([
       { path: 'overview', element: <Overview /> },
       { index: true, element: <Overview /> },
       { path: 'apps', element: <Apps /> },
-      { path: 'llm/apps', element: <Applications /> },
+      { path: 'llm/apps', element: <AiEntities /> },
+      { path: 'llm/agents', element: <AiEntities /> },
+      { path: 'automations', element: <Automations /> },
       { path: 'apps/:name', element: <ServicePage /> },
       { path: 'trace/:id', element: <TracePage /> },
       { path: 'sessions', element: <Sessions /> },

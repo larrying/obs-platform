@@ -8,7 +8,7 @@
 //      self_time_ms/bottleneck），它在 GET /traces/{id}/evaluations。所以 scores 是单独的
 //      可选 prop（父组件用 agentApi.traceEvals 取，和 src/pages/trace.tsx:256 同一条路径）；
 //      不传或为空就不渲染评分区，绝不猜一个数字出来。
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Badge } from '@obs/ui';
 import type { ASpan, AScore, ATraceDetail } from '../../data/agentApi';
 import { ms, nf, toast, tsFull, usd } from '../../ui';
@@ -120,13 +120,21 @@ export function TracePeek({
   llm?: boolean;
 }) {
   // Esc 关闭：只有打开时才挂监听，关着的时候不抢页面上其它 Esc（比如日志抽屉、快捷键浮层）。
+  const panelRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (!traceId) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
+    const onPointerDown = (e: PointerEvent) => {
+      if (panelRef.current && !panelRef.current.contains(e.target as Node)) onClose();
+    };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', onPointerDown, true);
+    };
   }, [traceId, onClose]);
 
   if (!traceId) return null;
@@ -146,18 +154,15 @@ export function TracePeek({
   };
 
   return (
-    <>
-      {/* 遮罩：点半透明区域关闭（与 ui.Drawer 一致）。 */}
-      <div className="fixed inset-x-0 bottom-0 z-40 bg-black/40 dark:bg-black/60" style={{ top: 48 }} onClick={onClose} />
-      <aside
-        role="dialog"
-        aria-modal="true"
-        aria-label="链路预览"
-        data-testid="trace-peek"
-        // 从顶栏下方开始：顶栏是全局导航（时间/环境/命名空间），peek 不该盖住它
-        className="fixed bottom-0 right-0 z-50 flex flex-col border-l border-line bg-surface shadow-2xl"
-        style={{ width: PEEK_W, top: 48 }}
-      >
+    // 非模态右侧停靠面板（Langfuse TablePeekView）：不加遮罩，列表和视图切换仍可操作。
+    <aside
+      ref={panelRef}
+      aria-label="链路预览"
+      data-testid="trace-peek"
+      // 从顶栏下方开始：顶栏是全局导航（时间/命名空间），peek 不该盖住它
+      className="fixed bottom-0 right-0 z-50 flex flex-col border-l border-line bg-surface shadow-2xl"
+      style={{ width: PEEK_W, maxWidth: 'calc(100vw - 16px)', top: 48 }}
+    >
         <header
           className="flex shrink-0 items-center gap-2 border-b border-line px-3"
           style={{ height: BAR_H }}
@@ -302,7 +307,6 @@ export function TracePeek({
             复制链接
           </button>
         </footer>
-      </aside>
-    </>
+    </aside>
   );
 }

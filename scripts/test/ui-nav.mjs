@@ -7,16 +7,25 @@ const sleep=(ms)=>new Promise(r=>setTimeout(r,ms));
 
 await b.nav(B+'/#/llm/apps'); await sleep(2500);
 
+const sectionTitles = await b.ev(`[...document.querySelectorAll('.rail-group.active .rail-sec')].map(x=>x.textContent.trim())`);
+check('AI 可观测小节为 观测/评估/构建', JSON.stringify(sectionTitles)===JSON.stringify(['观测','评估','构建']), JSON.stringify(sectionTitles));
+const sideItems = await b.ev(`[...document.querySelectorAll('.rail-item')].map(x=>x.textContent.trim())`);
+check('侧栏合并为单入口「应用与智能体」（不再单独列 LLM 应用 / 智能体）',
+  sideItems.some(x=>x.startsWith('应用与智能体')) && !sideItems.some(x=>x.startsWith('LLM 应用') || x === '智能体'),
+  JSON.stringify(sideItems));
+
 const pages=[
-  ['LLM 应用','#/llm/apps'],
   ['LLM 链路','#/traces'],
   ['会话','#/sessions'],
-  ['评估','#/quality?tab=evals'],
+  ['应用与智能体','#/llm/apps'],
+  ['评估器','#/quality?tab=evals'],
   ['评分分析','#/score-analytics'],
   ['评分维度','#/score-configs'],
-  ['Prompt 与实验','#/quality?tab=prompts'],
-  ['Playground','#/llm/playground'],
   ['标注队列','#/annotations'],
+  ['评估计划','#/monitors?kind=eval_schedule'],
+  ['数据集与实验','#/quality?tab=experiments'],
+  ['Prompt','#/quality?tab=prompts'],
+  ['Playground','#/llm/playground'],
 ];
 for (const [name, want] of pages) {
   // 组可能收起（上一页不属于该组时，CH 环境聚合慢会加剧）：找不到子项时先 goto 目标路由
@@ -47,13 +56,37 @@ for (const [name, want] of pages) {
 check(`${name} 页面无错误`, !s.err && (s.bodyLen > 300 || s.empty), `err=${s.err} len=${s.bodyLen} empty=${s.empty}`);
 }
 
-// 老实验深链仍应命中合并后的「Prompt 与实验」入口（而不是掉到无高亮/面包屑）
+// 同一入口的两个深链：/llm/agents 保留 URL 与 Tab，但侧栏只高亮「应用与智能体」。
+await b.nav(B+'/?t='+Date.now()+'#/llm/agents?q=AgentA'); await sleep(1800);
+const agentDeep = await b.ev(`(()=>({
+  hash: location.hash,
+  on: [...document.querySelectorAll('.rail-item.on')].map(x=>x.textContent.trim()),
+  tab: document.querySelector('#ai-entity-tab-agents')?.getAttribute('aria-selected'),
+  title: (document.querySelector('.ph-title')?.innerText||'').split('\\n')[0].trim(),
+  crumb: document.querySelector('nav[aria-label="面包屑"]')?.innerText || '',
+}))()`);
+check('/llm/agents 深链打开智能体 Tab 并保留 q',
+  String(agentDeep.hash).startsWith('#/llm/agents?q=AgentA') && agentDeep.tab === 'true' && agentDeep.title === '应用与智能体',
+  JSON.stringify(agentDeep));
+check('/llm/agents 侧栏只高亮「应用与智能体」，面包屑仍显示智能体',
+  agentDeep.on.length===1 && agentDeep.on[0].startsWith('应用与智能体') && /AI 可观测/.test(agentDeep.crumb) && /智能体/.test(agentDeep.crumb),
+  JSON.stringify(agentDeep));
+
+// Prompt / 数据集与实验拆分后，标题随 tab 变化；旧深链仍命中对应入口。
+await b.nav(B+'/?t='+Date.now()+'#/quality?tab=prompts'); await sleep(1600);
+const promptTitle = await b.ev(`(document.querySelector('.ph-title')?.innerText||'').split('\\n')[0].trim()`);
+check('Prompt 深链标题为「Prompt」', promptTitle==='Prompt', promptTitle);
 await b.nav(B+'/?t='+Date.now()+'#/quality?tab=experiments'); await sleep(1800);
 const expOn = await b.ev(`[...document.querySelectorAll('.rail-item.on')].map(x=>x.textContent.trim())`);
 const expTitle = await b.ev(`(document.querySelector('.ph-title')?.innerText||'').split('\\n')[0].trim()`);
-check('实验深链高亮「Prompt 与实验」且标题一致',
-  expOn.length===1 && expOn[0].startsWith('Prompt 与实验') && expTitle==='Prompt 与实验',
+check('实验深链高亮「数据集与实验」且标题一致',
+  expOn.length===1 && expOn[0].startsWith('数据集与实验') && expTitle==='数据集与实验',
   JSON.stringify({ expOn, expTitle }));
+
+// APM 分组明确保持原样（不随 AI 可观测重排）。
+await b.nav(B+'/?t='+Date.now()+'#/apps'); await sleep(1400);
+const apmItems = await b.ev(`(()=>{const g=[...document.querySelectorAll('.rail-group')].find(x=>x.querySelector('.rail-l1-label')?.textContent.trim()==='APM');return g?[...g.querySelectorAll('.rail-item')].map(x=>x.textContent.trim()):[]})()`);
+check('APM 菜单保持原样', JSON.stringify(apmItems)===JSON.stringify(['服务','链路','漏斗','服务地图','异常']), JSON.stringify(apmItems));
 
 // 详情跳转：LLM 链路行 → 预览（peek）→ /traces/:id。
 // 直接带 30d，避免默认 6h 在当前演示数据上为 0 行导致整段跳过。
@@ -120,10 +153,10 @@ check('链路页仍高亮「链路」（带 ?filter= 也算）', tracesOn.length
 
 // 多 tab / 详情页的深链归属：不能因为 URL 不是菜单原样就掉成无高亮。
 const deepLinks = [
-  ['评分记录 tab','#/quality?tab=scores&win=30d','评估'],
-  ['评估无 tab','#/quality?win=30d','评估'],
-  ['LLM 应用详情','#/apps/llm-bot?type=llm&win=30d','LLM 应用'],
-  ['实验详情','#/experiments/x?win=30d','Prompt 与实验'],
+  ['评分记录 tab','#/quality?tab=scores&win=30d','评估器'],
+  ['评估无 tab','#/quality?win=30d','评估器'],
+  ['LLM 应用详情','#/apps/llm-bot?type=llm&win=30d','应用与智能体'],
+  ['实验详情','#/experiments/x?win=30d','数据集与实验'],
 ];
 // 链路详情已在上面用真实行验证；实验详情用 ui-nav-groups 已确认不会崩的 /experiments/x。
 for (const [name, hash, wantOn] of deepLinks) {
@@ -136,6 +169,25 @@ for (const [name, hash, wantOn] of deepLinks) {
   }))()`);
   check(`${name} 导航归属「${wantOn}」`,
     s.on.length===1 && s.on[0].startsWith(wantOn) && s.groups.length===1 && s.groups[0].includes('AI 可观测'),
+    JSON.stringify(s));
+}
+
+// 评估计划 / 指标监控 / 告警自动化的归属与旧路由兼容。
+const placements = [
+  ['#/monitors?kind=eval_schedule&win=30d','AI 可观测','评估计划','评估计划'],
+  ['#/monitors','AI 可观测','评估计划','评估计划'],
+  ['#/monitors?kind=metric&win=30d','告警','指标监控','指标监控'],
+  ['#/automations','告警','告警自动化','告警自动化'],
+];
+for (const [hash, wantGroup, wantOn, wantTitle] of placements) {
+  await b.nav(B+'/?t='+Date.now()+hash); await sleep(1400);
+  const s = await b.ev(`(()=>({
+    on: [...document.querySelectorAll('.rail-item.on')].map(x=>x.textContent.trim()),
+    group: document.querySelector('.rail-group.active .rail-l1-label')?.textContent.trim() || '',
+    title: (document.querySelector('.ph-title')?.innerText||'').split('\\n')[0].trim(),
+  }))()`);
+  check(`${hash} 归属「${wantGroup}」并高亮「${wantOn}」`,
+    s.on.length===1 && s.on[0].startsWith(wantOn) && s.group===wantGroup && s.title===wantTitle,
     JSON.stringify(s));
 }
 

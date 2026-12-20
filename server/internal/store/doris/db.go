@@ -95,6 +95,12 @@ func Open(cfg config.StorageConfig) (*DB, error) {
 				return nil, err
 			}
 		}
+		migrateCtx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		if err := d.migrateCoreSchema(migrateCtx); err != nil {
+			db.Close()
+			return nil, err
+		}
 	}
 	// 分区必须每次启动维护：跨天后要补新分区。失败只记日志，不阻塞启动。
 	if cfg.Doris.AutoSchema {
@@ -130,6 +136,87 @@ func (d *DB) ApplySchema(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+type coreColumnMigration struct {
+	table, column, ddl string
+}
+
+var coreColumnMigrations = []coreColumnMigration{
+	{table: "spans", column: "app_id", ddl: "VARCHAR(128) NOT NULL DEFAULT ''"},
+	{table: "spans", column: "app_mode", ddl: "VARCHAR(32) NOT NULL DEFAULT ''"},
+	{table: "traces", column: "app_id", ddl: "VARCHAR(128) NOT NULL DEFAULT ''"},
+	{table: "traces", column: "app_mode", ddl: "VARCHAR(32) NOT NULL DEFAULT ''"},
+}
+
+// migrateCoreSchema 给老表补新增列。Doris 的 CREATE TABLE IF NOT EXISTS 不会
+// 修改已有表；ALTER ADD COLUMN 在部分版本还是异步任务，因此提交后再确认列真正出现。
+func (d *DB) migrateCoreSchema(ctx context.Context) error {
+	have, err := d.coreColumns(ctx)
+	if err != nil {
+		return fmt.Errorf("doris: inspect core columns: %w", err)
+	}
+	changed := false
+	for _, m := range coreColumnMigrations {
+		if have[m.table+"."+m.column] {
+			continue
+		}
+		stmt := fmt.Sprintf("ALTER TABLE `%s` ADD COLUMN `%s` %s", m.table, m.column, m.ddl)
+		if _, err := d.db.ExecContext(ctx, stmt); err != nil {
+			// 并发启动时另一个实例可能已先补上同一列。
+			now, checkErr := d.coreColumns(ctx)
+			if checkErr == nil && now[m.table+"."+m.column] {
+				continue
+			}
+			return fmt.Errorf("doris: add column %s.%s: %w", m.table, m.column, err)
+		}
+		changed = true
+	}
+	if !changed {
+		return nil
+	}
+	ticker := time.NewTicker(500 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		have, err = d.coreColumns(ctx)
+		if err != nil {
+			return fmt.Errorf("doris: verify core columns: %w", err)
+		}
+		allReady := true
+		for _, m := range coreColumnMigrations {
+			if !have[m.table+"."+m.column] {
+				allReady = false
+				break
+			}
+		}
+		if allReady {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("doris: wait for core columns: %w", ctx.Err())
+		case <-ticker.C:
+		}
+	}
+}
+
+func (d *DB) coreColumns(ctx context.Context) (map[string]bool, error) {
+	rows, err := d.db.QueryContext(ctx,
+		"SELECT table_name, column_name FROM information_schema.columns "+
+			"WHERE table_schema = DATABASE() AND table_name IN ('spans','traces')")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var table, column string
+		if err := rows.Scan(&table, &column); err != nil {
+			return nil, err
+		}
+		out[table+"."+column] = true
+	}
+	return out, rows.Err()
 }
 
 // splitStatements cuts DDL on top-level semicolons and drops `--` comments.

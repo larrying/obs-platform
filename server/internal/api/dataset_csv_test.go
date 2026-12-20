@@ -66,6 +66,24 @@ func datasetInputs(t *testing.T, s *Server, dsID string) []string {
 	return out
 }
 
+func TestDatasetDeleteRemovesItemsSetting(t *testing.T) {
+	s, d := newDatasetServer(t)
+	if code, body := importCSV(t, s, d.ID, "input,expected,metadata\n你好,您好,\n"); code != 200 {
+		t.Fatalf("import: %d %s", code, string(body))
+	}
+	if _, ok := s.ctl.GetSetting(t.Context(), "dataset_items:"+d.ID); !ok {
+		t.Fatalf("导入后应有 dataset_items 文档")
+	}
+	rec := controlRequest(t, s.handleDatasetByID, http.MethodDelete, "/api/v1/datasets/"+d.ID, "",
+		map[string]string{"id": d.ID})
+	if rec.Code != 200 {
+		t.Fatalf("delete: %d %s", rec.Code, rec.Body.String())
+	}
+	if _, ok := s.ctl.GetSetting(t.Context(), "dataset_items:"+d.ID); ok {
+		t.Fatalf("删除数据集后残留 dataset_items 文档")
+	}
+}
+
 // 表头缺列：400 + 指出缺哪一列，且不写入任何条目。
 func TestDatasetImportMissingColumn(t *testing.T) {
 	s, d := newDatasetServer(t)

@@ -12,15 +12,15 @@ const text = async () => String(await b.ev('document.body.innerText'));
 const open = async (p, ms = 2200) => { await b.nav(`${B}/?t=${Date.now()}#${p}`); await sleep(ms); };
 const num = s => Number(String(s).replace(/[^\d.]/g, '').replace(/\.$/, '')) || 0;
 
-// 固定一个数据完整的系统（test 环境由 _fresh + demo-dataset 灌入）
+// 固定一个数据完整的系统（由 _fresh + gt-dataset 灌入）
 await b.call('browser_resize', { width: 1440, height: 900 });
 // 必须先落在同源页面，localStorage 才有归属域（about:blank 上 setItem 会被丢弃）
 await b.nav(B + '/#/');
 await sleep(800);
-const systems = (await api('/namespaces?env=test')).namespaces;
+const systems = (await api('/namespaces')).namespaces;
 const SYS = systems.find(s => s.name === 'S支付平台') || systems[0];
-await b.ev(`(()=>{localStorage.setItem('obs:env','test'); localStorage.setItem('obs:namespace', ${JSON.stringify(SYS.id)}); localStorage.setItem('obs:win','6h'); return 1})()`);
-const scope = `env=test&namespace=${SYS.id}`;
+await b.ev(`(()=>{localStorage.setItem('obs:namespace', ${JSON.stringify(SYS.id)}); localStorage.setItem('obs:win','6h'); return 1})()`);
+const scope = `namespace=${SYS.id}`;
 const llm = await api(`/traces?from=6h&limit=500&query=${encodeURIComponent('kind:llm')}&${scope}`);
 const apps = (await api(`/applications?from=6h&limit=500&${scope}`)).applications.filter(a => (a.models || []).length || a.tokens > 0);
 
@@ -45,6 +45,9 @@ chk('LLM 链路：命中数 = 接口 kind:llm 总数', hit === llm.total, `ui=${
 const llmCols = await b.ev(`[...document.querySelectorAll('.sg-th')].map(x=>x.innerText.trim())`);
 chk('LLM 链路：默认列含 输入/输出、模型、Token、成本',
   ['输入 / 输出', '模型', 'Token', '成本'].every(c => llmCols.some(x => x.startsWith(c))), JSON.stringify(llmCols));
+// 表头不能被裁字（曾出现「Token 入/」「错」）：每个 .sg-th 的实际文字宽要放得下
+const clippedTh = await b.ev(`[...document.querySelectorAll('.sg-th')].filter(x=>x.clientWidth>0 && x.scrollWidth>x.clientWidth+2).map(x=>x.innerText.trim())`);
+chk('LLM 链路：表头文字未被裁切（Token 入/出、错误等）', clippedTh.length === 0, JSON.stringify(clippedTh));
 const facetsN = await b.ev(`document.querySelectorAll('[data-testid^="facets-value-"]').length`);
 chk('LLM 链路：分类统计有真实取值', facetsN > 0, String(facetsN));
 
@@ -177,14 +180,12 @@ await b.ev(`(()=>{document.querySelector('[data-testid="traces-bulk-enqueue"]')?
 let toastTxt = '';
 for (let i = 0; i < 12; i++) {
   toastTxt = String(await b.ev(`(document.querySelector('.toast, [role="status"]')||{}).textContent||''`));
-  if (/已加入标注队列/.test(toastTxt)) break;
+  if (/已(?:加入|在)标注队列/.test(toastTxt)) break;
   await sleep(200);
 }
-// 已知问题：入队按 ?env= 路由，但 /annotations 列表读的是主实例控制面，
-// 两边队列可能不一致。这里只验「动作真的发生了」（成功或明确跳过都算），
-// 环境隔离问题单独记录，不在这里放宽成「一定出现在列表里」。
+// 批量入队落到当前实例的控制面；这里验「动作真的发生了」。
 chk('批量入队：有成功/跳过反馈且选择被清空',
-  /已加入标注队列/.test(toastTxt) && (await b.ev(`!!document.querySelector('[data-testid="traces-bulk"]')`)) === false,
+  /已(?:加入|在)标注队列/.test(toastTxt) && (await b.ev(`!!document.querySelector('[data-testid="traces-bulk"]')`)) === false,
   JSON.stringify({ toastTxt, pickedIds }));
 
 // ── 10. 成本页数字与接口一致 ────────────────────────────────

@@ -135,7 +135,7 @@
 | 套件 | 条数 | 根因 | 下一步 |
 |---|---|---|---|
 | `ui-namespace` | 1 | 首次进入链路页时 shell 写默认系统发生在首次查询之后，页面已按"无 namespace"取了全量（20 行），随后不重取 | 让 `ApmTraceExplorer` 在 `systemScope` 变化时强制重取（依赖里加 systemScope），或页面在 shell 未就绪前不发起查询 |
-| `ui-env` | 4 | 多环境门户（:18790/:18791）代理相关；本次改动涉及 URL/popstate，需单独排查是否代理请求把 namespace 写进了上游 URL | 单独跑 env-check + ui-env 抓请求 |
+| `ui-env` | — | 已随多环境门户移除；当前只保留命名空间作用域 | 不需要 |
 | 数据污染 | — | 手动跑套件前没 `--fresh`，shared-app 等写入会让"20 条"变 23/30 | 一律 `run-all.sh --fresh` 或先 `. scripts/_fresh.sh; fresh_reset` |
 
 ### 已知假数字修复（R4–R6 期间）
@@ -144,5 +144,5 @@
 
 ### 环境问题（本次最耗时）
 - Playwright MCP 崩溃后会留下 chromium（每个 170–250MB），我手动跑套件不走 `run-all` 的 `reap()` → 累积 22 个 / 1.7GB → OOM 杀 obs；
-- 新增 `scripts/dev-clean.sh` 一键回收（保留 :18700/:18792）；
+- 新增 `scripts/dev-clean.sh` 一键回收临时测试端口与孤儿浏览器；
 - 结论：**跑回归只用 `run-all`**，不要并行手动跑套件。

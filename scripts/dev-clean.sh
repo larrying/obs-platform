@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
 # 清理开发/测试残留的 obs 实例、临时 mock、浏览器进程。
 #
-# 为什么需要它：多环境设计下每个“环境”是**独立实例**（不同端口），测试套件也会
-# 临时起实例（ui-metrics 起 :18733/:18734，swap 起 :18745/:18746）。套件崩掉时
+# 为什么需要它：测试套件会临时起独立实例（不同端口，ui-metrics 起 :18733/:18734，
+# swap 起 :18745/:18746）。套件崩掉时
 # 这些进程不会被回收，攒几个就会把 3.5GB 的机器吃光。
 #
-# 保留：主实例 :18700（以及它的 OTLP :14320/:14321）、test 环境 :18792。
-# 用法：./scripts/dev-clean.sh [--all]   # --all 连 :18700/:18792 一起停
+# 保留：主实例 :18700（以及它的 OTLP :14320/:14321）。
+# 用法：./scripts/dev-clean.sh [--all]   # --all 连 :18700 一起停
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 
 ALL=0
 [ "${1:-}" = "--all" ] && ALL=1
 
-# 临时/测试端口：ui-metrics、sources-swap、env-check 等
-TEMP_PORTS="18733 18734 18736 18745 18746 18750 18790 18791 18760"
+# 临时/测试端口：ui-metrics、sources-swap 等
+TEMP_PORTS="18733 18734 18736 18745 18746 18750 18790 18760"
 if [ "$ALL" = 1 ]; then
-  TEMP_PORTS="$TEMP_PORTS 18700 18792 14320 14321 14350 14351"
+  TEMP_PORTS="$TEMP_PORTS 18700 14320 14321"
 fi
 
 for p in $TEMP_PORTS; do fuser -k "$p/tcp" >/dev/null 2>&1 || true; done

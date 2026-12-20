@@ -78,6 +78,13 @@ func (s *Server) handlePrompts(w http.ResponseWriter, r *http.Request) {
 		// {"name":"x","set_label":"production","version":3}：只移动 label 指针，
 		// 不新建版本。版本不存在给 404，而不是默默造一个没有正文的版本。
 		if label := strings.TrimSpace(req.SetLabel); label != "" {
+			if blocked, perr := s.promptLabelProtected(r.Context(), req.Name, label, version); perr != nil {
+				writeErr(w, 500, perr.Error())
+				return
+			} else if blocked {
+				writeErr(w, 409, "label "+label+" 受保护：先在 Prompt 详情解除保护再移动指针")
+				return
+			}
 			p, err := s.ctl.SetPromptLabel(r.Context(), req.Name, label, version)
 			if errors.Is(err, control.ErrPromptNotFound) {
 				writeErr(w, 404, err.Error())
@@ -213,6 +220,10 @@ func (s *Server) handlePromptDelete(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
+	if err := s.prunePromptProtected(r.Context(), r.PathValue("name")); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
@@ -253,6 +264,9 @@ func (s *Server) handleDatasets(w http.ResponseWriter, r *http.Request) {
 			f.ToMs = body.ToMs
 		}
 		f.Limit = body.Limit
+		// 采样要生成可读、可回放的数据集条目；不带 Preview 时链路摘要只有
+		// name=agent.run，条目输入会退化成“agent.run”。
+		f.Preview = true
 		if body.Query != "" {
 			parsed, err := query.Parse(body.Query, store.Filter{FromMs: f.FromMs, ToMs: f.ToMs})
 			if err == nil {
@@ -279,6 +293,21 @@ func (s *Server) handleDatasets(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			writeErr(w, 400, err.Error())
 			return
+		}
+		// 采样结果同时物化成条目：数据集抽屉能看到、能编辑/归档，导入 CSV 后
+		// size 才是「采样 + CSV」而不是只剩 CSV；实验也统一按条目跑。
+		if len(traces) > 0 {
+			items := make([]control.DatasetItem, 0, len(traces))
+			for _, t := range traces {
+				items = append(items, traceSummaryItem(t))
+			}
+			if _, aerr := s.ctl.AddDatasetItems(r.Context(), d.ID, items); aerr != nil {
+				writeErr(w, 500, aerr.Error())
+				return
+			}
+			if refreshed, gerr := s.ctl.GetDataset(r.Context(), d.ID); gerr == nil {
+				d = *refreshed
+			}
 		}
 		writeJSON(w, 200, map[string]any{"dataset": d})
 		return
@@ -621,21 +650,29 @@ func (s *Server) runExperiment(id, datasetID string, wanted []string) {
 // not silently evaluate nothing.
 func (s *Server) datasetRunItems(ctx context.Context, d *control.Dataset) []control.DatasetItem {
 	items, err := s.ctl.DatasetItems(ctx, d.ID)
-	if err == nil && len(items) > 0 {
-		out := make([]control.DatasetItem, 0, len(items))
+	out := make([]control.DatasetItem, 0, len(items)+len(d.TraceIDs))
+	have := map[string]bool{}
+	if err == nil {
 		for _, it := range items {
+			if it.SourceTraceID != "" {
+				have[it.SourceTraceID] = true
+			}
 			if it.Status == control.DatasetItemArchived {
 				continue
 			}
 			out = append(out, it)
 		}
-		return out
 	}
-	legacy := make([]control.DatasetItem, 0, len(d.TraceIDs))
+	// 旧数据集里的 trace_ids 没有条目行；即使后来导入了 CSV，也不能因此
+	// 把这批冻结链路静默丢掉。已归档条目的 trace 不会被重新加回来。
 	for _, tid := range d.TraceIDs {
-		legacy = append(legacy, control.DatasetItem{SourceTraceID: tid, Status: control.DatasetItemActive})
+		if tid == "" || have[tid] {
+			continue
+		}
+		have[tid] = true
+		out = append(out, control.DatasetItem{SourceTraceID: tid, Status: control.DatasetItemActive})
 	}
-	return legacy
+	return out
 }
 
 func round2x(v float64) float64 { return float64(int(v*100+0.5)) / 100 }

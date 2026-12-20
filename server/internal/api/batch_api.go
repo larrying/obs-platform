@@ -284,7 +284,7 @@ func exportRow(t model.TraceSummary) []string {
 
 // batchTraceFilter 把请求体的 filter DSL + 时间窗翻成 store.Filter。
 // 作用域（tenant/env/namespace/team）与其它接口一致取自 URL 查询参数：
-// 多环境门户转发时会自动带上，批量动作不能因为换了个入口就越权删到别的命名空间。
+// 批量动作不能因为换了个入口就越权删到别的命名空间。
 func (s *Server) batchTraceFilter(r *http.Request, body batchRequest) (store.Filter, error) {
 	f, err := query.Parse(body.Filter, store.Filter{FromMs: body.From, ToMs: body.To})
 	if err != nil {

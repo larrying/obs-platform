@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"github.com/obsplatform/obs/server/internal/ai"
 	"net/http"
 	"strings"
 	"sync"
@@ -53,17 +54,36 @@ type playgroundCompareItem struct {
 // {"prompt":"…{{a}}…","vars":{"a":"x"},"runs":[{"model":"gpt-4o","temperature":0.2,"max_tokens":512}]}
 func (s *Server) handlePlaygroundCompare(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Prompt string            `json:"prompt"`
-		Vars   map[string]string `json:"vars"`
-		Runs   []playgroundRunIn `json:"runs"`
+		Prompt         string              `json:"prompt"`
+		Vars           map[string]string   `json:"vars"`
+		Messages       []playgroundMessage `json:"messages"`
+		Tools          []ai.Tool           `json:"tools"`
+		ResponseSchema map[string]any      `json:"response_schema"`
+		Runs           []playgroundRunIn   `json:"runs"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid body: "+err.Error())
 		return
 	}
-	prompt := strings.TrimSpace(body.Prompt)
-	if prompt == "" {
-		writeErr(w, http.StatusBadRequest, "prompt 不能为空")
+	rendered, aiMsgs, renderWarnings, rerr := playgroundResolveInput(body.Prompt, body.Vars, body.Messages)
+	if rerr != nil {
+		writeErr(w, http.StatusBadRequest, rerr.Error())
+		return
+	}
+	tools := append([]ai.Tool{}, body.Tools...)
+	if len(body.ResponseSchema) > 0 {
+		var tool ai.Tool
+		tool.Type = "function"
+		tool.Function.Name = "json_response"
+		tool.Function.Description = "Return the final answer as JSON that matches the schema."
+		tool.Function.Parameters = body.ResponseSchema
+		tools = append(tools, tool)
+		if len(aiMsgs) > 0 {
+			aiMsgs[0].Content += "\n\n请调用 json_response 工具返回符合 JSON Schema 的最终结果。"
+		}
+	}
+	if err := validatePlaygroundTools(tools); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	if len(body.Runs) == 0 {
@@ -114,8 +134,7 @@ func (s *Server) handlePlaygroundCompare(w http.ResponseWriter, r *http.Request)
 		models[i], temps[i], maxTokens[i] = model, temp, mt
 	}
 
-	// 变量只渲染一次：三列必须吃同一份 prompt，否则比的不是模型而是输入。
-	rendered, renderWarnings := renderPromptVars(prompt, body.Vars)
+	// 输入只渲染/解析一次：三列必须吃同一份 prompt/messages，否则比的不是模型而是输入。
 	ctx, cancel := context.WithTimeout(r.Context(), playgroundTimeout)
 	defer cancel()
 
@@ -127,7 +146,13 @@ func (s *Server) handlePlaygroundCompare(w http.ResponseWriter, r *http.Request)
 			defer wg.Done()
 			// warnings 按列复制：append 到共享切片会串列
 			item := playgroundCompareItem{Model: models[i], Warnings: append([]string{}, renderWarnings...)}
-			res, err := playgroundRunOneFn(s, ctx, models[i], temps[i], maxTokens[i], rendered)
+			var res playgroundRunResult
+			var err error
+			if len(body.Messages) > 0 || len(tools) > 0 {
+				res, err = s.playgroundRunMessages(ctx, models[i], temps[i], maxTokens[i], append([]ai.Message(nil), aiMsgs...), tools)
+			} else {
+				res, err = playgroundRunOneFn(s, ctx, models[i], temps[i], maxTokens[i], rendered)
+			}
 			if err != nil {
 				item.Error = playgroundModelCallErrPrefix + redactSecret(err.Error(), s.cfg.AI.APIKey)
 				item.LatencyMS = res.LatencyMS

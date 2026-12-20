@@ -41,7 +41,9 @@ const COL_W: Record<string, number> = {
 };
 /** LLM 视图按 Langfuse 首屏信息密度压缩：1280 宽 + 展开筛选分面时 8 列仍不横滚裁切。 */
 const LLM_COL_W: Record<string, number> = {
-  start_ms: 88, name: 104, io: 150, duration_ms: 60, tokens: 64, cost_usd: 66, error_count: 38, models: 78,
+  // 1440 宽 + 展开侧栏时 8 列仍一屏放下；表头宽度按文字实宽留足（「Token 入/出」约 83px、「错误」约 42px），
+  // 否则 1100 窄屏下表头被裁成「Token 入/」「错」。模型列从 78 加到 96，长模型名少截一点，完整名看 hover。
+  start_ms: 88, name: 104, io: 140, duration_ms: 60, tokens: 84, cost_usd: 66, error_count: 46, models: 96,
 };
 
 /**
@@ -70,11 +72,11 @@ export const TRACE_COLUMNS: TraceColumn[] = [
     ),
   },
   { key: 'service', label: '服务', render: r => <span style={{ color: serviceColor(r.service) }}>{r.service}</span> },
-  { key: 'name', label: '入口 / 操作', render: r => mono(r.name || '—') },
+  { key: 'name', label: '入口 / 操作', render: r => <span className="sg-mono" title={r.name || undefined}>{r.name || '—'}</span> },
   // 人工标签：批量 GET /tags?target_type=trace&target_ids=… 一次填满这一列，
   // 空显示「—」。编辑走 TagEditor；行内不挂输入框（一屏几十行就是几十个）。
   { key: 'tags', label: '标签', render: (r, ctx) => <TagChips tags={ctx.tags[r.trace_id] ?? []} /> },
-  { key: 'agent', label: 'Agent', render: r => mono(r.agent || '—') },
+  { key: 'agent', label: '智能体', render: r => mono(r.agent || '—') },
   // 类型列：对齐 Dify 监控截图的类型列，只展示不参与筛选（后端没有按 agent_type 过滤的条件）。
   { key: 'agent_type', label: '类型', render: r => mono(agentTypeLabel(r.agent_type)) },
   { key: 'app', label: '应用', render: r => mono(r.app || '—') },
@@ -90,7 +92,10 @@ export const TRACE_COLUMNS: TraceColumn[] = [
     right: true,
     render: r => (r.error_count ? <span className="sg-num font-semibold text-bad">{r.error_count}</span> : <span className="sg-num text-t3">0</span>),
   },
-  { key: 'models', label: '模型', render: r => mono(r.models && r.models.length ? r.models.join('、') : '—') },
+  { key: 'models', label: '模型', render: r => {
+    const text = r.models && r.models.length ? r.models.join('、') : '—';
+    return <span className="sg-mono" title={text !== '—' ? text : undefined}>{text}</span>;
+  } },
   // 输入/输出摘要是 LLM 列表的核心列（Langfuse TracesTable 的 input/output）：
   // 不看一眼 prompt 就得进瀑布，等于列表没有筛选价值。两行截断，hover 看全文。
   {
@@ -201,7 +206,7 @@ export function TraceTableView({
                     style={{ width: widths[c.key] ?? 110 }}
                     aria-sort={on && c.sort ? (dir === 'asc' ? 'ascending' : 'descending') : undefined}
                     data-testid={c.sort ? `traces-sort-${c.key}` : undefined}
-                    title={c.sort ? `按${c.label}排序（服务端）` : undefined}
+                    title={c.sort ? `按${c.label}排序（服务端）` : c.label}
                     onClick={c.sort ? () => onSortChange(c.sort as TraceSortKey) : undefined}
                   >
                     {c.label}

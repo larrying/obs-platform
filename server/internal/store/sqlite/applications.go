@@ -23,7 +23,8 @@ func (d *DB) Applications(ctx context.Context, f store.Filter) ([]store.AppStat,
 		COUNT(DISTINCT NULLIF(session_id,'')),
 		COUNT(DISTINCT COALESCE(NULLIF(agent_id,''), NULLIF(agent,''))),
 		COUNT(DISTINCT CASE WHEN start_ms >= ? THEN COALESCE(NULLIF(agent_id,''), NULLIF(agent,'')) END),
-		GROUP_CONCAT(DISTINCT service), GROUP_CONCAT(DISTINCT models)
+		GROUP_CONCAT(DISTINCT service), GROUP_CONCAT(DISTINCT models),
+		COALESCE(GROUP_CONCAT(DISTINCT NULLIF(app_mode,'')),'')
 		FROM traces WHERE ` + w + ` GROUP BY sys, k ORDER BY 3 DESC LIMIT 200`
 	nowMs := f.ToMs
 	if nowMs <= 0 {
@@ -39,10 +40,10 @@ func (d *DB) Applications(ctx context.Context, f store.Filter) ([]store.AppStat,
 	index := map[string]int{}
 	for rows.Next() {
 		var a store.AppStat
-		var services, models string
+		var services, models, appModes string
 		var sumDur int64
 		if err := rows.Scan(&a.Namespace, &a.App, &a.Requests, &a.Errors, &a.TokensIn, &a.TokensOut,
-			&a.Cost, &sumDur, &a.Sessions, &a.AgentCount, &a.ActiveAgents, &services, &models); err != nil {
+			&a.Cost, &sumDur, &a.Sessions, &a.AgentCount, &a.ActiveAgents, &services, &models, &appModes); err != nil {
 			return nil, err
 		}
 		a.Tokens = a.TokensIn + a.TokensOut
@@ -51,6 +52,8 @@ func (d *DB) Applications(ctx context.Context, f store.Filter) ([]store.AppStat,
 		}
 		a.Services = splitNonEmpty(services)
 		a.Models = splitNonEmpty(models)
+		a.AppModes = splitNonEmpty(appModes)
+		sort.Strings(a.AppModes)
 		if a.Requests > 0 {
 			a.ErrorRate = float64(a.Errors) / float64(a.Requests) * 100
 		}
@@ -142,7 +145,8 @@ func (d *DB) ListApplications(ctx context.Context, f store.Filter, limit, offset
 		COUNT(DISTINCT NULLIF(session_id,'')),
 		COUNT(DISTINCT COALESCE(NULLIF(agent_id,''), NULLIF(agent,''))),
 		COUNT(DISTINCT CASE WHEN start_ms >= ? THEN COALESCE(NULLIF(agent_id,''), NULLIF(agent,'')) END),
-		GROUP_CONCAT(DISTINCT service), GROUP_CONCAT(DISTINCT models)
+		GROUP_CONCAT(DISTINCT service), GROUP_CONCAT(DISTINCT models),
+		COALESCE(GROUP_CONCAT(DISTINCT NULLIF(app_mode,'')),'')
 		FROM traces WHERE ` + w + ` GROUP BY sys, k` + llmCond + ` ORDER BY 3 DESC, sys ASC, k ASC`
 	qargs := append([]any{nowMs - 3600_000}, args...)
 	rows, err := d.r.QueryContext(ctx, q, qargs...)
@@ -153,10 +157,10 @@ func (d *DB) ListApplications(ctx context.Context, f store.Filter, limit, offset
 	out := []store.AppStat{}
 	for rows.Next() {
 		var a store.AppStat
-		var services, models string
+		var services, models, appModes string
 		var sumDur int64
 		if err := rows.Scan(&a.Namespace, &a.App, &a.Requests, &a.Errors, &a.TokensIn, &a.TokensOut,
-			&a.Cost, &sumDur, &a.Sessions, &a.AgentCount, &a.ActiveAgents, &services, &models); err != nil {
+			&a.Cost, &sumDur, &a.Sessions, &a.AgentCount, &a.ActiveAgents, &services, &models, &appModes); err != nil {
 			return nil, err
 		}
 		a.Tokens = a.TokensIn + a.TokensOut
@@ -166,11 +170,14 @@ func (d *DB) ListApplications(ctx context.Context, f store.Filter, limit, offset
 		}
 		a.Services = splitNonEmpty(services)
 		a.Models = splitNonEmpty(models)
+		a.AppModes = splitNonEmpty(appModes)
+		sort.Strings(a.AppModes)
 		out = append(out, a)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	out = store.FilterAppStats(out, f.AppText)
 
 	// 精确 p95：按整窗聚合后的全部应用算，排序（尤其是 sort=p95）和分页前都要有值。
 	// 口径与 Applications 相同，避免第 2 页排序结果与第 1 页不一致。

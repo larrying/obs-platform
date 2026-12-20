@@ -71,20 +71,6 @@ if out=$(python3 scripts/test/namespace-check.py "$B" http://127.0.0.1:14320 2>&
 else
   echo "FAIL"; echo "$out" | grep -E "^FAIL" | head -4; fail=$((fail+1))
 fi
-# 多环境门户：env-check 负责起 dev+portal（KEEP=1 留给 ui-env），跑完再关
-printf '%-22s ' "env-check"
-if out=$(KEEP=1 timeout 420 ./scripts/test/env-check.sh 2>&1); then
-  echo "$(echo "$out" | grep -c '^PASS')/$(echo "$out" | grep -cE '^(PASS|FAIL)') passed"
-else
-  echo "FAIL"
-  echo "$out" | grep -E "^FAIL|不是|error" | head -4
-  echo "$out" | tail -3
-  fail=$((fail+1))
-fi
-printf '%-22s ' "ui-env"
-out=$(timeout 300 node scripts/test/ui-env.mjs "$B" 2>&1); echo "$(echo "$out" | tail -1)"
-echo "$out" | grep -qE "^FAIL" && fail=$((fail+1))
-fuser -k 18790/tcp 18791/tcp >/dev/null 2>&1 || true
 
 echo "----------------------------------------"
 echo "失败套件数: $fail"

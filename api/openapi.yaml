@@ -13,11 +13,11 @@ info:
     - 设置了 `OBS_TOKEN` 的实例需要带 `X-Obs-Token: <token>`；未设置则只允许本机访问。
     - Token 会持久化在浏览器里（右上角输入框），`Try it out` 会自动带上。
 
-    ## 作用域：environment 与 namespace
+    ## 过滤：env 与 namespace
 
     | 参数 | 含义 | 说明 |
     |------|------|------|
-    | `env` | **路由** | `prod` / `test` 是独立实例、独立库；传 `env=test` 会把请求转发到测试实例，**不是过滤条件** |
+    | `env` | 过滤 | 按数据记录的环境字段过滤（如 `prod` / `test`）；未传则不限定环境 |
     | `namespace` | 过滤 | 命名空间 id（`ns_xxx`，不是中文名）；页面强制单选，跨命名空间求和会算不准 |
 
     ## 时间窗
@@ -1490,8 +1490,8 @@ paths:
     get:
       tags:
       - AI 可观测
-      summary: 智能体清单（Dify 应用维度，按应用+名称聚合）
-      description: '一行 = (应用, 智能体)。type 由根 span 名推导：workflow（workflow_*）/ chatflow（message）/ agent。\n\n口径与链路页一致：requests = 链路数，errors = 含错误 span 的链路数，success_rate = (requests-errors)/requests×100。'
+      summary: 智能体清单（真实执行单元，按命名空间+应用+智能体聚合）
+      description: '一行 = (命名空间, 应用, 智能体)。只包含带真实 agent 标识的链路（如 gen_ai.agent.name / agent.name / openinference.span.agent / lc_agent_name）；Dify 的 app_name/app_mode 仅描述应用，不会进入本清单。type 取真实 agent_type，不从根 span 名或应用模式推导。\n\n口径与链路页一致：requests = 链路数，errors = 含错误 span 的链路数，success_rate = (requests-errors)/requests×100。'
       operationId: GET_api_v1_agents
       parameters:
       - name: from
@@ -1542,10 +1542,11 @@ paths:
                     items:
                       type: object
                       properties:
-                        id: { type: string, description: '暂为空（Dify app_id 未落列）' }
+                        id: { type: string, description: 真实 agent_id（未上报时为空） }
                         name: { type: string }
-                        type: { type: string, enum: [workflow, chatflow, agent, ''] }
+                        type: { type: string, description: '真实 agent_type（常见 workflow/chatflow/agent，未上报为空）' }
                         app: { type: string }
+                        app_mode: { type: string, description: '所属应用模式（独立于 agent type）' }
                         namespace: { type: string }
                         env: { type: string }
                         requests: { type: integer }
@@ -1568,6 +1569,7 @@ paths:
         链路口径；评估通过率为窗口内全部评分。服务端分页（`limit`/`offset`），
         `total` 与 `summary` 都按当前筛选条件（含 `llm=1`、`service`、`namespace`）在全量窗口上计算，
         不随页码变化；`sort`/`dir` 在分页前对全量匹配应用生效（`sort=p95` 先按整窗精确 p95 排序）。
+        应用维度来自 OTel 显式应用属性或 Dify 非节点 `metadata.app_name/app_id`；Langfuse 未上报应用字段时按 service 归并。
       parameters:
       - name: from
         in: query
@@ -1584,6 +1586,11 @@ paths:
         schema:
           type: string
         description: 按服务过滤（与链路页同源；服务名来自 span 的 service.name）
+      - name: q
+        in: query
+        schema:
+          type: string
+        description: 按应用 / 命名空间 / 服务 / 模型模糊搜索（聚合后过滤，保留匹配应用的整窗汇总）
       - name: llm
         in: query
         schema:
@@ -1979,27 +1986,6 @@ paths:
                 additionalProperties: true
         '404':
           $ref: '#/components/responses/NotFound'
-  /api/v1/envs:
-    get:
-      tags:
-      - 平台与运维
-      summary: 可选环境清单（含可达性与延迟）
-      description: 环境是**数据源路由**：请求带 `?env=xxx` 会被门户转发到对应实例。
-      operationId: GET_api_v1_envs
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  current:
-                    type: string
-                  envs:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/Env'
   /api/v1/errors/top:
     get:
       tags:
@@ -8380,6 +8366,138 @@ paths:
                   results:
                     type: array
                     items: { type: object, additionalProperties: true }
+  /api/v1/corrections:
+    get:
+      tags:
+      - AI 可观测
+      summary: 人工纠错列表（按 trace_id / span_id / field 过滤）
+      operationId: GET_api_v1_corrections
+      parameters:
+      - name: trace_id
+        in: query
+        schema:
+          type: string
+      - name: span_id
+        in: query
+        schema:
+          type: string
+      - name: field
+        in: query
+        schema:
+          type: string
+          enum: [input, output]
+      responses:
+        '200':
+          description: 纠错列表
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    post:
+      tags:
+      - AI 可观测
+      summary: 保存一条人工纠错（trace_id + span_id + field + corrected + note）
+      operationId: POST_api_v1_corrections
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: 保存后的纠错
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    delete:
+      tags:
+      - AI 可观测
+      summary: 撤销人工纠错（trace_id + span_id + field）
+      operationId: DELETE_api_v1_corrections
+      parameters:
+      - name: trace_id
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: span_id
+        in: query
+        schema:
+          type: string
+      - name: field
+        in: query
+        schema:
+          type: string
+          enum: [input, output]
+      responses:
+        '200':
+          description: 删除结果
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/eval-templates/test:
+    post:
+      tags:
+      - AI 可观测
+      summary: 渲染评估模板（可选真实链路）并在配置 judge 时试跑一次
+      operationId: POST_api_v1_eval_templates_test
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: 渲染后的 system/user 与可选评分
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/prompt-protected-labels:
+    get:
+      tags:
+      - AI 可观测
+      summary: 受保护 Prompt labels 文档
+      operationId: GET_api_v1_prompt_protected_labels
+      responses:
+        '200':
+          description: prompt → 受保护 labels 映射
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    post:
+      tags:
+      - AI 可观测
+      summary: 设置某个 Prompt 的受保护 labels（全量替换该 prompt 的列表）
+      operationId: POST_api_v1_prompt_protected_labels
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: 更新后的映射
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+
 components:
   securitySchemes:
     ObsToken:
@@ -8411,9 +8529,19 @@ components:
           type: string
         agent:
           type: string
+        agent_id:
+          type: string
+        agent_type:
+          type: string
         app:
           type: string
           description: ml_app（应用）；缺失时退化为 service
+        app_id:
+          type: string
+          description: 应用 ID（如 Dify app_id）
+        app_mode:
+          type: string
+          description: 应用模式（如 workflow/chatflow/agent/text-generation），与 agent_type 独立
         namespace:
           type: string
           description: ns_xxx
@@ -8566,6 +8694,11 @@ components:
           type: array
           items:
             type: string
+        app_modes:
+          type: array
+          items:
+            type: string
+          description: 窗口内出现过的应用模式（如 Dify workflow/chatflow/agent），与智能体类型无关
         evals:
           type: integer
         eval_passed:
@@ -8669,21 +8802,6 @@ components:
           type: string
       description: 命名空间注册表项（id=ns_xxx，name 中文）
       title: Namespace
-    Env:
-      type: object
-      properties:
-        name:
-          type: string
-        label:
-          type: string
-        reachable:
-          type: boolean
-        local:
-          type: boolean
-        latency_ms:
-          type: integer
-      description: 环境（数据源路由，不是过滤条件）
-      title: Env
     ServiceMapping:
       type: object
       properties:

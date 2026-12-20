@@ -225,9 +225,9 @@ func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, 
 // EvalScoresCount 返回窗口内的评分条数（页面要说“窗口内 N 条”，而不是默认 limit）。
 // 过滤条件必须与 EvalScores 完全一致（除 evaluator/failedOnly 外），否则
 // 列表条数与总数对不上。
-func (d *DB) EvalScoresCount(ctx context.Context, fromMs, toMs int64, app, system, service string) (int64, error) {
+func (d *DB) EvalScoresCount(ctx context.Context, evaluator string, failedOnly bool, fromMs, toMs int64, app, system, service string) (int64, error) {
 	q := "SELECT COUNT(*) FROM `eval_scores` WHERE 1=1"
-	args := make([]any, 0, 6)
+	args := make([]any, 0, 8)
 	if app != "" {
 		q += " AND `app` = ?"
 		args = append(args, app)
@@ -247,6 +247,13 @@ func (d *DB) EvalScoresCount(ctx context.Context, fromMs, toMs int64, app, syste
 	if toMs > fromMs {
 		q += " AND `ts_ms` < ?"
 		args = append(args, toMs)
+	}
+	if evaluator != "" {
+		q += " AND `evaluator` = ?"
+		args = append(args, evaluator)
+	}
+	if failedOnly {
+		q += " AND `score` < IFNULL(NULLIF(`threshold`,0)," + fmt.Sprintf("%g", evalDefaultThreshold) + ")"
 	}
 	var n int64
 	if err := d.db.QueryRowContext(ctx, q, args...).Scan(&n); err != nil {

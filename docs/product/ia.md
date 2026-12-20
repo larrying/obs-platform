@@ -12,7 +12,7 @@
 | 分组 | 项目 | 说明 |
 |---|---|---|
 | 概览 | 概览 | 与 Datadog Dashboards/Overview 对应 |
-| **LLM 可观测** | LLM 应用 / LLM 链路 / 会话 / 评估 / 评分分析 / 评分维度 / Prompt 与实验 / Playground / 标注队列 | 对应 Datadog LLM Observability；Prompt 版本与数据集/实验共用一张页，侧栏合并为一个入口（老 `?tab=prompts` / `?tab=experiments` 深链保留） |
+| **AI 可观测** | 应用与智能体 / LLM 链路 / 会话 / 评估器 / 评分分析 / 评分维度 / 标注队列 / 评估计划 / 数据集与实验 / Prompt / Playground | 对应 Datadog LLM Observability 与 Langfuse 功能面；应用/智能体合并为单入口，页内双 Tab，`/llm/apps` 与 `/llm/agents` 深链保留；APM 菜单不动 |
 | APM | 链路探索 / 服务 / 服务地图 / 错误追踪 | 对应 Datadog APM（Traces / Services / Service Map / Error Tracking） |
 | 日志 | 日志探索 / 管道 | 对应 Logs（Explorer / Pipelines） |
 | 指标 | 指标探索 | 对应 Metrics Explorer（数据源：Prometheus） |
@@ -72,7 +72,7 @@
 
 | | LLM 应用 | 普通应用 |
 |---|---|---|
-| 菜单 | AI 可观测 › **LLM 应用**（`/apps?type=llm`） | APM › **普通应用**（`/apps?type=standard`） |
+| 菜单 | APM › 服务页内筛「LLM 应用」（`/apps?type=llm`）；AI 可观测 › **应用与智能体**（`/llm/apps`） | APM › **服务**（`/apps?type=standard`） |
 | 判定 | 窗口内存在 **model 非 unknown** 的调用 | 其余（传统 HTTP/gRPC/任务服务） |
 | 关注 | 模型 / Token / 成本 / 评估 | RED / 依赖 / 实例 / 日志 |
 
@@ -180,18 +180,18 @@ APM
   详情页归属、命令面板项、`agentApi.dashboards/saveDashboard/deleteDashboard` 与 ADashboard 类型；
   顺带删掉 KPI 卡片上那个永远 disabled 的「导出到看板」假按钮。
 - 后端：`/api/v1/dashboards`（GET/POST/DELETE）、`handleDashboards`、control 侧
-  Dashboard 类型与 CRUD 方法、首启种子看板（`dashboards` 建表语句保留，老库不迁移）。
+  Dashboard 类型与 CRUD 方法、首启种子看板（`dashboards` 建表语句保留；不提供历史数据迁移）。
 - 保留能力：**TV 值班视角**由概览承担；种子看板里的「成本最高的模型」并入概览新增的
   「模型分布」卡片（调用/错误/p95/成本），其余 KPI/曲线/服务分布概览本来就有。
 
 ## 应用（ml_app）与服务的分工（对齐 Datadog）
 
-| | APM › 服务 | AI 可观测 › LLM 应用 |
+| | APM › 服务 | AI 可观测 › 应用与智能体 |
 |---|---|---|
-| 主键 | `service`（进程/部署单元） | `ml_app`（业务侧的 LLM 应用，来自 `ml_app` / `gen_ai.app.name` / `app.name`，兜底 service） |
-| 页面 | 列表（请求/错误率/吞吐/上下游/p95/成本/占比，可「仅看有错误」）→ 详情（链路 / 失败链路 / 资源 Endpoint / 错误聚类 / 依赖 / 日志） | 清单（应用 / 所属服务 / 调用 / 错误率 / p95 / Token / 成本 / 评估通过率 / 模型）+ 三个深链（链路 / 成本 / 评估） |
-| 关联 | 列表里 LLM 服务带徽标 → `?service=`；详情顶部「LLM 应用 →」；详情卡片列出该服务的应用 | 应用行 → `?query=ml_app:<app>`；评估页可按应用过滤 |
-| 不做什么 | 不再有 LLM tab（信息归 LLM 应用） | 不做 RED 排障大页（那是 APM 的职责） |
+| 主键 | `service`（进程/部署单元） | 应用：`ml_app` / `gen_ai.app.name` / `app.name` / Dify 非节点 `metadata.app_name`，兜底 service；智能体：真实 `gen_ai.agent.name` / `agent.name` / `lc_agent_name` 等 |
+| 页面 | 列表（请求/错误率/吞吐/上下游/p95/成本/占比，可「仅看有错误」）→ 详情（链路 / 失败链路 / 资源 Endpoint / 错误聚类 / 依赖 / 日志） | 单入口「应用与智能体」：应用 Tab 看业务应用与量级，智能体 Tab 看真实执行单元；两个 Tab 均支持下钻链路 |
+| 关联 | 列表里 LLM 服务带徽标 → `?service=`；详情顶部「LLM 应用 →」；详情卡片列出该服务的应用 | 应用行 → `?query=ml_app:<app>`；应用/智能体相互跳转保留查询；评估页可按应用过滤 |
+| 不做什么 | 不再有 LLM tab（信息归应用与智能体） | 不做 RED 排障大页（那是 APM 的职责）；Dify `metadata.app_name` 不冒充智能体，`metadata.app_mode` 不冒充 `agent_type` |
 
 
 ## 命名空间（namespace）
@@ -200,14 +200,54 @@ APM
 - 存储：`spans/traces/metrics_1m/eval_scores` 的 `namespace` 列 + `(namespace, start_ms)` 索引
 - 口径：**应用主键是 `(namespace, app)`**，两个命名空间里同名的应用是两行（否则调用数/成本/评估会合并）
 - 查询：DSL `namespace:`（别名 `ns:` / `sys:`）；`/applications?namespace=`；分面「命名空间」
-- 映射表：`GET|POST /api/v1/service-namespaces`（支持 `items[]` 批量导入，用于环境间同步）
+- 映射表：`GET|POST /api/v1/service-namespaces`（支持 `items[]` 批量导入与同步）
 
-## 命名空间 / 环境的标识与展示（约定）
+## 命名空间标识与展示（约定）
 
 - **参数一律用 id，界面显示中文**：
   - 命名空间：`namespace=ns_xxxxxxxxxx`（由命名空间名稳定派生：`sha1(name)[:10]`），中文名存在 `namespaces` 注册表，`GET /api/v1/namespaces` 提供 id→name
-  - 环境：`env=prod|test|dev`，展示名来自配置（`OBS_ENV_LABEL` / `OBS_ENVS` 的 `name:label` 语法），如「生产环境」「测试环境」
-- **命名空间是强制单选作用域**：没有「全部命名空间」，否则跨命名空间求和必然失真；切环境时会清掉命名空间作用域并自动选新环境的命名空间。
+- **命名空间是强制单选作用域**：没有「全部命名空间」，否则跨命名空间求和必然失真。
 - 绑定命名空间的两种方式：
   1. 数据侧：`obs.namespace` / `service.namespace`（Collector 可统一注入），摄入时换成 id；
   2. 平台侧：`POST /api/v1/service-namespaces`（service → namespace），仅在没有属性时兜底。
+
+## 2026-12-20 · AI 可观测菜单按 Langfuse 功能面重排（Phase 1）
+
+对齐 Langfuse 的信息架构，把侧栏新增/调整项按「观测 / 评估 / 构建」分段；APM 菜单保持 `服务 / 链路 / 漏斗 / 服务地图 / 异常` 不变。
+
+```text
+AI 可观测
+├ 观测
+│ ├ LLM 链路      /traces?filter=kind%3Allm
+│ ├ 会话          /sessions
+│ └ 应用与智能体  /llm/apps（页内 Tab：应用 / 智能体；/llm/agents 深链保留）
+├ 评估
+│ ├ 评估器        /quality?tab=evals
+│ ├ 评分分析      /score-analytics
+│ ├ 评分维度      /score-configs
+│ ├ 标注队列      /annotations
+│ ├ 评估计划      /monitors?kind=eval_schedule
+│ └ 数据集与实验  /quality?tab=experiments
+└ 构建
+  ├ Prompt        /quality?tab=prompts
+  └ Playground    /llm/playground
+
+告警
+├ 告警规则        /alerts
+├ 指标监控        /monitors?kind=metric
+├ 告警自动化      /automations
+├ 告警投递        /alerts?tab=channels
+├ SLO             /slo
+└ 事件            /events
+```
+
+兼容与口径：
+- 旧深链保留：`/quality?tab=evals|scores|prompts|experiments`、`/llm/agents`、`/monitors`、`/automations`；`/experiments/:id` 仍归属 AI 可观测。
+- 原侧栏单入口「Prompt 与实验」拆成 `Prompt` 与 `数据集与实验`；页内保留二级切换，页面标题随 tab 显示；这两个页面不再显示「评估器 / 评分记录」交叉 Tab，避免与当前内容无关。
+- 侧栏、命令面板与页面统一使用「评分维度」。
+- `/monitors` 按 `?kind=` 区分内容：缺省/`eval_schedule` 为「评估计划」（AI 可观测），`metric` 为「指标监控」（告警）；原 `/monitors` 深链兼容为评估计划。
+- 「LLM 应用」与「智能体」合并为侧栏和命令面板的单入口「应用与智能体」（`/llm/apps`）：页内 Tab 切换「应用 / 智能体」，`/llm/agents` 深链保留并自动选中智能体 Tab，查询参数随切换保留；两者始终归属 AI 可观测。
+- **应用** = 业务应用维度（OTel `ml_app` / `gen_ai.app.name` / `app.name`，Dify 非节点 `metadata.app_name`，Langfuse 未上报时按 service 归并）。**智能体** = 真实执行单元，只认真实 agent 标识（`gen_ai.agent.name` / Dify `metadata.agent_name` / Langfuse `agent.name` / `lc_agent_name` 等）。
+- Dify Phoenix 的 `metadata.app_mode` 规范化后放独立 `app_mode`（`workflow` / `chatflow` / `agent` / `text-generation`），不写入 `agent_type`；节点 span 的 `metadata.app_name` 是节点标题，不算应用或智能体。
+- 三方言分别处理：OTel 读显式应用/智能体属性；Dify 读非节点 metadata 的应用字段和真实 agent 字段；Langfuse 无应用字段时按 service 归并，但兼容真实 agent 别名。
+- 菜单项和页面标题统一为「评估器」，避免与「评估」小节标题连在一起时出现两个同名入口；`/quality?tab=evals` 深链保持不变。

@@ -88,7 +88,7 @@ export function ModelEditor({ draft, isNew, saving, onChange, onSave, onClose }:
       </Field>
       <Field label="计价单位" hint="当前只支持美元 / 百万 token">
         <Select value={draft.unit} onChange={v => patch({ unit: v })}
-          options={[[PER_1M_TOKENS, 'per_1m_tokens（美元 / 百万 token）']]} />
+          options={[[PER_1M_TOKENS, '每百万 token（USD / 1M）']]} />
       </Field>
       <div className="row" style={{ gap: 10 }}>
         <div style={{ flex: 1 }}>
@@ -102,12 +102,12 @@ export function ModelEditor({ draft, isNew, saving, onChange, onSave, onClose }:
           </Field>
         </div>
         <div style={{ flex: 1 }}>
-          <Field label="cache_read $/1M" hint="可留空">
+          <Field label="缓存读取价 $/1M" hint="可留空">
             <Input value={draft.cacheRead} onChange={v => patch({ cacheRead: v })} placeholder="1.25" mono />
           </Field>
         </div>
       </div>
-      <Field label="分档（pricingTiers）" hint="最多 3 档；最后一档不设上限">
+      <Field label="分档计价" hint="按单次调用总 token 选档；最多 3 档，最后一档不设上限">
         <TierEditor tiers={draft.tiers} onChange={tiers => patch({ tiers })} />
       </Field>
       {problem !== '' && <div className="field-error">{problem}</div>}

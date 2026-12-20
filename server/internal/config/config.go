@@ -34,26 +34,8 @@ type Config struct {
 	AI        AIConfig        `yaml:"ai"`
 	Sources   SourcesConfig   `yaml:"sources"`
 	LogStore  LogStoreConfig  `yaml:"logstore"`
-	// Envs 是多环境门户的静态清单（dev/test/prod 各自独立部署、网络隔离）。
-	// 门户按 ?env= 把读/写请求转发到对应实例；本实例自己的名字见 EnvName。
-	Envs    []EnvConfig `yaml:"envs"`
-	EnvName string      `yaml:"env_name"`
-	// EnvLabel 是本实例环境的展示名（如「生产环境」），id 仍是 EnvName
-	EnvLabel string `yaml:"env_label"`
 	// DemoSeed 首次启动且库为空时灌演示数据（docker compose 默认打开）
 	DemoSeed bool `yaml:"demo_seed"`
-}
-
-// EnvConfig 描述一个环境的上游实例。
-// Token 只从环境变量/配置文件读取，不进数据库、不进 git。
-type EnvConfig struct {
-	Name      string `yaml:"name" json:"name"`
-	Label     string `yaml:"label" json:"label"`
-	BaseURL   string `yaml:"base_url" json:"base_url"`
-	Token     string `yaml:"token" json:"-"`
-	TokenEnv  string `yaml:"token_env" json:"-"`
-	TimeoutMs int    `yaml:"timeout_ms" json:"-"`
-	Readonly  bool   `yaml:"readonly" json:"readonly"`
 }
 
 // LogStoreConfig 是外部日志源（obs-v1 方言）的连接参数，OBS_LOGSTORE=internal 时生效。
@@ -132,7 +114,7 @@ type HTTPConfig struct {
 }
 
 type IngestConfig struct {
-	// Token 是门户到上游的服务级凭证（X-Obs-Token）。空 = 不校验（单机兼容）。
+	// Token 是 API 服务级凭证（X-Obs-Token）。空 = 不校验（单机兼容）。
 	Token string `yaml:"token"`
 	// OTLPAddr serves /v1/traces and /v1/logs (OTLP/HTTP, protobuf or JSON).
 	OTLPAddr string `yaml:"otlp_addr"`
@@ -415,43 +397,12 @@ func (c *Config) applyEnv() {
 			c.Retention.ContentDays = n
 		}
 	}
-	// 本实例所属环境名（用于门户自报与不一致守卫）
+	// API 服务级鉴权令牌：客户端通过 X-Obs-Token 发送
 	if v := os.Getenv("OBS_TOKEN"); v != "" {
 		c.Ingest.Token = v
 	}
-	if v := os.Getenv("OBS_ENV_NAME"); v != "" {
-		c.EnvName = v
-	}
-	if v := os.Getenv("OBS_ENV_LABEL"); v != "" {
-		c.EnvLabel = v
-	}
 	if v := os.Getenv("OBS_DEMO_SEED"); v == "1" || v == "true" {
 		c.DemoSeed = true
-	}
-	// 门户的上游清单：OBS_ENVS="dev=http://10.0.0.1:18700#tok,test=http://...#tok,prod=http://..."
-	if v := os.Getenv("OBS_ENVS"); v != "" {
-		for _, part := range strings.Split(v, ",") {
-			part = strings.TrimSpace(part)
-			if part == "" {
-				continue
-			}
-			name, rest, ok := strings.Cut(part, "=")
-			if !ok {
-				continue
-			}
-			name = strings.TrimSpace(name)
-			e := EnvConfig{BaseURL: strings.TrimSpace(rest), TimeoutMs: 2500}
-			// name[:label] —— id 用 ASCII，label 是给人看的中文
-			if id, label, hasLabel := strings.Cut(name, ":"); hasLabel {
-				e.Name, e.Label = strings.TrimSpace(id), strings.TrimSpace(label)
-			} else {
-				e.Name = name
-			}
-			if u, tok, hasTok := strings.Cut(e.BaseURL, "#"); hasTok {
-				e.BaseURL, e.Token = strings.TrimSpace(u), tok
-			}
-			c.Envs = append(c.Envs, e)
-		}
 	}
 	if v := os.Getenv("OBS_PROM_URL"); v != "" {
 		c.Sources.PrometheusURL = v

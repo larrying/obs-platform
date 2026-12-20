@@ -98,26 +98,26 @@ export default function AISettings() {
           <Card title="AI 模型设置"><ErrorState msg={err} onRetry={() => setTick(t => t + 1)} /></Card>
         ) : missing ? (
           <Card title="AI 模型设置">
-            <Empty main="后端还没有这个接口" why="当前版本未提供 /api/v1/ai/config（404/405）。接口就绪后点重试即可，页面不会显示假配置。"
+            <Empty main="AI 模型设置暂不可用" why="当前版本尚未提供模型配置能力，请稍后重试。"
               action={<button className="btn" onClick={() => setTick(t => t + 1)}>重试</button>} />
           </Card>
         ) : loading || !cfg ? <SkeletonRows n={4} /> : (
           <div className="settings-col">
-            <Card title="模型配置" sub="Copilot / 自动评估 / 话题归类共用同一份配置"
+            <Card title="模型配置" sub="AI 助手、自动评估和话题归类共用同一份配置"
               right={dirty ? <span className="dim" style={{ fontSize: 12 }}>有未保存的修改</span> : undefined}>
-              <Field label="启用 AI 能力" hint="停用后 Copilot 入口隐藏，自动评估不再调用模型">
+              <Field label="启用 AI 能力" hint="停用后「AI 助手」入口会隐藏，自动评估也不再调用模型">
                 <label className="row" style={{ gap: 8, fontSize: 13 }}>
                   <input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} />
                   <span>{enabled ? '已启用' : '已停用'}</span>
                 </label>
               </Field>
-              <Field label="base_url" hint="OpenAI 兼容端点，通常带 /v1" error={fieldErr.baseUrl}>
+              <Field label="服务地址（Base URL）" hint="OpenAI 兼容接口地址，通常以 /v1 结尾" error={fieldErr.baseUrl}>
                 <Input value={baseUrl} onChange={setBaseUrl} placeholder="https://api.openai.com/v1" mono />
               </Field>
-              <Field label="model" hint="对话与评估用的模型名" error={fieldErr.model}>
+              <Field label="模型" hint="对话与评估使用的模型名称" error={fieldErr.model}>
                 <Input value={model} onChange={setModel} placeholder="gpt-4o-mini" mono />
               </Field>
-              <Field label="api_key" hint={cfg.api_key_set ? '已配置，留空则保持不变' : '尚未配置，填入后保存'} error={fieldErr.apiKey}>
+              <Field label="API Key" hint={cfg.api_key_set ? '已配置，留空则保持不变' : '尚未配置，填入后保存'} error={fieldErr.apiKey}>
                 <input className="input mono" type="password" autoComplete="off" spellCheck={false}
                   value={apiKey}
                   placeholder={cfg.api_key_set ? '••••••••（留空保持不变）' : 'sk-…'}
@@ -134,10 +134,10 @@ export default function AISettings() {
 
             <Card title="这份配置怎么起作用">
               <ul className="notelist">
-                <li>是<b>平台级</b>配置：不随顶栏「命名空间」变化；切换「环境」时改的是该环境自己那一份。</li>
-                <li><b>api_key 只写不读</b>：保存后接口只回「是否已配置」，页面上不会再显示明文。</li>
-                <li>「测试连通性」用的是<b>已保存的</b>配置：改了字段先保存再测，否则测的还是旧值。</li>
-                <li>部署时也可以用环境变量注入（<code className="mono">OBS_AI_BASE_URL</code> / <code className="mono">OBS_AI_MODEL</code> / <code className="mono">OBS_AI_KEY</code>）。</li>
+                <li>这是<b>平台级</b>配置，不随顶部「命名空间」变化，保存后对当前实例生效。</li>
+                <li><b>API Key 只写不读</b>：保存后页面只显示是否已配置，不会回显明文。</li>
+                <li>「测试连通性」使用的是<b>已保存的</b>配置；修改字段后请先保存再测试。</li>
+                <li>部署时也可以通过环境变量提供配置（<code className="mono">OBS_AI_BASE_URL</code> / <code className="mono">OBS_AI_MODEL</code> / <code className="mono">OBS_AI_KEY</code>）。</li>
               </ul>
             </Card>
           </div>

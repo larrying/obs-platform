@@ -22,11 +22,12 @@ import { namespaceName, useNamespaces } from '../../data/namespaces';
 import { agentApi, currentNamespace, type AScore, type ATraceDetail } from '../../data/agentApi';
 import { errText } from '../../hooks';
 import { toast } from '../../ui';
-import { TraceQueryBar, type TracePanel } from './TraceQueryBar';
+import { enqueueFeedback } from '../../lib/annotations';
+import { TRACE_PANELS, TraceQueryBar, type TracePanel } from './TraceQueryBar';
 import { TraceAggPanel, TRACE_AGG_GROUP } from './TraceAggregate';
 import { TraceListView } from './TraceListView';
 import { TraceTableView, DEFAULT_TRACE_COLS, TRACE_COL_KEYS } from './TraceTableView';
-import { TraceTimeseriesView, type TraceGroup, TRACE_GROUPS } from './TraceTimeseriesView';
+import { TraceTimeseriesView, type TraceGroup, LLM_TRACE_GROUPS, TRACE_GROUPS } from './TraceTimeseriesView';
 import { TraceFlameView } from './TraceFlameView';
 import { TracePeek } from './TracePeek';
 import PaginationBar, { DEFAULT_PAGE_SIZE, paginate } from '../PaginationBar';
@@ -51,14 +52,15 @@ import {
 
 /** 链路页的 facets 字段：只放后端 traces filter 真支持的（operation/peer.service 会 400）。 */
 // 与后端 store.TracesFacets 的维度同名；计数是「链路条数」（不是 span 数）
-const TRACE_FACET_FIELDS = ['service', 'status', 'namespace', 'agent', 'app', 'model', 'env'] as const;
+const TRACE_FACET_FIELDS = ['service', 'status', 'namespace', 'agent', 'app', 'model', 'tool', 'env'] as const;
 const TRACE_FACET_LABEL: Record<(typeof TRACE_FACET_FIELDS)[number], string> = {
   service: '服务',
   status: '状态',
   namespace: '命名空间',
-  agent: 'Agent',
+  agent: '智能体',
   app: '应用',
   model: '模型',
+  tool: '工具',
   env: '环境',
 };
 
@@ -70,8 +72,9 @@ function asPanel(v: string): TracePanel {
   return v === 'table' || v === 'timeseries' || v === 'flame' ? v : 'list';
 }
 
-function asGroup(v: string): TraceGroup {
-  return (TRACE_GROUPS as readonly string[]).includes(v) ? (v as TraceGroup) : 'service';
+function asGroup(v: string, llm: boolean): TraceGroup {
+  const groups = llm ? LLM_TRACE_GROUPS : TRACE_GROUPS;
+  return (groups as readonly string[]).includes(v) ? (v as TraceGroup) : 'service';
 }
 
 function asSort(v: string): TraceSortKey {
@@ -122,10 +125,11 @@ export default function ApmTraceExplorer() {
     size: String(DEFAULT_PAGE_SIZE),
   });
 
+  const llmView = /\bkind\s*:\s*"?llm"?/i.test(u.filter || u.query);
   const panel = asPanel(u.panel);
   const sortKey = asSort(u.sort);
   const dir = asDir(u.dir);
-  const group = asGroup(u.group);
+  const group = asGroup(u.group, llmView);
   const rawPage = Math.max(1, Math.floor(Number(u.page) || 1));
   const rawSize = Math.min(TRACE_ROWS_MAX, Math.max(1, Math.floor(Number(u.size) || DEFAULT_PAGE_SIZE)));
   const [pageWindow, setPageWindow] = useState<{ from: number; to: number } | null>(null);
@@ -271,7 +275,7 @@ export default function ApmTraceExplorer() {
     if (!ids.length) return;
     try {
       const r = await agentApi.enqueueAnnotationsBatch({ trace_ids: ids, queue: 'default', reason: '批量挑选' });
-      toast(`已加入标注队列：${r.enqueued ?? ids.length} 条${r.skipped ? `（跳过 ${r.skipped} 条已在队列）` : ''}`);
+      toast(enqueueFeedback(r));
       setSelected(new Set());
     } catch (e) { toast('加入失败：' + errText(e)); }
   };
@@ -329,10 +333,6 @@ export default function ApmTraceExplorer() {
   const badRequest = activeQ.error?.status === 400 ? activeQ.error.message : null;
   const resultError = activeQ.error && activeQ.error.status !== 400 ? activeQ.error : null;
   const parseError = commitError ?? (parsed.ok ? null : parsed.error);
-
-  // LLM 视图 = filter 里带 kind:llm（AI 可观测的「LLM 链路」入口用的就是这个预设）。
-  // 它只影响默认列与标题芯片，不改变查询引擎/接口——同一份数据、同一个页面。
-  const llmView = /\bkind\s*:\s*"?llm"?/i.test(effectiveFilter);
 
   const defaultCols = useMemo(() => {
     if (!llmView) return DEFAULT_TRACE_COLS;
@@ -444,8 +444,8 @@ export default function ApmTraceExplorer() {
 
   const enqueueOne = async (id: string) => {
     try {
-      await agentApi.enqueueAnnotationsBatch({ trace_ids: [id], queue: 'default', reason: '预览加入' });
-      toast('已加入标注队列');
+      const r = await agentApi.enqueueAnnotationsBatch({ trace_ids: [id], queue: 'default', reason: '预览加入' });
+      toast(enqueueFeedback(r));
     } catch (e) { toast('加入失败：' + errText(e)); }
   };
 
@@ -522,6 +522,7 @@ export default function ApmTraceExplorer() {
         />
       ) : (
         <TraceTimeseriesView
+          llm={llmView}
           group={group}
           onGroupChange={g => setU({ group: g })}
           step={step}
@@ -615,6 +616,25 @@ export default function ApmTraceExplorer() {
             <Link to="/llm/apps" className="sg-link shrink-0 whitespace-nowrap text-note" data-testid="traces-back-llm">← 回 LLM 应用</Link>
           </>
         ) : null}
+        <div role="tablist" aria-label="链路视图" className="ml-3 flex shrink-0 items-center gap-1">
+          {TRACE_PANELS.map(item => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={panel === item.id}
+              data-testid={`traces-panel-${item.id}`}
+              title={item.hint}
+              onClick={() => {
+                setPeekId(null);
+                setU({ panel: item.id, page: '' });
+              }}
+              className={'sg-tab transition-colors ' + (panel === item.id ? 'on font-semibold' : '')}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
       </header>
 
       <TraceQueryBar
@@ -633,8 +653,6 @@ export default function ApmTraceExplorer() {
         scope={asScope(u.scope)}
         onScopeChange={next => setU({ scope: next, page: '' })}
         valueSuggestions={suggestions}
-        panel={panel}
-        onPanelChange={next => setU({ panel: next, page: '' })}
         rangeLabel={pinned ? absLabel(`${pinned.from}~${pinned.to}`) : winLabel(gwin)}
         rangeDetail={`${range.from} → ${range.to}（${pinned ? 'URL 固定的绝对区间' : '跟随顶栏 ' + gwin}）`}
         pinned={!!pinned}

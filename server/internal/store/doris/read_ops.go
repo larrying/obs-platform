@@ -3,6 +3,7 @@ package doris
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/obsplatform/obs/server/internal/model"
@@ -161,6 +162,14 @@ func (d *DB) ListSessions(ctx context.Context, f store.Filter) ([]model.Session,
 		args = append(args, f.ToMs)
 	}
 	// 会话表已反范式化 namespace/env/service/app，直接过滤（老数据为空则落空）。
+	if f.Env != "" {
+		cond = append(cond, "`env` = ?")
+		args = append(args, f.Env)
+	}
+	if f.Agent != "" {
+		cond = append(cond, "`agent` = ?")
+		args = append(args, f.Agent)
+	}
 	if f.Namespace != "" {
 		cond = append(cond, "`namespace` = ?")
 		args = append(args, f.Namespace)
@@ -224,7 +233,7 @@ func (d *DB) SessionTraces(ctx context.Context, tenant, sessionID string, f stor
 }
 
 var spanFacetFields = []string{"service", "status", "kind", "model", "agent", "app", "namespace", "env", "tool", "provider"}
-var traceFacetFields = []string{"service", "status", "namespace", "env", "agent", "app"}
+var traceFacetFields = []string{"service", "status", "namespace", "env", "agent", "app", "model", "tool"}
 
 // Facets 返回 span 维度的分面（每个字段一组 Top 值）。
 func (d *DB) Facets(ctx context.Context, f store.Filter) ([]store.Facet, error) {
@@ -273,6 +282,7 @@ func (d *DB) TracesFacetsFields(ctx context.Context, f store.Filter, fields []st
 	return d.tracesFacetsFields(ctx, f, all)
 }
 
+// tracesFacetsFields 计算给定 trace 维度的分面（model/tool 走多重值拆分）。
 func (d *DB) tracesFacetsFields(ctx context.Context, f store.Filter, fields []string) ([]store.Facet, error) {
 	f.Normalize()
 	if err := unsupportedFilter(f); err != nil {
@@ -281,6 +291,14 @@ func (d *DB) tracesFacetsFields(ctx context.Context, f store.Filter, fields []st
 	w, args := d.whereTraces(f)
 	out := make([]store.Facet, 0, len(fields))
 	for _, field := range fields {
+		if field == "model" || field == "tool" {
+			fc, err := d.traceMultiFacet(ctx, f, field)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, fc)
+			continue
+		}
 		col, ok := traceCol(field)
 		if !ok {
 			continue
@@ -293,6 +311,62 @@ func (d *DB) tracesFacetsFields(ctx context.Context, f store.Filter, fields []st
 	}
 	markOutliers(out)
 	return out, nil
+}
+
+// traceMultiFacet 统计 traces 的 model / tool：Doris 的 traces 表没有独立的
+// model/tool 列，只有 models/tools 两个逗号拼接列（与 SQLite 同一份写入语义）。
+// 不依赖 Doris 的数组表函数（不同版本差异大），拉回 (models, tools, status) 后在
+// Go 里拆分聚合；traces 查询本身有窗口上限，字段集合与 SQLite 的 facets 一致。
+func (d *DB) traceMultiFacet(ctx context.Context, f store.Filter, field string) (store.Facet, error) {
+	col := "models"
+	if field == "tool" {
+		col = "tools"
+	}
+	w, args := d.whereTraces(f)
+	q := "SELECT `" + col + "`, `status` FROM `traces` WHERE " + w
+	rows, err := d.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return store.Facet{}, fmt.Errorf("doris: facet %s: %w", field, err)
+	}
+	defer rows.Close()
+	type agg struct {
+		count, errors int64
+	}
+	acc := map[string]*agg{}
+	for rows.Next() {
+		var raw, status string
+		if err := rows.Scan(&raw, &status); err != nil {
+			return store.Facet{}, err
+		}
+		for _, v := range splitList(raw) {
+			a := acc[v]
+			if a == nil {
+				a = &agg{}
+				acc[v] = a
+			}
+			a.count++
+			if status == "error" {
+				a.errors++
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return store.Facet{}, err
+	}
+	items := make([]store.FacetItem, 0, len(acc))
+	for v, a := range acc {
+		items = append(items, store.FacetItem{Value: v, Count: a.count, Errors: a.errors})
+	}
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].Count != items[j].Count {
+			return items[i].Count > items[j].Count
+		}
+		return items[i].Value < items[j].Value
+	})
+	if len(items) > 50 {
+		items = items[:50]
+	}
+	return store.Facet{Field: field, Items: items}, nil
 }
 
 // Facet 返回单个字段的分面。

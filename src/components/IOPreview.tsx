@@ -24,6 +24,9 @@ export interface IOPreviewProps {
   output?: string;
   /** 该 span 的 attributes：gen_ai.input.messages / gen_ai.output.messages 从这里取 */
   raw?: Record<string, unknown>;
+  /** 人工纠错覆盖：纠错文本是完整替换值，不再让原始结构化 messages 抢先生效 */
+  inputCorrected?: boolean;
+  outputCorrected?: boolean;
 }
 
 // ---------- 消息模型 ----------
@@ -31,7 +34,10 @@ export interface IOPreviewProps {
 //   {role, content: 'text'}
 //   {role, parts: [{type:'text', text}]}
 //   {role, content: [{type:'text', text}]}   ← OTel gen_ai 遥测
-type IOPart = { kind: 'text'; text: string } | { kind: 'tool'; name: string; args: string };
+type IOPart =
+  | { kind: 'text'; text: string }
+  | { kind: 'tool'; name: string; args: string }
+  | { kind: 'media'; media: 'image' | 'audio'; src: string; alt: string };
 interface IOMsg { role: string; parts: IOPart[] }
 
 function str(v: unknown): string {
@@ -66,6 +72,46 @@ function toolPart(o: Record<string, unknown>): IOPart {
   return { kind: 'tool', name, args: raw.length > TOOL_ARG_CAP ? raw.slice(0, TOOL_ARG_CAP) + '…' : raw };
 }
 
+/** 多模态 part：只接受 http(s) 或 data:image/audio，避免 javascript:/file: 被塞进 src。 */
+function safeMediaUrl(raw: string, kind: 'image' | 'audio'): string {
+  const u = raw.trim();
+  if (/^https?:\/\//i.test(u)) return u;
+  if (kind === 'image' && /^data:image\/(png|jpe?g|gif|webp);base64,/i.test(u)) return u;
+  if (kind === 'audio' && /^data:audio\/(mpeg|mp3|wav|ogg|webm);base64,/i.test(u)) return u;
+  return '';
+}
+
+function mediaPart(o: Record<string, unknown>): IOPart | null {
+  const type = typeof o.type === 'string' ? o.type.toLowerCase() : '';
+  if (!['image_url', 'input_image', 'image', 'audio_url', 'input_audio', 'audio'].includes(type)) return null;
+  const kind: 'image' | 'audio' = type.includes('audio') ? 'audio' : 'image';
+  const pick = (v: unknown): string => {
+    if (typeof v === 'string') return v;
+    if (v && typeof v === 'object') {
+      const r = v as Record<string, unknown>;
+      return pick(r.url ?? r.data ?? r.src ?? r.value);
+    }
+    return '';
+  };
+  let raw = pick(o.image_url ?? o.audio_url ?? o.url ?? o.src);
+  if (!raw && o.source && typeof o.source === 'object') {
+    const src = o.source as Record<string, unknown>;
+    const data = pick(src.data ?? src.url);
+    if (data) raw = (src.media_type || src.mime_type || src.format)
+      ? `data:${String(src.media_type || src.mime_type || (kind === 'audio' ? 'audio/' + src.format : 'image/' + src.format))};base64,${data}`
+      : data;
+  }
+  if (!raw && o.input_audio && typeof o.input_audio === 'object') {
+    const ia = o.input_audio as Record<string, unknown>;
+    const data = pick(ia.data);
+    if (data) raw = `data:audio/${String(ia.format || 'mpeg')};base64,${data}`;
+  }
+  if (!raw) return { kind: 'text', text: `[${type || kind}]` };
+  const src = safeMediaUrl(raw, kind);
+  if (!src) return { kind: 'text', text: `[${kind}：不支持的地址协议]` };
+  return { kind: 'media', media: kind, src, alt: kind === 'image' ? '输入/输出图片' : '输入/输出音频' };
+}
+
 function partsOf(v: unknown, out: IOPart[]): void {
   if (v == null) return;
   if (typeof v === 'string') { if (v) out.push({ kind: 'text', text: v }); return; }
@@ -74,8 +120,10 @@ function partsOf(v: unknown, out: IOPart[]): void {
   const o = v as Record<string, unknown>;
   const type = typeof o.type === 'string' ? o.type : '';
   if (type === 'tool_call' || type === 'tool_use' || type === 'function_call') { out.push(toolPart(o)); return; }
-  if (type && type !== 'text' && type !== 'input_text' && type !== 'output_text') {
-    // 图片/音频等非文本 part 只留类型占位，避免把 base64 灌进气泡
+  if (type && type.toLowerCase() !== 'text' && type.toLowerCase() !== 'input_text' && type.toLowerCase() !== 'output_text') {
+    const mp = mediaPart(o);
+    if (mp) { out.push(mp); return; }
+    // 其它非文本 part 留类型占位，避免把未知结构灌进气泡
     out.push({ kind: 'text', text: `[${type}]` });
     return;
   }
@@ -109,7 +157,7 @@ function toMessages(v: unknown): IOMsg[] {
 
 function plainOf(msgs: IOMsg[]): string {
   return msgs
-    .map(m => m.parts.map(p => (p.kind === 'text' ? p.text : `[${p.name}] ${p.args}`)).join('\n'))
+    .map(m => m.parts.map(p => (p.kind === 'text' ? p.text : p.kind === 'tool' ? `[${p.name}] ${p.args}` : `[${p.media}: ${p.src.slice(0, 120)}]`)).join('\n'))
     .join('\n');
 }
 
@@ -250,7 +298,16 @@ function Bubble({ msg }: { msg: IOMsg }) {
         }}>
           {msg.parts.map((p, i) => (
             <div key={i} style={{ marginTop: i === 0 ? 0 : 4 }}>
-              {p.kind === 'text' ? <Markdown text={p.text} /> : <ToolBlock part={p} />}
+              {p.kind === 'text' ? <Markdown text={p.text} />
+                : p.kind === 'tool' ? <ToolBlock part={p} />
+                  : p.media === 'image' ? (
+                    <a href={p.src} target="_blank" rel="noreferrer noopener" title="点开查看大图">
+                      <img data-testid="io-media-image" src={p.src} alt={p.alt} loading="lazy"
+                        style={{ maxWidth: '100%', maxHeight: 220, borderRadius: 6, border: '1px solid var(--line)', display: 'block' }} />
+                    </a>
+                  ) : (
+                    <audio data-testid="io-media-audio" controls src={p.src} style={{ maxWidth: '100%', height: 34 }} />
+                  )}
             </div>
           ))}
         </div>
@@ -262,8 +319,8 @@ function Bubble({ msg }: { msg: IOMsg }) {
 /** Langfuse 的 SystemPromptCollapse：系统提示词常是整段模板，默认折叠，避免把真正的对话顶出首屏。 */
 function SystemBubble({ msg }: { msg: IOMsg }) {
   const [open, setOpen] = useState(false);
-  const chars = msg.parts.reduce((n, p) => n + (p.kind === 'text' ? p.text.length : p.name.length + p.args.length), 0);
-  const preview = msg.parts.map(p => (p.kind === 'text' ? p.text : `[${p.name}] ${p.args}`)).join(' ').replace(/\s+/g, ' ').trim();
+  const chars = msg.parts.reduce((n, p) => n + (p.kind === 'text' ? p.text.length : p.kind === 'tool' ? p.name.length + p.args.length : 4), 0);
+  const preview = msg.parts.map(p => (p.kind === 'text' ? p.text : p.kind === 'tool' ? `[${p.name}] ${p.args}` : p.media === 'image' ? '[图片]' : '[音频]')).join(' ').replace(/\s+/g, ' ').trim();
   return (
     <div data-testid="io-system" style={{ marginBottom: 8 }}>
       <button type="button" className="io-system-head" onClick={() => setOpen(v => !v)}
@@ -308,18 +365,26 @@ function CopyBtn({ text }: { text: string }) {
   );
 }
 
-function IOPane({ side, title, text, rawValue, view, onView }: {
+function IOPane({ side, title, text, rawValue, corrected, view, onView }: {
   side: 'input' | 'output';
   title: string;
   text: string;
   rawValue: unknown;
+  corrected?: boolean;
   view: IOView;
   onView: (v: IOView) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
-  // 结构化 messages（gen_ai.*.messages）与纯文本分开算，只有依赖变化才重算
-  const messages = useMemo(() => toMessages(rawValue), [rawValue]);
   const decodedText = useMemo(() => decodeDisplayText(text), [text]);
+  // 结构化 messages（gen_ai.*.messages）与纯文本分开算，只有依赖变化才重算
+  const messages = useMemo(() => {
+    if (corrected) {
+      return decodedText.trim()
+        ? [{ role: side === 'input' ? 'user' : 'assistant', parts: [{ kind: 'text' as const, text: decodedText }] }]
+        : [];
+    }
+    return toMessages(rawValue);
+  }, [corrected, decodedText, rawValue, side]);
   const fullText = useMemo(() => (decodedText.trim() ? decodedText : plainOf(messages)), [decodedText, messages]);
   const jsonText = useMemo(() => prettyJson(fullText), [fullText]);
   const effView: IOView = view === 'dialog' && messages.length === 0 ? 'markdown' : view;
@@ -335,17 +400,16 @@ function IOPane({ side, title, text, rawValue, view, onView }: {
 
   return (
     <div data-io={side} style={{ padding: 10, borderTop: side === 'output' ? '1px solid var(--line)' : undefined }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+      {/* 头部允许换行：窄面板里「视图切换 + 复制」整体换到第二行，绝不被裁掉
+          （之前右侧 pane 约 400px 时 Markdown 按钮被裁成 “Markd”）。 */}
+      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px 8px', marginBottom: 6 }}>
         <b style={{ fontSize: 12.5, whiteSpace: 'nowrap', flexShrink: 0 }}>{title}</b>
         <span className="dim" style={{ fontSize: 11, whiteSpace: 'nowrap', flexShrink: 0 }}>{fullText.length} 字符{messages.length > 0 && ` · ${messages.length} 条消息`}</span>
-        {view === 'dialog' && messages.length === 0 && (
-          <span className="dim" style={{ fontSize: 11 }}>（没有 gen_ai.{side}.messages，用 Markdown 视图）</span>
-        )}
-        <span className="spacer" />
-        <div className="seg">
+        <span className="spacer" style={{ minWidth: 0 }} />
+        <div className="seg io-seg" style={{ flexShrink: 0 }}>
           {VIEWS.map(([k, l]) => (
             <button key={k} className={effView === k ? 'on' : ''} disabled={k === 'dialog' && messages.length === 0}
-              title={k === 'dialog' && messages.length === 0 ? `该侧没有 gen_ai.${side}.messages` : undefined}
+              title={k === 'dialog' && messages.length === 0 ? '该侧没有结构化对话消息，按文本展示' : undefined}
               onClick={() => onView(k)}>{l}</button>
           ))}
         </div>
@@ -379,13 +443,13 @@ function IOPane({ side, title, text, rawValue, view, onView }: {
   );
 }
 
-export function IOPreview({ input, output, raw }: IOPreviewProps) {
+export function IOPreview({ input, output, raw, inputCorrected, outputCorrected }: IOPreviewProps) {
   const [view, setView] = useState<IOView>(readView);
   const pick = (v: IOView) => { setView(v); writeView(v); };
   return (
     <div style={{ border: '1px solid var(--line)', borderRadius: 6 }}>
-      <IOPane side="input" title="输入" text={input ?? ''} rawValue={raw?.['gen_ai.input.messages']} view={view} onView={pick} />
-      <IOPane side="output" title="输出" text={output ?? ''} rawValue={raw?.['gen_ai.output.messages']} view={view} onView={pick} />
+      <IOPane side="input" title="输入" text={input ?? ''} rawValue={raw?.['gen_ai.input.messages']} corrected={inputCorrected} view={view} onView={pick} />
+      <IOPane side="output" title="输出" text={output ?? ''} rawValue={raw?.['gen_ai.output.messages']} corrected={outputCorrected} view={view} onView={pick} />
     </div>
   );
 }

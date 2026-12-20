@@ -5,10 +5,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { errText, useAutoRefresh, useUrlState } from '../hooks';
-import { Card, Empty, ErrorState, PageWrap, Pill, SkeletonRows, TitleRow } from '../ui';
+import { Card, Chart, Empty, ErrorState, PageWrap, Pill, SkeletonRows, TitleRow, pct, winToRange } from '../ui';
 import { SCORE_LIMIT, fetchScores, type ScoreRow } from '../components/score-analytics/api';
 import {
-  DEFAULT_THRESHOLD, MIN_CORR_SAMPLE, evaluatorNames, pairPoints, scoresOf,
+  DEFAULT_THRESHOLD, MIN_CORR_SAMPLE, distribution, evaluatorNames, pairPoints, pearson, scoresOf,
 } from '../components/score-analytics/model';
 import { ScoreHistogram } from '../components/score-analytics/ScoreHistogram';
 import { CorrelationPanel } from '../components/score-analytics/CorrelationPanel';
@@ -78,6 +78,52 @@ export default function ScoreAnalytics() {
   );
   const visibleRows = useMemo(() => rows.filter(r => selected.includes(r.evaluator)), [rows, selected]);
   const truncated = total > rows.length;
+  // 统计摘要（Langfuse Score Analytics V2 StatisticsCard）：每个评估器的 n / 均分 / 中位数 / 低分率 / 通过率。
+  const threshold = parseFloat(String(u.t)) || DEFAULT_THRESHOLD;
+  const summaries = useMemo(() => selected.map(name => {
+    const list = rows.filter(r => r.evaluator === name);
+    const scores = list.map(r => r.score);
+    const d = distribution(scores);
+    const passed = list.filter(r => r.score >= (r.threshold ?? threshold)).length;
+    return {
+      name, n: d.n, mean: d.mean, median: d.median, lowRate: d.lowRate,
+      passRate: list.length ? passed / list.length : null,
+    };
+  }), [rows, selected, threshold]);
+  // 时间趋势（Langfuse TimelineChartCard）：窗口内 12 个桶，每个评估器一条平均分曲线。
+  const timeline = useMemo(() => {
+    const range = winToRange(win);
+    const BUCKETS = 12;
+    const step = Math.max(60_000, Math.ceil((range.to - range.from) / BUCKETS));
+    const out: { name: string; points: { ts: number; value: number }[] }[] = [];
+    for (const name of selected) {
+      const acc: { sum: number; n: number }[] = Array.from({ length: BUCKETS }, () => ({ sum: 0, n: 0 }));
+      for (const r of rows) {
+        if (r.evaluator !== name || !r.ts_ms) continue;
+        const i = Math.floor((r.ts_ms - range.from) / step);
+        if (i < 0 || i >= BUCKETS) continue;
+        acc[i].sum += r.score; acc[i].n += 1;
+      }
+      const points = acc.map((b, i) => ({ ts: range.from + i * step, value: b.n ? b.sum / b.n : NaN }))
+        .filter(p => Number.isFinite(p.value));
+      if (points.length) out.push({ name, points });
+    }
+    return out;
+  }, [rows, selected, win]);
+  // 交叉热力图（Langfuse HeatmapCard）：评估器两两配对的皮尔逊 r + 共同样本数。
+  const heatmap = useMemo(() => {
+    const names = selected.length > 12 ? selected.slice(0, 12) : selected;
+    const rowsH = names.map(a => ({
+      a,
+      cells: names.map(b => {
+        if (a === b) return { r: null as number | null, n: rows.filter(r => r.evaluator === a).length, self: true };
+        const pts = pairPoints(rows, a, b);
+        const r = pts.length >= MIN_CORR_SAMPLE ? pearson(pts.map(p => p.a), pts.map(p => p.b)) : null;
+        return { r, n: pts.length, self: false };
+      }),
+    }));
+    return { names, rows: rowsH };
+  }, [rows, selected]);
 
   const chip = (name: string) => {
     const on = selected.includes(name);
@@ -134,6 +180,70 @@ export default function ScoreAnalytics() {
             </Card>
           ) : (
             <>
+              <Card title="统计摘要" sub="各评估器窗口内样本 · 均分 / 中位数 / 低分率（<0.5）/ 阈值通过率">
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 8 }}>
+                  {summaries.map(s => (
+                    <div key={s.name} className="kpi" style={{ padding: '8px 10px', minHeight: 78 }}>
+                      <div className="kpi-label mono" title={s.name} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.name}</div>
+                      <div className="kpi-value">{s.mean == null ? '—' : s.mean.toFixed(2)}</div>
+                      <div className="dim" style={{ fontSize: 11.5, lineHeight: 1.55 }}>
+                        n={s.n} · 中位 {s.median == null ? '—' : s.median.toFixed(2)}
+                        <br />
+                        低分 {s.lowRate == null ? '—' : pct(s.lowRate * 100, 1)} · 通过 {s.passRate == null ? '—' : pct(s.passRate * 100, 1)}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </Card>
+
+              <Card title="分数时间趋势" sub="窗口 12 桶 · 每个评估器一条平均分曲线">
+                {timeline.length === 0 ? <Empty main="窗口内没有带时间戳的评分" why="评分写入后会带 ts_ms；时间窗内样本不足时显示为空" /> : (
+                  <Chart height={170} range={winToRange(win)} series={timeline.map(l => ({ name: l.name, points: l.points }))} />
+                )}
+              </Card>
+
+              <Card title="评估器交叉热力图" sub="两两配对的皮尔逊 r（样本 ≥ 10 才计算）；蓝=正相关，红=负相关">
+                {heatmap.names.length < 2 ? <Empty main="至少需要两个评估器" why="热力图展示评估器两两之间的分数相关性" /> : (
+                  <>
+                    {heatmap.rows.some(row => row.cells.some(c => !c.self && c.n >= MIN_CORR_SAMPLE && c.r == null)) && (
+                      <div className="dim" style={{ fontSize: 11.5, marginBottom: 8 }}>
+                        部分评估器组合的分数为常量，无法计算皮尔逊相关系数；单元格里的 n 表示配对样本数。
+                      </div>
+                    )}
+                    <div style={{ overflowX: 'auto' }}>
+                    <table className="tbl dense" data-testid="sa-heatmap" style={{ tableLayout: 'fixed', minWidth: 120 + heatmap.names.length * 86 }}>
+                      <thead>
+                        <tr>
+                          <th style={{ width: 120 }}>A \ B</th>
+                          {heatmap.names.map(n => <th key={n} className="mono" style={{ fontSize: 11 }} title={n}>{n.length > 11 ? n.slice(0, 10) + '…' : n}</th>)}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {heatmap.rows.map(row => (
+                          <tr key={row.a}>
+                            <th className="mono" style={{ fontSize: 11, textAlign: 'left', padding: '0 8px' }} title={row.a}>{row.a.length > 15 ? row.a.slice(0, 14) + '…' : row.a}</th>
+                            {row.cells.map((c, j) => {
+                              const color = c.self ? 'var(--surface-3)' : c.r == null ? 'transparent' : c.r >= 0 ? `rgba(0,108,194,${Math.min(0.75, Math.abs(c.r) * 0.75)})` : `rgba(210,60,60,${Math.min(0.75, Math.abs(c.r) * 0.75)})`;
+                              return (
+                                <td key={j} title={c.self
+                                  ? `${row.a} 自身（n=${c.n}）`
+                                  : `${row.a} × ${heatmap.names[j]} · n=${c.n}${c.r != null
+                                    ? ' · r=' + c.r.toFixed(3)
+                                    : c.n >= MIN_CORR_SAMPLE ? ' · 分数恒定，无法计算相关系数' : ' · 样本不足'}`}
+                                  style={{ textAlign: 'center', background: color, fontVariantNumeric: 'tabular-nums', fontSize: 11.5, color: !c.self && c.r != null && Math.abs(c.r) > 0.55 ? '#fff' : undefined }}>
+                                  {c.self ? '—' : c.r == null ? <span className="dim">{c.n ? `n=${c.n}` : '—'}</span> : <span className="mono">{c.r.toFixed(2)}</span>}
+                                </td>
+                              );
+                            })}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    </div>
+                  </>
+                )}
+              </Card>
+
               <Card
                 title="分数分布"
                 sub={truncated ? `窗口内共 ${total} 条，仅分析最新 ${rows.length} 条（最多 ${SCORE_LIMIT} 条）` : '各评估器 10 档分布（0–1）'}

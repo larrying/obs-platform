@@ -257,15 +257,16 @@ func (d *DB) overviewDetail(ctx context.Context, f store.Filter) (*model.Overvie
 // fillOverviewExtras 补会话数与工具成功率。这两个 KPI 与主指标不同源，失败只降级
 // 为 0（与 SQLite 一致），不让整个概览 500。
 func (d *DB) fillOverviewExtras(ctx context.Context, o *model.Overview, f store.Filter) {
-	if f.App != "" || f.Model != "" || f.Agent != "" {
-		// 按应用/模型/智能体收窄时会话数必须跟着收窄，否则「会话数」与列表对不上。
+	if sessionScopeViaTraces(f) {
+		// 任何超出会话表直接维度的筛选都要用 traces 反查 session_id（与 SQLite 同口径）：
+		// 否则按服务/命名空间/应用筛完，概览「会话数」还是全站数字。
 		tw, targs := d.whereTraces(f)
 		_ = d.db.QueryRowContext(ctx,
 			"SELECT COUNT(DISTINCT `session_id`), COALESCE(AVG(`turns`),0) FROM `sessions` WHERE `session_id` IN "+
 				"(SELECT `session_id` FROM `traces` WHERE "+tw+" AND `session_id` <> '')",
 			targs...).Scan(&o.Sessions, &o.AvgTurns)
 	} else {
-		w := "`start_ms` >= ? AND `start_ms` <= ?"
+		w := "`end_ms` >= ? AND `start_ms` <= ?"
 		args := []any{f.FromMs, f.ToMs}
 		if f.Tenant != "" {
 			w += " AND `tenant` = ?"
@@ -848,4 +849,17 @@ func clampDetailWindow(f store.Filter, maxMs int64) store.Filter {
 		f.FromMs = f.ToMs - maxMs
 	}
 	return f
+}
+
+// sessionScopeViaTraces mirrors sqlite.needsTraceSessionScope: any filter beyond
+// tenant/time has to narrow sessions through traces (or sessions table columns
+// that are still safe to apply directly: user/agent/session could be applied
+// locally, but going through traces keeps one source of truth for all filters).
+func sessionScopeViaTraces(f store.Filter) bool {
+	return f.Env != "" || f.Namespace != "" || f.Team != "" || f.Service != "" || f.Agent != "" ||
+		f.App != "" || f.Kind != "" || f.Model != "" || f.Tool != "" || f.Status != "" ||
+		f.UserID != "" || f.Session != "" || f.TraceID != "" || f.SpanID != "" ||
+		len(f.TraceIDs) > 0 || f.Text != "" || len(f.ExcludeText) > 0 || len(f.Exclude) > 0 ||
+		f.MinDurationMs > 0 || f.MaxDurationMs > 0 || f.MinCost > 0 || f.MinTokens > 0 ||
+		f.ScoreName != "" || f.ScoreMin != nil || f.ScoreMax != nil || f.Expr != nil || len(f.In) > 0
 }

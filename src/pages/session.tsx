@@ -51,7 +51,12 @@ export default function SessionPage() {
     return list.reduce((a, b) => (b.score < a.score ? b : a));
   };
   const allTurns = [...traces].sort((a, b) => a.start_ms - b.start_ms);
+  const badCount = allTurns.filter(t => t.error_count > 0 || (worstOf(t.trace_id)?.score ?? 1) < 0.7).length;
   const turns = onlyBad ? allTurns.filter(t => t.error_count > 0 || (worstOf(t.trace_id)?.score ?? 1) < 0.7) : allTurns;
+  // 顶部 KPI 是「整个会话」的口径：打开「只看异常轮次」只筛下面的时间轴/明细，不能把总成本/Token/错误数跟着改小
+  const allCost = allTurns.reduce((a, t) => a + (t.cost_usd ?? 0), 0);
+  const allTokens = allTurns.reduce((a, t) => a + t.input_tokens + t.output_tokens, 0);
+  const allErrors = allTurns.reduce((a, t) => a + t.error_count, 0);
 
   return (
     <PageWrap>
@@ -67,26 +72,32 @@ export default function SessionPage() {
         <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
           <button className={'btn' + (showTranscript ? ' btn-primary' : '')} style={{ height: 24 }} onClick={() => setShowTranscript(v => !v)}>对话视图</button>
           <button className={'btn' + (onlyBad ? ' btn-primary' : '')} style={{ height: 24 }} onClick={() => setOnlyBad(v => !v)}>
-            只看异常轮次（{allTurns.filter(t => t.error_count > 0 || (worstOf(t.trace_id)?.score ?? 1) < 0.7).length}）
+            只看异常轮次（{badCount}）
           </button>
           <span className="dim" style={{ fontSize: 11.5 }}>异常 = 有错误 span 或任一评估器不通过</span>
         </div>
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-          {s && <><TagChip k="user" v={s.user_id} /><TagChip k="agent" v={s.agent} /><TagChip k="轮次" v={String(s.turns)} /><TagChip k="开始" v={tsFull(s.start_ms)} /></>}
+          {s && <><TagChip k="用户" v={s.user_id || '—'} /><TagChip k="智能体" v={s.agent || '—'} /><TagChip k="轮次" v={String(s.turns)} /><TagChip k="开始" v={s.start_ms ? tsFull(s.start_ms) : '—'} /></>}
         </div>
       </div>
       <div className="pad fill" style={{ overflow: 'auto' }}>
         {loading && <Card title="会话"><SkeletonRows n={6} /></Card>}
-        {!loading && turns.length === 0 && <Card title="会话"><Empty main="没有轮次" why="该会话可能已被留存策略清理" /></Card>}
+        {!loading && turns.length === 0 && (
+          <Card title="会话"><Empty
+            main={allTurns.length ? '没有异常轮次' : '没有轮次'}
+            why={allTurns.length ? '当前开启了「只看异常轮次」，关闭后查看全部轮次' : '该会话可能已被留存策略清理'}
+            action={allTurns.length ? <button className="btn" onClick={() => setOnlyBad(false)}>关闭只看异常轮次</button> : undefined} />
+          </Card>
+        )}
         {!loading && turns.length > 0 && (
           <>
             <div className="kpis session-kpis" style={{ marginBottom: 10 }}>
-              <Kpi label="轮次" value={turns.length} foot={s ? `共 ${s.traces} 条链路` : ''} />
+              <Kpi label="轮次" value={allTurns.length} foot={onlyBad ? `仅看异常 ${turns.length} 轮` : `共 ${allTurns.length} 条链路`} />
               <Kpi label="评估覆盖" value={`${Object.keys(scores).length}/${allTurns.length}`} foot="有评分的轮次" />
-              <Kpi label="总成本" value={`${usd(turns.reduce((a, t) => a + (t.cost_usd ?? 0), 0))}`} />
-              <Kpi label="Token" value={nf(turns.reduce((a, t) => a + t.input_tokens + t.output_tokens, 0))} />
-              <Kpi label="错误" value={turns.reduce((a, t) => a + t.error_count, 0)} tone={turns.some(t => t.error_count) ? 'warn' : 'neutral'} />
-              <Kpi label="时长" value={ms((s?.end_ms ?? 0) - (s?.start_ms ?? 0))} foot="会话跨度" />
+              <Kpi label="总成本" value={`${usd(allCost)}`} />
+              <Kpi label="Token" value={nf(allTokens)} />
+              <Kpi label="错误" value={allErrors} tone={allErrors > 0 ? 'warn' : 'neutral'} />
+              <Kpi label="时长" value={s?.start_ms && s?.end_ms ? ms(s.end_ms - s.start_ms) : '—'} foot="会话跨度" />
             </div>
             {turns.some(t => t.error_count > 0) && (
               <div style={{ marginBottom: 10 }}>
@@ -126,7 +137,8 @@ export default function SessionPage() {
                       const w = worstOf(t.trace_id);
                       if (!w) return <span className="dim" style={{ width: 56, textAlign: 'right', fontSize: 11 }}>未评估</span>;
                       return (
-                        <span style={{ width: 92, display: 'inline-flex', justifyContent: 'flex-end' }}>
+                        <span style={{ flexShrink: 0, maxWidth: 240, display: 'inline-flex', justifyContent: 'flex-end' }}
+                          title={`${w.evaluator} ${w.score.toFixed(2)}`}>
                           <Pill state={w.score >= (w.threshold ?? 0.7) ? 'ok' : 'bad'}>{w.evaluator} {w.score.toFixed(2)}</Pill>
                         </span>
                       );
@@ -139,7 +151,7 @@ export default function SessionPage() {
               </div>
             </Card>
             <div style={{ height: 10 }} />
-            <Card title="链路明细" sub={`${turns.length} 条`}>
+            <Card title="链路明细" sub={onlyBad ? `异常 ${turns.length} / 共 ${allTurns.length} 条` : `${turns.length} 条`}>
               <Table<ATrace> dense cols={[
                 { key: 'trace_id', label: '链路 ID', render: r => (
                   <span onClick={e => e.stopPropagation()}><EntityChip kind="trace" id={r.trace_id} /></span>
@@ -151,9 +163,12 @@ export default function SessionPage() {
                 { key: 'eval', label: '评估', render: r => {
                   const list = scores[r.trace_id] ?? [];
                   if (!list.length) return <span className="dim">—</span>;
-                  return <span className="row" style={{ gap: 4 }}>{list.slice(0, 2).map(x => (
-                    <Pill key={x.evaluator} state={x.score >= (x.threshold ?? 0.7) ? 'ok' : 'bad'}>{x.evaluator} {x.score.toFixed(2)}</Pill>
-                  ))}</span>;
+                  return <span className="row" style={{ gap: 4 }} title={list.map(x => `${x.evaluator} ${x.score.toFixed(2)}`).join('\n')}>
+                    {list.slice(0, 2).map(x => (
+                      <Pill key={x.evaluator} state={x.score >= (x.threshold ?? 0.7) ? 'ok' : 'bad'}>{x.evaluator} {x.score.toFixed(2)}</Pill>
+                    ))}
+                    {list.length > 2 && <Pill state="plain">+{list.length - 2}</Pill>}
+                  </span>;
                 } },
               ]} rows={turns} onRow={r => nav('/trace/' + r.trace_id + '?type=llm')} />
             </Card>

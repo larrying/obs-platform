@@ -110,7 +110,7 @@ export function CorrelationPanel({ points, nameA, nameB, names, onA, onB }: {
   return (
     <Card
       title="两评估器相关性"
-      sub="同一条链路上两个评估器的最新分数配对"
+      sub="同链路配对"
       right={<div className="row" style={{ gap: 10, flexShrink: 0, whiteSpace: 'nowrap' }}>
         {/* 下拉给最小宽度：1440 下两块面板并列时曾被挤成 "em"/"late"，看不出选的是谁 */}
         <label className="row" style={{ gap: 4, fontSize: 12, flexShrink: 0 }}>

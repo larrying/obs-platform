@@ -57,7 +57,7 @@ export function ModelMatcher() {
       </div>
       <div data-testid="models-matcher-result" className="dim" style={{ fontSize: 12, lineHeight: 1.9 }}>
         {err ? <span style={{ color: 'var(--bad)' }}>匹配失败：{err}</span>
-          : !result ? '输入调用里实际出现的 model 名：命中的定义、规则与单价会显示在这里。'
+          : !result ? '输入实际调用的模型名称，这里会显示命中的规则与单价。'
             : result.kind === 'none' || !def ? (
               <span>
                 <b className="mono">{result.model}</b> → 没有命中任何定义：这条调用不会计入成本（既没有同名/前缀定义，也没有 default 条目）。
@@ -69,8 +69,8 @@ export function ModelMatcher() {
                   <span style={{ marginLeft: 6 }}>（{KIND_LABEL[result.kind]}）</span>
                 </div>
                 <div>
-                  单位 {def.unit || 'per_1m_tokens'} · 输入 {fmtPrice(def.input)}/1M · 输出 {fmtPrice(def.output)}/1M
-                  {' · '}cache_read {def.cache_read ? `${fmtPrice(def.cache_read)}/1M` : '未设'}
+                  单位 {def.unit && def.unit !== 'per_1m_tokens' ? def.unit : '每百万 Token'} · 输入 {fmtPrice(def.input)}/1M · 输出 {fmtPrice(def.output)}/1M
+                  {' · '}缓存读取 {def.cache_read ? `${fmtPrice(def.cache_read)}/1M` : '未设'}
                   {' · '}分档 {(def.tiers ?? []).length}
                 </div>
                 {(def.tiers ?? []).length > 0 && (

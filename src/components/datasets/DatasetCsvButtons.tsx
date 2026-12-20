@@ -67,15 +67,15 @@ export function DatasetCsvButtons({ datasetId, datasetName, onImported }: {
       </button>
       <button className="btn btn-ghost" data-testid="ds-csv-import" disabled={busy}
         onClick={() => { setCsv(''); setErr(''); setImported(null); setOpen(true); }}>
-        导入 CSV
+        导入 CSV（标准格式）
       </button>
       {open && (
-        <Modal title="导入 CSV" onClose={() => setOpen(false)} footer={<>
+        <Modal title={`导入 CSV（标准格式） · ${datasetName}`} onClose={() => setOpen(false)} footer={<>
           <button className="btn" onClick={() => setOpen(false)}>关闭</button>
           <button className="btn btn-primary" data-testid="ds-csv-import-submit"
             disabled={busy || !csv.trim()} onClick={() => void submit()}>{busy ? '导入中…' : '导入'}</button>
         </>}>
-          <Field label="CSV 内容" hint="首行必须是 input,expected,metadata">
+          <Field label="CSV 内容" hint="首行必须是列名 input,expected,metadata">
             <textarea className="input mono" style={{ minHeight: 160 }} value={csv} onChange={e => setCsv(e.target.value)}
               placeholder={'input,expected,metadata\n退款怎么申请,点退款按钮,"{""lang"":""zh""}"\n发票怎么开,去账单页开发票,'} />
           </Field>

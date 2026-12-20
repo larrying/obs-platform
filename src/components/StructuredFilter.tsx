@@ -26,7 +26,7 @@ const OPS: [FilterOp, string][] = [
 const FIELDS: { key: string; label: string }[] = [
   { key: 'service', label: '服务 service' },
   { key: 'ml_app', label: '应用 ml_app' },
-  { key: 'agent', label: 'Agent agent' },
+  { key: 'agent', label: '智能体 agent' },
   { key: 'model', label: '模型 model' },
   { key: 'status', label: '状态 status' },
   { key: 'kind', label: '类型 kind' },

@@ -9,14 +9,18 @@ import { folderOptions, folderParam, matchFolder, parseFolderParam, type FolderS
 import { useFolders } from '../components/folders/useFolders';
 import { LabelChip } from '../components/prompts/LabelChip';
 import { LabelEvidence } from '../components/prompts/LabelEvidence';
+import { experimentStatusText, experimentStatusTone } from '../lib/experiments';
 import { LabelFilterBar } from '../components/prompts/LabelFilter';
 import { LabelMenu } from '../components/prompts/LabelMenu';
 import { PromptDepsBadge, PromptDepsDrawer } from '../components/prompts/PromptDeps';
 import { countByLabel, matchLabelFilter, sortVersionsDesc, type LabelFilter } from '../components/prompts/labels';
 import { agentApi, type AEvaluator, type AExperiment, type ADatasetItem, type APrompt, type APromptVersion, type APromptVersionRelease, type APromptSaveBody, type AScore, type AScoreCategory, type AScoreScale } from '../data/agentApi';
+import { EvalTemplatesPanel } from '../components/evals/EvalTemplatesPanel';
+import { evalTemplateApi, promptProtectedApi, type EvalTemplate } from '../data/aiExtrasApi';
+import { copyText } from '../lib/clipboard';
 import type { MetricPoint } from '../types';
 import { Chart, ErrorState, usd, winMs, NextSteps, winToRange } from '../ui';
-import { Card, Drawer, Empty, Field, Input, Kpi, Modal, PageWrap, Pill, Select, SkeletonRows, Table, TabRow, TitleRow, nf, pct, toast } from '../ui';
+import { Card, Drawer, Empty, Field, Input, Kpi, Modal, PageWrap, Pill, Select, SkeletonRows, Table, TabRow, TitleRow, nf, pct, toast, ts } from '../ui';
 import { decodeDisplayText } from '../lib/displayText';
 import { Settings2 } from 'lucide-react';
 import { isScorePassed, scoreLabelText } from '../lib/scores';
@@ -88,7 +92,7 @@ function normScale(s?: EvalScale): EvalScale {
 // 避免后端把已存的配置重置成零值（可选字段用指针：不传 = 保留，传空串 = 清除）。
 async function saveEvaluatorConfig(body: {
   name: string; enabled: boolean; threshold: number; scale?: EvalScale;
-  sampling?: number; delay_ms?: number; filter?: string;
+  sampling?: number; delay_ms?: number; filter?: string; template_id?: string;
 }): Promise<AEvaluator[]> {
   const res = await fetch('/api/v1/evaluator-configs', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -232,7 +236,14 @@ function JobConfigDrawer({ ev, onClose, onSaved }: { ev: XEvaluator; onClose: ()
   const [sampling, setSampling] = useState(ev.options?.sampling ? String(ev.options.sampling) : '');
   const [delayMin, setDelayMin] = useState(ev.options?.delay_ms ? String(ev.options.delay_ms / 60_000) : '');
   const [filter, setFilter] = useState(ev.options?.filter ?? '');
+  const [templateId, setTemplateId] = useState(ev.options?.template_id ?? '');
+  const [templates, setTemplates] = useState<EvalTemplate[]>([]);
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    evalTemplateApi.list().then(r => { if (alive) setTemplates(r.templates ?? []); }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
 
   const save = async () => {
     const s = sampling.trim();
@@ -249,40 +260,47 @@ function JobConfigDrawer({ ev, onClose, onSaved }: { ev: XEvaluator; onClose: ()
     if (samplingN !== (saved.sampling ?? 0)) body.sampling = samplingN;
     if (delayMs !== (saved.delay_ms ?? 0)) body.delay_ms = delayMs;
     if (f !== (saved.filter ?? '')) body.filter = f;
+    if (templateId !== (saved.template_id ?? '')) body.template_id = templateId;
     setBusy(true);
     try {
       onSaved(await saveEvaluatorConfig(body));
-      setSaved({ sampling: samplingN, delay_ms: delayMs, filter: f });
+      setSaved({ ...saved, sampling: samplingN, delay_ms: delayMs, filter: f, template_id: templateId });
       toast(`${ev.name} 作业配置已保存`);
     } catch (e) { toast('保存失败：' + errText(e)); } finally { setBusy(false); }
   };
 
   return (
-    <Drawer title={`作业配置 · ${ev.name}`} onClose={onClose} width={460}>
+    <Drawer title={`评估配置 · ${ev.name}`} onClose={onClose} width={460}>
       <div style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div className="dim" style={{ fontSize: 11.5 }}>这三个开关影响「评多少、评多晚、评哪些」；留空 = 用全局默认。</div>
-        <Field label="采样 sampling（%）" hint="只评这个百分比的链路">
-          <input className="input" data-testid="ev-job-sampling" inputMode="numeric" placeholder="100（全局默认）"
+        <div className="dim" style={{ fontSize: 11.5 }}>这三项决定评多少、延迟多久、评哪些链路；留空表示使用默认设置。</div>
+        <Field label="采样比例" hint="只评估这个百分比的链路">
+          <input className="input" data-testid="ev-job-sampling" inputMode="numeric" placeholder="100（默认全部）"
             style={{ height: 28, width: 140 }} value={sampling} onChange={e => setSampling(e.target.value)} />
         </Field>
-        <Field label="延迟 delay（分钟）" hint="只评已落地 N 分钟的链路，等上游写完">
+        <Field label="延迟评估（分钟）" hint="只评估已结束 N 分钟的链路，等上游数据写完">
           <input className="input" data-testid="ev-job-delay" inputMode="decimal" placeholder="0（不延迟）"
             style={{ height: 28, width: 140 }} value={delayMin} onChange={e => setDelayMin(e.target.value)} />
         </Field>
-        <Field label="过滤 filter" hint="与搜索框同一个 DSL">
+        <Field label="过滤条件" hint="与链路搜索框相同的筛选写法">
           <input className="input mono" data-testid="ev-job-filter" placeholder="service:pay-agent status:error"
             style={{ height: 28 }} value={filter} onChange={e => setFilter(e.target.value)} />
         </Field>
-        <Field label="时间范围 time_scope" hint="回填未启用">
+        <Field label="评估模板（可选）" hint="仅 LLM 评估器生效；不选则使用内置评审提示词">
+          <select className="input" data-testid="ev-job-template" value={templateId} style={{ height: 28 }}
+            onChange={e => setTemplateId(e.target.value)}>
+            <option value="">内置评审提示词（不绑定模板）</option>
+            {templates.map(t => <option key={t.id} value={t.id}>{t.name} v{t.version}</option>)}
+          </select>
+        </Field>
+        <Field label="评估范围" hint="当前版本只评估实时新链路，历史回填暂未开放">
           {/* 后端目前只存不用 time_scope：禁用 + 单选项，不给「回填」这种假选项 */}
-          <select className="input" data-testid="ev-job-time-scope" disabled defaultValue=""
-            title="当前版本只做实时评估，回填未启用" style={{ height: 28 }}>
-            <option value="">实时（默认）</option>
+          <select className="input" data-testid="ev-job-time-scope" disabled defaultValue="" title="当前版本只做实时评估" style={{ height: 28 }}>
+            <option value="">仅实时新链路</option>
           </select>
         </Field>
         <div className="row" style={{ gap: 8, paddingTop: 4 }}>
-          <button className="btn btn-primary" data-testid="ev-job-save" disabled={busy} onClick={() => void save()}>{busy ? '保存中…' : '保存作业配置'}</button>
-          <span className="dim" style={{ fontSize: 11 }}>只提交改动过的字段</span>
+          <button className="btn btn-primary" data-testid="ev-job-save" disabled={busy} onClick={() => void save()}>{busy ? '保存中…' : '保存评估配置'}</button>
+          <span className="dim" style={{ fontSize: 11 }}>只保存改动过的项</span>
         </div>
       </div>
     </Drawer>
@@ -330,7 +348,7 @@ export default function Quality() {
   const labelFilter: LabelFilter = plUrl.label === 'production' || plUrl.label === 'latest' ? plUrl.label : 'all';
   const setLabelFilter = (v: LabelFilter) => setPlUrl({ label: v === 'all' ? '' : v });
   // B3：Prompt / 数据集 两棵文件夹树。选中的节点进 URL（?folder=），右侧列表按它过滤；
-  // 点数据集节点顺带切到「实验与数据集」，不然点了没反应。
+  // 点数据集节点顺带切到「数据集与实验」，不然点了没反应。
   const fds = useFolders();
   const [fdUrl] = useUrlState(FOLDER_URL);
   const folderSel = parseFolderParam(fdUrl.folder);
@@ -351,8 +369,16 @@ export default function Quality() {
   const [scoresTotal, setScoresTotal] = useState(0);
   const [prompts, setPrompts] = useState<APrompt[]>([]);
   const [agentFilter, setAgentFilter] = useState('');
-  const [appSel, setAppSel] = useState('');
+  const appSel = spQ.get('app') ?? '';
+  const setAppSel = (v: string) => {
+    const next = new URLSearchParams(spQ);
+    if (v) next.set('app', v); else next.delete('app');
+    setSpQ(next, { replace: true });
+  };
   const [apps, setApps] = useState<string[]>([]);
+  useEffect(() => {
+    setAgentFilter('');
+  }, [appSel, win]);
   const [exps, setExps] = useState<AExperiment[]>([]);
   // D2：对比选中的实验 id。空数组＝还没选，页面默认对比最近两个（不写回 state，
   // 用户一旦手选就以他的手选为准）。
@@ -360,6 +386,12 @@ export default function Quality() {
   const [dlg, setDlg] = useState<'' | 'prompt' | 'dataset' | 'exp'>('');
   // C2：依赖抽屉。只存 name+version，依赖内容由抽屉自己去读（读的是当下的真相）。
   const [depsOf, setDepsOf] = useState<{ name: string; version: string } | null>(null);
+  // P2：Prompt 详情抽屉（指标 + 全部版本正文）与导入 JSON
+  const [promptDetail, setPromptDetail] = useState('');
+  const [pImport, setPImport] = useState<string | null>(null);
+  const [pImportErr, setPImportErr] = useState('');
+  const [pImportBusy, setPImportBusy] = useState(false);
+  const [protectedLabels, setProtectedLabels] = useState<Record<string, string[]>>({});
   const [ef, setEf] = useState({ name: '', dataset: '', prompt: '', version: '', model: '' });
   const [diffA, setDiffA] = useState('');
   const [fail, setFail] = useState<AScore | null>(null);
@@ -378,6 +410,7 @@ export default function Quality() {
   const [impErr, setImpErr] = useState('');
   const [impBusy, setImpBusy] = useState(false);
   const [judgeMode, setJudgeMode] = useState('');
+  const [runs, setRuns] = useState<{ id: string; evaluator: string; status: string; total: number; passed: number; avg_score?: number; started_ms?: number; finished_ms?: number }[]>([]);
   const [datasets, setDatasets] = useState<{ id: string; name?: string; size?: number; query?: string; from_ms?: number; to_ms?: number; created_ms?: number }[]>([]);
   // P0-3 数据集条目：抽屉（列表/编辑/删除/跑一次）+ 「从链路加入」
   const [itemsDs, setItemsDs] = useState<{ id: string; name: string } | null>(null);
@@ -385,6 +418,7 @@ export default function Quality() {
   const [dsItemsErr, setDsItemsErr] = useState('');
   const [dsItemsBusy, setDsItemsBusy] = useState(false);
   const [editItem, setEditItem] = useState<ADatasetItem | null>(null);
+  const [histItem, setHistItem] = useState<ADatasetItem | null>(null);
   const [editForm, setEditForm] = useState({ input: '', expected: '' });
   const [addOpen, setAddOpen] = useState(false);
   const [addTrace, setAddTrace] = useState('');
@@ -399,6 +433,12 @@ export default function Quality() {
   const promptNames = prompts.map(p => p.name);
   const promptVersions = (name: string) =>
     prompts.filter(p => p.name === name).flatMap(p => (p.versions ?? []).map(v => v.version));
+  useEffect(() => {
+    if (!promptDetail) return;
+    let alive = true;
+    promptProtectedApi.list().then(r => { if (alive) setProtectedLabels(r.labels ?? {}); }).catch(() => {});
+    return () => { alive = false; };
+  }, [promptDetail]);
 
   // B3：左侧窄栏（两个 tab 共用同一个节点）+ 数据集按文件夹过滤后的行。
   const folderPane = (
@@ -411,6 +451,7 @@ export default function Quality() {
       onSelect={pickFolder}
       onSave={(kind, list) => void fds.saveFolders(kind, list)}
       onReload={() => void fds.reload()}
+      visibleKind={subTab === 'prompts' ? 'prompts' : 'datasets'}
     />
   );
   const shownDatasets = datasets.filter(d =>
@@ -421,9 +462,9 @@ export default function Quality() {
     Promise.all([agentApi.evaluators(win, systemParam || undefined), agentApi.scores(win, appSel, systemParam || undefined), agentApi.prompts(), agentApi.experiments(), agentApi.datasets()])
       .then(([e, s, p, x, ds]) => {
         if (!alive) return;
-        const ev: { stats?: typeof stats; series?: typeof trend; judge?: { mode?: string } } = e as never;
+        const ev: { stats?: typeof stats; series?: typeof trend; judge?: { mode?: string }; runs?: typeof runs } = e as never;
         setEvs(e.evaluators ?? []); setScores(s.scores ?? []); setScoresTotal(s.total ?? (s.scores ?? []).length); setPrompts(p.prompts ?? []); setExps(x.experiments ?? []); setDatasets(ds.datasets ?? []);
-        setStats(ev.stats ?? []); setTrend(ev.series ?? []); setJudgeMode(ev.judge?.mode ?? '');
+        setStats(ev.stats ?? []); setTrend(ev.series ?? []); setJudgeMode(ev.judge?.mode ?? ''); setRuns(ev.runs ?? []);
       })
       .catch(e => { if (alive) setErr(String((e as Error).message ?? e).replace(/^\d{3}\s*/, '')); })
       .finally(() => alive && setLoading(false));
@@ -539,22 +580,29 @@ export default function Quality() {
     try {
       const sum = await runEvaluationsNow(50);
       toast(`已跑一次：${sum.scored ?? 0} 条评分${sum.errors?.length ? ' · ' + sum.errors[0] : ''}`);
-      setScores((await agentApi.scores(win)).scores ?? []);
+      setScores((await agentApi.scores(win, appSel, systemParam || undefined)).scores ?? []);
     } catch (e) { toast('评估失败：' + errText(e)); } finally { setRunBusy(false); }
   };
 
   return (
     <PageWrap>
-      <TitleRow title={mergedTab ? 'Prompt 与实验' : '评估'} actions={<>
+      {/* 评分条数只属于「评估器」页；Prompt / 数据集与实验页顶部再挂「N 条评分」与当前内容无关（Langfuse 同样不展示） */}
+      <TitleRow title={tab === 'prompts' ? 'Prompt' : tab === 'experiments' ? '数据集与实验' : tab === 'scores' ? '评分记录' : '评估器'} actions={mergedTab ? undefined : (
         <span className="dim" style={{ fontSize: 12 }}>{nf(scoresTotal || scores.length)} 条评分{(scoresTotal || 0) > scores.length ? `（最近 ${scores.length} 条）` : ''}</span>
-      </>} />
-      <TabRow tabs={[['evals', '评估器', evs.length], ['scores', '评分记录', scores.length], ['prompts', 'Prompt 与实验', prompts.length + exps.length]]} value={mergedTab ? 'prompts' : tab} onChange={setTab} />
+      )} />
+      {!mergedTab && (
+        <TabRow
+          tabs={[['evals', '评估器', evs.length], ['scores', '评分记录', scores.length]]}
+          value={tab}
+          onChange={setTab}
+        />
+      )}
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
         {mergedTab && (
           <div className="row" style={{ gap: 8, marginBottom: 10 }}>
-            <div className="seg" role="tablist" aria-label="Prompt 与实验">
+            <div className="seg" role="tablist" aria-label="Prompt 与数据集/实验切换">
               <button className={subTab === 'prompts' ? 'on' : ''} onClick={() => setTab('prompts')}>Prompt 版本</button>
-              <button className={subTab === 'experiments' ? 'on' : ''} onClick={() => setTab('experiments')}>实验与数据集</button>
+              <button className={subTab === 'experiments' ? 'on' : ''} onClick={() => setTab('experiments')}>数据集与实验</button>
             </div>
             {/* 上面的 tab 计数是 prompts + exps 的和，看不出构成；这里拆开写，tab 本身视觉不变 */}
             <span className="dim" style={{ fontSize: 11 }}>
@@ -643,11 +691,13 @@ export default function Quality() {
                   } },
                   { key: 'threshold', label: '通过线', right: true, render: r => (
                     <input className="input" style={{ width: 56, height: 24, textAlign: 'right' }} defaultValue={r.threshold}
+                      aria-label={`${r.name} 通过线`} title="通过线：得分 ≥ 此值记为通过"
                       onBlur={async e => {
-                        const v = Number(e.target.value);
-                        if (!isFinite(v) || v <= 0 || v > 1) { toast('阈值需在 (0,1]'); return; }
+                        const input = e.currentTarget;
+                        const v = Number(input.value);
+                        if (!isFinite(v) || v <= 0 || v > 1) { input.value = String(r.threshold); toast('阈值需在 (0,1]'); return; }
                         try { setEvs(await saveEvaluatorConfig({ name: r.name, enabled: r.enabled, threshold: v, scale: r.scale })); toast('已保存阈值'); }
-                        catch (err) { toast('保存失败：' + String((err as Error).message)); }
+                        catch (err) { input.value = String(r.threshold); toast('保存失败：' + String((err as Error).message)); }
                       }} />
                   ) },
                   { key: 'enabled', label: '状态', render: r => (r.scale?.archived
@@ -661,6 +711,28 @@ export default function Quality() {
             )}
           </Card>
         )}
+        {tab === 'evals' && (
+          <>
+            <div style={{ height: 10 }} />
+            <EvalTemplatesPanel />
+            <div style={{ height: 10 }} />
+            <Card title="运行日志" sub="最近 30 次评估批次（含 total / 通过 / 均分）">
+              {runs.length === 0 ? <Empty main="还没有评估运行记录" why="评估任务每 60 秒运行一次，或点「立即评估」触发一次" /> : (
+                <Table<typeof runs[number]> dense
+                  cols={[
+                    { key: 'started_ms', label: '开始', render: r => (r.started_ms ? ts(r.started_ms) : '—') },
+                    { key: 'evaluator', label: '评估器', render: r => <span className="mono">{r.evaluator}</span> },
+                    { key: 'status', label: '状态', render: r => <Pill state={r.status === 'done' ? 'ok' : r.status === 'failed' ? 'bad' : 'plain'}>{r.status || '—'}</Pill> },
+                    { key: 'total', label: '评分', right: true, render: r => nf(Number(r.total ?? 0)) },
+                    { key: 'passed', label: '通过', right: true, render: r => nf(Number(r.passed ?? 0)) },
+                    { key: 'avg_score', label: '均分', right: true, render: r => (r.avg_score != null ? Number(r.avg_score).toFixed(2) : '—') },
+                    { key: 'took', label: '耗时', right: true, render: r => (r.finished_ms && r.started_ms ? `${Math.max(0, r.finished_ms - r.started_ms)}ms` : '—') },
+                  ]}
+                  rows={runs} />
+              )}
+            </Card>
+          </>
+        )}
         {tab === 'scores' && (
           <Card title="评分记录" sub="通过/不通过用该评估器当时的阈值判定（与 KPI 同口径）"
             right={<div className="row" style={{ gap: 8 }}>
@@ -669,7 +741,7 @@ export default function Quality() {
                 <option value="">全部</option>
                 {apps.map(a => <option key={a} value={a}>{a}</option>)}
               </select>
-              <span className="dim" style={{ fontSize: 11.5 }}>Agent</span>
+              <span className="dim" style={{ fontSize: 11.5 }}>智能体</span>
               <select className="btn" style={{ height: 26 }} value={agentFilter} onChange={e => setAgentFilter(e.target.value)}>
                 <option value="">全部</option>
                 {[...new Set(scores.map(x => x.agent).filter(Boolean))].map(a => <option key={a} value={a}>{a}</option>)}
@@ -684,9 +756,9 @@ export default function Quality() {
                   { key: 'label', label: '结论', render: r => <Pill state={isScorePassed(r) ? 'ok' : 'bad'}>{scoreLabelText(r.label)}</Pill> },
                   { key: 'score', label: '得分', right: true, sortable: true, render: r => `${r.score.toFixed(2)} / ${(r.threshold ?? 0.7).toFixed(2)}` },
                   { key: 'service', label: '服务', render: r => <span className="mono">{r.service || '—'}</span> },
-                  { key: 'agent', label: 'Agent', render: r => r.agent || '—' },
+                  { key: 'agent', label: '智能体', render: r => r.agent || '—' },
                   { key: 'model', label: '模型', render: r => r.model || '—' },
-                  { key: 'prompt_version', label: 'Prompt', render: r => r.prompt_version || '—' },
+                  { key: 'prompt_version', label: 'Prompt 版本', render: r => r.prompt_version || '—' },
                   { key: 'trace_id', label: '链路', render: r => <span className="mono">{r.trace_id.slice(0, 14)}</span> },
                 ]}
                 rows={agentFilter ? scores.filter(x => x.agent === agentFilter) : scores}
@@ -715,7 +787,7 @@ export default function Quality() {
                     </a>
                   ) },
                   { key: 'size', label: '样本', right: true, render: r => (r.size != null ? String(r.size) : '—') },
-                  { key: 'query', label: '查询', render: r => String(r.query ?? '全部') },
+                  { key: 'query', label: '查询', render: r => String(r.query || '全部') },
                   { key: 'window', label: '窗口', render: r => (Number(r.from_ms) ? `${new Date(Number(r.from_ms)).toLocaleTimeString('zh-CN', { hour12: false })}` : '—') },
                 ]}
                 rows={shownDatasets as unknown as Record<string, unknown>[]}
@@ -734,7 +806,7 @@ export default function Quality() {
                     </button>
                     <button className="btn btn-ghost" style={{ height: 22 }}
                       onClick={() => { setImp({ id: String(r.id), name: String(r.name ?? r.id) }); setImpCsv(''); setImpRes(null); setImpErr(''); }}>
-                      导入 CSV
+                      快速导入 CSV
                     </button>
                   </span>
                 )} />
@@ -767,7 +839,7 @@ export default function Quality() {
                       {r.prompt_name || '（未命名）'} @ {r.prompt_version}
                     </a>
                   : <span className="dim" data-testid="exp-prompt-unbound">未绑定</span>) },
-                { key: 'status', label: '状态', render: r => <Pill state="plain">{r.status || 'draft'}</Pill> },
+                { key: 'status', label: '状态', render: r => <Pill state={experimentStatusTone(r.status)}>{experimentStatusText(r.status)}</Pill> },
               ]} rows={exps} onRow={r => nav('/experiments/' + r.id)} />
             )}
           </Card>
@@ -820,7 +892,11 @@ export default function Quality() {
           return (
             <FolderLayout pane={folderPane}>
             <Card title="Prompt 版本" sub="按名称聚合，可对比版本正文，并显示调用 / 错误 / 成本"
-              right={<button className="btn btn-primary" style={{ height: 26 }} onClick={() => { setFormErr(''); setDlg('prompt'); }}>+ 新建版本</button>}>
+              right={<span className="row" style={{ gap: 6 }}>
+                <button className="btn btn-ghost" style={{ height: 26 }} data-testid="prompt-import-open"
+                  onClick={() => { setPImport(''); setPImportErr(''); }}>导入 JSON</button>
+                <button className="btn btn-primary" style={{ height: 26 }} onClick={() => { setFormErr(''); setDlg('prompt'); }}>+ 新建版本</button>
+              </span>}>
               {loading ? <SkeletonRows n={4} /> : allVersions.length === 0 ? <Empty main="还没有保存的 Prompt" why="可从一个链路详情里把输入模板另存为版本" /> : (
                 <>
                   <div className="row" style={{ gap: 8, marginBottom: 8 }}>
@@ -858,16 +934,16 @@ export default function Quality() {
                     <span className="dim" style={{ fontSize: 11 }}>显示 {shownVersions.length}/{allVersions.length}</span>
                   </div>
                   <div className="dim" style={{ fontSize: 11.5, marginBottom: 6 }}>
-                    label 指向线上使用的版本；SDK 按 label 取正文
+                    发布标签指向线上使用的版本；SDK 可按标签获取正文
                   </div>
                   {shownVersions.length === 0 ? (
                     <Empty
                       main={folderSel?.kind === 'prompts' && labelFilter === 'all'
                         ? '这个文件夹下没有版本'
-                        : labelFilter === 'all' ? '没有版本' : `没有带 ${labelFilter} label 的版本`}
+                        : labelFilter === 'all' ? '没有版本' : `没有带 ${labelFilter} 发布标签的版本`}
                       why={folderSel?.kind === 'prompts'
-                        ? '换一个节点（或「未归类」），或用行尾的「归属」下拉把 prompt 归到这个文件夹'
-                        : '换一个筛选，或用行尾「label」菜单把指针指向某个版本'}
+                        ? '换一个节点（或「未归类」），或用行尾的文件夹下拉把 Prompt 归到这个文件夹'
+                        : '换一个筛选，或用行尾「标签」菜单把发布标签指向某个版本'}
                       action={folderSel?.kind === 'prompts'
                         ? <button className="btn" onClick={() => pickFolder(null)}>看全部文件夹</button>
                         : labelFilter === 'all' ? undefined
@@ -877,34 +953,22 @@ export default function Quality() {
                     rowTone={r => (linkedVersion && r.name === linkedPrompt && r.version === linkedVersion ? 'ok' : undefined)}
                     // 列宽固定（table-layout:fixed + colgroup）：名称不再被内容长的列挤窄，
                     // labels / label 指向 / commit / tags 长期为空也不占掉大块留白。
-                    // 百分比合计 71%，行尾动作列吃剩下的 29%（1120px 表宽下约 325px）。
-                    // 动作列要一行放下四个控件（依赖徽标 50 + 归属下拉 85 + 设为生产版本 90 +
-                    // label 菜单 61，加 gap 约 295px）：29% 能单行放下并留约 30px 余量；
-                    // 再少 1%（11px）余量就只剩十几像素，文件夹名稍长一行就会换行、行高变高。
-                    // 其余每一列都是按「内容要多少像素」倒推的（1% = 11.2px，td 左右 padding 16px）：
-                    // - commit 18% → 内容 185px；13px 字号下一个汉字约 13px，正好 14 个字（要求的下限）。
-                    // - tags 11% → 内容 107px；11px 的 pill「客服」「退款」各约 36px，连 gap 约 77px 一行放得下。
-                    //   上一版给 8%（内容 74px）时这两个 pill 只能上下堆，行被拽高。
-                    // - labels 11% → 内容 107px：production 这类长 label（约 77px）或两个中文 label 放得下。
-                    // - label 指向 10% → 内容 96px；它是「production → v3 · 创建 …」的省略摘要，
-                    //   反正要截断、悬停 title 看全文，所以压到 10% 把空间让给动作列和 tags。
-                    // - 名称 15% → 内容 152px，mono 13px 能显约 19 字，超长照旧省略号 + title；
-                    //   上一版是 16%，让出的 11px 全给了动作列（重叠的直接原因）。
-                    // - 版本 6% → 内容 51px，pill「v10」约 33px，再窄 pill 会被裁。
+                    // 合计 66%，行尾动作列吃剩下的 34%（按 928px 表宽约 315px，四个控件需约 295px）。
+                    // tags 给 11%：两个 11px pill「客服」「退款」连 padding/gap 约 76px，9% 时内容区不够会竖排。
                     widths={{
-                      name: '15%', version: '6%', labels: '11%', label_evidence: '10%', commit: '18%', tags: '11%',
+                      name: '14%', version: '5%', labels: '9%', label_evidence: '15%', commit: '12%', tags: '11%',
                     }}
                     cols={[
-                      { key: 'name', label: '名称', render: r => <span className="mono" title={r.name}>{r.name}</span> },
+                      { key: 'name', label: '名称', render: r => <button className="lnk mono" title={`查看 ${r.name} 详情`} onClick={() => setPromptDetail(r.name)}>{r.name}</button> },
                       { key: 'version', label: '版本', render: r => <Pill state="plain">{r.version}</Pill> },
-                      { key: 'labels', label: 'labels', render: r => ((r.labels ?? []).length
+                      { key: 'labels', label: '发布标签', render: r => ((r.labels ?? []).length
                         ? <span className="row" style={{ gap: 4, flexWrap: 'wrap' }} title={(r.labels ?? []).join('、')}>{(r.labels ?? []).map(l => <LabelChip key={l} label={l} />)}</span>
                         : <span className="dim">—</span>) },
-                      { key: 'label_evidence', label: 'label 指向', render: r => <LabelEvidence labels={r.labels} version={r.version} created_ms={r.created_ms} /> },
-                      { key: 'commit', label: 'commit message', render: r => (r.commit_message
+                      { key: 'label_evidence', label: '发布指向', render: r => <LabelEvidence labels={r.labels} version={r.version} created_ms={r.created_ms} /> },
+                      { key: 'commit', label: '提交说明', render: r => (r.commit_message
                         ? <span title={r.commit_message}>{r.commit_message.length > 40 ? r.commit_message.slice(0, 40) + '…' : r.commit_message}</span>
                         : <span className="dim">—</span>) },
-                      { key: 'tags', label: 'tags', render: r => ((r.tags ?? []).length
+                      { key: 'tags', label: '分类标签', render: r => ((r.tags ?? []).length
                         ? <span className="row" style={{ gap: 4, flexWrap: 'wrap' }} title={(r.tags ?? []).join('、')}>{(r.tags ?? []).map(t => <Pill key={t} state="plain">{t}</Pill>)}</span>
                         : <span className="dim">—</span>) },
                     ]}
@@ -929,8 +993,8 @@ export default function Quality() {
                           </select>
                           {/* 行内保留一键发布（既有回归脚本 ui-plan5 按「设为生产」文案断言）；完整 label 操作在右侧菜单里 */}
                           <button className="btn btn-ghost" style={{ height: 24 }} disabled={isProd(r)}
-                            title={isProd(r) ? '已经是线上生效版本' : '把 production 指向这一版'}
-                            onClick={() => void setLabel(r, 'production')}>{isProd(r) ? '已是生产版本' : '设为生产版本'}</button>
+                            title={isProd(r) ? '已经是线上生效版本' : '把 production 标签指向这一版'}
+                            onClick={() => void setLabel(r, 'production')}>{isProd(r) ? '已是生产' : '设为生产'}</button>
                           <LabelMenu name={r.name} version={r.version} labels={r.labels ?? []} registered onSet={label => setLabel(r, label)} />
                         </span>)} />
                   )}
@@ -940,12 +1004,16 @@ export default function Quality() {
                   </div>
                   <Table<APrompt> dense
                     cols={[
-                      { key: 'name', label: '名称', render: r => <span className="mono">{r.name}</span> },
+                      { key: 'name', label: '名称', render: r => <button className="lnk mono" title={`查看 ${r.name} 详情`} onClick={() => setPromptDetail(r.name)}>{r.name}</button> },
                       { key: 'versions', label: '版本', render: r => <span className="row" style={{ gap: 4 }}>{(r.versions ?? []).map(v => <Pill key={v.version} state="plain">{v.version}</Pill>)}</span> },
                       { key: 'count', label: '调用', right: true, sortable: true, render: r => nf(Number(r.count ?? 0)) },
                       { key: 'errors', label: '错误', right: true, sortable: true, render: r => (r.errors ? <span style={{ color: 'var(--bad)' }}>{nf(r.errors)}</span> : '0') },
                       { key: 'cost_usd', label: '成本', right: true, sortable: true, render: r => `${usd(Number(r.cost_usd ?? 0))}` },
-                      { key: 'unused', label: '状态', render: r => (r.unused ? <Pill state="warn">未注册</Pill> : <Pill state="ok">使用中</Pill>) },
+                      { key: 'unused', label: '状态', render: r => {
+                        const saved = (r.versions ?? []).some(v => Number((v as APromptVersionRelease).created_ms ?? 0) > 0);
+                        if (!saved) return <Pill state="warn">未注册</Pill>;
+                        return r.unused ? <Pill state="plain">暂无调用</Pill> : <Pill state="ok">使用中</Pill>;
+                      } },
                     ]}
                     rows={shownPrompts} />
                 </>
@@ -990,12 +1058,136 @@ export default function Quality() {
           }} />
       )}
 
+      {promptDetail && (() => {
+        const p = prompts.find(x => x.name === promptDetail);
+        const vers = sortVersionsDesc(((p?.versions ?? []) as APromptVersionRelease[]));
+        const exportJson = () => {
+          const doc = {
+            name: promptDetail,
+            versions: vers.map(v => ({
+              version: v.version, body: v.body ?? '', model: v.model ?? '',
+              tags: v.tags ?? [], commit_message: v.commit_message ?? '', config: v.config ?? undefined,
+              labels: v.labels ?? [],
+            })),
+          };
+          const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url; a.download = `${promptDetail.replace(/[^A-Za-z0-9_.-]+/g, '_')}.prompt.json`; a.click();
+          URL.revokeObjectURL(url);
+          toast(`已导出 ${promptDetail}（${vers.length} 个版本）`);
+        };
+        return (
+          <Drawer width={760} title={<span className="row" style={{ gap: 8 }}><span>Prompt · {promptDetail}</span>{p && (vers.some(v => Number(v.created_ms ?? 0) > 0)
+            ? (p.unused ? <Pill state="plain">暂无调用</Pill> : null)
+            : <Pill state="warn">未注册</Pill>)}</span>} onClose={() => setPromptDetail('')}>
+            <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div className="kpis" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }}>
+                <Kpi label="调用" value={nf(Number(p?.count ?? 0))} foot="窗口内真实链路" />
+                <Kpi label="错误" value={nf(Number(p?.errors ?? 0))} tone={p?.errors ? 'warn' : 'neutral'} />
+                <Kpi label="成本" value={usd(Number(p?.cost_usd ?? 0))} foot="按价目表估算" />
+                <Kpi label="版本数" value={String(vers.length)} foot="按版本降序" />
+              </div>
+              <div className="row" style={{ gap: 8 }}>
+                <button className="btn" data-testid="prompt-export" onClick={exportJson}>导出 JSON</button>
+                <span className="dim" style={{ fontSize: 11.5 }}>导出包含全部版本正文、发布标签、分类标签与提交说明，可再次导入</span>
+              </div>
+              {(() => {
+                const cur = protectedLabels[promptDetail] ?? [];
+                const allLabels = [...new Set(['production', 'latest', ...vers.flatMap(v => v.labels ?? [])])];
+                return (
+                  <div data-testid="prompt-protected" style={{ border: '1px solid var(--line)', borderRadius: 6, padding: '8px 10px' }}>
+                    <div className="row" style={{ gap: 8, marginBottom: 4 }}>
+                      <b style={{ fontSize: 12 }}>受保护的发布标签</b>
+                      <span className="dim" style={{ fontSize: 11.5 }}>保护后不能把该标签移动到其它版本（需先在此解除）</span>
+                    </div>
+                    <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
+                      {allLabels.map(l => (
+                        <label key={l} className="row" style={{ gap: 5, fontSize: 12 }}>
+                          <input type="checkbox" checked={cur.includes(l)} data-testid={`prompt-protect-${l}`}
+                            onChange={async e => {
+                              // 异步保存后 React 会把受控 checkbox 还原成保存前的值，
+                              // 必须在 await 前捕获意图，否则提示会说反（保护成功却提示「已解除」）。
+                              const on = e.target.checked;
+                              const next = on ? [...new Set([...cur, l])] : cur.filter(x => x !== l);
+                              try {
+                                const r = await promptProtectedApi.save(promptDetail, next);
+                                setProtectedLabels(r.labels ?? {});
+                                toast(on ? `已保护 ${l}` : `已解除 ${l} 保护`);
+                              } catch (err) { toast('保存失败：' + String((err as Error).message ?? err).replace(/^\d{3}\s*/, '')); }
+                            }} />
+                          <LabelChip label={l} />
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
+              {vers.length === 0 ? <Empty main="这个 Prompt 只有使用记录，没有保存的正文" why="在链路详情把输入另存为版本，或点上方「导入 JSON」" /> : vers.map(v => (
+                <div key={v.version} data-testid={`prompt-detail-ver-${v.version}`} style={{ border: '1px solid var(--line)', borderRadius: 8, padding: 10 }}>
+                  <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
+                    <Pill state="plain">{v.version}</Pill>
+                    {(v.labels ?? []).map(l => <LabelChip key={l} label={l} />)}
+                    {(v.tags ?? []).length > 0 && <span className="dim" style={{ fontSize: 11 }}>分类标签：{(v.tags ?? []).join('、')}</span>}
+                    {v.model && <span className="dim mono" style={{ fontSize: 11 }}>模型：{v.model}</span>}
+                    <span className="spacer" />
+                    <button className="btn btn-ghost" style={{ height: 22 }} onClick={() => void copyText(v.body ?? '').then(ok => toast(ok ? '已复制正文' : '复制失败请手动选中'))}>复制正文</button>
+                  </div>
+                  {v.commit_message && <div className="dim" style={{ fontSize: 12, marginBottom: 4 }}>提交说明：{v.commit_message}</div>}
+                  {v.config && Object.keys(v.config).length > 0 && <div className="dim mono" style={{ fontSize: 11, marginBottom: 4 }}>模型配置：{JSON.stringify(v.config)}</div>}
+                  <pre className="mono" style={{ margin: 0, whiteSpace: 'pre-wrap', fontSize: 11.5, lineHeight: 1.55, background: 'var(--surface-2)', border: '1px solid var(--line)', borderRadius: 4, padding: 8, maxHeight: 220, overflow: 'auto' }}>{v.body || '（无正文）'}</pre>
+                </div>
+              ))}
+            </div>
+          </Drawer>
+        );
+      })()}
+
+      {pImport !== null && (
+        <Modal title="导入 Prompt JSON" onClose={() => setPImport(null)} wide
+          footer={<>
+            <button className="btn" onClick={() => setPImport(null)}>取消</button>
+            <button className="btn btn-primary" data-testid="prompt-import-submit" disabled={pImportBusy || !pImport.trim()}
+              onClick={async () => {
+                setPImportBusy(true); setPImportErr('');
+                try {
+                  let doc: { name?: string; versions?: { version?: string; body?: string; model?: string; tags?: string[]; commit_message?: string; labels?: string[] }[]; version?: string; body?: string };
+                  try { doc = JSON.parse(pImport); }
+                  catch { throw new Error('JSON 格式不合法，请检查括号、引号和逗号'); }
+                  const name = String(doc.name ?? '').trim();
+                  const versions = Array.isArray(doc.versions) ? doc.versions : (doc.version ? [{ version: doc.version, body: doc.body }] : []);
+                  if (!name) throw new Error('JSON 缺少 name');
+                  if (!versions.length) throw new Error('JSON 里没有 versions');
+                  for (const v of versions) {
+                    const ver = String(v.version ?? '').trim();
+                    if (!ver) throw new Error('有版本缺少 version');
+                    await agentApi.createPromptVersion({ name, version: ver, body: v.body ?? '', ...(v.model ? { model: v.model } : {}), ...(v.tags?.length ? { tags: v.tags } : {}), ...(v.commit_message ? { commit_message: v.commit_message } : {}) });
+                    if (v.labels?.includes('production')) await agentApi.setPromptLabel(name, 'production', ver);
+                  }
+                  setPrompts((await agentApi.prompts()).prompts ?? []);
+                  toast(`已导入 ${name}（${versions.length} 个版本）`);
+                  setPImport(null);
+                } catch (e) { setPImportErr(String((e as Error).message ?? e)); }
+                finally { setPImportBusy(false); }
+              }}>{pImportBusy ? '导入中…' : '导入'}</button>
+          </>}>
+          <div className="dim" style={{ fontSize: 12, marginBottom: 6 }}>
+            粘贴「导出 JSON」的文件内容（{'{'}name, versions:[{'{'}version, body, tags, commit_message, labels{'}'}]{'}'}）；同名版本会新建/覆盖为最新版本。
+          </div>
+          <textarea className="input mono" data-testid="prompt-import-text" rows={10} value={pImport}
+            style={{ width: '100%', fontSize: 11.5, lineHeight: 1.5 }} placeholder={'{"name":"refund-bot","versions":[{"version":"v2","body":"…"}]}'}
+            onChange={e => setPImport(e.target.value)} />
+          {pImportErr && <div className="field-error" data-testid="prompt-import-err">{pImportErr}</div>}
+        </Modal>
+      )}
+
       {itemsDs && (
-        <Drawer width={860} title={`数据集条目 · ${itemsDs.name}`} onClose={() => setItemsDs(null)}>
+        <Drawer width={1060} title={`数据集条目 · ${itemsDs.name}`} onClose={() => setItemsDs(null)}>
           <div className="pad" style={{ paddingTop: 10 }}>
             <div className="row" style={{ gap: 8, marginBottom: 8 }}>
-              <span className="dim" style={{ fontSize: 12 }}>
-                {dsItems.length} 条 · 来源链路的条目回放真实输出；纯文本条目「跑一次」产出输出并写回评分
+              <span className="dim" style={{ fontSize: 12 }}
+                title="来源链路的条目回放真实输出；纯文本条目点「跑一次」产出输出并写回评分">
+                {dsItems.length} 条 · 链路条目回放真实输出，文本条目可「跑一次」
               </span>
               <span className="spacer" />
               {/* D3：导出/导入用同一套三列 CSV，导入成功后重拉条目与数据集（样本数跟着变） */}
@@ -1009,25 +1201,26 @@ export default function Quality() {
             {dsItemsErr ? <ErrorState msg={dsItemsErr} onRetry={() => void loadItems(itemsDs.id)} />
               : dsItemsBusy && dsItems.length === 0 ? <SkeletonRows n={4} />
                 : dsItems.length === 0 ? <Empty main="这个数据集还没有条目"
-                  why="导入 CSV（纯文本），或从当前窗口的链路里挑一条加入；实验按条目评估"
-                  action={<button className="btn btn-primary" onClick={() => { setAddErr(''); setAddTrace(''); setAddOpen(true); void loadRecent(); }}>+ 从链路加入</button>} />
+                  why="点上方「导入 CSV（标准格式）」或「+ 从链路加入」添加样本；实验按条目评估" />
                   : (
                     <Table<ADatasetItem> dense
                       rowTone={r => (r.status === 'archived' ? 'warn' : undefined)}
                       cols={[
-                        { key: 'input', label: '输入（前 80 字）', render: r => (
+                        { key: 'input', label: '输入', render: r => (
                           <span title={r.input}>{r.input.length > 80 ? r.input.slice(0, 80) + '…' : r.input}</span>
                         ) },
                         { key: 'expected', label: '期望输出', render: r => (r.expected
                           ? <span title={r.expected}>{r.expected.length > 40 ? r.expected.slice(0, 40) + '…' : r.expected}</span>
                           : <span className="dim">—</span>) },
                         { key: 'source', label: '来源', render: r => (r.source_trace_id
-                          ? <Pill state="plain">链路 {r.source_trace_id.slice(0, 8)}</Pill>
+                          ? <Pill state="plain"><span title={r.source_trace_id}>链路 …{r.source_trace_id.slice(-8)}</span></Pill>
                           : <Pill state="warn">文本</Pill>) },
+                        { key: 'version', label: '版本', render: r => <Pill state="plain">v{r.version ?? 1}</Pill> },
+                        { key: 'history', label: '运行记录', render: r => (r.run_history?.length ? `${r.run_history.length} 次` : <span className="dim">—</span>) },
                         { key: 'status', label: '状态', render: r => (r.status === 'archived'
                           ? <Pill state="bad">已删除</Pill> : <Pill state="ok">启用</Pill>) },
-                        { key: 'last', label: '最近一次', render: r => (r.last_run_ms
-                          ? `${r.last_run_ms}ms · ${usd(r.last_cost_usd ?? 0)}` : <span className="dim">未跑</span>) },
+                        { key: 'last', label: '最近耗时', render: r => (r.last_run_ms
+                          ? `${nf(r.last_run_ms)} ms · ${usd(r.last_cost_usd ?? 0)}` : <span className="dim">未跑</span>) },
                       ]}
                       rows={dsItems}
                       rowActions={r => (
@@ -1040,8 +1233,12 @@ export default function Quality() {
                             onClick={() => void archiveItem(r)}>
                             删除
                           </button>
-                          <button className="btn btn-ghost" style={{ height: 22 }} disabled={!!r.source_trace_id}
-                            title={r.source_trace_id ? '来自链路的条目直接回放评估，无需跑模型' : '用 input 跑一次模型，再用输出回放评估器'}
+                          <button className="btn btn-ghost" style={{ height: 22 }} data-testid="ds-item-history"
+                            onClick={() => setHistItem(r)}>
+                            历史{(r.run_history?.length ?? 0) > 0 ? ` ${r.run_history!.length}` : ''}
+                          </button>
+                          <button className="btn btn-ghost" style={{ height: 22 }} disabled={!!r.source_trace_id || r.status === 'archived'}
+                            title={r.status === 'archived' ? '已删除的条目不能再跑' : r.source_trace_id ? '来自链路的条目直接回放评估，无需跑模型' : '用 input 跑一次模型，再用输出回放评估器'}
                             onClick={() => void runItem(r)}>
                             跑一次
                           </button>
@@ -1050,6 +1247,28 @@ export default function Quality() {
                   )}
           </div>
         </Drawer>
+      )}
+
+      {histItem && (
+        <Modal title={`运行历史 · v${histItem.version ?? 1}`} onClose={() => setHistItem(null)} wide
+          footer={<button className="btn" onClick={() => setHistItem(null)}>关闭</button>}>
+          <div className="dim" style={{ fontSize: 11.5, marginBottom: 6 }}>输入：{histItem.input.slice(0, 140)}{histItem.input.length > 140 ? '…' : ''}</div>
+          {!(histItem.run_history?.length) ? <Empty main="还没有运行记录" why="纯文本条目点「跑一次」后会在这里留下模型输出 / 耗时 / 成本（最多 20 条）" /> : (
+            <div className="stack" style={{ gap: 8 }}>
+              {histItem.run_history!.map((run, i) => (
+                <div key={run.ts_ms + '-' + i} style={{ border: '1px solid var(--line)', borderRadius: 6, padding: 8 }}>
+                  <div className="row" style={{ gap: 8, marginBottom: 4, flexWrap: 'wrap' }}>
+                    <Pill state="plain">#{histItem.run_history!.length - i}</Pill>
+                    <span className="dim" style={{ fontSize: 11.5 }}>{new Date(run.ts_ms).toLocaleString('zh-CN', { hour12: false })}</span>
+                    {run.model && <span className="mono dim" style={{ fontSize: 11 }}>{run.model}</span>}
+                    <span className="dim" style={{ fontSize: 11 }}>{run.latency_ms != null ? `${run.latency_ms}ms` : '—'} · {usd(run.cost_usd ?? 0)}</span>
+                  </div>
+                  <pre className="mono" style={{ margin: 0, whiteSpace: 'pre-wrap', fontSize: 11.5, maxHeight: 140, overflow: 'auto', color: run.output ? undefined : 'var(--t3)' }}>{run.output || '（无输出）'}</pre>
+                </div>
+              ))}
+            </div>
+          )}
+        </Modal>
       )}
 
       {editItem && itemsDs && (
@@ -1078,7 +1297,7 @@ export default function Quality() {
           <button className="btn" onClick={() => setAddOpen(false)}>取消</button>
           <button className="btn btn-primary" onClick={() => void addFromTrace()}>加入</button>
         </>}>
-          <Field label="trace_id" hint="input/expected 会从这条链路里取，不用手抄">
+          <Field label="链路 ID" hint="输入与期望输出会自动从这条链路读取，无需手抄">
             <Input mono value={addTrace} onChange={setAddTrace} placeholder="4bf92f3577b34da6a3ce929d0e0e4736" />
           </Field>
           <Field label={`当前窗口最近 ${recent.length} 条链路`} hint="点一条即填入">
@@ -1101,7 +1320,7 @@ export default function Quality() {
       )}
 
       {imp && (
-        <Modal title={`导入 CSV · ${imp.name}`} onClose={() => setImp(null)} footer={<>
+        <Modal title={`快速导入 CSV · ${imp.name}`} onClose={() => setImp(null)} footer={<>
           <button className="btn" onClick={() => setImp(null)}>关闭</button>
           <button className="btn btn-primary" disabled={impBusy || !impCsv.trim()} onClick={importCsv}>{impBusy ? '导入中…' : '导入'}</button>
         </>}>
@@ -1187,11 +1406,11 @@ export default function Quality() {
           <button className="btn" onClick={() => setDlg('')}>取消</button>
           <button className="btn btn-primary" onClick={async () => {
             if (!pf.name.trim() || !pf.version.trim()) { setFormErr('名称与版本必填'); return; }
-            // temperature / max_tokens 可空；填了就必须是数字，否则宁可不发
+            // 温度和最大 Token 可空；填了就必须是数字，否则宁可不发
             const num = (s: string) => (s.trim() === '' ? undefined : Number(s));
             const temp = num(pf.temperature), maxTok = num(pf.max_tokens);
             if ((temp !== undefined && !Number.isFinite(temp)) || (maxTok !== undefined && !Number.isFinite(maxTok))) {
-              setFormErr('temperature / max_tokens 要填数字'); return;
+              setFormErr('温度和最大 Token 必须填写数字'); return;
             }
             const tags = pf.tags.split(',').map(t => t.trim()).filter(Boolean);
             const body: APromptSaveBody = {
@@ -1217,15 +1436,15 @@ export default function Quality() {
           <Field label="模板内容" hint="支持 {{变量}}">
             <textarea className="input mono" value={pf.body} onChange={e => setPf({ ...pf, body: e.target.value })} placeholder="你是客服助手，请基于以下上下文回答：{{context}}" />
           </Field>
-          <Field label="commit message" hint="这次改了什么（可留空）">
+          <Field label="提交说明" hint="这次改了什么（可留空）">
             <Input value={pf.commit_message} onChange={v => setPf({ ...pf, commit_message: v })} placeholder="收紧退款话术，去掉歧义表述" />
           </Field>
-          <Field label="tags" hint="逗号分隔（可留空）">
+          <Field label="标签" hint="多个标签用逗号分隔（可留空）">
             <Input value={pf.tags} onChange={v => setPf({ ...pf, tags: v })} placeholder="退款, 客服" />
           </Field>
           <div className="grid2">
-            <Field label="temperature" hint="可空"><Input value={pf.temperature} onChange={v => setPf({ ...pf, temperature: v })} placeholder="0.2" mono /></Field>
-            <Field label="max_tokens" hint="可空"><Input value={pf.max_tokens} onChange={v => setPf({ ...pf, max_tokens: v })} placeholder="512" mono /></Field>
+            <Field label="温度" hint="可空，0–2"><Input value={pf.temperature} onChange={v => setPf({ ...pf, temperature: v })} placeholder="0.2" mono /></Field>
+            <Field label="最大 Token" hint="可空"><Input value={pf.max_tokens} onChange={v => setPf({ ...pf, max_tokens: v })} placeholder="512" mono /></Field>
           </div>
           {formErr && <div className="field-error">{formErr}</div>}
         </Modal>
@@ -1255,6 +1474,10 @@ export default function Quality() {
           ['看评分记录（含理由）', () => setTab('scores')],
           ['回 LLM 链路看调用', () => nav('/llm/traces')],
           ['按 Prompt 版本对比', () => setTab('prompts')],
+        ] : tab === 'scores' ? [
+          ['看评分分析', () => nav('/score-analytics')],
+          ['回 LLM 链路看调用', () => nav('/llm/traces')],
+          ['看评估器配置', () => setTab('evals')],
         ] : mergedTab ? [
           ['跑一次 Playground 试玩 Prompt', () => nav('/llm/playground')],
           ['回 LLM 链路看调用', () => nav('/llm/traces')],

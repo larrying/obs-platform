@@ -471,8 +471,10 @@ func (s *Store) GetDataset(ctx context.Context, id string) (*Dataset, error) {
 }
 
 func (s *Store) DeleteDataset(ctx context.Context, id string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM datasets WHERE id=?`, id)
-	return err
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM datasets WHERE id=?`, id); err != nil {
+		return err
+	}
+	return s.DeleteSetting(ctx, datasetItemsKey(id))
 }
 
 // DatasetItem is one sample of a dataset. The control plane has no item table
@@ -481,10 +483,24 @@ func (s *Store) DeleteDataset(ctx context.Context, id string) error {
 //
 // 一条样本有两种来源：冻结的链路（SourceTraceID 非空，实验直接回放规则评估器）
 // 和纯文本（CSV 导入，没有链路，要先用「跑一次」产出输出再评估）。
+// DatasetItemRun is one immutable execution record kept on a dataset item
+// (model replay of its input), newest first. Bounded to keep the JSON doc small.
+type DatasetItemRun struct {
+	TsMs      int64   `json:"ts_ms"`
+	Output    string  `json:"output,omitempty"`
+	Model     string  `json:"model,omitempty"`
+	LatencyMs int64   `json:"latency_ms,omitempty"`
+	CostUSD   float64 `json:"cost_usd,omitempty"`
+}
+
 type DatasetItem struct {
-	ID            string            `json:"id"`
-	Input         string            `json:"input"`
-	Expected      string            `json:"expected"`
+	ID       string `json:"id"`
+	Input    string `json:"input"`
+	Expected string `json:"expected"`
+	// Version increments on content edits / status changes; RunHistory keeps the
+	// last 20 model replay runs so dataset items have a reviewable history.
+	Version       int               `json:"version,omitempty"`
+	RunHistory    []DatasetItemRun  `json:"run_history,omitempty"`
 	Metadata      map[string]string `json:"metadata,omitempty"`
 	SourceTraceID string            `json:"source_trace_id,omitempty"`
 	SourceSpanID  string            `json:"source_span_id,omitempty"`
@@ -514,6 +530,10 @@ func (it *DatasetItem) normalize(nowMs int64) bool {
 	}
 	if it.Status == "" {
 		it.Status = DatasetItemActive
+		changed = true
+	}
+	if it.Version == 0 {
+		it.Version = 1
 		changed = true
 	}
 	if it.CreatedMs == 0 {
@@ -627,6 +647,10 @@ func (s *Store) ArchiveDatasetItem(ctx context.Context, datasetID, itemID string
 		return DatasetItem{}, err
 	}
 	it.Status = DatasetItemArchived
+	if it.Version <= 0 {
+		it.Version = 1
+	}
+	it.Version++ // archiving is a state change; bump version like PATCH does
 	return s.SaveDatasetItem(ctx, datasetID, *it)
 }
 
@@ -828,6 +852,12 @@ func (s *Store) EvaluatorConfigs(ctx context.Context) (map[string][2]float64, er
 func (s *Store) SetSetting(ctx context.Context, key, value string) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO settings (k, v) VALUES (?,?)
 		ON CONFLICT(k) DO UPDATE SET v=excluded.v`, key, value)
+	return err
+}
+
+// DeleteSetting 删除一个不再需要的设置文档；不存在时视为成功（幂等）。
+func (s *Store) DeleteSetting(ctx context.Context, key string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM settings WHERE k=?`, key)
 	return err
 }
 

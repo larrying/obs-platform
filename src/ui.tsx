@@ -16,9 +16,13 @@ export function PageWrap({ children }: { children: ReactNode }) { return <div cl
 export const nf = (v: number) => (v >= 1e9 ? (v / 1e9).toFixed(1) + 'B' : v >= 1e6 ? (v / 1e6).toFixed(1) + 'M' : v >= 1e4 ? (v / 1e3).toFixed(1) + 'k' : String(Math.round(v)));
 // 轴刻度专用：同一根轴只用量纲（>=1000 全 k），小数保留一位，避免 3/3/2/2 这种重复刻度
 export const axf = (v: number, peak = 0) => {
+  if (v === 0) return '0';
   if (peak >= 1000) return v >= 1000 ? (v / 1000).toFixed(v % 1000 === 0 ? 0 : 1) + 'k' : String(Math.round(v));
   // 小额值（成本图常见 $0.0146 级）：刻度不能全是 0.0
-  if (peak > 0 && peak < 1) return v === 0 ? '0' : v.toFixed(3);
+  if (peak > 0 && peak < 1) {
+    const digits = peak >= 0.01 ? 3 : peak >= 0.001 ? 4 : peak >= 0.0001 ? 5 : 6;
+    return v.toFixed(digits).replace(/\.?0+$/, '');
+  }
   if (Math.abs(v) < 10 && !Number.isInteger(v)) return v.toFixed(1);
   return String(Math.round(v));
 };
@@ -449,7 +453,7 @@ export function Table<T extends object>({ cols, rows, onRow, dense, logs, rowTon
 // ---------- 图表 ----------
 const PALETTE = ['#632ca6', '#006cc2', '#40c565', '#f99d00', '#ec354b'];
 
-export function Chart({ series, height = 220, onPick, range }: { series: MetricSeries[]; height?: number; onPick?: (ts: number) => void; range?: { from: number; to: number } }) {
+export function Chart({ series, height = 220, onPick, range, valueFmt }: { series: MetricSeries[]; height?: number; onPick?: (ts: number) => void; range?: { from: number; to: number }; valueFmt?: (v: number) => string }) {
   const theme = useTheme(); // 深色/浅色切换后图表要重绘（颜色来自 CSS 变量）
   const ref = useRef<HTMLDivElement>(null);
   const inst = useRef<echarts.ECharts | null>(null);
@@ -467,7 +471,9 @@ export function Chart({ series, height = 220, onPick, range }: { series: MetricS
   useEffect(() => {
     if (!inst.current) return;
     const hasRight = series.some(s => s.axis === 'right');
-    const peakOf = (side: 'left' | 'right') => Math.max(1, ...series.filter(s => (s.axis === 'right') === (side === 'right')).flatMap(s => s.points.map(p => p.value)));
+    const peakOf = (side: 'left' | 'right') => series
+      .filter(s => (s.axis === 'right') === (side === 'right'))
+      .reduce((peak, s) => s.points.reduce((p, point) => Math.max(p, Math.abs(Number(point.value) || 0)), peak), 0);
     const peakLeft = peakOf('left'), peakRight = peakOf('right');
     const span = range ? range.to - range.from : seriesSpan(series.flatMap(s => s.points));
     const tickFmt = timeTickFmt(span);
@@ -485,7 +491,7 @@ export function Chart({ series, height = 220, onPick, range }: { series: MetricS
       grid: { left: compact ? 42 : 52, right: hasRight ? (compact ? 48 : 56) : 16, top: gridTop, bottom: gridBottom },
       tooltip: {
         trigger: 'axis',
-        valueFormatter: (v: number) => nf(v),
+        valueFormatter: valueFmt ?? nf,
         axisPointer: { label: { formatter: (p: { value: number }) => new Date(Number(p.value)).toLocaleString('zh-CN', { hour12: false }) } },
       },
       legend: hasLegend ? { bottom: 0, left: compact ? 42 : 52, icon: 'rect', itemHeight: compact ? 9 : 12, itemWidth: compact ? 9 : 12, itemGap: compact ? 10 : 16, textStyle: { color: cssVar('--t2', '#4a5a66'), fontSize: fs } } : undefined,
@@ -507,7 +513,8 @@ export function Chart({ series, height = 220, onPick, range }: { series: MetricS
         name: s.name, type: s.chart === 'bar' ? 'bar' : 'line',
         sampling: s.chart === 'bar' ? undefined : 'lttb',
         stack: s.chart === 'bar' ? 'total' : undefined,
-        barMaxWidth: 10, showSymbol: false, smooth: false,
+        // 单点序列（窗口内只有一个时间桶）没有线段可画，必须显示 symbol，否则整条曲线看不见
+        barMaxWidth: 10, showSymbol: s.points.length <= 1, symbolSize: 7, smooth: false,
         yAxisIndex: s.axis === 'right' ? 1 : 0,
         // 面积/柱状由调用方按 series 指定（Metrics Explorer 的图型切换）
         areaStyle: s.chart === 'area' ? { opacity: 0.18 } : undefined,
@@ -516,7 +523,7 @@ export function Chart({ series, height = 220, onPick, range }: { series: MetricS
         data: s.points.map(p => [p.ts, p.value]),
       })),
     }, true);
-  }, [series, theme, range?.from, range?.to]);
+  }, [series, theme, range?.from, range?.to, valueFmt]);
   return <div ref={ref} style={{ height, width: '100%' }} />;
 }
 
@@ -1246,7 +1253,10 @@ export function Modal({ title, onClose, children, footer, wide }: { title: strin
 export function Field({ label, hint, error, children }: { label: string; hint?: string; error?: string; children: ReactNode }) {
   return (
     <label className="field">
-      <div className="field-label">{label}{hint && <span className="field-hint">{hint}</span>}</div>
+      <div className="field-label">
+        <span className="field-name">{label}</span>
+        {hint && <span className="field-hint">{hint}</span>}
+      </div>
       {children}
       {error && <div className="field-error">{error}</div>}
     </label>

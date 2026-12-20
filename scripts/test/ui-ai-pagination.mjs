@@ -13,10 +13,10 @@ const open = async (p, ms = 2000) => { await b.nav(`${B}/?t=${Date.now()}#${p}`)
 await b.call('browser_resize', { width: 1440, height: 900 });
 await b.nav(B + '/#/');
 await sleep(700);
-const systems = (await api('/namespaces?env=test')).namespaces;
+const systems = (await api('/namespaces')).namespaces;
 const SYS = systems.find(s => s.name === 'S支付平台') || systems[0];
-await b.ev(`(()=>{localStorage.setItem('obs:env','test'); localStorage.setItem('obs:namespace', ${JSON.stringify(SYS.id)}); localStorage.setItem('obs:win','6h'); return 1})()`);
-const scope = `env=test&namespace=${SYS.id}`;
+await b.ev(`(()=>{localStorage.setItem('obs:namespace', ${JSON.stringify(SYS.id)}); localStorage.setItem('obs:win','6h'); return 1})()`);
+const scope = `namespace=${SYS.id}`;
 
 // ── 1. LLM 应用：服务端分页 + 排序 ───────────────────────────
 const appsAll = await api(`/applications?from=6h&llm=1&limit=500&${scope}`);

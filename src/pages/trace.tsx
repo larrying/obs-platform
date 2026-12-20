@@ -3,10 +3,12 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AskAI } from '../components/AskAI';
 import { IOPreview } from '../components/IOPreview';
 import { agentApi, apiMissing, type AEvalConfig, type ASpan, type ATraceDetail } from '../data/agentApi';
+import { correctionsApi, type OutputCorrection } from '../data/aiExtrasApi';
 import { errText } from '../hooks';
 import { copyText } from '../lib/clipboard';
 import { scoreLabelText } from '../lib/scores';
-import { Card, Empty, exportCsv, KIND_COLOR, ms, nf, PageWrap, Pill, serviceColor, SkeletonRows, Table, TabRow, TagChip, TitleRow, toast, ts, tsFull, usd, Waterfall } from '../ui';
+import { enqueueFeedback } from '../lib/annotations';
+import { Card, Empty, exportCsv, KIND_COLOR, Modal, ms, nf, PageWrap, Pill, serviceColor, SkeletonRows, Table, TabRow, TagChip, TitleRow, toast, ts, tsFull, usd, Waterfall } from '../ui';
 import type { Span } from '../types';
 import { FlameView, TraceStatsView } from '../components/TraceStats';
 import { EntityChip } from '../components/EntityChip';
@@ -30,11 +32,14 @@ function displayKind(s: ASpan): Span['kind'] {
   if (KIND_OK.includes(s.kind)) return s.kind as Span['kind'];
   const sk = String(s.span_kind ?? '').toLowerCase();
   const attrs = (s.attributes ?? {}) as Record<string, unknown>;
-  if (sk === 'client') {
-    const db = String(attrs['db.namespace'] ?? '').toLowerCase();
-    if (db === 'redis') return 'cache';
-    if (db) return 'db';
-    if (attrs['peer.service'] || attrs['net.peer.name']) return 'rpc';
+  // 与后端 /services/{name}/calls 同一口径：先看 db.system，再看兼容的 db.namespace。
+  // 只上报 db.system 的客户端 span 以前会显示成 INTERNAL，和服务调用列表对不上。
+  const sys = String(attrs['db.system'] ?? '').toLowerCase();
+  const ns = String(attrs['db.namespace'] ?? '').toLowerCase();
+  if (sk === 'client' || s.kind === 'other') {
+    if (sys === 'redis' || (!sys && ns === 'redis')) return 'cache';
+    if (sys || ns) return 'db';
+    if (sk === 'client' && (attrs['peer.service'] || attrs['net.peer.name'])) return 'rpc';
   }
   return 'internal';
 }
@@ -195,7 +200,7 @@ function ManualScoreForm({ traceId, spanId, onSaved }: { traceId: string; spanId
       ) : state === 'loading' ? (
         <SkeletonRows n={1} />
       ) : evs.length === 0 ? (
-        <div className="dim" style={{ fontSize: 12 }}>还没有评估器配置，无法人工打分（先在「评估」页启用评估器）。</div>
+        <div className="dim" style={{ fontSize: 12 }}>还没有评估器配置，无法人工打分（先在「评估器」页启用评估器）。</div>
       ) : (
         <div style={{ display: 'grid', gap: 8, maxWidth: 660 }}>
           <div className="row" style={{ gap: 8 }}>
@@ -267,6 +272,14 @@ export default function TracePage() {
   };
   const [view, setView] = useState('waterfall');
   const [evals, setEvals] = useState<SpanEval[]>([]);
+  const [corrections, setCorrections] = useState<OutputCorrection[]>([]);
+  const [corrEdit, setCorrEdit] = useState<{ spanId: string; field: 'input' | 'output'; original: string; corrected: string; note: string } | null>(null);
+  const [corrBusy, setCorrBusy] = useState(false);
+  const reloadCorrections = useCallback(() => {
+    if (!id) return;
+    correctionsApi.list(id).then(r => setCorrections(r.corrections ?? [])).catch(() => { /* 纠错加载失败不阻塞链路查看 */ });
+  }, [id]);
+  useEffect(() => { reloadCorrections(); }, [reloadCorrections]);
   const [sel, setSel] = useState<Span | null>(null);
   // 详情面板宽度：对标 Langfuse 的树 + IO 预览双栏；宽度持久化，窄屏自动改为上下堆叠。
   const DETAIL_W_KEY = 'obs:trace.detailW';
@@ -305,7 +318,6 @@ export default function TracePage() {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   // 明细接口上限 5000：超出时展示截断提示（summary.span_count 是真实总数）
   const [truncated, setTruncated] = useState(false);
-  const [bottleneck, setBottleneck] = useState('');
   // A8 评论（Langfuse comments 等价）：挂在 trace 上的人工讨论，走 /api/v1/comments
   type TraceComment = { id: string; body: string; author: string; created_ms: number };
   const [comments, setComments] = useState<TraceComment[]>([]);
@@ -349,7 +361,9 @@ export default function TracePage() {
       setD(x);
       const sc = x.summary?.span_count ?? 0;
       setTruncated(sc > (x.spans?.length ?? 0));
-      setBottleneck(x.bottleneck ?? '');
+      // 根因高亮必须用本次响应里的 bottleneck：之前放在 effect 尾部读的是闭包里的旧 state，
+      // 首次打开详情时恒为空，根因横幅和瀑布高亮都不会出现（D-15）。
+      setRootCause(x.bottleneck ? new Set([x.bottleneck]) : new Set());
       setCollapsed(new Set());
       // 超大链路默认折叠到第 2 层（Langfuse 的惰性思路）：root+一级子节点可见，
       // 深层节点展开时再渲染 —— 配合瀑布虚拟滚动，万级 span 也不会卡首帧。
@@ -379,9 +393,6 @@ export default function TracePage() {
     }).catch(e => alive && setErr(String(e.message ?? e)))
       .finally(() => alive && setLoading(false));
     reloadEvals();
-    // 后端在 trace 详情里已经给出 bottleneck（span_id）；用它做根因高亮（详情请求里已返回，不再重复拉一次）
-    if (bottleneck) setRootCause(new Set([bottleneck]));
-    return () => { alive = false; };
   }, [id, reloadEvals]);
 
   const spans: Span[] = useMemo(() => (d?.spans ?? []).map(s => ({
@@ -573,15 +584,15 @@ export default function TracePage() {
           <button className="btn" data-testid="trace-to-playground" disabled={!seed.prompt}
             title={seed.prompt
               ? '把这条链路里 LLM span 的输入填进 Playground（同一个模型），改完再真跑一次'
-              : '这条链路没有 LLM 输入（没有 input_preview / gen_ai.prompt），没法预填 prompt'}
+              : '这条链路没有 LLM 输入内容，无法预填 prompt（可在 Playground 手写）'}
             onClick={toPlayground}>在 Playground 试跑</button>
           {/* 标注队列的唯一入口：链路详情头部。批量勾选尚未接（后端 /annotations/batch 已就绪）。 */}
           <button className="btn" data-testid="trace-enqueue"
             title="把这条链路放进标注队列，之后在「标注队列」页做人工复核"
             onClick={async () => {
               try {
-                await agentApi.enqueueAnnotationsBatch({ trace_ids: [sm.trace_id], queue: 'default', reason: '人工挑选' });
-                toast('已加入标注队列，可在 AI 可观测 → 标注队列复核');
+                const r = await agentApi.enqueueAnnotationsBatch({ trace_ids: [sm.trace_id], queue: 'default', reason: '人工挑选' });
+                toast(enqueueFeedback(r) + '，可在 AI 可观测 → 标注队列复核');
               } catch (e) { toast('加入失败：' + errText(e)); }
             }}>加入标注队列</button>
           <span title={sm.service ? `打开服务页：${sm.service}` : '这条链路没有服务名（service 为空），无法打开服务页'}>
@@ -590,7 +601,7 @@ export default function TracePage() {
       />}
       {sm && <div className="pad" style={{ padding: '6px 16px', borderBottom: '1px solid var(--line)' }}>
         {/* P4 实体芯片：一条链路本来就要穿过「服务 → LLM 应用 → 会话」，这三个标识做成芯片后
-            点哪一处都保留 URL 上的 namespace/env/时间窗（芯片自己带过去），也取代了原来那行
+            点哪一处都保留 URL 上的 namespace/时间窗（芯片自己带过去），也取代了原来那行
             「同会话 + 会话详情 →」的裸链接。
             service 恒显示（链路没报服务名时就是灰色「—」）；app / session 只在链路确实带这两个
             字段时出现 —— 普通链路本来就没有应用与会话归属，常驻两个「—」只是噪音。
@@ -606,15 +617,15 @@ export default function TracePage() {
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
           {rootCause.size > 0 && <Pill state="bad">根因 span 已高亮</Pill>}
           {sm && <>
-            <TagChip k="agent" v={sm.agent || '—'} />
+            <TagChip k="智能体" v={sm.agent || '—'} />
             {/* service 已由上方芯片接管（同一信息 + 点击跳服务页），这里不再重复一个静态标签 */}
-            <TagChip k="span" v={String(sm.span_count)} />
+            <TagChip k="Span" v={String(sm.span_count)} />
             {/* LLM 链路最关心的三个数：模型、Token、成本，直接放头部，不用先点 span */}
-            {(sm.models ?? []).length > 0 && <TagChip k="model" v={(sm.models ?? []).join(', ')} />}
+            {(sm.models ?? []).length > 0 && <TagChip k="模型" v={(sm.models ?? []).join(', ')} />}
             {((sm.input_tokens ?? 0) + (sm.output_tokens ?? 0)) > 0 && (
-              <TagChip k="token" v={`${nf(sm.input_tokens ?? 0)} 入 / ${nf(sm.output_tokens ?? 0)} 出`} />
+              <TagChip k="Token" v={`${nf(sm.input_tokens ?? 0)} 入 / ${nf(sm.output_tokens ?? 0)} 出`} />
             )}
-            {(sm.cost_usd ?? 0) > 0 && <TagChip k="cost" v={usd(sm.cost_usd ?? 0)} />}
+            {(sm.cost_usd ?? 0) > 0 && <TagChip k="成本" v={usd(sm.cost_usd ?? 0)} />}
             <TagChip k="开始" v={tsFull(sm.start_ms)} />
           </>}
         </div>
@@ -755,9 +766,35 @@ export default function TracePage() {
                       )}
                       {spanTab === 'io' && (() => {
                         const raw = (d?.spans ?? []).find(x => x.span_id === sel.spanId) as unknown as { input_preview?: string; output_preview?: string; error_msg?: string; attributes?: Record<string, unknown> } | undefined;
+                        const corrIn = corrections.find(c => c.span_id === sel.spanId && c.field === 'input');
+                        const corrOut = corrections.find(c => c.span_id === sel.spanId && c.field === 'output');
+                        const openCorr = (field: 'input' | 'output') => {
+                          const cur = field === 'input' ? corrIn : corrOut;
+                          setCorrEdit({ spanId: sel.spanId, field, original: (field === 'input' ? raw?.input_preview : raw?.output_preview) ?? '', corrected: cur?.corrected ?? '', note: cur?.note ?? '' });
+                        };
                         return (
                           <>
-                            <IOPreview input={raw?.input_preview} output={raw?.output_preview} raw={raw?.attributes} />
+                            {corrIn && (
+                              <div className="banner-warn" data-testid="corr-banner-input" style={{ fontSize: 11.5, marginBottom: 6 }}>
+                                输入已人工纠错{corrIn.note ? `：${corrIn.note}` : ''} · 原始内容仍保留在属性里
+                              </div>
+                            )}
+                            <IOPreview input={corrIn?.corrected ?? raw?.input_preview} output={corrOut?.corrected ?? raw?.output_preview} raw={raw?.attributes}
+                              inputCorrected={!!corrIn} outputCorrected={!!corrOut} />
+                            {corrOut && (
+                              <div className="banner-warn" data-testid="corr-banner-output" style={{ fontSize: 11.5, marginTop: 6 }}>
+                                输出已人工纠错{corrOut.note ? `：${corrOut.note}` : ''} · 仅影响本页展示与复制，原始内容与评分记录不变
+                              </div>
+                            )}
+                            <div className="row" style={{ gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+                              <button className="btn btn-ghost" style={{ height: 24, fontSize: 11.5 }} data-testid="corr-edit-input" onClick={() => openCorr('input')}>
+                                {corrIn ? '编辑输入纠错' : '纠错输入'}
+                              </button>
+                              <button className="btn btn-ghost" style={{ height: 24, fontSize: 11.5 }} data-testid="corr-edit-output" onClick={() => openCorr('output')}>
+                                {corrOut ? '编辑输出纠错' : '纠错输出'}
+                              </button>
+                              {(corrIn || corrOut) && <Pill state="warn">人工纠错</Pill>}
+                            </div>
                             <dl className="kv" style={{ marginTop: 8 }}>
                               <dt>错误</dt><dd className="mono" style={{ color: raw?.error_msg ? 'var(--bad)' : 'var(--t3)' }}>{raw?.error_msg || '—'}</dd>
                             </dl>
@@ -778,7 +815,7 @@ export default function TracePage() {
                           <>
                             {autoOnly ? <Empty main="该 span 类型不参与自动评估（仅链路根与 LLM span）"
                               why={`当前 span 是 ${sel.kind} 类；评估器只对链路根 span 与 LLM span 打分。你仍可在下方给这段 span 打人工分。`} />
-                              : !list.length ? <Empty main="还没有评分" why="评估只覆盖链路根与 LLM span；可在「评估」页手动触发，或用下方人工评分" />
+                              : !list.length ? <Empty main="还没有评分" why="评估只覆盖链路根与 LLM span；可在「评估器」页手动触发，或用下方人工评分" />
                               : (
                               <table className="tbl dense">
                                 <thead><tr><th>评估器</th><th>分数</th><th className="num">阈值</th><th>结论</th><th>理由</th><th>来源</th><th style={{ width: 56 }} /></tr></thead>
@@ -896,7 +933,7 @@ export default function TracePage() {
           {view === 'evals' && (
             <div className="pad">
               <Card title="评估结果" sub={`${evals.length} 条`}>
-                {evals.length === 0 ? <Empty main="还没有评估" why="在「评估」页点「立即评估」，或稍后等待自动评估" /> : (
+                {evals.length === 0 ? <Empty main="还没有评估" why="在「评估器」页点「立即评估」，或稍后等待自动评估" /> : (
                   <Table dense cols={[
                     { key: 'evaluator', label: '评估器' },
                     { key: 'label', label: '结论', render: r => <Pill state={Number(r.score) >= 0.8 ? 'ok' : Number(r.score) >= 0.5 ? 'warn' : 'bad'}>{scoreLabelText(String(r.label))}</Pill> },
@@ -960,6 +997,44 @@ export default function TracePage() {
           )}
         </>
       )}
+      {corrEdit && (() => {
+        const existing = corrections.some(c => c.span_id === corrEdit.spanId && c.field === corrEdit.field);
+        return (
+          <Modal title={`人工纠错 · ${corrEdit.field === 'input' ? '输入' : '输出'} · ${sel?.name ?? corrEdit.spanId}`} onClose={() => setCorrEdit(null)} wide
+            footer={<>
+              {existing && <button className="btn btn-ghost" data-testid="corr-revert" disabled={corrBusy}
+                onClick={async () => {
+                  setCorrBusy(true);
+                  try { await correctionsApi.remove(id, corrEdit.spanId, corrEdit.field); toast('已撤销纠错，恢复原始预览'); setCorrEdit(null); reloadCorrections(); }
+                  catch (e) { toast('撤销失败：' + errText(e)); } finally { setCorrBusy(false); }
+                }}>撤销纠错</button>}
+              <span className="spacer" />
+              <button className="btn" onClick={() => setCorrEdit(null)}>取消</button>
+              <button className="btn btn-primary" data-testid="corr-save" disabled={corrBusy}
+                onClick={async () => {
+                  if (!corrEdit.corrected.trim()) { toast('纠错内容不能为空'); return; }
+                  setCorrBusy(true);
+                  try {
+                    await correctionsApi.save({ trace_id: id, span_id: corrEdit.spanId, field: corrEdit.field, corrected: corrEdit.corrected, note: corrEdit.note.trim() || undefined });
+                    toast('已保存人工纠错'); setCorrEdit(null); reloadCorrections();
+                  } catch (e) { toast('保存失败：' + errText(e)); } finally { setCorrBusy(false); }
+                }}>{corrBusy ? '保存中…' : '保存纠错'}</button>
+            </>}>
+            <div className="dim" style={{ fontSize: 12, marginBottom: 8 }}>
+              原始{corrEdit.field === 'input' ? '输入' : '输出'}保留不动；纠错只影响本页的预览/复制，并记录在控制面供评估与复核引用。
+            </div>
+            <div className="dim" style={{ fontSize: 11.5, marginBottom: 4 }}>原始内容</div>
+            <pre className="mono" style={{ whiteSpace: 'pre-wrap', fontSize: 11.5, margin: '0 0 10px', padding: 8, border: '1px solid var(--line)', borderRadius: 4, maxHeight: 140, overflow: 'auto' }}>{corrEdit.original || '（空）'}</pre>
+            <div className="dim" style={{ fontSize: 11.5, marginBottom: 4 }}>纠错后的{corrEdit.field === 'input' ? '输入' : '输出'}</div>
+            <textarea className="input mono" data-testid="corr-text" rows={6} value={corrEdit.corrected}
+              style={{ width: '100%', lineHeight: 1.5 }} placeholder="填写修正后的内容…"
+              onChange={e => setCorrEdit({ ...corrEdit, corrected: e.target.value })} />
+            <div className="dim" style={{ fontSize: 11.5, marginTop: 8, marginBottom: 4 }}>纠错说明（可选）</div>
+            <input className="input" data-testid="corr-note" value={corrEdit.note} placeholder="为什么修正（例如：原回答泄露手机号已脱敏）"
+              onChange={e => setCorrEdit({ ...corrEdit, note: e.target.value })} />
+          </Modal>
+        );
+      })()}
     </PageWrap>
   );
 }

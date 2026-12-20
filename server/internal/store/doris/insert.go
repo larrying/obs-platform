@@ -18,7 +18,7 @@ import (
 var spanColumns = []string{
 	"tenant", "trace_id", "span_id", "start_ms", "env", "namespace", "team",
 	"parent_id", "session_id", "user_id", "service", "agent", "agent_id",
-	"agent_type", "app", "name", "kind", "span_kind", "end_ms", "duration_ms",
+	"agent_type", "app", "app_id", "app_mode", "name", "kind", "span_kind", "end_ms", "duration_ms",
 	"status", "error_type", "error_msg", "gen_ai_system", "model",
 	"input_tokens", "output_tokens", "cost_usd", "finish_reason", "tool_name",
 	"prompt_name", "prompt_version", "retry_count", "cache_hit", "attrs",
@@ -26,7 +26,7 @@ var spanColumns = []string{
 }
 
 const (
-	insertChunkRows = 500 // 单条 INSERT 的行数；500×39=19500 个占位符，安全上限内
+	insertChunkRows = 500 // 单条 INSERT 的行数；500×41=20500 个占位符，安全上限内
 	deriveChunkIDs  = 200 // 一次 WHERE trace_id IN (...) 的 id 数
 )
 
@@ -99,7 +99,7 @@ func (d *DB) insertSpanChunk(ctx context.Context, spans []*model.Span) error {
 		args = append(args,
 			s.Tenant, s.TraceID, s.SpanID, s.StartMs, s.Env, s.Namespace, attrString(s.Attrs, "team"),
 			s.ParentID, s.SessionID, s.UserID, s.Service, s.Agent, s.AgentID,
-			s.AgentType, s.App, s.Name, string(s.Kind), s.SpanKind, s.EndMs, s.DurationMs,
+			s.AgentType, s.App, s.AppID, s.AppMode, s.Name, string(s.Kind), s.SpanKind, s.EndMs, s.DurationMs,
 			string(s.Status), s.ErrorType, s.ErrorMsg, s.GenAISystem, s.Model,
 			s.InputTokens, s.OutputTokens, s.CostUSD, s.FinishReason, s.ToolName,
 			s.PromptName, s.PromptVersion, s.RetryCount, cacheHit, string(attrs),
@@ -160,21 +160,21 @@ func (d *DB) deriveRolls(ctx context.Context, spans []*model.Span) error {
 }
 
 type traceAgg struct {
-	tenant, env, namespace, team, service, agent, agentID, agentType, app, name string
-	sessionID, userID                                                           string
-	startMs, endMs                                                              int64
-	spans, errors                                                               int64
-	inTok, outTok                                                               int64
-	cost                                                                        float64
-	status                                                                      string
-	models, tools                                                               map[string]struct{}
-	isRoot                                                                      int
-	traceID                                                                     string
+	tenant, env, namespace, team, service, agent, agentID, agentType, app, appID, appMode, name string
+	sessionID, userID                                                                           string
+	startMs, endMs                                                                              int64
+	spans, errors                                                                               int64
+	inTok, outTok                                                                               int64
+	cost                                                                                        float64
+	status                                                                                      string
+	models, tools                                                                               map[string]struct{}
+	isRoot                                                                                      int
+	traceID                                                                                     string
 }
 
 func (d *DB) loadTraceAggs(ctx context.Context, tenant string, traceIDs []string) ([]*traceAgg, error) {
 	ph := strings.TrimSuffix(strings.Repeat("?,", len(traceIDs)), ",")
-	query := "SELECT `tenant`,`trace_id`,`env`,`namespace`,`service`,`agent`,`agent_id`,`agent_type`,`app`,`name`," +
+	query := "SELECT `tenant`,`trace_id`,`env`,`namespace`,`service`,`agent`,`agent_id`,`agent_type`,`app`,`app_id`,`app_mode`,`name`," +
 		"`session_id`,`user_id`,`start_ms`,`end_ms`,`status`,`model`,`tool_name`,`input_tokens`,`output_tokens`," +
 		"`cost_usd`,`parent_id`,`team` FROM `spans` WHERE `tenant`=? AND `trace_id` IN (" + ph + ") ORDER BY `start_ms` ASC"
 	args := make([]any, 0, len(traceIDs)+1)
@@ -191,19 +191,19 @@ func (d *DB) loadTraceAggs(ctx context.Context, tenant string, traceIDs []string
 	byTrace := make(map[string]*traceAgg, len(traceIDs))
 	for rows.Next() {
 		var (
-			s                                                                model.Span
-			team                                                             sql.NullString
-			parent, status                                                   string
-			sessionID, userID, service, agent, agentID, agentType, app, name string
-			namespace, env                                                   string
+			s                                                                                model.Span
+			team                                                                             sql.NullString
+			parent, status                                                                   string
+			sessionID, userID, service, agent, agentID, agentType, app, appID, appMode, name string
+			namespace, env                                                                   string
 		)
 		if err := rows.Scan(&s.Tenant, &s.TraceID, &env, &namespace, &service, &agent, &agentID, &agentType,
-			&app, &name, &sessionID, &userID, &s.StartMs, &s.EndMs, &status, &s.Model, &s.ToolName,
+			&app, &appID, &appMode, &name, &sessionID, &userID, &s.StartMs, &s.EndMs, &status, &s.Model, &s.ToolName,
 			&s.InputTokens, &s.OutputTokens, &s.CostUSD, &parent, &team); err != nil {
 			return nil, fmt.Errorf("doris: scan trace span: %w", err)
 		}
 		s.Env, s.Namespace, s.Service, s.Agent, s.AgentID, s.AgentType = env, namespace, service, agent, agentID, agentType
-		s.App, s.Name, s.SessionID, s.UserID, s.ParentID = app, name, sessionID, userID, parent
+		s.App, s.AppID, s.AppMode, s.Name, s.SessionID, s.UserID, s.ParentID = app, appID, appMode, name, sessionID, userID, parent
 		s.Status = model.Status(status)
 
 		a := byTrace[s.TraceID]
@@ -211,7 +211,7 @@ func (d *DB) loadTraceAggs(ctx context.Context, tenant string, traceIDs []string
 			a = &traceAgg{
 				tenant: s.Tenant, traceID: s.TraceID, env: s.Env, namespace: s.Namespace, team: team.String,
 				service: s.Service, agent: s.Agent, agentID: s.AgentID, agentType: s.AgentType,
-				app: s.App, name: s.Name, sessionID: s.SessionID, userID: s.UserID,
+				app: s.App, appID: s.AppID, appMode: s.AppMode, name: s.Name, sessionID: s.SessionID, userID: s.UserID,
 				startMs: s.StartMs, endMs: s.EndMs, status: status,
 				models: map[string]struct{}{}, tools: map[string]struct{}{},
 			}
@@ -240,6 +240,12 @@ func (d *DB) loadTraceAggs(ctx context.Context, tenant string, traceIDs []string
 		}
 		if a.app == "" && s.App != "" {
 			a.app = s.App
+		}
+		if a.appID == "" && s.AppID != "" {
+			a.appID = s.AppID
+		}
+		if a.appMode == "" && s.AppMode != "" {
+			a.appMode = s.AppMode
 		}
 		if a.sessionID == "" && s.SessionID != "" {
 			a.sessionID = s.SessionID
@@ -277,6 +283,12 @@ func (d *DB) loadTraceAggs(ctx context.Context, tenant string, traceIDs []string
 			if s.App != "" {
 				a.app = s.App
 			}
+			if s.AppID != "" {
+				a.appID = s.AppID
+			}
+			if s.AppMode != "" {
+				a.appMode = s.AppMode
+			}
 			a.sessionID, a.userID = s.SessionID, s.UserID
 			a.tenant, a.env = s.Tenant, s.Env
 			if s.Namespace != "" {
@@ -301,7 +313,7 @@ func (d *DB) upsertTraces(ctx context.Context, aggs []*traceAgg) error {
 	}
 	now := time.Now().UnixMilli()
 	cols := []string{"tenant", "trace_id", "env", "namespace", "team", "service", "agent", "agent_id",
-		"agent_type", "app", "name", "session_id", "user_id", "start_ms", "end_ms", "duration_ms",
+		"agent_type", "app", "app_id", "app_mode", "name", "session_id", "user_id", "start_ms", "end_ms", "duration_ms",
 		"span_count", "error_count", "input_tokens", "output_tokens", "cost_usd", "status",
 		"models", "tools", "is_root", "updated_ms"}
 	ph := make([]string, 0, len(aggs))
@@ -313,7 +325,7 @@ func (d *DB) upsertTraces(ctx context.Context, aggs []*traceAgg) error {
 			dur = 0
 		}
 		args = append(args, a.tenant, a.traceID, a.env, a.namespace, a.team, a.service, a.agent, a.agentID,
-			a.agentType, a.app, a.name, a.sessionID, a.userID, a.startMs, a.endMs, dur,
+			a.agentType, a.app, a.appID, a.appMode, a.name, a.sessionID, a.userID, a.startMs, a.endMs, dur,
 			a.spans, a.errors, a.inTok, a.outTok, a.cost, a.status,
 			joinSet(a.models), joinSet(a.tools), a.isRoot, now)
 	}

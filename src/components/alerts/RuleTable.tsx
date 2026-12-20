@@ -7,6 +7,25 @@ import { nf, Pill, SeverityPill, ts } from '../../ui';
 
 export interface RuleStat { fired: number; lastMs: number }
 
+const METRIC_LABEL: Record<string, string> = {
+  error_rate: '错误率 %',
+  p95_latency: 'P95 延迟 ms',
+  cost: '成本 USD',
+  requests: '请求数',
+  tool_error_rate: '工具失败率 %',
+  low_score_rate: '评分通过率 %',
+  pii_leak_rate: '敏感信息率 %',
+  truncation_rate: '输出截断率 %',
+};
+
+const DIM_LABEL: Record<string, string> = {
+  service: '服务',
+  model: '模型',
+  tool: '工具',
+  agent: '智能体',
+  team: '团队',
+};
+
 export function ruleStats(alerts: { rule_id?: string; rule_name?: string; started_ms?: number }[]) {
   const m = new Map<string, RuleStat>();
   for (const a of alerts) {
@@ -51,15 +70,15 @@ export function RuleTable({ rules, stats, channels, winText, onEdit, onDelete }:
               <tr key={r.id} data-testid={'alerts-rule-row-' + r.name}>
                 <td>{r.name}</td>
                 <td>
-                  <span className="mono">{r.metric} {r.comparator} {nf(r.threshold)}</span>
+                  <span className="mono">{METRIC_LABEL[r.metric] ?? r.metric} {r.comparator} {nf(r.threshold)}</span>
                   <span className="dim"> · {Math.round((r.window_s ?? 0) / 60)} 分钟窗口</span>
                 </td>
                 <td>{r.for_s ? `${r.for_s}s` : '立即'}</td>
                 <td>
                   {scope.length > 0
-                    ? <span className="mono">{scope.map(([k, v]) => `${k}=${v}`).join(',')}</span>
+                    ? <span className="mono">{scope.map(([k, v]) => `${DIM_LABEL[k] ?? k}=${v}`).join('，')}</span>
                     : <span className="dim">全部</span>}
-                  {r.group_by && <span className="dim"> · 按 {r.group_by} 分组</span>}
+                  {r.group_by && <span className="dim"> · 按 {DIM_LABEL[r.group_by] ?? r.group_by} 分组</span>}
                 </td>
                 <td><SeverityPill severity={r.severity} /></td>
                 <td><Pill state={r.enabled ? 'ok' : 'nodata'}>{r.enabled ? '启用' : '停用'}</Pill></td>

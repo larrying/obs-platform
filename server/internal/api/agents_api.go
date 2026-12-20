@@ -8,8 +8,8 @@ import (
 	"github.com/obsplatform/obs/server/internal/store"
 )
 
-// handleAgents 是「智能体清单」（Dify 的 App 维度）的只读聚合：
-// 与链路页同口径，一行 = (应用, 智能体)。
+// handleAgents 是「智能体清单」的只读聚合：只统计带真实 agent 标识的执行单元，
+// 与链路页同口径，一行 = (命名空间, 应用, 智能体)；Dify 应用模式不冒充智能体类型。
 func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request) {
 	f, err := s.filter(r)
 	if err != nil {

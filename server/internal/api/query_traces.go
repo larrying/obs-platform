@@ -96,7 +96,7 @@ var traceAggFields = []string{traceAggFieldDuration}
 
 // traceGroupNames 是 series 支持的分组维度，顺序即错误提示里的顺序。
 // 只取 TraceSummary 上真实存在的列：Rollup 里没有的维度硬查会静默变成 (unknown)。
-var traceGroupNames = []string{"service", "namespace", "env", "status", "tenant", "agent", "app"}
+var traceGroupNames = []string{"service", "namespace", "env", "status", "tenant", "agent", "app", "model"}
 
 // traceFilterFields 是 filter DSL 里 traces 支持的字段名（含 query 包的同义写法）。
 //
@@ -620,6 +620,12 @@ func traceGroupValue(field string, t model.TraceSummary) string {
 		v = t.Agent
 	case "app":
 		v = t.App
+	case "model":
+		// traces.models 是逗号拼接串（与 facet 拆分口径一致）：一条链路命中多个模型时，
+		// 每个模型各算一次该链路，取第一个非空模型作为分组键（与前端 TRACE_GROUPS 对应）。
+		if len(t.Models) > 0 {
+			v = t.Models[0]
+		}
 	default: // service
 		v = t.Service
 	}

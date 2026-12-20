@@ -18,8 +18,8 @@
 
 | 目录 | 内容 |
 |---|---|
-| `test/` | 回归套件：`ui-*.mjs`（30+ 套）、`gt-check.py`、`gt-dataset.py`、`namespace-check.py`、`env-check.sh`、`api-*.py`、`doris-*.py/sh`、`e2e-llm.*` |
-| `demo/` | 造数/演示：`demo-dataset.py`、`send-span.py`、`portal-demo.sh`、`test-env.sh` |
+| `test/` | 回归套件：`ui-*.mjs`（30+ 套）、`gt-check.py`、`gt-dataset.py`、`namespace-check.py`、`api-*.py`、`doris-*.py/sh`、`e2e-llm.*` |
+| `demo/` | 造数/演示：`demo-dataset.py`、`send-span.py` |
 | `mock/` | 本地日志/指标源：`up.sh` / `down.sh` / `logs.py` / `prom.py` |
 | `doris-dev.sh` | 本地 Doris all-in-one 启停（start/stop/status/logs） |
 

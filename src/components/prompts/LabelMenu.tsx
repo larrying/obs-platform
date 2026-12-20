@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { toast } from '../../ui';
 import { hasLabel } from './labels';
 
-const UNREGISTERED_HINT = '未注册版本：只统计到使用量、没有保存正文，不能作为 label 目标（后端会 404）';
+const UNREGISTERED_HINT = '未注册版本：只统计到使用量、没有保存正文，不能设置发布标签';
 const MENU_W = 240;
 
 // 菜单挂在表格行里，会吃到 `.row-actions button`（主色 / 12px / 无内边距）那条规则，
@@ -67,8 +67,8 @@ export function LabelMenu({ name, version, labels, registered, onSet }: {
 
   const applyCustom = () => {
     const label = custom.trim();
-    if (!label) { toast('先填一个 label 名（如 staging / canary）'); return; }
-    if (/\s/.test(label)) { toast('label 不能含空格'); return; }
+    if (!label) { toast('先填一个发布标签名（如 staging / canary）'); return; }
+    if (/\s/.test(label)) { toast('发布标签不能含空格'); return; }
     if (hasLabel(labels, label)) { toast(`这一版已经是 ${label}`); return; }
     void set(label);
   };
@@ -79,7 +79,7 @@ export function LabelMenu({ name, version, labels, registered, onSet }: {
     return (
       <button className="menu-item" data-testid={testid} disabled={off}
         style={{ ...ITEM_STYLE, opacity: off ? 0.5 : 1 }}
-        title={!registered ? UNREGISTERED_HINT : on ? `这一版已经是 ${label}` : `把 ${label} 指向 ${version}`}
+        title={!registered ? UNREGISTERED_HINT : on ? `这一版已经是 ${label}` : `把 ${label} 发布标签指向 ${version}`}
         onClick={() => void set(label)}>{text}</button>
     );
   };
@@ -87,18 +87,18 @@ export function LabelMenu({ name, version, labels, registered, onSet }: {
   return (
     <>
       <button className="btn btn-ghost" ref={trigger} data-testid="pl-label-menu"
-        title={`${name} ${version} 的 label 操作`} onClick={() => (anchor ? close() : openMenu())}>label ▾</button>
+        title={`${name} ${version} 的发布标签操作`} onClick={() => (anchor ? close() : openMenu())}>标签 ▾</button>
       {anchor && (
         <>
           <div style={{ position: 'fixed', inset: 0, zIndex: 50 }} onClick={close} />
           <div className="menu" style={{ position: 'fixed', left: anchor.left, top: anchor.top, right: 'auto', minWidth: MENU_W }}>
-            <div className="menu-label">{`把 label 指向 ${version}`}</div>
+            <div className="menu-label">{`把发布标签指向 ${version}`}</div>
             {pointAt('production', '设为 production', 'pl-label-set')}
             {pointAt('latest', '设为 latest')}
             {customOpen ? (
               <div style={{ padding: '2px 8px 8px' }}>
                 <input className="input" autoFocus style={{ width: '100%', height: 26 }} data-testid="pl-label-custom"
-                  placeholder="自定义 label，如 staging" value={custom}
+                  placeholder="自定义标签，如 staging" value={custom}
                   onChange={e => setCustom(e.target.value)}
                   onKeyDown={e => { if (e.key === 'Enter') applyCustom(); }} />
                 <button className="btn btn-primary" style={{ height: 24, marginTop: 6, width: '100%' }}
@@ -108,16 +108,16 @@ export function LabelMenu({ name, version, labels, registered, onSet }: {
               <button className="menu-item" disabled={busy || !registered}
                 style={{ ...ITEM_STYLE, opacity: busy || !registered ? 0.5 : 1 }}
                 title={registered ? '自己起一个环境名' : UNREGISTERED_HINT}
-                onClick={() => setCustomOpen(true)}>设置自定义 label…</button>
+                onClick={() => setCustomOpen(true)}>设置自定义标签…</button>
             )}
             {labels.length > 0 && <div className="menu-sep" />}
             {labels.map(l => (
               <button key={l} className="menu-item" data-testid="pl-label-clear"
                 style={{ ...ITEM_STYLE, color: 'var(--t3)' }}
-                title={`后端没有摘除 label 的接口：把 ${l} 指向别的版本即可让本版不再是 ${l}`}
-                onClick={() => toast(`没有摘除 label 的接口：把 ${l} 指向别的版本，本版就不再是 ${l}`)}>{`清除 ${l}`}</button>
+                title={`把 ${l} 标签指向其他版本后，本版将不再带有该标签`}
+                onClick={() => toast(`把 ${l} 标签指向其他版本后，本版将不再带有该标签`)}>{`清除 ${l}`}</button>
             ))}
-            <div className="menu-foot">label 是环境指针：一个 label 只指向一个版本，SDK 按 label 取版本</div>
+            <div className="menu-foot">发布标签用于指定线上版本：一个标签只指向一个版本，SDK 可按标签获取正文</div>
           </div>
         </>
       )}

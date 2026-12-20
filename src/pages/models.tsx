@@ -91,19 +91,19 @@ export default function ModelsPage() {
         />
         <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
           <div className="kpis" style={{ marginBottom: 10 }}>
-            <Kpi label="定义数" value={names.length} foot="保存时整表替换" />
+            <Kpi label="定义数" value={names.length} foot="生效中的计价规则" />
             <Kpi label="含分档" value={tiered} foot="按单次调用总 token" />
             <Kpi label="最便宜" value={cheapest ?? '—'} foot={cheapest ? `${fmt(defs[cheapest].output)}/1M 输出` : ''} />
           </div>
 
           <div style={{ marginBottom: 10 }}>
-            <Card title="模型定义" sub="按模型名前缀匹配，保存后立即影响成本计算"
+          <Card title="模型定义" sub="按模型名称匹配价格，保存后立即用于成本计算"
               right={<button className="btn btn-ghost" data-testid="models-refresh" onClick={() => setTick(t => t + 1)}>刷新</button>}>
               {err ? <ErrorState msg={err} onRetry={() => setTick(t => t + 1)} />
                 : loading ? <SkeletonRows n={4} />
                   : names.length === 0 ? (
                     <Empty main="还没有模型定义"
-                      why="没有定义时所有调用都按 0 计费；至少建一条 default 兜底"
+                      why="尚未配置模型价格，所有调用成本都会记为 0。建议至少创建一条 default 作为兜底。"
                       action={<button className="btn" onClick={() => { setOriginal(''); setDraft(draftFrom('default')); }}>新建 default</button>} />
                   ) : (
                     <div className="tbl-wrap">
@@ -111,10 +111,10 @@ export default function ModelsPage() {
                         <thead>
                           <tr>
                             <th>匹配模式</th>
-                            <th>单位</th>
+                            <th>计价单位</th>
                             <th className="num">输入 $/1M</th>
                             <th className="num">输出 $/1M</th>
-                            <th className="num">cache read $/1M</th>
+                            <th className="num">缓存读取 $/1M</th>
                             <th className="num">分档</th>
                             <th className="actions-col" />
                           </tr>
@@ -126,7 +126,7 @@ export default function ModelsPage() {
                             return (
                               <tr key={name} data-testid={`models-row-${name}`}>
                                 <td className="mono">{name}</td>
-                                <td className="dim">{def.unit || 'per_1m_tokens'}</td>
+                                <td className="dim">{def.unit && def.unit !== 'per_1m_tokens' ? def.unit : '每百万 Token'}</td>
                                 <td className="num tnum">{fmt(def.input)}</td>
                                 <td className="num tnum">{fmt(def.output)}</td>
                                 <td className="num tnum">{def.cache_read ? fmt(def.cache_read) : '—'}</td>
@@ -152,15 +152,15 @@ export default function ModelsPage() {
                     </div>
                   )}
               <ul className="notelist">
-                <li>按模型名精确匹配，找不到时取最长前缀，再回退到 default；都没有则按 0 计费。</li>
-                <li>分档按单次调用的总 token（输入 + 输出）计档：命中第一个上限不小于用量的档，最后一档不封顶。</li>
-                <li>缓存读取价仅在调用方上报缓存 token 时计入成本；当前链路暂未统计缓存 token。</li>
-                <li>计价单位写错会直接保存失败，避免按错误单位放大成本。</li>
+                <li>模型名优先生效精确匹配，其次按最长前缀匹配，最后回退到 default；都没有命中时成本记为 0。</li>
+                <li>分档按单次调用的输入与输出 Token 总量计价，按首个可容纳用量的档位取价，最后一档不设上限。</li>
+                <li>缓存读取价仅在调用方上报缓存 Token 时生效；当前链路暂未采集缓存 Token。</li>
+                <li>计价单位不合法时无法保存，以免成本计算失真。</li>
               </ul>
             </Card>
           </div>
 
-          <Card title="按名称测试匹配" sub="输入模型名，查看命中的计价规则">
+          <Card title="按名称测试匹配" sub="输入实际使用的模型名，查看命中的价格规则">
             <ModelMatcher />
           </Card>
         </div>

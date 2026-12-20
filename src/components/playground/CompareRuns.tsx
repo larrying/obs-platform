@@ -15,7 +15,7 @@ export function CompareRuns({ rows, onChange }: { rows: CompareRow[]; onChange: 
   return (
     <>
       {rows.map((r, i) => (
-        <div key={i} className="row" style={{ gap: 8, marginBottom: 8, alignItems: 'flex-end' }}>
+        <div key={i} className="row" style={{ gap: 6, marginBottom: 8, alignItems: 'flex-end' }}>
           <div style={{ flex: '1 1 40%', minWidth: 120 }}>
             <Field label={`模型 ${i + 1}`} hint={i === 0 ? '留空 = 平台默认' : undefined}>
               <input className="input mono" data-testid={`pg-compare-model-${i}`} value={r.model}

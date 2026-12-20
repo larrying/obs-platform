@@ -1,30 +1,24 @@
 // 命名空间注册表：接口/URL 里只用 id（ns_xxx），界面显示中文名。
 import { useEffect, useState } from 'react';
-import { currentEnv } from './agentApi';
 
 export interface Namespace { id: string; name: string; source?: string }
 let cache: Namespace[] = [];
 let at = 0;
-let cacheEnv = '';
-let loadedEnv: string | null = null;
+let loaded = false;
 const subs = new Set<() => void>();
 
 async function load(force = false): Promise<Namespace[]> {
-  const env = currentEnv();
-  // 环境变了必须重取：每个环境的命名空间清单不同（id 也可能不同）
-  if (!force && env === cacheEnv && Date.now() - at < 60_000 && cache.length) {
-    loadedEnv = env;
+  if (!force && loaded && Date.now() - at < 60_000 && cache.length) {
     subs.forEach(fn => fn());
     return cache;
   }
   try {
-    const r = await fetch('/api/v1/namespaces' + (env ? `?env=${encodeURIComponent(env)}` : ''), { cache: 'no-store' });
+    const r = await fetch('/api/v1/namespaces', { cache: 'no-store' });
     const j = await r.json();
     cache = (j.namespaces ?? []) as Namespace[];
-    cacheEnv = env;
     at = Date.now();
   } catch { /* 保留旧缓存 */ }
-  loadedEnv = env;
+  loaded = true;
   subs.forEach(fn => fn());
   return cache;
 }
@@ -44,21 +38,17 @@ export function namespaceName(id?: string): string {
 }
 
 export function useNamespaceRegistry(): { list: Namespace[]; loading: boolean } {
-  const env = currentEnv();
   const [state, setState] = useState<{ list: Namespace[]; loading: boolean }>(() => ({
-    list: cacheEnv === env ? cache : [],
-    loading: loadedEnv !== env,
+    list: cache,
+    loading: !loaded,
   }));
   useEffect(() => {
-    const fn = () => setState({
-      list: cacheEnv === env ? cache : [],
-      loading: loadedEnv !== env,
-    });
+    const fn = () => setState({ list: cache, loading: !loaded });
     subs.add(fn);
     fn();
-    void load(cacheEnv !== env);
+    void load(false);
     return () => { subs.delete(fn); };
-  }, [env]);
+  }, []);
   return state;
 }
 

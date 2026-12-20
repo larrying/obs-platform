@@ -54,6 +54,21 @@ type monitorLastResult struct {
 	Errors  int `json:"errors"`  // 失败次数（取链路失败 / 评估器报错）
 }
 
+// monitorHistoryPoint 是一次运行的快照，用于列表里的趋势预览（Langfuse monitor 的
+// 图表历史等价能力：最近 50 次的值/严重度/匹配数，重启后仍保留在 setting 里）。
+type monitorHistoryPoint struct {
+	TsMs     int64    `json:"ts_ms"`
+	Value    *float64 `json:"value,omitempty"`
+	Severity string   `json:"severity,omitempty"` // ok|warning|alert（metrics）
+	Matched  int      `json:"matched,omitempty"`
+	N        int      `json:"n,omitempty"`
+	Scored   int      `json:"scored,omitempty"`
+	Errors   int      `json:"errors,omitempty"`
+	NoData   bool     `json:"no_data,omitempty"`
+}
+
+const monitorHistoryLimit = 50
+
 type monitor struct {
 	ID   string `json:"id"`
 	Kind string `json:"kind"` // eval_schedule | metric
@@ -81,6 +96,16 @@ type monitor struct {
 	LastValue      *float64 `json:"last_value,omitempty"`
 	LastSeverity   string   `json:"last_severity,omitempty"` // ok|warning|alert
 	AlertStartedMs int64    `json:"alert_started_ms,omitempty"`
+	// History 最近 50 次运行（时间倒序），供监控器趋势图/历史表使用。
+	History []monitorHistoryPoint `json:"history,omitempty"`
+}
+
+func appendMonitorHistory(history []monitorHistoryPoint, p monitorHistoryPoint) []monitorHistoryPoint {
+	history = append(history, p)
+	if len(history) > monitorHistoryLimit {
+		history = history[len(history)-monitorHistoryLimit:]
+	}
+	return history
 }
 
 // GET    /api/v1/monitors
@@ -214,6 +239,7 @@ func (s *Server) handleMonitors(w http.ResponseWriter, r *http.Request) {
 			m.LastValue = prev.LastValue
 			m.LastSeverity = prev.LastSeverity
 			m.AlertStartedMs = prev.AlertStartedMs
+			m.History = prev.History
 			list[idx] = m
 		} else {
 			if m.ID == "" {
@@ -291,6 +317,12 @@ func (s *Server) handleMonitorRun(w http.ResponseWriter, r *http.Request) {
 			list[idx].LastValue = &res.Value
 			list[idx].LastSeverity = res.Severity
 		}
+		hp := monitorHistoryPoint{TsMs: list[idx].LastRunMs, Severity: res.Severity, NoData: !res.HasData}
+		if res.HasData {
+			v := res.Value
+			hp.Value = &v
+		}
+		list[idx].History = appendMonitorHistory(list[idx].History, hp)
 		if err := s.saveMonitors(r.Context(), list); err != nil {
 			messages = append(messages, "保存监控器结果失败："+err.Error())
 		}
@@ -316,6 +348,9 @@ func (s *Server) handleMonitorRun(w http.ResponseWriter, r *http.Request) {
 	took := time.Since(start).Milliseconds()
 	list[idx].LastRunMs = time.Now().UnixMilli()
 	list[idx].LastResult = &res
+	list[idx].History = appendMonitorHistory(list[idx].History, monitorHistoryPoint{
+		TsMs: list[idx].LastRunMs, Matched: res.Matched, N: res.N, Scored: res.Scored, Errors: res.Errors,
+	})
 	if err := s.saveMonitors(r.Context(), list); err != nil {
 		messages = append(messages, "保存监控器结果失败："+err.Error())
 	}

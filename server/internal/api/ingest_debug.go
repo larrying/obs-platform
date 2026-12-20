@@ -63,7 +63,7 @@ func (s *Server) handleIngestParse(w http.ResponseWriter, r *http.Request) {
 	// 与真实摄入同一套解码（pdata 的 OTLP/JSON unmarshaler，id 按 hex 解析）。
 	spans, err := ingest.ParseOTLPJSON([]byte(req.Body), "default", "prod", time.Now())
 	if err != nil {
-		fail(err.Error())
+		fail(ingestParseErrorMessage(err))
 		return
 	}
 	if len(spans) == 0 {
@@ -91,4 +91,18 @@ func (s *Server) handleIngestParse(w http.ResponseWriter, r *http.Request) {
 	}
 	resp["spans"] = out
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// ingestParseErrorMessage 把解码器/Collector 的英文内部错误收敛成可操作的中文提示；
+// 原始错误可能带 skipThreeBytes、字段路径等实现细节，不适合直接展示给接入用户。
+func ingestParseErrorMessage(err error) string {
+	raw := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(raw, "traceid") || strings.Contains(raw, "spanid"):
+		return "OTLP/JSON 字段不合法：traceId 需 32 位十六进制、spanId 需 16 位十六进制"
+	case strings.Contains(raw, "unknown field"):
+		return "OTLP/JSON 含未知字段：请检查字段名拼写和大小写"
+	default:
+		return "OTLP/JSON 格式不合法：请检查括号、引号、逗号与字段类型"
+	}
 }

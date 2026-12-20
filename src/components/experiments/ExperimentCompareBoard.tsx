@@ -73,6 +73,33 @@ export function ExperimentCompareBoard({ ids }: { ids: string[] }) {
         <Kpi label="平均耗时" value={runs.map(r => fmtLatency(r.agg?.avg_latency)).join(' / ')} foot={`回放链路耗时 · 总成本 ${runs.map(r => fmtCost(r.agg?.total_cost)).join(' / ')}`} />
       </div>
 
+      {formed && (
+        <div data-testid="dsx-bars" style={{ display: 'grid', gap: 6, marginBottom: 10 }}>
+          {([
+            ['平均分', (r: typeof runs[number]) => (typeof r.agg?.avg_score === 'number' ? r.agg.avg_score : null), (v: number) => fmtScore(v)],
+            ['通过率', (r: typeof runs[number]) => (typeof r.agg?.pass_rate === 'number' ? r.agg.pass_rate : null), (v: number) => fmtRate(v)],
+          ] as const).map(([label, get, fmt]) => (
+            <div key={label} className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+              <span className="dim" style={{ width: 48, fontSize: 11.5 }}>{label}</span>
+              <div style={{ flex: 1, display: 'grid', gap: 3, minWidth: 220 }}>
+                {runs.map((r, i) => {
+                  const v = get(r);
+                  return (
+                    <div key={r.id} className="row" style={{ gap: 6 }} title={`${runLabel(r, i)} · ${v == null ? '无数据' : fmt(v)}`}>
+                      <span className="dim" style={{ width: 64, fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>#{i + 1} {runLabel(r, i)}</span>
+                      <div style={{ flex: 1, height: 8, background: 'var(--surface-3)', borderRadius: 4, overflow: 'hidden' }}>
+                        <div style={{ width: `${Math.max(0, Math.min(100, (v ?? 0) * 100))}%`, height: '100%', background: 'var(--primary)', borderRadius: 4 }} />
+                      </div>
+                      <span className="mono dim" style={{ width: 52, textAlign: 'right', fontSize: 11 }}>{v == null ? '—' : fmt(v)}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
       <div className="row" style={{ gap: 8, marginBottom: 6, flexWrap: 'wrap' }}>
         <Toggler on={worst} onClick={() => setWorst(w => !w)} />
         <span className="dim" style={{ fontSize: 11.5 }}>

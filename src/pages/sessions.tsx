@@ -6,17 +6,17 @@ import { EntityChip } from '../components/EntityChip';
 // 类型文案与链路列表共用同一份映射（定义在链路列定义里），避免两页各写一套导致文案漂移
 import { agentTypeLabel } from '../components/traces/TraceTableView';
 import PaginationBar, { DEFAULT_PAGE_SIZE } from '../components/PaginationBar';
-import { Card, type Col, Empty, ErrorState, PageWrap, Pill, SkeletonRows, Table, TimeRange, TitleRow, nf, ts, usd } from '../ui';
+import { Card, type Col, Empty, ErrorState, PageWrap, Pill, SkeletonRows, Table, TimeRange, TitleRow, ms, nf, ts, usd } from '../ui';
 
 // 列清单：表头定义（表格固定展示全部列；服务端按开始时间倒序返回，没有排序参数，所以列头不摆排序箭头）。
 const SESSION_COLS: Col<ASession>[] = [
   { key: 'session_id', label: '会话 ID', render: r => (
     // 整行仍可点进详情；芯片自己 stopPropagation，点芯片只走它自己的 href
-    // （同一个 会话详情页，但会把 namespace/env/时间窗带到目标 URL，链接可分享）。
+    // （同一个 会话详情页，但会把 namespace/时间窗带到目标 URL，链接可分享）。
     <span onClick={e => e.stopPropagation()}><EntityChip kind="session" id={r.session_id} /></span>
   ) },
   { key: 'user_id', label: '用户' },
-  { key: 'agent', label: 'Agent' },
+  { key: 'agent', label: '智能体' },
   // 对齐 Dify 监控截图的类型/状态列：类型是智能体的编排形态（workflow/chatflow/agent，空值 —），
   // 状态是会话级派生值：正常（绿）/ 异常（红）。
   { key: 'type', label: '类型', render: r => agentTypeLabel(r.type) },
@@ -28,6 +28,15 @@ const SESSION_COLS: Col<ASession>[] = [
   { key: 'turns', label: '轮次', right: true },
   { key: 'traces', label: '链路', right: true },
   { key: 'error_count', label: '错误', right: true, render: r => (r.error_count ? <span style={{ color: 'var(--bad)', fontWeight: 700 }}>{r.error_count}</span> : '0') },
+  { key: 'duration', label: '时长', right: true, render: r => {
+    const d = r.end_ms - r.start_ms;
+    return d > 0 ? <span className="tnum">{ms(d)}</span> : <span className="dim">—</span>;
+  } },
+  { key: 'tokens', label: 'Token 入/出', right: true, render: r => (
+    r.input_tokens || r.output_tokens
+      ? <span className="tnum" title={`输入 ${nf(r.input_tokens)} / 输出 ${nf(r.output_tokens)}`}>{nf(r.input_tokens)} / {nf(r.output_tokens)}</span>
+      : <span className="dim">—</span>
+  ) },
   { key: 'cost_usd', label: '成本', right: true, render: r => `${usd((r.cost_usd ?? 0))}` },
   { key: 'start_ms', label: '开始', render: r => ts(r.start_ms) },
 ];
@@ -102,7 +111,7 @@ export default function Sessions() {
         <TimeRange value={win} onChange={v => setWinObj({ win: v, page: '' })} />
         <input className="input" style={{ maxWidth: 200 }} value={qDraft}
           onChange={e => setQDraft(e.target.value)}
-          placeholder="搜索 会话 ID / 用户 / Agent…" />
+          placeholder="搜索 会话 ID / 用户 / 智能体…" />
         <input className="input" style={{ maxWidth: 96 }} inputMode="numeric" value={minTurns}
           onChange={e => setFilter({ min_turns: e.target.value.replace(/\D/g, '') })}
           placeholder="最少轮次" title="只显示轮次不少于该值的会话" />

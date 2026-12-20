@@ -24,6 +24,9 @@ func (s *Server) handleApplications(w http.ResponseWriter, r *http.Request) {
 	if v := r.URL.Query().Get("namespace"); v != "" && f.Namespace == "" {
 		f.Namespace = v
 	}
+	// ?q= 在应用聚合之后匹配 app / namespace / service / model；
+	// 与页内搜索一致，避免把应用内只命中某个 prompt 的部分流量当成整个应用。
+	f.AppText = strings.TrimSpace(r.URL.Query().Get("q"))
 	// 分页上限 500（与其它列表页一致）：Filter.Normalize 会把 >1000 直接回退成默认 50，
 	// 这里按原始 limit 先夹到 500，保证 9999 的真实回显是 500 而不是 50。
 	if raw := strings.TrimSpace(r.URL.Query().Get("limit")); raw != "" {
@@ -91,6 +94,7 @@ func (s *Server) fallbackApplications(ctx context.Context, f store.Filter, llmOn
 	if err != nil {
 		return nil, err
 	}
+	apps = store.FilterAppStats(apps, f.AppText)
 	if llmOnly {
 		filtered := apps[:0]
 		for _, a := range apps {

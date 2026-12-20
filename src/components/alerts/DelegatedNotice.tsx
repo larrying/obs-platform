@@ -20,12 +20,9 @@ export function DelegatedNotice() {
         border: '1px dashed var(--line-2)', borderRadius: 'var(--r)', background: 'var(--bg2)', fontSize: 12,
       }}>
       <span style={{ color: 'var(--t2)' }}>静默、通知升级与历史回放由内部告警平台管理</span>
-      <span className="dim" style={{ fontSize: 11.5 }}>
-        本平台只做规则命中 → 单条 webhook 事件，不在这里新建静默、也不重放历史
-      </span>
       <span className="spacer" />
       <button className="btn btn-ghost"
-        title="占位：还没有配置内部告警平台的访问地址（webhook.base_url 是 Obs 自己的深链前缀），先跳到接入配置页；配置好后这里直接打开平台"
+        title="打开内部告警平台的访问入口"
         onClick={() => nav(PLATFORM_HREF_PLACEHOLDER)}>
         打开告警平台
       </button>

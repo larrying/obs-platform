@@ -146,7 +146,7 @@ try {
   await goto('/annotations');
   const row1 = await waitRow(R1);
   chk('/#/annotations 队列里出现刚入队的样本（行 + 状态=待复核 + 队列名）',
-    !!row1 && row1.pills.includes('待复核') && row1.text.includes(QUEUE),
+    !!row1 && row1.pills.includes('待复核') && row1.text.includes('默认队列'),
     JSON.stringify(row1).slice(0, 220));
 
   // ── 2. 判定「通过」：状态 / 计数 / human 评分 ─────────────

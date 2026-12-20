@@ -54,7 +54,7 @@ func (d *DB) ListTraces(ctx context.Context, f store.Filter) ([]model.TraceSumma
 		}
 	}
 	q := "SELECT `tenant`,`env`,`namespace`,`trace_id`,`service`,`agent`,`agent_id`,`agent_type`," +
-		"COALESCE(NULLIF(`app`,''),`service`),`name`,`session_id`,`user_id`,`start_ms`,`end_ms`,`duration_ms`," +
+		"COALESCE(NULLIF(`app`,''),`service`),`app_id`,`app_mode`,`name`,`session_id`,`user_id`,`start_ms`,`end_ms`,`duration_ms`," +
 		"`span_count`,`error_count`,`input_tokens`,`output_tokens`,`cost_usd`,`status`,`models`,`tools` " +
 		"FROM `traces` WHERE " + w + " ORDER BY " + order + " " + dir + ", `trace_id` " + dir +
 		fmt.Sprintf(" LIMIT %d OFFSET %d", f.Limit+1, f.Offset)
@@ -69,7 +69,7 @@ func (d *DB) ListTraces(ctx context.Context, f store.Filter) ([]model.TraceSumma
 		var t model.TraceSummary
 		var status, models, tools string
 		if err := rows.Scan(&t.Tenant, &t.Env, &t.Namespace, &t.TraceID, &t.Service, &t.Agent, &t.AgentID,
-			&t.AgentType, &t.App, &t.Name, &t.SessionID, &t.UserID, &t.StartMs, &t.EndMs, &t.DurationMs,
+			&t.AgentType, &t.App, &t.AppID, &t.AppMode, &t.Name, &t.SessionID, &t.UserID, &t.StartMs, &t.EndMs, &t.DurationMs,
 			&t.SpanCount, &t.ErrorCount, &t.InputTokens, &t.OutputTokens, &t.CostUSD, &status, &models, &tools); err != nil {
 			return nil, 0, fmt.Errorf("doris: scan trace: %w", err)
 		}
@@ -95,14 +95,19 @@ func (d *DB) ListTraces(ctx context.Context, f store.Filter) ([]model.TraceSumma
 	return out, total, nil
 }
 
-// fillTracePreviews 取每条链路里最后一个 llm span 的输入/输出摘要。
+// fillTracePreviews 取每条链路的输入/输出摘要：输入用最早一条有输入的 llm span，
+// 输出用最晚一条有输出的 llm span（与 SQLite ListTraces 同口径——一条链路里常有多条
+// LLM 调用，输入在第一条、最终回答在最后一条；只取同一条会缺一侧）。
 // 不用相关子查询：Doris 对相关标量子查询支持有限，批量 IN + Go 端挑选更稳。
 func (d *DB) fillTracePreviews(ctx context.Context, rows []model.TraceSummary) {
 	ids := make([]string, 0, len(rows))
 	for _, t := range rows {
 		ids = append(ids, t.TraceID)
 	}
-	type pv struct{ in, out string }
+	type pv struct {
+		in, out       string
+		hasIn, hasOut bool
+	}
 	got := make(map[string]pv, len(ids))
 	for start := 0; start < len(ids); start += deriveChunkIDs {
 		end := start + deriveChunkIDs
@@ -123,7 +128,15 @@ func (d *DB) fillTracePreviews(ctx context.Context, rows []model.TraceSummary) {
 			if err := rs.Scan(&id, &in, &out); err != nil {
 				continue
 			}
-			got[id] = pv{in.String, out.String} // 升序遍历，最后一条覆盖 → 最新的 llm span
+			p := got[id]
+			// 升序遍历：输入只取第一条非空（最早），输出持续覆盖（最晚非空）
+			if !p.hasIn && strings.TrimSpace(in.String) != "" {
+				p.in, p.hasIn = in.String, true
+			}
+			if strings.TrimSpace(out.String) != "" {
+				p.out, p.hasOut = out.String, true
+			}
+			got[id] = p
 		}
 		rs.Close()
 	}
@@ -169,7 +182,7 @@ func (d *DB) ListSpans(ctx context.Context, f store.Filter) ([]*model.Span, int6
 		}
 	}
 	q := "SELECT `tenant`,`env`,`namespace`,`trace_id`,`span_id`,`parent_id`,`session_id`,`user_id`," +
-		"`service`,`agent`,`agent_id`,`agent_type`,`app`,`name`,`kind`,`span_kind`,`start_ms`,`end_ms`,`duration_ms`," +
+		"`service`,`agent`,`agent_id`,`agent_type`,`app`,`app_id`,`app_mode`,`name`,`kind`,`span_kind`,`start_ms`,`end_ms`,`duration_ms`," +
 		"`status`,`error_type`,`error_msg`,`gen_ai_system`,`model`,`input_tokens`,`output_tokens`,`cost_usd`," +
 		"`finish_reason`,`tool_name`,`prompt_name`,`prompt_version`,`retry_count`,`cache_hit`,`attrs`," +
 		"`input_preview`,`output_preview`,`events` FROM `spans` WHERE " + w +
@@ -185,7 +198,7 @@ func (d *DB) ListSpans(ctx context.Context, f store.Filter) ([]*model.Span, int6
 		var status, kind, attrs, events string
 		var cacheHit int
 		if err := rows.Scan(&s.Tenant, &s.Env, &s.Namespace, &s.TraceID, &s.SpanID, &s.ParentID, &s.SessionID,
-			&s.UserID, &s.Service, &s.Agent, &s.AgentID, &s.AgentType, &s.App, &s.Name, &kind, &s.SpanKind,
+			&s.UserID, &s.Service, &s.Agent, &s.AgentID, &s.AgentType, &s.App, &s.AppID, &s.AppMode, &s.Name, &kind, &s.SpanKind,
 			&s.StartMs, &s.EndMs, &s.DurationMs, &status, &s.ErrorType, &s.ErrorMsg, &s.GenAISystem,
 			&s.Model, &s.InputTokens, &s.OutputTokens, &s.CostUSD, &s.FinishReason, &s.ToolName,
 			&s.PromptName, &s.PromptVersion, &s.RetryCount, &cacheHit, &attrs,
@@ -275,11 +288,11 @@ func (d *DB) traceRowSummary(ctx context.Context, tenant, traceID string) (*mode
 	var status, models, tools string
 	err := d.db.QueryRowContext(ctx,
 		"SELECT `tenant`,`env`,`namespace`,`trace_id`,`service`,`agent`,`agent_id`,`agent_type`,"+
-			"COALESCE(NULLIF(`app`,''),`service`),`name`,`session_id`,`user_id`,`start_ms`,`end_ms`,`duration_ms`,"+
+			"COALESCE(NULLIF(`app`,''),`service`),`app_id`,`app_mode`,`name`,`session_id`,`user_id`,`start_ms`,`end_ms`,`duration_ms`,"+
 			"`span_count`,`error_count`,`input_tokens`,`output_tokens`,`cost_usd`,`status`,`models`,`tools` "+
 			"FROM `traces` WHERE `tenant`=? AND `trace_id`=? LIMIT 1", tenant, traceID).Scan(
 		&t.Tenant, &t.Env, &t.Namespace, &t.TraceID, &t.Service, &t.Agent, &t.AgentID, &t.AgentType,
-		&t.App, &t.Name, &t.SessionID, &t.UserID, &t.StartMs, &t.EndMs, &t.DurationMs,
+		&t.App, &t.AppID, &t.AppMode, &t.Name, &t.SessionID, &t.UserID, &t.StartMs, &t.EndMs, &t.DurationMs,
 		&t.SpanCount, &t.ErrorCount, &t.InputTokens, &t.OutputTokens, &t.CostUSD, &status, &models, &tools)
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -342,6 +355,12 @@ func (d *DB) GetTrace(ctx context.Context, tenant, traceID string) (*model.Trace
 			if sum.App == "" && s.App != "" {
 				sum.App = s.App
 			}
+			if sum.AppID == "" && s.AppID != "" {
+				sum.AppID = s.AppID
+			}
+			if sum.AppMode == "" && s.AppMode != "" {
+				sum.AppMode = s.AppMode
+			}
 			if sum.Agent == "" && s.Agent != "" {
 				sum.Agent = s.Agent
 			}
@@ -375,6 +394,12 @@ func (d *DB) GetTrace(ctx context.Context, tenant, traceID string) (*model.Trace
 				}
 				if s.App != "" {
 					sum.App = s.App
+				}
+				if s.AppID != "" {
+					sum.AppID = s.AppID
+				}
+				if s.AppMode != "" {
+					sum.AppMode = s.AppMode
 				}
 				if s.AgentID != "" {
 					sum.AgentID = s.AgentID

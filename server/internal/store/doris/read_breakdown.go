@@ -271,24 +271,22 @@ func (d *DB) Agents(ctx context.Context, f store.Filter, typ string, q string, i
 	activeSince := f.ToMs - 3600_000
 	inner := "SELECT COALESCE(MAX(`agent_id`),'') id, " +
 		"COALESCE(MAX(NULLIF(`agent`,'')),'(unknown)') name, " + bdAgentAppExpr + " app, " +
+		"COALESCE(MAX(NULLIF(`app_mode`,'')),'') app_mode, " +
 		"`namespace` AS ns, MAX(`env`) env, COUNT(*) requests, " +
 		"COALESCE(SUM(CASE WHEN `error_count` > 0 THEN 1 ELSE 0 END),0) errors, " +
 		"COALESCE(SUM(`input_tokens`),0) tin, COALESCE(SUM(`output_tokens`),0) tout, " +
 		"COALESCE(SUM(`duration_ms`),0) dur, COUNT(DISTINCT NULLIF(`session_id`,'')) sessions, " +
 		"MAX(`end_ms`) last_ms, " +
-		"SUM(CASE WHEN LOWER(`name`) LIKE 'workflow%' THEN 1 ELSE 0 END) wf, " +
-		"SUM(CASE WHEN LOWER(`name`) LIKE 'message%' THEN 1 ELSE 0 END) msg, " +
-		"SUM(CASE WHEN LOWER(`name`) LIKE '%agent%' THEN 1 ELSE 0 END) ag, " +
+		"COALESCE(MAX(NULLIF(`agent_type`,'')),'') atype, " +
 		"SUM(CASE WHEN `start_ms` >= ? THEN 1 ELSE 0 END) active " +
-		"FROM `traces` WHERE " + w +
+		"FROM `traces` WHERE " + w + " AND (COALESCE(`agent`,'') <> '' OR COALESCE(`agent_id`,'') <> '')" +
 		" GROUP BY ns, " + bdAgentAppExpr + ", " + bdAgentKeyExpr
-	typeExpr := "CASE WHEN wf > 0 THEN 'workflow' WHEN msg > 0 THEN 'chatflow' WHEN ag > 0 THEN 'agent' ELSE '' END"
 
 	// 过滤条件在 Go 侧拼：避免 Doris 对 `? = ''` 的参数类型推断失败。
 	var filters []string
 	var fargs []any
 	if typ != "" {
-		filters = append(filters, typeExpr+" = ?")
+		filters = append(filters, "atype = ?")
 		fargs = append(fargs, typ)
 	}
 	if q != "" {
@@ -306,8 +304,8 @@ func (d *DB) Agents(ctx context.Context, f store.Filter, typ string, q string, i
 
 	baseArgs := append([]any{activeSince}, wargs...)
 	queryArgs := append(append([]any{}, baseArgs...), fargs...)
-	pageSQL := "SELECT id, name, app, ns, env, requests, errors, tin, tout, dur, sessions, last_ms, " +
-		typeExpr + " atype, active FROM (" + inner + ") x" + wherePart +
+	pageSQL := "SELECT id, name, app, app_mode, ns, env, requests, errors, tin, tout, dur, sessions, last_ms, " +
+		"atype, active FROM (" + inner + ") x" + wherePart +
 		" ORDER BY requests DESC, name LIMIT " + fmt.Sprint(limit) + " OFFSET " + fmt.Sprint(offset)
 	rows, err := d.db.QueryContext(ctx, pageSQL, queryArgs...)
 	if err != nil {
@@ -343,7 +341,7 @@ func scanAgentRows(rows *sql.Rows) ([]store.AgentSummary, error) {
 	for rows.Next() {
 		var a store.AgentSummary
 		var sumDur, active int64
-		if err := rows.Scan(&a.ID, &a.Name, &a.App, &a.Namespace, &a.Env, &a.Requests, &a.Errors,
+		if err := rows.Scan(&a.ID, &a.Name, &a.App, &a.AppMode, &a.Namespace, &a.Env, &a.Requests, &a.Errors,
 			&a.TokensIn, &a.TokensOut, &sumDur, &a.Sessions, &a.LastSeenMs, &a.Type, &active); err != nil {
 			return nil, err
 		}
@@ -691,7 +689,8 @@ func (d *DB) bdAgentP95(ctx context.Context, f store.Filter) (map[string]float64
 	key := "`namespace`, " + bdAgentAppExpr + ", " + bdAgentKeyExpr
 	q := "WITH x AS (SELECT `namespace` ns, " + bdAgentAppExpr + " app, " + bdAgentKeyExpr + " ag, " +
 		"`duration_ms` v, ROW_NUMBER() OVER (PARTITION BY " + key + " ORDER BY `duration_ms`) rn, " +
-		"COUNT(*) OVER (PARTITION BY " + key + ") n FROM `traces` WHERE " + w + ") " +
+		"COUNT(*) OVER (PARTITION BY " + key + ") n FROM `traces` WHERE " + w +
+		" AND (COALESCE(`agent`,'') <> '' OR COALESCE(`agent_id`,'') <> '')) " +
 		"SELECT ns, app, ag, MAX(CASE WHEN rn * 100 <= n * 95 + 99 THEN v END) FROM x GROUP BY ns, app, ag"
 	rows, err := d.db.QueryContext(ctx, q, args...)
 	if err != nil {

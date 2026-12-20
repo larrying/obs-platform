@@ -10,9 +10,10 @@ export interface AOverview {
 }
 export interface ATrace {
   trace_id: string; service: string; agent: string;
+  agent_id?: string;
   /** 智能体类型（workflow/chatflow/agent）：对齐 Dify 监控截图的类型列 */
   agent_type?: string;
-  app?: string; namespace?: string; name: string; session_id: string; user_id: string;
+  app?: string; app_id?: string; app_mode?: string; namespace?: string; name: string; session_id: string; user_id: string;
   preview_in?: string; preview_out?: string;
   start_ms: number; end_ms: number; duration_ms: number; span_count: number; error_count: number;
   input_tokens: number; output_tokens: number; cost_usd: number; status: string; models?: string[]; tools?: string[];
@@ -177,9 +178,21 @@ export function apiMissing(e: unknown): boolean {
 
 const BASE = '/api/v1';
 
-// 多环境门户：选中某个环境后，所有 API 请求自动带 ?env=，
-// 由门户转发到该环境的实例（三个环境网络隔离、数据互不可见）。
-// 命名空间作用域：和 env 一样随每个请求下发，避免逐页手工透传漏掉
+// 后端错误统一是 {"error":"中文原因"}。直接把响应体拼到 Error 里会把 JSON
+// 原文漏到页面（Playground 的 503 就是典型），这里先抽出可读原因，再保留状态码
+// 供 apiMissing() 判断。
+async function reasonOf(res: Response): Promise<string> {
+  const text = (await res.text()).trim();
+  let reason = text;
+  try {
+    const payload = JSON.parse(text) as { error?: unknown; message?: unknown };
+    if (typeof payload.error === 'string' && payload.error.trim()) reason = payload.error.trim();
+    else if (typeof payload.message === 'string' && payload.message.trim()) reason = payload.message.trim();
+  } catch { /* 代理返回 HTML 等非 JSON 时保留原文 */ }
+  return `${res.status} ${reason.slice(0, 300) || res.statusText}`;
+}
+
+// 命名空间作用域：随每个请求下发，避免逐页手工透传漏掉
 export function currentNamespace(): string {
   try { return localStorage.getItem('obs:namespace') || ''; } catch { return ''; }
 }
@@ -187,37 +200,25 @@ export function setCurrentNamespace(v: string) {
   try { if (v) localStorage.setItem('obs:namespace', v); else localStorage.removeItem('obs:namespace'); } catch { /* ignore */ }
 }
 
-export function currentEnv(): string {
-  try { return localStorage.getItem('obs:env') || ''; } catch { return ''; }
-}
-export function setCurrentEnv(v: string) {
-  try { if (v) localStorage.setItem('obs:env', v); else localStorage.removeItem('obs:env'); } catch { /* ignore */ }
-}
-function withEnv(path: string): string {
-  const parts: string[] = [];
-  const e = currentEnv();
-  if (e) parts.push(`env=${encodeURIComponent(e)}`);
+function withScope(path: string): string {
   const sys = currentNamespace();
-  if (sys) parts.push(`namespace=${encodeURIComponent(sys)}`);
-  if (!parts.length) return BASE + path;
-  return `${BASE}${path}${path.includes('?') ? '&' : '?'}${parts.join('&')}`;
+  if (!sys) return BASE + path;
+  return `${BASE}${path}${path.includes('?') ? '&' : '?'}namespace=${encodeURIComponent(sys)}`;
 }
 
 async function post<T>(path: string, body: unknown): Promise<T> {
-  const res = await fetch(withEnv(path), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store' });
-  if (!res.ok) throw new Error(`${res.status} ${(await res.text()).slice(0, 160)}`);
+  const res = await fetch(withScope(path), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store' });
+  if (!res.ok) throw new Error(await reasonOf(res));
   return (await res.json().catch(() => ({}))) as T;
 }
 
 async function del<T>(path: string, params: Record<string, string | number> = {}): Promise<T> {
   const qs = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]));
-  const env = currentEnv();
-  if (env) qs.set('env', env);
   const sys = currentNamespace();
   // 页面自己已经指定 namespace 时以页面为准，避免出现 ?namespace=A&namespace=B（服务端只认第一个）
   if (sys && !qs.has('namespace')) qs.set('namespace', sys);
   const res = await fetch(`${BASE}${path}?${qs}`, { method: 'DELETE' });
-  if (!res.ok) throw new Error(`${res.status} ${(await res.text()).slice(0, 160)}`);
+  if (!res.ok) throw new Error(await reasonOf(res));
   return (await res.json().catch(() => ({}))) as T;
 }
 
@@ -242,15 +243,13 @@ async function get<T>(path: string, params: Record<string, string | number> = {}
     merged = { ...rest, ...winParams(fv) };
   }
   const qs = new URLSearchParams(Object.entries(merged).map(([k, v]) => [k, String(v)]));
-  const env = currentEnv();
-  if (env) qs.set('env', env);
   const sys = currentNamespace();
   // 页面自己已经指定 namespace 时以页面为准，避免出现 ?namespace=A&namespace=B（服务端只认第一个）
   if (sys && !qs.has('namespace')) qs.set('namespace', sys);
   // no-store：自动刷新必须真的走网络。之前命中了浏览器的启发式缓存，
   // 页面每 10s 打一次“假请求”，KPI 永远是旧的。
   const res = await fetch(`${BASE}${path}?${qs}`, { headers: { Accept: 'application/json' }, cache: 'no-store' });
-  if (!res.ok) throw new Error(`${res.status} ${(await res.text()).slice(0, 160)}`);
+  if (!res.ok) throw new Error(await reasonOf(res));
   return (await res.json()) as T;
 }
 
@@ -287,7 +286,10 @@ export interface AApplication {
   app: string;
   namespace?: string; requests: number; errors: number; error_rate: number; p95: number;
   tokens: number; cost_usd: number; services?: string[]; models?: string[];
+  app_modes?: string[];
   evals: number; eval_passed: number; eval_pass_rate: number;
+  tokens_in?: number; tokens_out?: number; sessions?: number; avg_ms?: number;
+  agent_count?: number; active_agents?: number;
 }
 export interface AApplicationSummary {
   requests: number; tokens_in: number; tokens_out: number; tokens: number;
@@ -308,7 +310,7 @@ export const agentApi = {
   testDataSource: (id: string) => post<ASourceTest>(`/datasources/${encodeURIComponent(id)}/test`, {}),
   dataSourceRaw: (id: string, limit = 20) => get<{ rows: ASourceRawRow[]; columns: string[]; note: string; total?: number }>(
     `/datasources/${encodeURIComponent(id)}/raw`, { limit }),
-  series: (from: string, opts: { service?: string; query?: string; to?: number; scope?: 'trace' } = {}) => get<{ series: SeriesPoint[] }>('/series', { from, ...opts }),
+  series: (from: string, opts: { service?: string; app?: string; query?: string; to?: number; scope?: 'trace' } = {}) => get<{ series: SeriesPoint[] }>('/series', { from, ...opts }),
   breakdown: (from: string, field = 'service', opts: { scope?: 'span' | 'trace'; service?: string } = {}) =>
     get<{ field: string; rows: Row[] }>('/breakdown', { from, field, ...(opts.scope === 'trace' ? { scope: 'trace' } : {}), ...(opts.service ? { service: opts.service } : {}) }),
   analytics: (from: string, groupBy: string, query = '', service = '') => get<{ group_by: string[]; rows: Row[] }>(
@@ -358,11 +360,11 @@ export const agentApi = {
   // limit=500（后端上限）：窗口内超过 100 条时不能只显示前 100 还不说
   scores: (from: string, app?: string, namespace?: string) => get<{ scores: AScore[]; total?: number }>('/evaluations/scores', { from, limit: 500, ...(app ? { app } : {}), ...(namespace ? { namespace } : {}) }),
   // LLM 应用清单（ml_app 维度）：服务端分页 + 服务端 LLM/服务过滤，total/summary 是全量窗口的
-  applications: (from: string, namespace?: string, opts: { limit?: number; offset?: number; service?: string; llm?: boolean; sort?: string; dir?: 'asc' | 'desc' } = {}) =>
+  applications: (from: string, namespace?: string, opts: { limit?: number; offset?: number; service?: string; q?: string; llm?: boolean; sort?: string; dir?: 'asc' | 'desc' } = {}) =>
     get<{ applications: AApplication[]; total: number; limit: number; offset: number; summary?: AApplicationSummary; sort?: string; dir?: string }>('/applications', {
       from, ...(namespace ? { namespace } : {}),
       ...(opts.limit ? { limit: opts.limit } : {}), ...(opts.offset ? { offset: opts.offset } : {}),
-      ...(opts.service ? { service: opts.service } : {}), ...(opts.llm ? { llm: 1 } : {}),
+      ...(opts.service ? { service: opts.service } : {}), ...(opts.q ? { q: opts.q } : {}), ...(opts.llm ? { llm: 1 } : {}),
       ...(opts.sort ? { sort: opts.sort } : {}), ...(opts.dir ? { dir: opts.dir } : {}),
     }),
   observedServiceNamespaces: (from: string) => get<{ observed: { service: string; namespace: string; requests: number }[] }>('/service-namespaces', { observed: 1, from }),
@@ -383,7 +385,7 @@ export const agentApi = {
   decideAnnotation: (id: string, decision: 'pass' | 'fail' | 'pending', note = '') =>
     post<AAnnotationDecideResult>(`/annotations/${encodeURIComponent(id)}/decide`, { decision, note }),
   prompts: () => get<{ prompts: APrompt[]; usage?: { name?: string; version?: string; count?: number }[] }>('/prompts'),
-  cost: (from: string) => get<ACost>('/platform/cost', { from }),
+  cost: (from: string, app?: string) => get<ACost>('/platform/cost', { from, ...(app ? { app } : {}) }),
   // 价目表（每百万 token 的美元单价）：[输入, 输出]
   savePrices: (prices: Record<string, [number, number]>) =>
     post<{ prices: Record<string, [number, number]> }>('/prices', { prices }),
@@ -491,6 +493,13 @@ export interface AMonitor {
   view?: AMonitorView; metric?: AMonitorMetric; window_minutes?: number; evaluator?: string;
   alert_threshold?: number; warning_threshold?: number; comparator?: '>' | '<';
   last_value?: number; last_severity?: 'ok' | 'warning' | 'alert'; alert_started_ms?: number;
+  /** 最近 50 次运行快照（时间正序），用于监控器历史趋势 */
+  history?: AMonitorHistoryPoint[];
+}
+/** 一次监控器运行的快照：指标监控带 value/severity，评估计划带 matched/n/scored/errors */
+export interface AMonitorHistoryPoint {
+  ts_ms: number; value?: number; severity?: 'ok' | 'warning' | 'alert';
+  matched?: number; n?: number; scored?: number; errors?: number; no_data?: boolean;
 }
 /** POST /monitors：带 id 表示更新（启用/停用），不带 id 表示新建 */
 export interface AMonitorInput { id?: string; name: string; query?: string; every_minutes: number; evaluators: string[]; enabled: boolean }
@@ -499,8 +508,15 @@ export interface AMonitorRun { monitor_id?: string; matched?: number; n: number;
 /** 同一个 /run 回包：评估计划返回 n/scored/errors，指标监控返回 value/threshold/severity */
 export type AMonitorRunAny = AMonitorRun & Partial<AMetricRun>;
 /** POST /playground/run 的入参：prompt 传模板原文，变量替换与 warnings 由后端做 */
+export interface APlaygroundMessage { role: 'system' | 'user' | 'assistant'; content: string }
 export interface APlaygroundInput {
   prompt: string; vars: Record<string, string>; model?: string; temperature?: number; max_tokens?: number;
+  /** 多轮消息模式（与 prompt 二选一；提供后后端忽略 prompt） */
+  messages?: APlaygroundMessage[];
+  /** OpenAI function tools（最多 4 个） */
+  tools?: unknown[];
+  /** 结构化输出 JSON Schema：后端包装成 json_response 工具 */
+  response_schema?: Record<string, unknown>;
 }
 export interface APlaygroundResult {
   output: string; model?: string; latency_ms?: number;
@@ -546,10 +562,14 @@ export interface AMetricRun {
 
 // ---------- P0-3 数据集条目 ----------
 /** 一条数据集样本：source_trace_id 非空=来自链路（可回放），空的=纯文本（要先跑模型） */
+export interface ADatasetItemRun {
+  ts_ms: number; output?: string; model?: string; latency_ms?: number; cost_usd?: number;
+}
 export interface ADatasetItem {
   id: string; input: string; expected?: string; metadata?: Record<string, string>;
   source_trace_id?: string; source_span_id?: string;
   status?: 'active' | 'archived'; created_ms?: number;
+  version?: number; run_history?: ADatasetItemRun[];
   last_output?: string; last_run_ms?: number; last_cost_usd?: number;
 }
 /** POST /datasets/{id}/items：只给 source_trace_id 也行，input/expected 会从链路里取 */
@@ -566,13 +586,13 @@ export interface ADatasetItemRun {
 
 /** PATCH / DELETE 共用入口：数据集条目的改与软删要带 JSON body，现有 get/post/del 不覆盖 PATCH */
 async function sendJSON<T>(path: string, method: 'PATCH' | 'DELETE', body?: unknown): Promise<T> {
-  const res = await fetch(withEnv(path), {
+  const res = await fetch(withScope(path), {
     method,
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
     cache: 'no-store',
   });
-  if (!res.ok) throw new Error(`${res.status} ${(await res.text()).slice(0, 160)}`);
+  if (!res.ok) throw new Error(await reasonOf(res));
   return (await res.json().catch(() => ({}))) as T;
 }
 

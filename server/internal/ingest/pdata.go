@@ -121,9 +121,18 @@ func hexOf(b []byte) string {
 // valueOf flattens a pcommon.Value. Nesting is capped so a hostile payload
 // cannot drive unbounded recursion.
 func valueOf(v pcommon.Value, depth int) any {
-	if depth > 4 {
+	budget := 4096
+	return valueOfBudget(v, depth, &budget)
+}
+
+// valueOfBudget flattens nested AnyValue with a node budget so deeper structures
+// (e.g. OpenAI-style content parts: messages[].content[].image_url.url is 5 levels
+// deep) survive while a hostile payload still cannot blow up memory.
+func valueOfBudget(v pcommon.Value, depth int, budget *int) any {
+	if depth > 16 || *budget <= 0 {
 		return nil
 	}
+	*budget--
 	switch v.Type() {
 	case pcommon.ValueTypeStr:
 		return v.Str()
@@ -143,7 +152,7 @@ func valueOf(v pcommon.Value, depth int) any {
 		}
 		out := make([]any, 0, n)
 		for i := 0; i < n; i++ {
-			out = append(out, valueOf(s.At(i), depth+1))
+			out = append(out, valueOfBudget(s.At(i), depth+1, budget))
 		}
 		return out
 	case pcommon.ValueTypeMap:
@@ -153,7 +162,7 @@ func valueOf(v pcommon.Value, depth int) any {
 			if len(out) >= 64 {
 				return false
 			}
-			out[k] = valueOf(item, depth+1)
+			out[k] = valueOfBudget(item, depth+1, budget)
 			return true
 		})
 		return out

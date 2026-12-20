@@ -57,13 +57,12 @@ func (s *Server) handleDatasetItemRun(w http.ResponseWriter, r *http.Request) {
 	if s.ai == nil || !s.cfg.AI.Enabled || strings.TrimSpace(s.cfg.AI.BaseURL) == "" ||
 		strings.TrimSpace(s.cfg.AI.APIKey) == "" {
 		writeErr(w, http.StatusServiceUnavailable,
-			"模型未配置：纯文本条目要先跑一次模型才能评估。请在「设置 → AI 配置」填写 base_url / model / api_key 后重试"+
-				"（或设置 OBS_AI_BASE_URL / OBS_AI_MODEL / OBS_AI_KEY 后重启服务）")
+			"模型未配置：纯文本条目需要先调用一次模型才能评估。请先在「AI 模型设置」填写服务地址、模型与 API Key，然后重试。")
 		return
 	}
 	modelName := strings.TrimSpace(s.cfg.AI.Model)
 	if modelName == "" {
-		writeErr(w, http.StatusBadRequest, "AI 配置里没有填 model：请先在「设置 → AI 配置」补上模型名")
+		writeErr(w, http.StatusBadRequest, "模型名未填写：请先在「AI 模型设置」补上模型名称。")
 		return
 	}
 
@@ -91,6 +90,13 @@ func (s *Server) handleDatasetItemRun(w http.ResponseWriter, r *http.Request) {
 	item.LastOutput = res.Content
 	item.LastRunMs = latency
 	item.LastCostUSD = round6(costUSD)
+	item.RunHistory = append([]control.DatasetItemRun{{
+		TsMs: time.Now().UnixMilli(), Output: res.Content, Model: res.Model,
+		LatencyMs: latency, CostUSD: round6(costUSD),
+	}}, item.RunHistory...)
+	if len(item.RunHistory) > 20 {
+		item.RunHistory = item.RunHistory[:20]
+	}
 	// 先落库再评估：模型已经花过钱了，不能因为后面的评分环节出错把输出丢掉。
 	saved, err := s.ctl.SaveDatasetItem(r.Context(), dsID, *item)
 	if err != nil {

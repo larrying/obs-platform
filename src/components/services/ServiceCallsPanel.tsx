@@ -1,10 +1,10 @@
 // 服务详情 · 外部调用 / 数据库调用（SigNoz 的 External Calls 与 DB Calls 两个 tab）。
 // 数据来自 GET /api/v1/services/{name}/calls?kind=external|db，按 target 汇总：
 //   external → target = peer.service / rpc.service / net.peer.name 的第一个非空值
-//   db       → target = db.namespace（缺失时后端归到 unknown，不丢）
+//   db       → target = db.system（缺失时后端归到 unknown，不丢）
 //
 // 空态必须说清「为什么空」：这两个 tab 空掉几乎总是 SDK 没接（没有 peer.service /
-// db.namespace 属性），而不是服务没调用——把这句话写出来，用户才知道下一步该去接埋点。
+// db.system 属性），而不是服务没调用——把这句话写出来，用户才知道下一步该去接埋点。
 import { useNavigate } from 'react-router-dom';
 import { Card, Empty, ms, nf, pct, SkeletonRows } from '../../ui';
 import { serviceHealth } from './health';
@@ -24,8 +24,8 @@ const COPY: Record<ServiceCallKind, {
   db: {
     title: '数据库调用（DB Calls）',
     emptyMain: '窗口内没有数据库调用',
-    emptyWhy: '该窗口内没有 db.namespace 属性，可能未接入这类 SDK（SQL / Redis 等客户端插桩）。'
-      + '缺 db.namespace 但带 db.statement 的 span 会归到 unknown，这里一条都没有说明窗口内没有任何 db span。',
+    emptyWhy: '该窗口内没有 db.system 属性，可能未接入这类 SDK（SQL / Redis 等客户端插桩）。'
+      + '缺 db.system 但带 db.statement 的 span 会归到 unknown，这里一条都没有说明窗口内没有任何 db span。',
   },
 };
 
@@ -66,7 +66,7 @@ export function ServiceCallsPanel({ name, win, kind }: { name: string; win: stri
           <table className="tbl dense" data-testid="svc-calls-table">
             <thead>
               <tr>
-                <th title={kind === 'db' ? 'db.namespace（缺失时后端归到 unknown）' : 'peer.service / rpc.service / net.peer.name 的第一个非空值'}>目标</th>
+                <th title={kind === 'db' ? 'db.system（缺失时后端归到 unknown）' : 'peer.service / rpc.service / net.peer.name 的第一个非空值'}>目标</th>
                 <th className="num">调用数</th>
                 <th className="num">错误率</th>
                 <th className="num">P50</th>

@@ -16,8 +16,6 @@ services:
       # 分析库（Doris，接入后使用）
       # OBS_DORIS_DSN: "obs:password@tcp(doris-fe:9030)/obs?parseTime=true"
       OBS_INGEST_SPOOL_DIR: /data/spool
-      OBS_ENV_NAME: ${OBS_ENV_NAME:-prod}
-      OBS_ENV_LABEL: ${OBS_ENV_LABEL:-生产环境}
       # SQLite 单机建议 3d~7d；超过 ~70 万 span/500MB 查询会明显变慢
       OBS_RETENTION_KEEP: ${OBS_RETENTION_KEEP:-7d}
       OBS_RETENTION_CONTENT_DAYS: ${OBS_RETENTION_CONTENT_DAYS:-7}
@@ -29,8 +27,6 @@ services:
       OBS_AI_MODEL: ${OBS_AI_MODEL:-}
       OBS_AI_KEY: ${OBS_AI_KEY:-}
       OBS_AI_POLICY: ${OBS_AI_POLICY:-L1}
-      # 门户：要在一个 UI 里切 dev/test/prod 时把下面打开（指向各环境实例）
-      # OBS_ENVS: "test:测试环境=http://obs-test:18700#token,dev:开发环境=http://obs-dev:18700#token"
     ports:
       - "${OBS_HTTP_PORT:-18700}:18700"
       - "${OBS_OTLP_PORT:-14320}:14320"

@@ -66,3 +66,43 @@ func TestProblemsRejectsBadStatus(t *testing.T) {
 		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 	}
 }
+
+// B-08：problems 表没有 env/namespace/app 等列，过滤条件不能静默丢掉（否则用户以为
+// 过滤生效、结果其实是全量）。这里显式 400 并指明字段。
+func TestProblemsRejectsUnsupportedFilterFields(t *testing.T) {
+	s := newTracesServer()
+	for _, tc := range []struct {
+		q    string
+		want string
+	}{
+		{"from=1h&env=prod", "env"},
+		{"from=1h&app=my-app", "app"},
+		{"from=1h&agent=bot", "agent"},
+	} {
+		r := httptest.NewRequest(http.MethodGet, "/api/v1/problems?"+tc.q, nil)
+		w := httptest.NewRecorder()
+		s.handleProblems(w, r)
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("%s status=%d want 400 body=%s", tc.q, w.Code, w.Body.String())
+			continue
+		}
+		if !strings.Contains(w.Body.String(), tc.want) {
+			t.Errorf("%s body=%s want mention %q", tc.q, w.Body.String(), tc.want)
+		}
+	}
+}
+
+// problems 表没有 namespace 列：全局命名空间自动附带时静默忽略并标 scope_ignored，
+// 应用能解释；显式 query 过滤某维度才 400。
+func TestProblemsIgnoresAutoNamespace(t *testing.T) {
+	s := newTracesServer()
+	r := httptest.NewRequest(http.MethodGet, "/api/v1/problems?from=1h&namespace=ns-1", nil)
+	w := httptest.NewRecorder()
+	s.handleProblems(w, r)
+	if w.Code != http.StatusOK {
+		t.Fatalf("auto namespace should not 400: status=%d body=%s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), `"scope_ignored":["namespace"]`) {
+		t.Fatalf("body missing scope_ignored: %s", w.Body.String())
+	}
+}

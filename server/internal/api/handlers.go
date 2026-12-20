@@ -516,8 +516,10 @@ func (s *Server) handleSessionDetail(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// 每轮的输入/输出预览：会话“对话视图”（Langfuse SessionMessages 的等价）依赖它。
-	// 用 traces 的 id 列表反查 LLM span（两个后端都支持 TraceIDs 过滤），
-	// 取该链路里第一条 LLM span 的预览，避免 N+1 次 /traces/{id} 请求。
+	// 用 traces 的 id 列表反查 LLM span（两个后端都支持 TraceIDs 过滤），避免 N+1 次
+	// /traces/{id} 请求。输入取最早一条有输入的 llm span、输出取最晚一条有输出的 llm span：
+	// 一条链路里常有「主模型调用（带用户问题）+ 收尾/改写调用（带最终回答）」，只取第一条会让
+	// 对话视图显示「答 —」。
 	previews := map[string]map[string]string{}
 	if ids := traceIDs(traces, 200); len(ids) > 0 {
 		pf := f
@@ -526,14 +528,31 @@ func (s *Server) handleSessionDetail(w http.ResponseWriter, r *http.Request) {
 		pf.Kind = "llm"
 		pf.Limit = 1000
 		if spans, _, err := s.st.ListSpans(r.Context(), pf); err == nil {
+			type pv struct {
+				in, out       string
+				inMs, outMs   int64
+				hasIn, hasOut bool
+			}
+			acc := map[string]*pv{}
 			for _, sp := range spans {
-				if sp.InputPreview == "" && sp.OutputPreview == "" {
-					continue
+				p := acc[sp.TraceID]
+				if p == nil {
+					p = &pv{}
+					acc[sp.TraceID] = p
 				}
-				if _, ok := previews[sp.TraceID]; ok {
-					continue
+				// 按 start_ms 取最早非空输入 / 最晚非空输出（不依赖 ListSpans 的排序方向：
+				// 调用方带 desc 时 ListSpans 会倒序返回）。
+				if strings.TrimSpace(sp.InputPreview) != "" && (!p.hasIn || sp.StartMs < p.inMs) {
+					p.in, p.inMs, p.hasIn = sp.InputPreview, sp.StartMs, true
 				}
-				previews[sp.TraceID] = map[string]string{"in": sp.InputPreview, "out": sp.OutputPreview}
+				if strings.TrimSpace(sp.OutputPreview) != "" && (!p.hasOut || sp.StartMs >= p.outMs) {
+					p.out, p.outMs, p.hasOut = sp.OutputPreview, sp.StartMs, true
+				}
+			}
+			for id, p := range acc {
+				if p.hasIn || p.hasOut {
+					previews[id] = map[string]string{"in": p.in, "out": p.out}
+				}
 			}
 		}
 	}
@@ -557,8 +576,18 @@ func (s *Server) handleProblems(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
-	// 以前这里重新拼了一个 Filter，只带 tenant/status/时间——service/env/namespace 全被丢掉，
-	// 于是「按服务看异常」永远是全量。直接用 s.filter 的结果并补上状态。
+	// Problems 表只有 tenant/status/service/时间/文本这几列：其它维度（env/namespace/
+	// app/agent/team/model/kind/...）无法作用到 SQL 上。与其静默返回全量、让用户以为
+	// 过滤生效（B-08），不如显式 400 告诉调用方这些条件不支持。
+	// 全局命名空间下拉会把 namespace 自动附带到每个请求上；problems 表没有该列，
+	// 自动附带时静默忽略（并在响应里标 scope_ignored），只有显式 query/field 写了
+	// 不可应用的维度才 400，避免静默丢弃用户明确输入的过滤条件。
+	scopeIgnored := f.Namespace != "" && r.URL.Query().Get("namespace") != ""
+	f.Namespace = ""
+	if bad := unsupportedProblemFilter(f); bad != "" {
+		writeErr(w, 400, "problems 不支持按 "+bad+" 过滤（可选：tenant / status / service / from / to / q / query 文本）")
+		return
+	}
 	status := r.URL.Query().Get("status")
 	if status != "" && status != "open" && status != "ignored" && status != "closed" {
 		writeErr(w, 400, "status 只能是 open/ignored/closed 或不传")
@@ -573,7 +602,46 @@ func (s *Server) handleProblems(w http.ResponseWriter, r *http.Request) {
 	if items == nil {
 		items = []store.Problem{}
 	}
-	writeJSON(w, 200, map[string]any{"problems": items})
+	resp := map[string]any{"problems": items}
+	if scopeIgnored {
+		resp["scope_ignored"] = []string{"namespace"}
+	}
+	writeJSON(w, 200, resp)
+}
+
+// unsupportedProblemFilter 返回第一个 problems 表无法应用的过滤维度名（空串表示都可应用）。
+func unsupportedProblemFilter(f store.Filter) string {
+	switch {
+	case f.Env != "":
+		return "env"
+	case f.Namespace != "":
+		return "namespace"
+	case f.App != "":
+		return "app"
+	case f.Agent != "":
+		return "agent"
+	case f.Team != "":
+		return "team"
+	case f.Model != "":
+		return "model"
+	case f.Kind != "":
+		return "kind"
+	case f.Tool != "":
+		return "tool"
+	case f.UserID != "":
+		return "user"
+	case f.Session != "":
+		return "session"
+	case f.MinDurationMs > 0 || f.MaxDurationMs > 0:
+		return "duration"
+	case f.MinCost > 0:
+		return "cost"
+	case f.MinTokens > 0:
+		return "tokens"
+	case len(f.In) > 0 || len(f.Exclude) > 0:
+		return "in/exclude"
+	}
+	return ""
 }
 
 // handleIgnoreProblem snoozes an issue (Datadog "Ignore for…"): the issue stays

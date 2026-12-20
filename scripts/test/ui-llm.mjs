@@ -69,7 +69,8 @@ chk('LLM 链路点卡片直达详情瀑布', went.wf === true || /\/trace\//.tes
 // 3) 应用
 await b.nav(B+'/#/llm/apps'); await sleep(2500);
 const appTxt=await text();
-chk('LLM 应用清单只显示当前系统的 1 个应用', appTxt.includes('1 个应用') || appTxt.includes('1 个 LLM 应用'), appTxt.slice(0,80));
+const appKpi = await b.ev(`(()=>{const k=[...document.querySelectorAll('.kpi')].find(x=>x.querySelector('.kpi-label')?.textContent.trim()==='应用数'); return k?.querySelector('.kpi-value')?.textContent.trim()||''})()`);
+chk('应用与智能体：应用 Tab 显示当前系统的 1 个应用', appTxt.includes('应用与智能体') && appKpi === '1', `kpi=${appKpi} text=${appTxt.slice(0,80)}`);
 chk('应用 llm-bot 请求 12 / 错误率 16.67%', /llm-bot[\s\S]{0,120}12[\s\S]{0,20}16\.67%/.test(appTxt), '');
 
 chk('应用 p95 精确 2.10s', appTxt.includes('2.10s'), appTxt.match(/\d\.\d\ds/g));
@@ -79,17 +80,19 @@ await b.nav(B+'/#/sessions'); await sleep(2000);
 const sessTxt=await text();
 chk('会话 3 个（当前系统的会话，系统作用域已生效）', sessTxt.includes('3 个会话'), sessTxt.slice(0,80));
 const turns = await b.ev(`(()=>{const hs=[...document.querySelectorAll('.tbl thead th')].map(x=>x.textContent.trim());const i=hs.findIndex(h=>h.includes('轮次'));return [...document.querySelectorAll('.tbl tbody tr')].map(tr=>i>=0?tr.children[i]?.textContent.trim():'')})()`);
+const sessApi = await api('/sessions?from=6h&limit=500&namespace=' + encodeURIComponent(SYS));
 // 进入会话详情，验证「对话视图」真的渲染问答（此前 preview 恒空 → 该开关是死功能）
 await b.ev(`(()=>{document.querySelector('.tbl tbody tr')?.click();})()`); await sleep(2200);
 const conv = await b.ev(`(()=>{const t=document.body.innerText; return {q:(t.match(/问 /g)||[]).length, a:(t.match(/答 /g)||[]).length}})()`);
 chk('会话对话视图显示问答（Langfuse transcript 等价）', conv.q>=3 && conv.a>=3, JSON.stringify(conv));
 await b.nav(B+'/#/sessions'); await sleep(1500);
-chk('会话表 轮次列全为 4', (turns||[]).length===3 && turns.every(v=>v==='4'), JSON.stringify(turns));
+const expTurns = (sessApi.sessions || []).map(s => String(s.turns)).sort();
+chk('会话表 轮次列与接口一致', (turns||[]).length===3 && [...turns].sort().join(',')===expTurns.join(','), JSON.stringify({ ui: turns, api: expTurns }));
 const sessCost = await b.ev(`(()=>{const hs=[...document.querySelectorAll('.tbl thead th')].map(x=>x.textContent.trim());const i=hs.findIndex(h=>h.includes('成本'));return [...document.querySelectorAll('.tbl tbody tr')].map(tr=>i>=0?tr.children[i]?.textContent.trim():'')})()`);
 chk('会话表 成本非 0', (sessCost||[]).every(v=>v && v!=='$0.0000'), JSON.stringify(sessCost));
 
 // 6) 评估
-await b.nav(B+'/#/quality?tab=evals'); await sleep(2500);
+await b.nav(B+'/#/quality?tab=evals&win=6h'); await sleep(2500);
 const qTxt=await text();
 // 与接口对齐（库里可能有多批数据，不写死 120）
 const scApi=(await api('/evaluations/scores?from=6h&limit=1&namespace='+encodeURIComponent(SYS)));

@@ -2,7 +2,7 @@
 //
 // 版式取舍（docs/design-namespace.md §4）：本页**不放 KPI 卡**——行内已经有请求数/错误率/P95，
 // 大卡只会把「一屏 30 行」压到 20 行。顶部只留三件事：搜索、排序、类型切换。
-// 时间范围与 namespace/env 由顶栏负责，页内不再给第二个入口。
+// 时间范围与 namespace 由全局控件负责，页内不再给第二个入口。
 //
 // 数字口径：请求数/错误率/P95/成本来自 /breakdown?scope=trace（请求级，不被子 span 稀释），
 // LLM 调用来自 /analytics?group_by=service,model，依赖数来自 /servicemap，最后出现来自
@@ -148,7 +148,7 @@ export default function Apps() {
                 why={q
                   ? '清空搜索条件，或换个时间范围再看。'
                   : type === 'standard'
-                    ? '本环境目前接入的都是 LLM 应用（OTel gen_ai）。标准服务接入普通 OTel / OpenTelemetry SDK 后会自动出现在这里。'
+                    ? '当前实例接入的都是 LLM 应用（OTel gen_ai）。标准服务接入普通 OTel / OpenTelemetry SDK 后会自动出现在这里。'
                     : '自检流量（selftest-*）不计入服务列表；换一个时间范围，或先确认服务是否在上报。'}
                 action={
                   <span className="row" style={{ gap: 8 }}>

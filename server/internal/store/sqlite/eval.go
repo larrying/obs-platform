@@ -524,7 +524,7 @@ func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, 
 
 // EvalScoresCount 返回窗口内的评分条数（页面要能说“窗口内 120 条”，
 // 而不是把默认 limit 100 当成总数）。
-func (d *DB) EvalScoresCount(ctx context.Context, fromMs, toMs int64, app, namespace, service string) (int64, error) {
+func (d *DB) EvalScoresCount(ctx context.Context, evaluator string, failedOnly bool, fromMs, toMs int64, app, namespace, service string) (int64, error) {
 	q := "SELECT COUNT(*) FROM eval_scores WHERE 1=1"
 	args := []any{}
 	if app != "" {
@@ -546,6 +546,15 @@ func (d *DB) EvalScoresCount(ctx context.Context, fromMs, toMs int64, app, names
 	if toMs > fromMs {
 		q += " AND ts_ms < ?"
 		args = append(args, toMs)
+	}
+	// 与 EvalScores 保持同一组过滤条件：否则 ?evaluator= / ?failed=1 时 total
+	// 仍是未过滤的总数，前端「窗口内 N 条」和列表条数对不上。
+	if evaluator != "" {
+		q += " AND evaluator = ?"
+		args = append(args, evaluator)
+	}
+	if failedOnly {
+		q += " AND score < COALESCE(NULLIF(threshold,0),0.7)"
 	}
 	var n int64
 	err := d.r.QueryRowContext(ctx, q, args...).Scan(&n)

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -26,6 +27,43 @@ func traceItemInput(td *model.TraceDetail) string {
 	return strings.TrimSpace(td.Summary.Service)
 }
 
+// traceSummaryItem 把采样到的链路摘要转成数据集条目。采样接口一次拿最多 50 条
+// 摘要；摘要里已经带了最相关 LLM span 的输入/输出预览，直接落成条目，避免
+// 抽屉打开是空的、导入 CSV 后 size 又从采样数掉成 CSV 条数。
+func traceSummaryItem(t model.TraceSummary) control.DatasetItem {
+	input := strings.TrimSpace(t.PreviewIn)
+	if input == "" {
+		input = strings.TrimSpace(t.Name)
+	}
+	if input == "" {
+		input = strings.TrimSpace(t.Service)
+	}
+	if input == "" {
+		input = "trace " + t.TraceID
+	}
+	return control.DatasetItem{
+		Input:         input,
+		Expected:      strings.TrimSpace(t.PreviewOut),
+		SourceTraceID: t.TraceID,
+	}
+}
+
+func datasetItemFromDetail(tid string, td *model.TraceDetail) control.DatasetItem {
+	it := control.DatasetItem{SourceTraceID: tid, Input: "trace " + tid}
+	if td == nil {
+		return it
+	}
+	it.Input = traceItemInput(td)
+	if it.Input == "" {
+		it.Input = "trace " + tid
+	}
+	it.Expected = strings.TrimSpace(td.Summary.PreviewOut)
+	if len(td.Spans) > 0 {
+		it.SourceSpanID = td.Spans[0].SpanID
+	}
+	return it
+}
+
 // 数据集条目 CRUD（P0-3）：CSV 导入之外，条目要可见、可编辑、可来自链路。
 //
 //	GET    /api/v1/datasets/{id}/items              → {items, total, active, archived}
@@ -41,7 +79,8 @@ func (s *Server) handleDatasetItems(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dsID := r.PathValue("id")
-	if _, err := s.ctl.GetDataset(r.Context(), dsID); err != nil {
+	ds, err := s.ctl.GetDataset(r.Context(), dsID)
+	if err != nil {
 		writeErr(w, http.StatusNotFound, "dataset not found")
 		return
 	}
@@ -54,6 +93,35 @@ func (s *Server) handleDatasetItems(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	// 旧数据集只冻结了 trace_ids、没有条目行：首次打开条目抽屉时按链路补齐。
+	// 已存在（含归档）条目的 source_trace_id 记在 have 里，避免把删掉的样本复活。
+	if len(ds.TraceIDs) > 0 {
+		have := map[string]bool{}
+		for _, it := range items {
+			if it.SourceTraceID != "" {
+				have[it.SourceTraceID] = true
+			}
+		}
+		legacy := make([]control.DatasetItem, 0)
+		for _, tid := range ds.TraceIDs {
+			if tid == "" || have[tid] {
+				continue
+			}
+			have[tid] = true
+			var td *model.TraceDetail
+			if got, gerr := s.st.GetTrace(r.Context(), "default", tid); gerr == nil {
+				td = got
+			}
+			legacy = append(legacy, datasetItemFromDetail(tid, td))
+		}
+		if len(legacy) > 0 {
+			if _, aerr := s.ctl.AddDatasetItems(r.Context(), dsID, legacy); aerr == nil {
+				if refreshed, ierr := s.ctl.DatasetItems(r.Context(), dsID); ierr == nil {
+					items = refreshed
+				}
+			}
+		}
 	}
 	active, archived := 0, 0
 	out := make([]control.DatasetItem, 0, len(items))
@@ -188,6 +256,14 @@ func (s *Server) patchDatasetItem(w http.ResponseWriter, r *http.Request, dsID s
 	if strings.TrimSpace(it.Input) == "" {
 		writeErr(w, http.StatusBadRequest, "input 不能为空")
 		return
+	}
+	// 内容/元数据/状态有变化才升版本，纯 no-op PATCH 不产生假版本号。
+	if it.Input != cur.Input || it.Expected != cur.Expected || it.Status != cur.Status ||
+		fmt.Sprint(it.Metadata) != fmt.Sprint(cur.Metadata) {
+		if it.Version <= 0 {
+			it.Version = 1
+		}
+		it.Version++
 	}
 	saved, err := s.ctl.SaveDatasetItem(r.Context(), dsID, it)
 	if err != nil {

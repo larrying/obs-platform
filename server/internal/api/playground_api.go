@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -83,29 +84,151 @@ func (s *Server) playgroundRunOne(ctx context.Context, model string, temperature
 func (s *Server) playgroundAIMissing() string {
 	if s.ai == nil || s.cfg == nil || !s.cfg.AI.Enabled || strings.TrimSpace(s.cfg.AI.BaseURL) == "" ||
 		strings.TrimSpace(s.cfg.AI.APIKey) == "" {
-		return "模型未配置：请在「设置 → AI 配置」填写 base_url / model / api_key 后重试" +
-			"（或设置 OBS_AI_BASE_URL / OBS_AI_MODEL / OBS_AI_KEY 后重启服务）"
+		return "模型未配置：请先在「AI 模型设置」填写服务地址、模型与 API Key，然后重试。"
 	}
 	return ""
 }
 
+// playgroundMessage is one chat message in the multi-turn Playground editor.
+type playgroundMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
+const (
+	playgroundMessagesMax = 12
+	playgroundContentMax  = 32000
+	playgroundToolsMax    = 4
+)
+
+// playgroundResolveInput turns either a single prompt template (+vars) or an
+// explicit multi-turn message list into the messages sent to the model.
+// The single-template path stays byte-identical to the legacy request.
+func playgroundResolveInput(prompt string, vars map[string]string, msgs []playgroundMessage) (rendered string, out []ai.Message, warnings []string, err error) {
+	if len(msgs) > 0 {
+		if len(msgs) > playgroundMessagesMax {
+			return "", nil, nil, fmt.Errorf("消息最多 %d 条", playgroundMessagesMax)
+		}
+		if strings.TrimSpace(prompt) != "" {
+			warnings = append(warnings, "已提供 messages，prompt 字段被忽略")
+		}
+		for i, m := range msgs {
+			role := strings.ToLower(strings.TrimSpace(m.Role))
+			if role != "system" && role != "user" && role != "assistant" {
+				return "", nil, nil, fmt.Errorf("第 %d 条消息的 role 只能是 system / user / assistant", i+1)
+			}
+			if strings.TrimSpace(m.Content) == "" {
+				return "", nil, nil, fmt.Errorf("第 %d 条消息内容不能为空", i+1)
+			}
+			if len(m.Content) > playgroundContentMax {
+				return "", nil, nil, fmt.Errorf("第 %d 条消息最多 %d 字符", i+1, playgroundContentMax)
+			}
+			out = append(out, ai.Message{Role: role, Content: m.Content})
+		}
+		return "", out, warnings, nil
+	}
+	prompt = strings.TrimSpace(prompt)
+	if prompt == "" {
+		return "", nil, nil, fmt.Errorf("prompt 不能为空")
+	}
+	rendered, warnings = renderPromptVars(prompt, vars)
+	return rendered, []ai.Message{{Role: "user", Content: rendered}}, warnings, nil
+}
+
+func validatePlaygroundTools(tools []ai.Tool) error {
+	if len(tools) > playgroundToolsMax {
+		return fmt.Errorf("工具最多 %d 个", playgroundToolsMax)
+	}
+	for i := range tools {
+		if tools[i].Type == "" {
+			tools[i].Type = "function"
+		}
+		if tools[i].Type != "function" {
+			return fmt.Errorf("第 %d 个工具只支持 function 类型", i+1)
+		}
+		if strings.TrimSpace(tools[i].Function.Name) == "" {
+			return fmt.Errorf("第 %d 个工具缺少 function.name", i+1)
+		}
+		if tools[i].Function.Parameters == nil {
+			tools[i].Function.Parameters = map[string]any{"type": "object", "properties": map[string]any{}}
+		}
+	}
+	return nil
+}
+
+// playgroundRunMessages runs a multi-message chat (optional tools / JSON
+// response schema) through the same client / pricing path as playgroundRunOne.
+func (s *Server) playgroundRunMessages(ctx context.Context, model string, temperature float64, maxTokens int, msgs []ai.Message, tools []ai.Tool) (playgroundRunResult, error) {
+	out := playgroundRunResult{Model: model, Warnings: []string{}}
+	client := ai.New(ai.Config{
+		BaseURL: s.cfg.AI.BaseURL, Model: model, APIKey: s.cfg.AI.APIKey,
+		SessionID: s.cfg.AI.SessionID, Timeout: playgroundTimeout,
+		MaxOutputTokens: maxTokens, Temperature: temperature,
+		ThinkingDisabled: s.cfg.AI.ThinkingDisabled,
+	})
+	ctx, cancel := context.WithTimeout(ctx, playgroundTimeout)
+	defer cancel()
+	start := time.Now()
+	res, err := client.CompleteWithToolsMax(ctx, msgs, tools, maxTokens)
+	out.LatencyMS = time.Since(start).Milliseconds()
+	if err != nil {
+		return out, err
+	}
+	out.Model = res.Model
+	out.Output = res.Content
+	if strings.TrimSpace(out.Output) == "" && len(res.ToolCalls) > 0 {
+		if b, e := json.Marshal(res.ToolCalls); e == nil {
+			out.Output = string(b)
+		}
+	}
+	out.FinishReason = res.FinishReason
+	out.Usage = playgroundUsage{InputTokens: res.PromptTok, OutputTokens: res.OutputTok}
+	if s.costs != nil {
+		out.CostUSD = round6(s.costs.Compute(res.Model, int64(res.PromptTok), int64(res.OutputTok)))
+	}
+	return out, nil
+}
+
 // POST /api/v1/playground/run
 // {"prompt":"…{{name}}…","vars":{"name":"zoe"},"model":"可覆盖","temperature":0.2,"max_tokens":512}
+// 也接受多轮与工具：{"messages":[{"role":"system","content":"…"},…],"tools":[…],"response_schema":{…}}
 func (s *Server) handlePlaygroundRun(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Prompt      string            `json:"prompt"`
-		Vars        map[string]string `json:"vars"`
-		Model       string            `json:"model"`
-		Temperature *float64          `json:"temperature"`
-		MaxTokens   int               `json:"max_tokens"`
+		Prompt         string              `json:"prompt"`
+		Vars           map[string]string   `json:"vars"`
+		Messages       []playgroundMessage `json:"messages"`
+		Tools          []ai.Tool           `json:"tools"`
+		ResponseSchema map[string]any      `json:"response_schema"`
+		Model          string              `json:"model"`
+		Temperature    *float64            `json:"temperature"`
+		MaxTokens      int                 `json:"max_tokens"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid body: "+err.Error())
 		return
 	}
-	prompt := strings.TrimSpace(body.Prompt)
-	if prompt == "" {
-		writeErr(w, http.StatusBadRequest, "prompt 不能为空")
+	rendered, aiMsgs, warnings, rerr := playgroundResolveInput(body.Prompt, body.Vars, body.Messages)
+	if rerr != nil {
+		writeErr(w, http.StatusBadRequest, rerr.Error())
+		return
+	}
+	tools := append([]ai.Tool{}, body.Tools...)
+	if len(body.ResponseSchema) > 0 {
+		// 结构化输出：把 JSON Schema 包装成一个 function 工具，模型返回 tool_calls 时
+		// playgroundRunMessages 会把参数序列化到 output；不是假的提示词拼接。
+		name := "json_response"
+		var tool ai.Tool
+		tool.Type = "function"
+		tool.Function.Name = name
+		tool.Function.Description = "Return the final answer as JSON that matches the schema."
+		tool.Function.Parameters = body.ResponseSchema
+		tools = append(tools, tool)
+		if len(aiMsgs) > 0 {
+			aiMsgs[0].Content += "\n\n请调用 json_response 工具返回符合 JSON Schema 的最终结果。"
+		}
+	}
+	if err := validatePlaygroundTools(tools); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	if msg := s.playgroundAIMissing(); msg != "" {
@@ -137,8 +260,13 @@ func (s *Server) handlePlaygroundRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rendered, warnings := renderPromptVars(prompt, body.Vars)
-	res, err := playgroundRunOneFn(s, r.Context(), model, temp, maxTokens, rendered)
+	var res playgroundRunResult
+	var err error
+	if len(body.Messages) > 0 || len(tools) > 0 {
+		res, err = s.playgroundRunMessages(r.Context(), model, temp, maxTokens, aiMsgs, tools)
+	} else {
+		res, err = playgroundRunOneFn(s, r.Context(), model, temp, maxTokens, rendered)
+	}
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, playgroundModelCallErrPrefix+redactSecret(err.Error(), s.cfg.AI.APIKey))
 		return

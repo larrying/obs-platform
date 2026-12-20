@@ -108,6 +108,10 @@ type Filter struct {
 	// SessionText is a case-insensitive substring match over session_id,
 	// user_id and agent.
 	SessionText string
+	// AppText filters aggregated application rows by app, namespace, service
+	// or model. It is applied after aggregation so matching an app keeps all
+	// of that app's traffic instead of only traces containing the text.
+	AppText string
 
 	FromMs int64
 	ToMs   int64
@@ -258,9 +262,12 @@ type AppStat struct {
 	AvgMs     float64 `json:"avg_ms"`
 	// 会话数 / 智能体数 / 活跃智能体数 / 输入输出拆分：应用概览页（图 1）
 	// 与模型页需要的列，全部从同一批 traces 派生，避免页面各自再算一遍。
-	Sessions     int64    `json:"sessions"`
-	AgentCount   int64    `json:"agent_count"`
-	ActiveAgents int64    `json:"active_agents"`
+	Sessions     int64 `json:"sessions"`
+	AgentCount   int64 `json:"agent_count"`
+	ActiveAgents int64 `json:"active_agents"`
+	// AppModes 是该应用在窗口内出现过的应用模式（如 Dify workflow/chatflow/agent），
+	// 与智能体的 agent_type 无关。
+	AppModes     []string `json:"app_modes,omitempty"`
 	TokensIn     int64    `json:"tokens_in"`
 	TokensOut    int64    `json:"tokens_out"`
 	Tokens       int64    `json:"tokens"`
@@ -606,8 +613,9 @@ type Store interface {
 	// EvalScores lists scores for one evaluator (failedOnly = score < threshold).
 	EvalScores(ctx context.Context, evaluator string, failedOnly bool, fromMs, toMs int64, limit int, app, system, service string) ([]EvalScore, error)
 	// EvalScoresCount counts scores in a window (so the page can say "120 条"
-	// instead of silently showing the first 100).
-	EvalScoresCount(ctx context.Context, fromMs, toMs int64, app, system, service string) (int64, error)
+	// instead of silently showing the first 100). evaluator/failedOnly must
+	// match EvalScores so the total agrees with the filtered list.
+	EvalScoresCount(ctx context.Context, evaluator string, failedOnly bool, fromMs, toMs int64, app, system, service string) (int64, error)
 	ScoresForTrace(ctx context.Context, traceID string) ([]EvalScore, error)
 	// EvalScoreByID loads one score row by its id. Some backends' eval_scores have
 	// no id column (it is keyed by evaluator+ts_ms), so it answers
@@ -820,12 +828,13 @@ type WebhookDelivery struct {
 	Payload     string `json:"payload,omitempty"`
 }
 
-// AgentSummary 是「智能体清单」的一行（Dify 侧 = 一个 Dify 应用）。
+// AgentSummary 是「智能体运行」的一行：只包含真实 agent 执行单元。
 type AgentSummary struct {
 	ID          string  `json:"id"`
 	Name        string  `json:"name"`
 	Type        string  `json:"type"` // workflow | chatflow | agent | ""
 	App         string  `json:"app"`
+	AppMode     string  `json:"app_mode,omitempty"`
 	Namespace   string  `json:"namespace"`
 	Env         string  `json:"env"`
 	Requests    int64   `json:"requests"`

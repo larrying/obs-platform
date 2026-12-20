@@ -1,4 +1,4 @@
-// P1 查询条（链路版）：`[时间范围芯片] [表达式 + chips] [运行] [四视图切换] [刷新]`
+// P1 查询条（链路版）：`[范围] [表达式 + chips] [运行] [刷新] [实时跟随]`
 //
 // 与日志页同一条交互（docs/product/interaction-design.md P1）：回车才提交、非法表达式在输入框下方
 // 就地报错且保留上一次结果、chips 与表达式双向同步、视图切换不改 filter/from/to。
@@ -51,8 +51,6 @@ export interface TraceQueryBarProps {
   chipsEditable: boolean;
   onChipsChange: (chips: TraceChip[]) => void;
   valueSuggestions: Partial<Record<TraceChipField, string[]>>;
-  panel: TracePanel;
-  onPanelChange: (p: TracePanel) => void;
   rangeLabel: string;
   rangeDetail: string;
   pinned: boolean;
@@ -89,16 +87,16 @@ const FIELD_HINTS: { insert: string; hint: string }[] = [
   { insert: 'status:ok', hint: '正常链路' },
   { insert: 'name:', hint: '入口/操作名（支持 * 通配）' },
   { insert: 'model:', hint: '模型（支持 * 通配）' },
-  { insert: 'agent:', hint: 'Agent' },
+  { insert: 'agent:', hint: '智能体' },
   { insert: 'app:', hint: 'LLM 应用' },
   { insert: 'session:', hint: '会话 ID' },
   { insert: 'kind:llm', hint: '只看 LLM span 所在链路' },
   { insert: 'tool:*', hint: '有工具调用' },
   { insert: 'duration:>1000', hint: '耗时大于（毫秒）' },
   { insert: 'cost:>0.01', hint: '成本大于（美元）' },
-  { insert: 'tokens:>1000', hint: 'token 总数大于' },
+  { insert: 'tokens:>1000', hint: 'Token 总数大于' },
   { insert: 'score:>=0.8', hint: '按评分筛链路（可写评估器名）' },
-  { insert: '@db.namespace:', hint: 'span 属性：数据库类型' },
+  { insert: '@db.system:', hint: 'span 属性：数据库类型（如 postgresql / mysql / redis）' },
   { insert: '@peer.service:', hint: 'span 属性：外部调用目标' },
   { insert: '@http.status_code:500', hint: 'span 属性：HTTP 状态码' },
 ];
@@ -186,7 +184,7 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
           </span>
         ) : null}
 
-        {/* 搜索范围：原生 select（与顶栏环境/命名空间选择器一致）。切换只改 placeholder 与
+        {/* 搜索范围：原生 select（与顶栏命名空间选择器一致）。切换只改 placeholder 与
             提交时的语义，不重跑查询 —— 与「回车/运行才查」保持一致。 */}
         <span className="shrink-0" title={scopeMeta?.hint}>
           <select
@@ -337,22 +335,6 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
           </span>
         </span>
 
-        <div role="tablist" aria-label="链路视图" className="ml-1 flex shrink-0 items-center gap-1">
-          {TRACE_PANELS.map(item => (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={p.panel === item.id}
-              data-testid={`traces-panel-${item.id}`}
-              title={item.hint}
-              onClick={() => p.onPanelChange(item.id)}
-              className={'sg-tab transition-colors ' + (p.panel === item.id ? 'on font-semibold' : '')}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-note" data-testid="traces-quick">

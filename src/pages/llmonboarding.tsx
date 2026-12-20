@@ -30,12 +30,13 @@ const brk = (s: string) => s.replace(/([._·/,;()])/g, '$1\u200b');
 
 const DIALECTS: DialectRow[] = [
   { attr: '服务（resource）', otel: 'service.name', phoenix: 'service.name', langfuse: 'service.name', target: 'service' },
-  { attr: '应用（resource）', otel: 'ml_app · gen_ai.app.name', phoenix: '—（回退 service）', langfuse: '—（不采纳 project）', target: 'app' },
+  { attr: '应用', otel: 'ml_app · gen_ai.app.name · app.name · ai.app.name', phoenix: '非节点 metadata.app_name / app.id（节点 app_name 是节点标题）', langfuse: '—（无应用字段，回退 service）', target: 'app / app_id' },
+  { attr: '应用模式', otel: '—', phoenix: '非节点 metadata.app_mode / app_type / mode（workflow / chatflow / agent / text-generation）', langfuse: '—', target: 'app_mode（不写入 agent_type）' },
   { attr: '命名空间（resource）', otel: 'service.namespace · obs.namespace · sys', phoenix: 'service.namespace', langfuse: 'service.namespace', target: 'namespace' },
   { attr: '环境（resource）', otel: 'deployment.environment.name · deployment.environment', phoenix: 'deployment.environment.name', langfuse: 'langfuse.environment', target: 'env' },
   { attr: 'span 类型', otel: 'gen_ai.operation.name（obs.span_kind 可显式覆盖）', phoenix: 'openinference.span.kind（LLM/TOOL/AGENT/CHAIN/RETRIEVER/EMBEDDING；RERANKER→retriever）', langfuse: 'langfuse.observation.type（generation→llm、tool、agent、chain；span/event→chain，evaluator/guardrail→chain）', target: 'kind' },
   { attr: '模型', otel: 'gen_ai.request.model · gen_ai.response.model', phoenix: 'llm.model_name（embedding.model_name）', langfuse: 'langfuse.observation.model.name', target: 'model' },
-  { attr: '供应商', otel: 'gen_ai.provider.name（旧 gen_ai.namespace）', phoenix: 'llm.provider', langfuse: '—', target: 'gen_ai_system' },
+  { attr: '供应商', otel: 'gen_ai.provider.name（旧 gen_ai.system）', phoenix: 'llm.provider', langfuse: '—', target: 'gen_ai_system' },
   { attr: '输入 token', otel: 'gen_ai.usage.input_tokens（旧 gen_ai.usage.prompt_tokens）', phoenix: 'llm.token_count.prompt', langfuse: 'langfuse.observation.usage_details → input', target: 'input_tokens' },
   { attr: '输出 token', otel: 'gen_ai.usage.output_tokens（旧 gen_ai.usage.completion_tokens）', phoenix: 'llm.token_count.completion', langfuse: 'langfuse.observation.usage_details → output', target: 'output_tokens' },
   { attr: '总 token', otel: '—', phoenix: 'llm.token_count.total（仅出入都为 0 时整体计入输入）', langfuse: 'usage_details → total（同上口径）', target: 'input_tokens' },
@@ -47,7 +48,9 @@ const DIALECTS: DialectRow[] = [
   { attr: '输出预览', otel: 'gen_ai.output.messages · gen_ai.completion.0.content · 旧 gen_ai.completion', phoenix: 'output.value · llm.output', langfuse: 'langfuse.observation.output', target: 'output_preview' },
   { attr: '会话', otel: 'gen_ai.conversation.id（旧 session.id · conversation.id · ml_app.session_id）', phoenix: 'session.id', langfuse: 'langfuse.session.id', target: 'session_id' },
   { attr: '用户', otel: 'gen_ai.user.id（旧 user.id · enduser.id · ml_app.user_id）', phoenix: 'user.id', langfuse: 'langfuse.user.id', target: 'user_id' },
-  { attr: '失败标记', otel: 'OTLP status.code=2 · error.type · exception 事件', phoenix: '同左（OTLP status / exception）', langfuse: 'langfuse.observation.level=ERROR', target: 'status=error' },
+  { attr: '智能体', otel: 'gen_ai.agent.name · agent.name · ai.agent.name · openinference.span.agent', phoenix: 'agent_name · gen_ai.agent.name（不认 app_name / app_mode）', langfuse: 'agent.name · gen_ai.agent.name · lc_agent_name', target: 'agent / agent_id' },
+  { attr: '智能体类型', otel: 'gen_ai.agent.type · agent.type · agent_type', phoenix: 'agent_type · agent.type · gen_ai.agent.type（非 app_mode）', langfuse: '—（真实 agent 且 kind=agent 时补 agent）', target: 'agent_type（独立于 app_mode）' },
+  { attr: '失败标记', otel: 'OTLP status.code=2 · error.type · exception 事件', phoenix: 'OTLP status · exception · Dify metadata level=ERROR/status_message', langfuse: 'langfuse.observation.level=ERROR', target: 'status=error' },
   { attr: 'Prompt 归因', otel: 'gen_ai.prompt.name · gen_ai.prompt.version', phoenix: 'llm.prompt_template.version', langfuse: 'langfuse.prompt.name · langfuse.prompt.version', target: 'prompt_name / prompt_version' },
   { attr: '成本', otel: 'obs.cost_usd · llm.cost', phoenix: '—', langfuse: 'langfuse.observation.cost_details（不采纳，见下）', target: 'cost_usd（按价目表算）' },
   { attr: '标签', otel: '—', phoenix: '—', langfuse: 'langfuse.trace.tags（逗号连接）', target: 'attributes: tags' },
@@ -77,9 +80,9 @@ from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExport
 # 这 4 个 resource 属性决定数据落到哪个应用/命名空间/环境（缺一个就会进「未归属」）
 resource = Resource.create({
     "service.name": "my-llm-service",
-    "ml_app": "order-assistant",              # → AI 可观测 › LLM 应用
+    "ml_app": "order-assistant",              # → AI 可观测 › 应用与智能体
     "service.namespace": "S支付平台",          # → 顶栏「命名空间」
-    "deployment.environment.name": "prod",    # → 顶栏「环境」
+    "deployment.environment.name": "prod",    # → 环境字段 env
 })
 provider = TracerProvider(resource=resource)
 provider.add_span_processor(BatchSpanProcessor(
@@ -88,7 +91,7 @@ trace.set_tracer_provider(provider)
 
 tracer = trace.get_tracer("my-llm-service")
 with tracer.start_as_current_span("chat gpt-4o-mini") as span:
-    span.set_attribute("gen_ai.namespace", "openai")
+    span.set_attribute("gen_ai.provider.name", "openai")
     span.set_attribute("gen_ai.request.model", "gpt-4o-mini")
     resp = client.chat.completions.create(model="gpt-4o-mini", messages=[...])
     # token 必须自己塞：SDK 不会替你写 gen_ai.usage.*，没有它成本算不出来
@@ -108,7 +111,7 @@ java \\
 
 // 2) 模型、token 这些业务属性 agent 猜不出来，取到当前 span 手动补
 Span span = Span.current();
-span.setAttribute("gen_ai.namespace", "openai");
+span.setAttribute("gen_ai.provider.name", "openai");
 span.setAttribute("gen_ai.request.model", model);
 span.setAttribute("gen_ai.usage.input_tokens", usage.promptTokens());
 span.setAttribute("gen_ai.usage.output_tokens", usage.completionTokens());
@@ -127,9 +130,9 @@ const GO_CODE = `import (
 ctx := context.Background()
 res, _ := resource.New(ctx, resource.WithAttributes(
     semconv.ServiceName("my-llm-service"),
-    attribute.String("ml_app", "order-assistant"),            // → LLM 应用
+    attribute.String("ml_app", "order-assistant"),            // → 应用与智能体
     semconv.ServiceNamespace("S支付平台"),                     // → 顶栏「命名空间」
-    semconv.DeploymentEnvironmentName("prod"),                // → 顶栏「环境」
+    semconv.DeploymentEnvironmentName("prod"),                // → 环境字段 env
 ))
 exp, _ := otlptracehttp.New(ctx,
     otlptracehttp.WithEndpoint("<平台地址>:14320"),
@@ -143,7 +146,7 @@ defer tp.Shutdown(ctx)
 ctx, span := tp.Tracer("my-llm-service").Start(ctx, "chat gpt-4o-mini")
 defer span.End()
 span.SetAttributes(
-    attribute.String("gen_ai.namespace", "openai"),
+    attribute.String("gen_ai.provider.name", "openai"),
     attribute.String("gen_ai.request.model", "gpt-4o-mini"),
     attribute.Int("gen_ai.usage.input_tokens", resp.Usage.PromptTokens),
     attribute.Int("gen_ai.usage.output_tokens", resp.Usage.CompletionTokens),
@@ -171,7 +174,7 @@ const CURL_CODE = `curl -sS -X POST http://<平台地址>:14320/v1/traces \\
           "startTimeUnixNano": "1727000000000000000",
           "endTimeUnixNano": "1727000001200000000",
           "attributes": [
-            {"key": "gen_ai.namespace", "value": {"stringValue": "openai"}},
+            {"key": "gen_ai.provider.name", "value": {"stringValue": "openai"}},
             {"key": "gen_ai.request.model", "value": {"stringValue": "gpt-4o-mini"}},
             {"key": "gen_ai.usage.input_tokens", "value": {"intValue": "128"}},
             {"key": "gen_ai.usage.output_tokens", "value": {"intValue": "64"}}
@@ -352,7 +355,7 @@ export default function LLMOnboarding() {
               <li><b>发到 OTLP</b>：把 trace 发到平台的 OTLP/HTTP <code className="mono">:14320/v1/traces</code>（或 gRPC <code className="mono">:14321</code>）。</li>
               <li><b>带上 resource 属性</b>：<code className="mono">service.name</code> + <code className="mono">ml_app</code> + <code className="mono">service.namespace</code> + <code className="mono">deployment.environment.name</code>。</li>
               <li><b>把 LLM 调用包成 span</b>，塞 <code className="mono">gen_ai.*</code>（模型 / token / 工具），然后回到
-                {' '}<button className="linkbtn" onClick={() => nav('/llm/apps')}>LLM 应用</button> 就能看到它。</li>
+                {' '}<button className="linkbtn" onClick={() => nav('/llm/apps')}>应用与智能体</button> 就能看到它。</li>
             </ol>
           </Card>
 
@@ -368,14 +371,16 @@ export default function LLMOnboarding() {
               ]}
               rows={DIALECTS} />
             <ul className="notelist">
-              <li>三家都发 resource：<code className="mono">service.name</code> 必需；应用/命名空间/环境三家都不一致，按上表补。Phoenix 的应用列可回退到 service→app 映射。</li>
+              <li>三家都发 resource：<code className="mono">service.name</code> 必需；应用/命名空间/环境三家都不一致，按上表补。Phoenix 的 Dify 应用来自非节点 <code className="mono">metadata</code>，缺失时回退 service；Langfuse 未上报应用字段，按 service 归并。</li>
               <li>除上表外还认这些别名：<code className="mono">llm.model_name · llm.token_count.* · llm.provider · llm.finish_reason</code>、<code className="mono">usage.prompt_tokens/completion_tokens</code>、<code className="mono">ai.model.id · ai.usage.inputTokens · ai.operationId</code>（Vercel AI SDK）、<code className="mono">tool_name · prompt_name</code>。</li>
+              <li>Dify → Phoenix：业务上下文多在节点/实体 span 的 <code className="mono">metadata</code> JSON 里（<code className="mono">app_id · app_name · app_mode · workspace_name · conversation_id · from_end_user_id · level · status_message</code>），平台会解析成应用 / 应用模式 / 会话 / 用户 / 失败标记；节点 span 的 <code className="mono">node_id</code> 表示节点标题，不算应用或智能体；<code className="mono">app_mode</code> 不会写成智能体类型。</li>
             </ul>
             <div style={{ marginTop: 10 }}>
               <div className="field-label">明确不支持 / 不采纳</div>
               <Table<NotAdopted> dense
-                cols={[{ key: 'item', label: '项', render: r => <span className="mono" style={{ fontSize: 11 }}>{r.item}</span> },
-                  { key: 'why', label: '原因', render: r => r.why }]}
+                widths={{ item: '30%', why: '70%' }}
+                cols={[{ key: 'item', label: '项', render: r => <span className="mono" style={{ fontSize: 11, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{r.item}</span> },
+                  { key: 'why', label: '原因', render: r => <span style={{ whiteSpace: 'normal', lineHeight: 1.5 }}>{r.why}</span> }]}
                 rows={NOT_ADOPTED} />
             </div>
           </Card>
@@ -397,7 +402,7 @@ export default function LLMOnboarding() {
             <ul className="notelist">
               <li>返回 <code className="mono">200</code> 只代表入队成功；异步入库，通常 1 秒内可在链路列表查到。</li>
               <li>返回 <code className="mono">400</code>：多半是 id 长度不对（traceId 32 位、spanId 16 位十六进制）或字段名写错。</li>
-              <li>查不到但返回 200：检查 <code className="mono">deployment.environment.name</code> 是否指向了另一个环境实例。</li>
+              <li>查不到但返回 200：检查 <code className="mono">deployment.environment.name</code>、命名空间与时间窗是否正确。</li>
             </ul>
           </Card>
 
@@ -406,7 +411,7 @@ export default function LLMOnboarding() {
           </Card>
 
           <NextSteps items={[
-            ['LLM 应用清单', () => nav('/llm/apps')],
+            ['应用与智能体', () => nav('/llm/apps')],
             ['接入与数据源', () => nav('/datasources')],
             ['LLM 链路', () => nav('/llm/traces')],
           ]} title="发完去这里看" />

@@ -86,6 +86,16 @@ func TestListApplicationsPagingAndSort(t *testing.T) {
 		t.Fatalf("namespace filter total=%d len=%d summary=%+v", ns.Total, len(ns.Applications), ns.Summary)
 	}
 
+	searched := f
+	searched.AppText = "QWEN"
+	q, err := db.ListApplications(ctx, searched, 10, 0, true, "requests", true)
+	if err != nil {
+		t.Fatalf("search: %v", err)
+	}
+	if q.Total != 1 || len(q.Applications) != 1 || q.Applications[0].App != "delta" || q.Summary.Requests != 1 {
+		t.Fatalf("app search total=%d apps=%+v summary=%+v", q.Total, q.Applications, q.Summary)
+	}
+
 	beyond, err := db.ListApplications(ctx, f, 10, 99, true, "requests", true)
 	if err != nil {
 		t.Fatalf("beyond: %v", err)

@@ -124,9 +124,9 @@ if (id) {
 }
 
 // 页面：监控器表单里能选到评分类指标
-await open('/monitors', 2400);
+await open('/monitors?kind=metric', 2400);
 const hasScoreOption = await b.ev(`[...document.querySelectorAll('button')].some(x=>/新建指标监控/.test(x.textContent))`);
-chk('监控页可打开并有新建入口', hasScoreOption === true, String(hasScoreOption));
+chk('指标监控 tab 可打开并有新建入口', hasScoreOption === true, String(hasScoreOption));
 
 const cons = await b.call('browser_console_messages', { level: 'error', all: true });
 const errs = String(cons.text || '').split('\n').filter(l => /\[ERROR\]/.test(l) && !/favicon/.test(l));

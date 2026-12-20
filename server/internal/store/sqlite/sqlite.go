@@ -72,6 +72,10 @@ func Open(path string, readConns, cacheKiB int, busy time.Duration) (*DB, error)
 		w.Close()
 		return nil, fmt.Errorf("apply schema: %w", err)
 	}
+	if err := migrateCoreSchema(context.Background(), w); err != nil {
+		w.Close()
+		return nil, fmt.Errorf("migrate schema: %w", err)
+	}
 	if _, err := w.Exec(metricsSchema); err != nil {
 		w.Close()
 		return nil, fmt.Errorf("apply rollup schema: %w", err)
@@ -102,6 +106,45 @@ func Open(path string, readConns, cacheKiB int, busy time.Duration) (*DB, error)
 	return db, nil
 }
 
+// migrateCoreSchema 给老库补新增列。CREATE TABLE IF NOT EXISTS 不会改已存在表，
+// 因此必须显式检查 PRAGMA table_info 后 ALTER；新库已有列时是空操作。
+func migrateCoreSchema(ctx context.Context, db *sql.DB) error {
+	for _, table := range []string{"spans", "traces"} {
+		rows, err := db.QueryContext(ctx, "PRAGMA table_info("+table+")")
+		if err != nil {
+			return err
+		}
+		have := map[string]bool{}
+		for rows.Next() {
+			var cid, notNull, pk int
+			var name, typ string
+			var dflt sql.NullString
+			if err := rows.Scan(&cid, &name, &typ, &notNull, &dflt, &pk); err != nil {
+				rows.Close()
+				return err
+			}
+			have[name] = true
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		rows.Close()
+		for _, col := range []struct{ name, ddl string }{
+			{"app_id", "TEXT NOT NULL DEFAULT ''"},
+			{"app_mode", "TEXT NOT NULL DEFAULT ''"},
+		} {
+			if have[col.name] {
+				continue
+			}
+			if _, err := db.ExecContext(ctx, "ALTER TABLE "+table+" ADD COLUMN "+col.name+" "+col.ddl); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func (d *DB) Close() error {
 	if d.r != nil {
 		d.r.Close()
@@ -115,17 +158,17 @@ func (d *DB) Close() error {
 
 const insertSpanSQL = `INSERT OR IGNORE INTO spans (
  tenant, env, namespace, team, trace_id, span_id, parent_id, session_id, user_id,
- service, agent, agent_id, agent_type, app, name, kind, span_kind, start_ms, end_ms, duration_ms, status,
+ service, agent, agent_id, agent_type, app, app_id, app_mode, name, kind, span_kind, start_ms, end_ms, duration_ms, status,
  error_type, error_msg, gen_ai_system, model, input_tokens, output_tokens,
  cost_usd, finish_reason, tool_name, prompt_name, prompt_version,
  retry_count, cache_hit, attrs, input_preview, output_preview, events, ingested_ms
-) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
 
 const upsertTraceSQL = `INSERT INTO traces (
- trace_id, tenant, env, namespace, team, service, agent, agent_id, agent_type, app, name, session_id, user_id,
+ trace_id, tenant, env, namespace, team, service, agent, agent_id, agent_type, app, app_id, app_mode, name, session_id, user_id,
  start_ms, end_ms, duration_ms, span_count, error_count, input_tokens,
  output_tokens, cost_usd, status, models, tools, kind_mask, is_root, updated_ms
-) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT(trace_id) DO UPDATE SET
  start_ms     = MIN(traces.start_ms, excluded.start_ms),
  end_ms       = MAX(traces.end_ms, excluded.end_ms),
@@ -154,6 +197,8 @@ ON CONFLICT(trace_id) DO UPDATE SET
                      ELSE traces.agent END,
  agent_id     = CASE WHEN COALESCE(excluded.agent_id,'')<>'' THEN excluded.agent_id ELSE traces.agent_id END,
  agent_type   = CASE WHEN COALESCE(excluded.agent_type,'')<>'' THEN excluded.agent_type ELSE traces.agent_type END,
+ app_id       = CASE WHEN COALESCE(excluded.app_id,'')<>'' THEN excluded.app_id ELSE traces.app_id END,
+ app_mode     = CASE WHEN COALESCE(excluded.app_mode,'')<>'' THEN excluded.app_mode ELSE traces.app_mode END,
  name         = CASE WHEN excluded.is_root=1 THEN excluded.name ELSE traces.name END,
  session_id   = CASE WHEN excluded.session_id<>'' THEN excluded.session_id ELSE traces.session_id END,
  user_id      = CASE WHEN excluded.user_id<>'' THEN excluded.user_id ELSE traces.user_id END,
@@ -179,15 +224,15 @@ ON CONFLICT(tenant, session_id) DO UPDATE SET
  updated_ms   = excluded.updated_ms`
 
 type traceAgg struct {
-	tenant, env, namespace, team, service, agent, agentID, agentType, app, name, sessionID, userID string
-	startMs, endMs                                                                                 int64
-	spans, errors                                                                                  int64
-	inTok, outTok                                                                                  int64
-	cost                                                                                           float64
-	status                                                                                         string
-	models, tools                                                                                  map[string]struct{}
-	kindMask                                                                                       int64
-	isRoot                                                                                         int
+	tenant, env, namespace, team, service, agent, agentID, agentType, app, appID, appMode, name, sessionID, userID string
+	startMs, endMs                                                                                                 int64
+	spans, errors                                                                                                  int64
+	inTok, outTok                                                                                                  int64
+	cost                                                                                                           float64
+	status                                                                                                         string
+	models, tools                                                                                                  map[string]struct{}
+	kindMask                                                                                                       int64
+	isRoot                                                                                                         int
 }
 
 type sessionAgg struct {
@@ -227,7 +272,7 @@ func (d *DB) InsertSpans(ctx context.Context, spans []*model.Span) error {
 		}
 		res, err := ins.ExecContext(ctx,
 			s.Tenant, s.Env, s.Namespace, attrString(s.Attrs, "team"), s.TraceID, s.SpanID, s.ParentID,
-			s.SessionID, s.UserID, s.Service, s.Agent, s.AgentID, s.AgentType, s.App, s.Name, string(s.Kind), s.SpanKind,
+			s.SessionID, s.UserID, s.Service, s.Agent, s.AgentID, s.AgentType, s.App, s.AppID, s.AppMode, s.Name, string(s.Kind), s.SpanKind,
 			s.StartMs, s.EndMs, s.DurationMs, string(s.Status),
 			s.ErrorType, s.ErrorMsg, s.GenAISystem, s.Model, s.InputTokens, s.OutputTokens,
 			s.CostUSD, s.FinishReason, s.ToolName, s.PromptName, s.PromptVersion,
@@ -245,7 +290,7 @@ func (d *DB) InsertSpans(ctx context.Context, spans []*model.Span) error {
 		if a == nil {
 			a = &traceAgg{
 				tenant: s.Tenant, env: s.Env, namespace: s.Namespace, team: attrString(s.Attrs, "team"),
-				service: s.Service, agent: s.Agent, agentID: s.AgentID, agentType: s.AgentType, app: s.App, name: s.Name,
+				service: s.Service, agent: s.Agent, agentID: s.AgentID, agentType: s.AgentType, app: s.App, appID: s.AppID, appMode: s.AppMode, name: s.Name,
 				sessionID: s.SessionID, userID: s.UserID,
 				startMs: s.StartMs, endMs: s.EndMs, status: string(s.Status),
 				models: map[string]struct{}{}, tools: map[string]struct{}{},
@@ -274,6 +319,12 @@ func (d *DB) InsertSpans(ctx context.Context, spans []*model.Span) error {
 		}
 		if a.app == "" && s.App != "" {
 			a.app = s.App
+		}
+		if a.appID == "" && s.AppID != "" {
+			a.appID = s.AppID
+		}
+		if a.appMode == "" && s.AppMode != "" {
+			a.appMode = s.AppMode
 		}
 		// 会话/用户常常只挂在子 span 上（gen_ai.conversation.id 在 agent.run，
 		// 根 span 是 HTTP server span 什么都没有）。只在 is_root 时取，会让
@@ -316,6 +367,12 @@ func (d *DB) InsertSpans(ctx context.Context, spans []*model.Span) error {
 			a.name = s.Name
 			if s.App != "" {
 				a.app = s.App
+			}
+			if s.AppID != "" {
+				a.appID = s.AppID
+			}
+			if s.AppMode != "" {
+				a.appMode = s.AppMode
 			}
 			a.sessionID, a.userID = s.SessionID, s.UserID
 			a.tenant, a.env = s.Tenant, s.Env
@@ -391,7 +448,7 @@ func (d *DB) InsertSpans(ctx context.Context, spans []*model.Span) error {
 			status = "ok"
 		}
 		if _, err := ut.ExecContext(ctx, id, a.tenant, a.env, a.namespace, a.team, a.service, a.agent,
-			a.agentID, a.agentType, a.app,
+			a.agentID, a.agentType, a.app, a.appID, a.appMode,
 			a.name, a.sessionID, a.userID, a.startMs, a.endMs, a.endMs-a.startMs,
 			a.spans, a.errors, a.inTok, a.outTok, a.cost, status,
 			strings.Join(keys(a.models), ","), strings.Join(keys(a.tools), ","),
@@ -481,9 +538,13 @@ func whereSpans(f store.Filter) (string, []any) {
 		add("service = ?", f.Service)
 	}
 	if f.App != "" {
-		// 老数据 app 为空：按 service 兜底，保证 ml_app:svc 仍能查到历史
-		c = append(c, "COALESCE(NULLIF(app,''), service) = ?")
-		a = append(a, f.App)
+		// app 是链路级归属：根 span 带 app，LLM/工具子 span 通常不带。
+		// 按 app 过滤时必须把同链路子 span 一并算入，否则成本/模型/曲线会漏数。
+		// 老数据 app 为空时继续按 service 兜底。
+		c = append(c, "(COALESCE(NULLIF(app,''), service) = ? OR trace_id IN ("+
+			"SELECT t.trace_id FROM traces t WHERE t.tenant = spans.tenant AND "+
+			"COALESCE(NULLIF(t.app,''), t.service) = ?))")
+		a = append(a, f.App, f.App)
 	}
 	if f.Agent != "" {
 		add("agent = ?", f.Agent)
@@ -776,19 +837,23 @@ func (d *DB) ListTraces(ctx context.Context, f store.Filter) ([]model.TraceSumma
 	if f.DescSet && !f.Desc {
 		dir = "ASC"
 	}
-	// 预览列（可选）：取这条链路里最后一个 llm span 的输入/输出。
-	// 默认不查：两个相关子查询会让“宽窗口 + 无索引过滤”的调用慢一个数量级。
+	// 预览列（可选）：输入取「最早一条有输入的 llm span」，输出取「最晚一条有输出的 llm span」。
+	// 一条链路里常有多次 LLM 调用（主回答 + 收尾/改写），输入往往只在第一条、最终回答在最后一条；
+	// 只取同一条 span 会导致列表/会话对话视图出现「问 —」或「答 —」。默认不查：两个相关子查询
+	// 会让“宽窗口 + 无索引过滤”的调用慢一个数量级。
 	preview := ""
 	if f.Preview {
 		preview = `,
 		COALESCE((SELECT substr(s.input_preview,1,160) FROM spans s INDEXED BY ix_spans_trace_kind
 			WHERE s.trace_id = traces.trace_id AND s.tenant = traces.tenant AND s.kind = 'llm'
-			ORDER BY s.start_ms DESC LIMIT 1), ''),
+			  AND s.input_preview <> ''
+			ORDER BY s.start_ms ASC LIMIT 1), ''),
 		COALESCE((SELECT substr(s.output_preview,1,160) FROM spans s INDEXED BY ix_spans_trace_kind
 			WHERE s.trace_id = traces.trace_id AND s.tenant = traces.tenant AND s.kind = 'llm'
+			  AND s.output_preview <> ''
 			ORDER BY s.start_ms DESC LIMIT 1), '')`
 	}
-	q := fmt.Sprintf(`SELECT tenant, env, namespace, trace_id, service, agent, agent_id, agent_type, COALESCE(NULLIF(app,''), service), name, session_id, user_id,
+	q := fmt.Sprintf(`SELECT tenant, env, namespace, trace_id, service, agent, agent_id, agent_type, COALESCE(NULLIF(app,''), service), app_id, app_mode, name, session_id, user_id,
 		start_ms, end_ms, duration_ms, span_count, error_count, input_tokens, output_tokens,
 		cost_usd, status, models, tools%s
 		FROM traces WHERE %s ORDER BY %s %s LIMIT ? OFFSET ?`, preview,
@@ -802,7 +867,7 @@ func (d *DB) ListTraces(ctx context.Context, f store.Filter) ([]model.TraceSumma
 	for rows.Next() {
 		var t model.TraceSummary
 		var models, tools string
-		dest := []any{&t.Tenant, &t.Env, &t.Namespace, &t.TraceID, &t.Service, &t.Agent, &t.AgentID, &t.AgentType, &t.App, &t.Name,
+		dest := []any{&t.Tenant, &t.Env, &t.Namespace, &t.TraceID, &t.Service, &t.Agent, &t.AgentID, &t.AgentType, &t.App, &t.AppID, &t.AppMode, &t.Name,
 			&t.SessionID, &t.UserID, &t.StartMs, &t.EndMs, &t.DurationMs, &t.SpanCount,
 			&t.ErrorCount, &t.InputTokens, &t.OutputTokens, &t.CostUSD, &t.Status,
 			&models, &tools}
@@ -830,11 +895,11 @@ func (d *DB) traceRowSummary(ctx context.Context, tenant, traceID string) (*mode
 	var t model.TraceSummary
 	var status, models, tools string
 	err := d.r.QueryRowContext(ctx, `SELECT tenant, env, namespace, trace_id, service, agent, agent_id, agent_type,
-		COALESCE(NULLIF(app,''), service), name, session_id, user_id, start_ms, end_ms, duration_ms,
+		COALESCE(NULLIF(app,''), service), app_id, app_mode, name, session_id, user_id, start_ms, end_ms, duration_ms,
 		span_count, error_count, input_tokens, output_tokens, cost_usd, status, models, tools
 		FROM traces WHERE tenant = ? AND trace_id = ? LIMIT 1`, tenant, traceID).Scan(
 		&t.Tenant, &t.Env, &t.Namespace, &t.TraceID, &t.Service, &t.Agent, &t.AgentID, &t.AgentType,
-		&t.App, &t.Name, &t.SessionID, &t.UserID, &t.StartMs, &t.EndMs, &t.DurationMs,
+		&t.App, &t.AppID, &t.AppMode, &t.Name, &t.SessionID, &t.UserID, &t.StartMs, &t.EndMs, &t.DurationMs,
 		&t.SpanCount, &t.ErrorCount, &t.InputTokens, &t.OutputTokens, &t.CostUSD, &status, &models, &tools)
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -903,6 +968,12 @@ func (d *DB) GetTrace(ctx context.Context, tenant, traceID string) (*model.Trace
 			if sum.App == "" && sp.App != "" {
 				sum.App = sp.App
 			}
+			if sum.AppID == "" && sp.AppID != "" {
+				sum.AppID = sp.AppID
+			}
+			if sum.AppMode == "" && sp.AppMode != "" {
+				sum.AppMode = sp.AppMode
+			}
 			if sum.Agent == "" && sp.Agent != "" {
 				sum.Agent = sp.Agent
 			}
@@ -936,6 +1007,12 @@ func (d *DB) GetTrace(ctx context.Context, tenant, traceID string) (*model.Trace
 				}
 				if sp.App != "" {
 					sum.App = sp.App
+				}
+				if sp.AppID != "" {
+					sum.AppID = sp.AppID
+				}
+				if sp.AppMode != "" {
+					sum.AppMode = sp.AppMode
 				}
 				if sp.AgentID != "" {
 					sum.AgentID = sp.AgentID
@@ -1061,7 +1138,7 @@ func (d *DB) ListSpans(ctx context.Context, f store.Filter) ([]*model.Span, int6
 		dir = "DESC"
 	}
 	q := `SELECT tenant, env, namespace, trace_id, span_id, parent_id, session_id, user_id, service, agent,
-		name, kind, span_kind, start_ms, end_ms, duration_ms, status, error_type, error_msg, gen_ai_system,
+		agent_id, agent_type, app, app_id, app_mode, name, kind, span_kind, start_ms, end_ms, duration_ms, status, error_type, error_msg, gen_ai_system,
 		model, input_tokens, output_tokens, cost_usd, finish_reason, tool_name, prompt_name,
 		prompt_version, retry_count, cache_hit, attrs, input_preview, output_preview, events
 		FROM spans WHERE ` + w + ` ORDER BY start_ms ` + dir + ` LIMIT ? OFFSET ?`
@@ -1076,7 +1153,8 @@ func (d *DB) ListSpans(ctx context.Context, f store.Filter) ([]*model.Span, int6
 		var attrs, events string
 		var cacheHit int
 		if err := rows.Scan(&s.Tenant, &s.Env, &s.Namespace, &s.TraceID, &s.SpanID, &s.ParentID, &s.SessionID,
-			&s.UserID, &s.Service, &s.Agent, &s.Name, &s.Kind, &s.SpanKind, &s.StartMs, &s.EndMs,
+			&s.UserID, &s.Service, &s.Agent, &s.AgentID, &s.AgentType, &s.App, &s.AppID, &s.AppMode,
+			&s.Name, &s.Kind, &s.SpanKind, &s.StartMs, &s.EndMs,
 			&s.DurationMs, &s.Status, &s.ErrorType, &s.ErrorMsg, &s.GenAISystem, &s.Model,
 			&s.InputTokens, &s.OutputTokens, &s.CostUSD, &s.FinishReason, &s.ToolName,
 			&s.PromptName, &s.PromptVersion, &s.RetryCount, &cacheHit, &attrs,
@@ -1140,9 +1218,9 @@ func (d *DB) overviewRaw(ctx context.Context, f store.Filter) (*model.Overview, 
 		sessWhere += " AND tenant=?"
 		sessArgs = append(sessArgs, f.Tenant)
 	}
-	// 按 app/model/agent 收窄时会话数必须跟着收窄，否则概览的"会话数"与
-	// 会话列表对不上（按应用筛完还是全站会话）。
-	if f.App != "" || f.Model != "" || f.Agent != "" {
+	// 任何超出会话表列的筛选（env/namespace/service/app/model/agent/query…）都要用
+	// traces 反查 session_id，否则概览的"会话数"与 /sessions 列表对不上。
+	if needsTraceSessionScope(f) {
 		sw, sargs := whereTraces(f)
 		_ = d.r.QueryRowContext(ctx,
 			"SELECT COUNT(DISTINCT session_id), COALESCE(AVG(turns),0) FROM sessions WHERE session_id IN (SELECT session_id FROM traces WHERE "+sw+" AND session_id <> '')",
@@ -1335,6 +1413,12 @@ func (d *DB) ListSessions(ctx context.Context, f store.Filter) ([]model.Session,
 	if f.Agent != "" {
 		c = append(c, "agent = ?")
 		a = append(a, f.Agent)
+	}
+	// 环境作用域：sessions 表没有 env 列，用同一批链路的 session_id 反查
+	// （单实例库里混多环境时 ?env= 才能生效）。
+	if f.Env != "" {
+		c = append(c, "session_id IN (SELECT DISTINCT session_id FROM traces WHERE env = ? AND session_id <> '' AND tenant = sessions.tenant)")
+		a = append(a, f.Env)
 	}
 	// 命名空间作用域：sessions 表没有 namespace 列，用同一批链路的 session_id 反查，
 	// 否则切命名空间后会话数/轮次仍是全局的（和链路/应用口径不一致）。

@@ -14,7 +14,7 @@ import { RuleEditor } from '../components/alerts/RuleEditor';
 import { RuleTable, ruleStats } from '../components/alerts/RuleTable';
 import { agentApi, type AAlert, type AAlertRule, type AChannel, type ADelivery } from '../data/agentApi';
 import { errText, useHashTab, useUrlState } from '../hooks';
-import { Card, Empty, ErrorState, Pill, SkeletonRows, StatusPill, Table, TabRow, TitleRow, toast, ts, winLabel } from '../ui';
+import { Card, Empty, ErrorState, Pill, SeverityPill, SkeletonRows, StatusPill, Table, TabRow, TitleRow, toast, ts, winLabel } from '../ui';
 
 type StatusFilter = 'all' | 'open' | 'ack' | 'closed' | 'nodata';
 const STATUS_TABS: [StatusFilter, string][] = [['all', '全部'], ['open', '活跃'], ['ack', '已确认'], ['closed', '已关闭'], ['nodata', '无数据']];
@@ -113,15 +113,14 @@ export default function Alerts() {
 
   return (
     <div className="page" data-testid="alerts-page">
-      <TitleRow title="告警规则" actions={<span className="dim" style={{ fontSize: 12 }}>{openCount} 个活跃 · 出口 = 内部告警平台</span>} />
+      <TitleRow title="告警规则" actions={<span className="dim" style={{ fontSize: 12 }}>{openCount} 个活跃</span>} />
 
-      {/* ① 一句话说清出口：不是我们自建告警平台，只是一条 HMAC webhook */}
+      {/* ① 一句话说清分工：本平台负责规则与事件，通知能力交给内部告警平台 */}
       <div className="viewsbar" style={{ height: 'auto', padding: '6px 12px', gap: 8, flexWrap: 'wrap', background: 'var(--bg2)' }}>
         <span style={{ fontSize: 12 }}>
-          告警出口：规则命中后向公司内部告警平台推一条 <b>HMAC webhook</b> 事件
-          （<span className="mono">X-Obs-Signature</span> / HMAC-SHA256，带 <span className="mono">event_id</span> 幂等键）
+          规则命中后生成告警事件并推送到外部接收端；分组、升级、值班与通知由内部告警平台负责。
         </span>
-        <span className="dim" style={{ fontSize: 11.5 }}>本平台不自建告警平台：不做分组、升级、值班、电话通知</span>
+        <span className="dim" style={{ fontSize: 11.5 }}>投递地址和签名方式可在「告警投递」中配置</span>
       </div>
 
       {/* ② 被内部平台接管的能力：只读说明 + 出口（替代原来的静默入口与历史回放预览） */}
@@ -129,9 +128,8 @@ export default function Alerts() {
 
       <div className="viewsbar">
         <button className="btn" data-testid="alerts-rule-new" onClick={() => setEditing('new')}>+ 新建规则</button>
-        <button className="btn" onClick={evalNow} title="按最新数据跑一遍规则引擎，命中就产出事件并推送">立即评估</button>
+        <button className="btn" onClick={evalNow} title="立即按最新数据检查规则，命中后生成告警事件并推送">立即评估</button>
         <span className="spacer" />
-        <span className="dim" style={{ fontSize: 11 }}>规则与事件留在本平台；分组/升级/值班/通知由内部告警平台负责</span>
       </div>
 
       <TabRow tabs={[['alerts', '告警记录', rows.length], ['rules', '规则', rules.length], ['history', '历史'], ['channels', '告警投递']]} value={tab} onChange={setTab} />
@@ -161,7 +159,7 @@ export default function Alerts() {
         ) : err ? (
           <div data-testid="alerts-error">
             <Card title="告警加载失败">
-              <ErrorState msg={err} hint="规则、通道与事件接口任一失败都会落到这里；修好后点重试，不会用空列表冒充没有数据" onRetry={() => setTick(t => t + 1)} />
+              <ErrorState msg={err} hint="加载告警规则或事件失败，请稍后重试。" onRetry={() => setTick(t => t + 1)} />
             </Card>
           </div>
         ) : loading ? (
@@ -171,11 +169,11 @@ export default function Alerts() {
             </Card>
           </div>
         ) : tab === 'rules' ? (
-          <Card title="告警规则" sub={`阈值与窗口由本平台规则引擎计算 · 触发次数/最后触发统计${winText}内的告警事件`}>
+          <Card title="告警规则" sub={`按规则持续检查指标；下方统计${winText}内的触发次数与最近触发时间`}>
             {rules.length === 0 ? (
               <div data-testid="alerts-empty">
                 <Empty main="还没有告警规则"
-                  why="规则是唯一会产出告警的东西：先建一条阈值规则，命中后事件会同时出现在「告警记录」并推给内部告警平台"
+                  why="先创建一条规则：指标达到阈值后，会生成告警记录并通知内部告警平台"
                   action={<div className="row" style={{ gap: 8, justifyContent: 'center' }}>
                     <button className="btn" onClick={() => setEditing('new')}>新建规则</button>
                     <button className="btn btn-ghost" onClick={() => setTab('channels')}>看接入配置</button>
@@ -218,7 +216,7 @@ export default function Alerts() {
                   return next;
                 })}
                 cols={[
-                  { key: 'severity', label: '级别', render: r => <Pill state={r.severity === 'critical' ? 'bad' : r.severity === 'warning' ? 'warn' : 'nodata'}>{(r.severity ?? '').toUpperCase()}</Pill> },
+                  { key: 'severity', label: '级别', render: r => <SeverityPill severity={r.severity} /> },
                   { key: 'rule_name', label: '规则' },
                   { key: 'group', label: '分组', render: r => (r.group ? <span className="mono">{r.group}</span> : <span className="dim">—</span>) },
                   { key: 'message', label: '详情' },

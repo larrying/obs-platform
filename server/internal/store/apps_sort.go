@@ -1,6 +1,28 @@
 package store
 
-import "sort"
+import (
+	"sort"
+	"strings"
+)
+
+// FilterAppStats returns the aggregated applications matching q. Matching is
+// case-insensitive over app, namespace, services and models; an empty q keeps
+// every row unchanged.
+func FilterAppStats(apps []AppStat, q string) []AppStat {
+	q = strings.ToLower(strings.TrimSpace(q))
+	if q == "" {
+		return apps
+	}
+	out := make([]AppStat, 0, len(apps))
+	for _, a := range apps {
+		hay := strings.ToLower(a.App + "\x00" + a.Namespace + "\x00" +
+			strings.Join(a.Services, "\x00") + "\x00" + strings.Join(a.Models, "\x00"))
+		if strings.Contains(hay, q) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
 
 // SortAppStats orders an application list in one place so SQLite, Doris and the
 // fallback test store agree on every sortable column, including tie-breakers.

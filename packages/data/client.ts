@@ -18,7 +18,7 @@ export interface ApiRequest {
   method?: HttpMethod;
   /** 会被 JSON.stringify；GET 不允许带 body。 */
   body?: unknown;
-  /** null / undefined / 空串会被跳过，避免 ?env=&from= 这种空参数。 */
+  /** null / undefined / 空串会被跳过，避免 ?namespace=&from= 这种空参数。 */
   query?: Record<string, QueryValue> | URLSearchParams;
   /** 调用方自己的取消信号（组件卸载、TanStack Query 取消）原样透传。 */
   signal?: AbortSignal;
@@ -47,18 +47,14 @@ function queryString(query: ApiRequest['query']): string {
 }
 
 /**
- * 多环境门户的作用域参数。
+ * 命名空间作用域参数。
  *
- * 后端按 `?env=` 把请求路由到对应环境实例（prod/test 是独立进程、独立库），
- * 按 `?namespace=` 做命名空间过滤。这两个值只存在 localStorage 里（顶栏选择器写），
- * 所以任何「直接 fetch」的页面都必须自己补上 —— 漏掉的表现是：切到测试环境后
- * 页面永远是 0 条（请求一直打到 prod）。这里统一补，页面不用各自记。
+ * 后端按 `?namespace=` 做命名空间过滤。该值只存在 localStorage 里（顶栏选择器写），
+ * 所以任何「直接 fetch」的页面都必须自己补上，避免页面查询落到全量口径。
  */
 function scopeParams(): Record<string, string> {
   const out: Record<string, string> = {};
   try {
-    const env = localStorage.getItem('obs:env');
-    if (env) out.env = env;
     const ns = localStorage.getItem('obs:namespace');
     if (ns) out.namespace = ns;
   } catch {

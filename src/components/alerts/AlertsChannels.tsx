@@ -20,7 +20,7 @@ export function AlertsChannels({ wh, channels, deliveries, onReload }: {
 
   return (
     <div data-testid="alerts-channels">
-      <Card title="告警出口（内部告警平台）" sub="Obs 只产出事件；分组、升级、值班、通知由公司告警平台负责"
+      <Card title="告警出口（内部告警平台）" sub="本平台负责规则与事件；分组、升级、值班和通知由内部告警平台负责"
         right={<div className="row" style={{ gap: 6 }}>
           <button className="btn btn-ghost" disabled={!wh?.enabled}
             title={wh?.enabled ? '向已配置的地址发一条测试事件' : '先在「编辑」里配置 Webhook 地址并启用'}
@@ -46,11 +46,11 @@ export function AlertsChannels({ wh, channels, deliveries, onReload }: {
       </Card>
 
       <div style={{ height: 10 }} />
-      <Card title="通知通道" sub="规则命中的事件按通道再发一份；通道本身的升级策略在内部平台配置"
+      <Card title="通知通道" sub="规则命中后按通道额外发送通知；升级策略由内部告警平台管理"
         right={<button className="lnk" onClick={onReload}>刷新</button>}>
         {channels.length === 0 ? (
           <Empty main="还没有通知通道"
-            why="通道只在规则里被引用（channels[]）；不配通道时规则仍会走上面的 webhook 出口，事件不会丢"
+            why="通知通道用于在规则命中后额外发送一份通知；未配置通道时，事件仍会发送到上方的 Webhook 出口"
             action={<button className="btn" onClick={() => { setWhForm({ enabled: wh?.enabled ?? true, url: wh?.url ?? '', secret: '' }); setWhEdit(true); }}>配置 Webhook 出口</button>} />
         ) : (
           <Table<AChannel> dense cols={[

@@ -5,6 +5,7 @@ import { agentApi } from '../data/agentApi';
 import { Md } from './Md';
 import { toast } from '../ui';
 import { copyText } from '../lib/clipboard';
+import { enqueueFeedback } from '../lib/annotations';
 import { getCopilotFacts, subscribeCopilotFacts, type CopilotEntity } from '../data/copilot';
 
 interface Step { index: number; tool?: string; duration_ms?: number; summary?: string; error?: string }
@@ -70,7 +71,7 @@ const PAGE_META: Record<string, { title: string; actions: [string, string][] }> 
   alerts: { title: '监控器', actions: [['看告警投递', '/alerts?tab=deliveries'], ['看 SLO', '/slo']] },
   alert: { title: '告警详情', actions: [['看监控器', '/alerts'], ['看错误聚类', '/problems']] },
   quality: { title: '评估中心', actions: [['看低分样本', '/quality?tab=scores'], ['看 Prompt 版本', '/quality?tab=prompts']] },
-  'llm/traces': { title: 'LLM 链路', actions: [['按模型分组', '/llm/traces?group=model'], ['看评估', '/quality?tab=scores']] },
+  'llm/traces': { title: 'LLM 链路', actions: [['按智能体看时序', '/traces?panel=timeseries&filter=kind%3Allm&group=agent'], ['看评估', '/quality?tab=scores']] },
   sessions: { title: '会话', actions: [['看 LLM 链路', '/llm/traces'], ['看评估', '/quality']] },
   agent: { title: 'Agent', actions: [['看 LLM 链路', '/llm/traces'], ['看会话', '/sessions']] },
   annotations: { title: '标注队列', actions: [['去 LLM 链路挑样本', '/llm/traces'], ['看评分记录', '/quality?tab=scores']] },
@@ -260,7 +261,7 @@ export default function Copilot() {
           (top ? `最贵 Agent：${top.key} $${Number(top.cost_usd ?? 0).toFixed(2)}（${(Number(top.share ?? 0)).toFixed(1)}%）\n` : '') +
           (models.length ? '模型分摊：\n' + models.map(m => `· ${m.key} $${Number(m.cost_usd ?? 0).toFixed(2)}`).join('\n') : '');
         followups = ['哪个模型最贵？', '降本从哪里下手？'];
-        actions = [{ label: '看成本拆分', to: '/cost' }, { label: '按模型看链路', to: '/llm/traces?group=model' }];
+        actions = [{ label: '看成本拆分', to: '/cost' }, { label: '按智能体看链路', to: '/llm/traces?group=agent' }];
       } else {
         steps.push({ index: 1, tool: 'GET /facets', summary: '错误分布' });
         const f = await agentApi.facets('6h', 'status:error');
@@ -628,8 +629,8 @@ export default function Copilot() {
                     <button key={a.label} className="cp2-runbtn" onClick={async () => {
                       if (a.kind === 'enqueue_annotation' && a.trace_id) {
                         try {
-                          await agentApi.enqueueAnnotation({ queue: a.queue || 'q_refund', trace_id: a.trace_id, reason: '来自 AI 助手' });
-                          toast('已加入标注队列，可在 AI 可观测 → 标注队列复核');
+                          const r = await agentApi.enqueueAnnotationsBatch({ trace_ids: [a.trace_id], queue: a.queue || 'q_refund', reason: '来自 AI 助手' });
+                          toast(enqueueFeedback(r) + '，可在 AI 可观测 → 标注队列复核');
                         } catch (e) { toast('加入失败：' + String((e as Error).message ?? e)); }
                         return;
                       }
