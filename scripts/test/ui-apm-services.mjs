@@ -122,7 +122,7 @@ chk('行点击直达服务详情（/apps/:name，不再弹抽屉）',
 chk('详情页标题就是这个服务名', detail.title.includes(clicked.name), JSON.stringify({ title: detail.title, name: clicked.name }));
 
 // ---------------------------------------------------------------------------
-// 7 · 详情页头部三个跳转：链路 / 日志 / LLM 应用（原始数据不在详情页再嵌一遍）
+// 7 · 详情页头部三个跳转：链路 / 日志 / LLM 服务（原始数据不在详情页再嵌一遍）
 // ---------------------------------------------------------------------------
 const svcName = encodeURIComponent(clicked.name);
 const jumps = [];
@@ -136,7 +136,7 @@ for (const [tid, want] of [['svc-goto-traces', '/traces'], ['svc-goto-logs', '/l
   const filtered = tid === 'svc-goto-llm' ? /service=/.test(h) : /filter=.*service/.test(decodeURIComponent(h));
   jumps.push({ tid, clickedOk, hash: h, ok: clickedOk && h.includes(want) && filtered });
 }
-chk('详情页「链路 / 日志 / LLM 应用」跳转带服务过滤条件', jumps.every(x => x.ok), JSON.stringify(jumps).slice(0, 500));
+chk('详情页「链路 / 日志 / LLM 服务」跳转带服务过滤条件', jumps.every(x => x.ok), JSON.stringify(jumps).slice(0, 500));
 
 // ---------------------------------------------------------------------------
 // 8 · 类型切换（llm | standard | 全部）：过滤生效且状态写进 URL
@@ -153,7 +153,7 @@ const llmState = await b.ev(`(()=>({rows:[...document.querySelectorAll('.tbl tbo
 await b.ev(`(()=>{const b=document.querySelector('[data-testid="service-type-standard"]');b&&b.click();return 1})()`);
 await sleep(1200);
 const stdState = await b.ev(`(()=>({rows:[...document.querySelectorAll('.tbl tbody tr')].length, url:location.hash, noneLlm: [...document.querySelectorAll('.tbl tbody tr')].every(tr=>!tr.querySelector('.badge-llm'))}))()`);
-chk('类型切换写了 URL 且过滤生效（llm 只剩 LLM 应用，standard 不含 LLM 应用）',
+chk('类型切换写了 URL 且过滤生效（llm 只剩 LLM 服务，standard 不含 LLM 服务）',
   typeSwitch.buttons.length === 3 && llmState.rows > 0 && llmState.allLlm && /type=llm/.test(llmState.url) && /type=standard/.test(stdState.url) && stdState.noneLlm,
   JSON.stringify({ typeSwitch, llmState, stdState }).slice(0, 500));
 
@@ -168,7 +168,7 @@ chk('列表空态可操作（搜不到服务时给「清空搜索 / 看接入」
   JSON.stringify(searchEmpty).slice(0, 300));
 await b.ev(`(()=>{const btn=[...document.querySelectorAll('.empty button')].find(x=>/清空搜索/.test(x.innerText));btn&&btn.click();return 1})()`);
 await sleep(900);
-// 上一步把类型切到了 standard，而本环境接入的都是 LLM 应用（没有标准服务），
+// 上一步把类型切到了 standard，而本环境接入的都是 LLM 服务（没有标准服务），
 // 所以"清空搜索"后仍可能是 0 行 —— 那不是按钮坏了。分两步断言：
 //   ① 点「清空搜索」后输入框真的空了（按钮有效）；
 //   ② 再点空态里的「看全部服务」复位类型，列表必须回来（数据链路有效）。
@@ -214,7 +214,7 @@ for (const [tab, svc, probe] of [
   deep.push({ tab, svc, ...state, ok: state.has && /tab=/.test(state.hash) });
 }
 chk('?tab= 深链直达三个分析 tab（概览/指标/操作）', deep.every(x => x.ok), JSON.stringify(deep).slice(0, 500));
-// 旧深链 ?tab=traces / ?tab=llm 重定向到链路页 / LLM 应用（不再在详情页里出现第 4、5 个 tab）
+// 旧深链 ?tab=traces / ?tab=llm 重定向到链路页 / LLM 服务（不再在详情页里出现第 4、5 个 tab）
 const legacyJump = [];
 for (const [tab, want] of [['traces', '#/traces'], ['llm', '#/llm/apps']]) {
   await open('/apps/' + encodeURIComponent(topSvc) + '?tab=' + tab);

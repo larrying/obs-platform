@@ -1,8 +1,8 @@
-// 容器（/containers）：真实容器清单，数据只来自 GET /api/v1/infra/containers。
+// 容器（/containers）：真实容器清单，数据来自 ComponentSpec container/kubernetes 实例端点。
 //
 // 本平台不存指标：后端查公司已有采集系统（Prometheus 协议）的 container_* 指标，我们只查询。
 // 因此这一页上没有任何示例数据 / 合成序列：
-//   · dense 表格一行 = 接口 rows[] 的一项（容器/namespace/workload/节点/CPU/内存/重启/状态）；
+//   · dense 表格一行 = ComponentInstance 的一项（容器/namespace/workload/节点/CPU/内存/重启/状态）；
 //   · 搜索 + namespace/workload 下拉（选项从当前返回的行去重，不写死）在客户端过滤；
 //     过滤放在客户端是因为下拉选项必须看到「全部行」才知道有哪些取值，服务端过滤会把选项一起掐掉；
 //   · 透视矩阵 = 按 namespace × node 聚合的 count / Σcpu_cores / Σmem_bytes（纯函数在
@@ -29,6 +29,7 @@ import { ContainersEmpty, ContainersError, ContainersSkeleton } from '../compone
 import { fmtBytes, fmtCores } from '../components/containers/format';
 import { distinctValues, filterContainers, pivotContainers, rowsNamed, statusHealth, sumOf, type ContainerRow } from '../components/containers/model';
 import { useContainers } from '../components/containers/useContainers';
+import { RelatedDashboards } from '../components/infra/RelatedDashboards';
 
 /** 页内紧凑区块头：28px，一行（标题 + 一句口径/维度说明），没有副标题行。 */
 function BlockHead({ title, note, first = false, right }: { title: string; note: string; first?: boolean; right?: ReactNode }) {
@@ -123,11 +124,19 @@ export default function Containers() {
       <TitleRow
         title={<span className="row sg-title" style={{ gap: 8 }}>容器{data ? <Pill state="plain">{source}</Pill> : null}</span>}
         actions={
-          <span className="sg-sub">
-            {data
-              ? `${tableRows.length} / ${data.total} 个容器`
-              : error ? '数据不可用（见下方原因）' : '加载中…'}
-          </span>
+          <div className="row" style={{ gap: 8 }}>
+            <span className="sg-sub">
+              {data
+                ? `${tableRows.length} / ${data.total} 个容器`
+                : error ? '数据不可用（见下方原因）' : '加载中…'}
+            </span>
+            <RelatedDashboards
+              kind="container"
+              component="kubernetes"
+              win={win}
+              label="Kubernetes"
+            />
+          </div>
         }
       />
 

@@ -1,4 +1,4 @@
-// 基础设施取数 hooks：清单 / 单主机时序。
+// 基础设施 ComponentSpec 取数 hooks：overview / instances / instance series。
 //
 // 与指标页、日志页同一套取数定式（AbortController + retry tick，加载超过 800ms 才出骨架，
 // 失败保留上一次成功结果），但本车道自带状态机，**不 import 其它车道的 hooks**：
@@ -6,13 +6,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { isApiError } from '@obs/data';
 import {
-  fetchInfraHostDetail,
-  fetchInfraList,
-  type InfraHostDetail,
-  type InfraKind,
-  type InfraList,
-  type InfraRange,
-} from './infraApi';
+  fetchComponentInstanceSeries,
+  fetchComponentInstances,
+  fetchComponentOverview,
+  type ComponentInstanceSeries,
+  type ComponentInstances,
+  type ComponentOverview,
+} from './componentApi';
+import type { InfraKind, InfraRange } from './infraApi';
 
 /** P5：加载超过 800ms 才显示骨架（快请求不该闪一下骨架）。 */
 export const SKELETON_DELAY_MS = 800;
@@ -62,7 +63,7 @@ export interface ResourceState<T> {
  * 一次成功的空结果。identity 变化（换行/换主机）时先清掉旧数据，避免抽屉先显示上一个
  * 资源的图再跳变；只有时间窗变化时保留旧数据（换窗口不该闪白）。
  */
-function useResource<T>(
+export function useResource<T>(
   key: string | null,
   identity: string,
   load: (signal: AbortSignal) => Promise<T>,
@@ -112,18 +113,42 @@ function useResource<T>(
   return { data, loading, slow, error, retry: () => setTick(t => t + 1) };
 }
 
-/** 资源清单：kind + 时间窗决定一次请求。 */
-export function useInfraList(kind: InfraKind, range: InfraRange): ResourceState<InfraList> {
-  return useResource<InfraList>(`${kind}|${range.from}|${range.to}`, kind, signal =>
-    fetchInfraList(kind, range, signal),
+export function useInfraComponentOverview(
+  kind: InfraKind,
+  component: string,
+  range: InfraRange,
+): ResourceState<ComponentOverview> {
+  return useResource<ComponentOverview>(
+    component ? `${kind}|${component}|${range.from}|${range.to}` : null,
+    `${kind}|${component}`,
+    signal => fetchComponentOverview(kind, component, range, signal),
   );
 }
 
-/** 单主机时序：name 为空串时不发请求（抽屉关闭）。 */
-export function useInfraHostDetail(name: string, range: InfraRange): ResourceState<InfraHostDetail> {
-  return useResource<InfraHostDetail>(
-    name ? `${name}|${range.from}|${range.to}` : null,
-    name,
-    signal => fetchInfraHostDetail(name, range, signal),
+export function useInfraComponentInstances(
+  kind: InfraKind,
+  component: string,
+  range: InfraRange,
+  options: { q?: string; limit?: number; offset?: number } = {},
+): ResourceState<ComponentInstances> {
+  return useResource<ComponentInstances>(
+    component
+      ? `${kind}|${component}|${range.from}|${range.to}|${options.q ?? ''}|${options.limit ?? 50}|${options.offset ?? 0}`
+      : null,
+    `${kind}|${component}`,
+    signal => fetchComponentInstances(kind, component, range, options, signal),
+  );
+}
+
+export function useInfraComponentSeries(
+  kind: InfraKind,
+  component: string,
+  instance: string,
+  range: InfraRange,
+): ResourceState<ComponentInstanceSeries> {
+  return useResource<ComponentInstanceSeries>(
+    instance ? `${kind}|${component}|${range.from}|${range.to}|${instance}` : null,
+    `${kind}|${component}|${instance}`,
+    signal => fetchComponentInstanceSeries(kind, component, instance, range, signal),
   );
 }

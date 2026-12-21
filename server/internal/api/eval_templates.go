@@ -192,7 +192,7 @@ func (s *Server) handleEvalTemplateTest(w http.ResponseWriter, r *http.Request) 
 	detail := &model.TraceDetail{
 		Summary: model.TraceSummary{
 			TraceID: "sample-trace", Name: "chat", Service: "sample-service",
-			App: "sample-app", Models: []string{"gpt-4o"}, Status: model.StatusOK,
+			Models: []string{"gpt-4o"}, Status: model.StatusOK,
 		},
 		Spans: []*model.Span{{
 			SpanID: "sample-span", Name: "llm.chat", Kind: model.KindLLM,

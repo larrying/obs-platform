@@ -461,10 +461,10 @@ export default function Copilot() {
 
   // 先按完整路由（llm/traces、quality?tab=evals）匹配，再退回一级段（traces、problems）
   const base = PAGE_META[ctx.route] ?? PAGE_META[ctx.kind || 'overview'] ?? { title: ctx.route, actions: [] as [string, string][] };
-  // LLM 应用与普通服务共用一个路由，标题按 ?type= 区分
+  // LLM 服务与普通服务共用一个路由，标题按 ?type= 区分
   const isLLMTraces = ctx.kind === 'traces' && /kind\s*:\s*llm|kind%3Allm/i.test(ctx.filter);
   const pageMeta = ctx.kind === 'apps'
-    ? { title: ctx.type === 'llm' ? 'LLM 应用' : ctx.type === 'standard' ? '普通应用' : '服务', actions: base.actions }
+    ? { title: ctx.type === 'llm' ? 'LLM 服务' : ctx.type === 'standard' ? '普通应用' : '服务', actions: base.actions }
     : isLLMTraces
       ? { title: 'LLM 链路', actions: PAGE_META['llm/traces'].actions }
       : base;

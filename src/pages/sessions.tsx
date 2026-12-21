@@ -3,8 +3,6 @@ import { useEffect, useState } from 'react';
 import { agentApi, type ASession } from '../data/agentApi';
 import { useNavigate } from 'react-router-dom';
 import { EntityChip } from '../components/EntityChip';
-// 类型文案与链路列表共用同一份映射（定义在链路列定义里），避免两页各写一套导致文案漂移
-import { agentTypeLabel } from '../components/traces/TraceTableView';
 import PaginationBar, { DEFAULT_PAGE_SIZE } from '../components/PaginationBar';
 import { Card, type Col, Empty, ErrorState, PageWrap, Pill, SkeletonRows, Table, TimeRange, TitleRow, ms, nf, ts, usd } from '../ui';
 
@@ -17,9 +15,6 @@ const SESSION_COLS: Col<ASession>[] = [
   ) },
   { key: 'user_id', label: '用户' },
   { key: 'agent', label: '智能体' },
-  // 对齐 Dify 监控截图的类型/状态列：类型是智能体的编排形态（workflow/chatflow/agent，空值 —），
-  // 状态是会话级派生值：正常（绿）/ 异常（红）。
-  { key: 'type', label: '类型', render: r => agentTypeLabel(r.type) },
   { key: 'status', label: '状态', render: r => (
     r.status === 'normal' ? <Pill state="ok">正常</Pill>
       : r.status === 'error' ? <Pill state="bad">异常</Pill>

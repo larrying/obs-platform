@@ -61,7 +61,7 @@ func (s *Server) handleEvaluationsPage(w http.ResponseWriter, r *http.Request) {
 
 // handleEvalSeries is the trend endpoint: pass rate per evaluator (or for the
 // whole set), optionally split by an attribution column (model / prompt_version /
-// app / namespace) so a regression can be pinned on "which model got worse"
+// service / namespace) so a regression can be pinned on "which model got worse"
 // instead of on the global average. The series embedded in /evaluations could not
 // be broken down and collapsed to a single point when scores shared a timestamp.
 func (s *Server) handleEvalSeries(w http.ResponseWriter, r *http.Request) {
@@ -74,7 +74,7 @@ func (s *Server) handleEvalSeries(w http.ResponseWriter, r *http.Request) {
 	// 白名单与列名映射都在 store.EvalGroupColumn：group_by 会被拼进 SQL 列名，
 	// 不能在 handler 里另写一份判断。
 	if _, ok := store.EvalGroupColumn(groupBy); !ok {
-		writeErr(w, 400, "group_by 只能是 evaluator / all / model / prompt_version / app / namespace")
+		writeErr(w, 400, "group_by 只能是 evaluator / all / model / prompt_version / service / namespace")
 		return
 	}
 	f, err := s.filter(r)
@@ -576,7 +576,7 @@ func (s *Server) handleEvalScores(w http.ResponseWriter, r *http.Request) {
 	}
 	fromMs, toMs := f.FromMs, f.ToMs
 	scores, err := s.st.EvalScores(r.Context(), ev, failed, fromMs, toMs, limit,
-		r.URL.Query().Get("app"), r.URL.Query().Get("namespace"), r.URL.Query().Get("service"))
+		r.URL.Query().Get("namespace"), r.URL.Query().Get("service"))
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
@@ -585,6 +585,6 @@ func (s *Server) handleEvalScores(w http.ResponseWriter, r *http.Request) {
 		scores = []store.EvalScore{}
 	}
 	total, _ := s.st.EvalScoresCount(r.Context(), ev, failed, fromMs, toMs,
-		r.URL.Query().Get("app"), r.URL.Query().Get("namespace"), r.URL.Query().Get("service"))
+		r.URL.Query().Get("namespace"), r.URL.Query().Get("service"))
 	writeJSON(w, 200, map[string]any{"scores": scores, "total": total, "evaluator": ev, "failed_only": failed})
 }

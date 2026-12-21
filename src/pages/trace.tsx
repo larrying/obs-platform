@@ -600,18 +600,12 @@ export default function TracePage() {
           </span><button className="btn btn-primary" onClick={() => { void copyText(location.href).then(ok => toast(ok ? '已复制链路链接' : '复制失败：请手动选中地址栏链接')); }}>复制链接</button></>}
       />}
       {sm && <div className="pad" style={{ padding: '6px 16px', borderBottom: '1px solid var(--line)' }}>
-        {/* P4 实体芯片：一条链路本来就要穿过「服务 → LLM 应用 → 会话」，这三个标识做成芯片后
+        {/* P4 实体芯片：一条链路本来就要穿过「服务 → 智能体 → 会话」，这些标识做成芯片后
             点哪一处都保留 URL 上的 namespace/时间窗（芯片自己带过去），也取代了原来那行
             「同会话 + 会话详情 →」的裸链接。
-            service 恒显示（链路没报服务名时就是灰色「—」）；app / session 只在链路确实带这两个
-            字段时出现 —— 普通链路本来就没有应用与会话归属，常驻两个「—」只是噪音。
-            app 芯片的 id 只放应用名，所属 namespace 由 URL 参数带过去（P4 深链是 `<namespace>:<app>`
-            两段信息，namespace 那段已经在 URL 里了）。 */}
+            service 恒显示（链路没报服务名时就是灰色「—」）；session 只在链路确实带会话时出现。 */}
         <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 6 }} data-testid="trace-entities">
           <EntityChip kind="service" id={sm.service} />
-          {/* Dify 等未单独上报 ml_app 的链路 app 会兜底成 service；同名时不再重复显示一枚芯片，
-              API 的 app 字段本身保留，过滤/聚合仍可正常使用。 */}
-          {sm.app && sm.app.trim() !== sm.service.trim() ? <EntityChip kind="app" id={sm.app} /> : null}
           {sm.session_id ? <EntityChip kind="session" id={sm.session_id} /> : null}
         </div>
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>

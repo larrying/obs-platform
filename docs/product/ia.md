@@ -68,18 +68,18 @@
 - **可靠性**：HMAC-SHA256（`X-Obs-Signature`）、`X-Obs-Event-Id` 幂等头、重试 1s→4s→16s、每次尝试写 `alert_deliveries`、UI 可看失败原因并手工重发、`POST /webhook/test` 发送测试事件。
 - **配置**：`OBS_ALERT_WEBHOOK_URL/_SECRET/_ENABLED`，或用「监控器 → 告警投递」在 UI 里改（存控制面，重启保留）。
 
-## 应用分两类（2026-11）
+## 服务分两类（2026-11）
 
-| | LLM 应用 | 普通应用 |
+| | LLM 服务 | 标准服务 |
 |---|---|---|
-| 菜单 | APM › 服务页内筛「LLM 应用」（`/apps?type=llm`）；AI 可观测 › **应用与智能体**（`/llm/apps`） | APM › **服务**（`/apps?type=standard`） |
+| 菜单 | APM › 服务页内筛「LLM 服务」（`/apps?type=llm`）；AI 可观测 › **应用与智能体**（`/llm/apps`） | APM › **服务**（`/apps?type=standard`） |
 | 判定 | 窗口内存在 **model 非 unknown** 的调用 | 其余（传统 HTTP/gRPC/任务服务） |
 | 关注 | 模型 / Token / 成本 / 评估 | RED / 依赖 / 实例 / 日志 |
 
-- 同一张服务表用 `?type=` 切换三种视图（全部 / LLM 应用 / 普通应用），行内带类型徽标；
+- 同一张服务表用 `?type=` 切换三种视图（全部 / LLM 服务 / 标准服务），行内带类型徽标；
 - 默认隐藏 `selftest-*` 一次性服务，可勾「含自检流量」；
 - **分类判定暂用启发式**（是否存在模型调用），后端 `service.type` 字段留到下一轮再做；
-- 当前环境只接入了 LLM 应用，「普通应用」会显示明确空态（说明要接普通 OTel / OpenTelemetry SDK），不假装有数据。
+- 当前环境只接入了 LLM 服务，「标准服务」会显示明确空态（说明要接普通 OTel / OpenTelemetry SDK），不假装有数据。
 
 ## 2026-11-18 · 指标与基础设施拆分（按 Datadog 的两条轴）
 
@@ -184,22 +184,24 @@ APM
 - 保留能力：**TV 值班视角**由概览承担；种子看板里的「成本最高的模型」并入概览新增的
   「模型分布」卡片（调用/错误/p95/成本），其余 KPI/曲线/服务分布概览本来就有。
 
-## 应用（ml_app）与服务的分工（对齐 Datadog）
+## 服务与智能体（应用并入 service）
 
 | | APM › 服务 | AI 可观测 › 应用与智能体 |
 |---|---|---|
-| 主键 | `service`（进程/部署单元） | 应用：`ml_app` / `gen_ai.app.name` / `app.name` / Dify 非节点 `metadata.app_name`，兜底 service；智能体：真实 `gen_ai.agent.name` / `agent.name` / `lc_agent_name` 等 |
-| 页面 | 列表（请求/错误率/吞吐/上下游/p95/成本/占比，可「仅看有错误」）→ 详情（链路 / 失败链路 / 资源 Endpoint / 错误聚类 / 依赖 / 日志） | 单入口「应用与智能体」：应用 Tab 看业务应用与量级，智能体 Tab 看真实执行单元；两个 Tab 均支持下钻链路 |
-| 关联 | 列表里 LLM 服务带徽标 → `?service=`；详情顶部「LLM 应用 →」；详情卡片列出该服务的应用 | 应用行 → `?query=ml_app:<app>`；应用/智能体相互跳转保留查询；评估页可按应用过滤 |
-| 不做什么 | 不再有 LLM tab（信息归应用与智能体） | 不做 RED 排障大页（那是 APM 的职责）；Dify `metadata.app_name` 不冒充智能体，`metadata.app_mode` 不冒充 `agent_type` |
+| 主键 | `service` | 服务 = 业务应用身份；智能体 = 执行主体，二者都归到 `(namespace, service)` |
+| 服务来源 | `resource.service.name` | OTel / Phoenix / Langfuse：`service.name`（原生 Phoenix 缺失时可兜底 `openinference.project.name`）；Dify Phoenix：`resource.instance_id` |
+| 智能体来源 | 不展示 | OTel：`gen_ai.agent.name` / `agent.name`；Phoenix：`agent.name`；Dify Phoenix：`dify_project_name`；Langfuse v4：`agent.name` / `gen_ai.agent.name` / `lc_agent_name` |
+| 页面 | 列表 → 详情（链路 / 失败链路 / 资源 Endpoint / 错误聚类 / 依赖 / 日志） | 单入口「应用与智能体」：应用 Tab 看服务与量级，智能体 Tab 看执行主体；两个 Tab 均支持下钻链路 |
+| 关联 | 列表里 LLM 服务带徽标 → `?service=`；详情顶部「LLM 服务 →」 | 服务行 → `?query=service:<name>`；服务/智能体相互跳转保留查询；评估页按服务过滤 |
+| 不做什么 | 不再有 LLM tab | 不做 RED 排障大页；不维护 `app` / `app_id` / `app_mode` / `agent_type`；Dify `metadata.app_name` / `app_mode` 不参与任何平台维度 |
 
 
 ## 命名空间（namespace）
 
 - 来源优先级：`obs.namespace` > `service.namespace`（OTel 标准）> `sys` > `service → namespace` 映射表（平台维护）> `unknown`
 - 存储：`spans/traces/metrics_1m/eval_scores` 的 `namespace` 列 + `(namespace, start_ms)` 索引
-- 口径：**应用主键是 `(namespace, app)`**，两个命名空间里同名的应用是两行（否则调用数/成本/评估会合并）
-- 查询：DSL `namespace:`（别名 `ns:` / `sys:`）；`/applications?namespace=`；分面「命名空间」
+- 口径：**服务主键是 `(namespace, service)`**，两个命名空间里同名的服务是两行（否则调用数/成本/评估会合并）
+- 查询：DSL `namespace:`（别名 `ns:` / `sys:`）；`/services?namespace=`；分面「命名空间」
 - 映射表：`GET|POST /api/v1/service-namespaces`（支持 `items[]` 批量导入与同步）
 
 ## 命名空间标识与展示（约定）
@@ -246,8 +248,8 @@ AI 可观测
 - 原侧栏单入口「Prompt 与实验」拆成 `Prompt` 与 `数据集与实验`；页内保留二级切换，页面标题随 tab 显示；这两个页面不再显示「评估器 / 评分记录」交叉 Tab，避免与当前内容无关。
 - 侧栏、命令面板与页面统一使用「评分维度」。
 - `/monitors` 按 `?kind=` 区分内容：缺省/`eval_schedule` 为「评估计划」（AI 可观测），`metric` 为「指标监控」（告警）；原 `/monitors` 深链兼容为评估计划。
-- 「LLM 应用」与「智能体」合并为侧栏和命令面板的单入口「应用与智能体」（`/llm/apps`）：页内 Tab 切换「应用 / 智能体」，`/llm/agents` 深链保留并自动选中智能体 Tab，查询参数随切换保留；两者始终归属 AI 可观测。
-- **应用** = 业务应用维度（OTel `ml_app` / `gen_ai.app.name` / `app.name`，Dify 非节点 `metadata.app_name`，Langfuse 未上报时按 service 归并）。**智能体** = 真实执行单元，只认真实 agent 标识（`gen_ai.agent.name` / Dify `metadata.agent_name` / Langfuse `agent.name` / `lc_agent_name` 等）。
-- Dify Phoenix 的 `metadata.app_mode` 规范化后放独立 `app_mode`（`workflow` / `chatflow` / `agent` / `text-generation`），不写入 `agent_type`；节点 span 的 `metadata.app_name` 是节点标题，不算应用或智能体。
-- 三方言分别处理：OTel 读显式应用/智能体属性；Dify 读非节点 metadata 的应用字段和真实 agent 字段；Langfuse 无应用字段时按 service 归并，但兼容真实 agent 别名。
+- 「LLM 服务」与「智能体」合并为侧栏和命令面板的单入口「应用与智能体」（`/llm/apps`）：页内 Tab 切换「应用 / 智能体」，`/llm/agents` 深链保留并自动选中智能体 Tab，查询参数随切换保留；两者始终归属 AI 可观测。
+- **应用** = `service` 维度；**智能体** = 显式执行主体，不再区分工作流/对话流/智能体等类型。四种格式分别按 OTel / Phoenix / Dify Phoenix / Langfuse v4 的映射表读取。
+- Dify Phoenix 固定 `resource.instance_id → service`、`dify_project_name → agent`；`metadata.app_name` / `app_id` / `app_mode` 只保留原始值；节点 span 不污染两维。
+- 智能体页不提供类型筛选；`openinference.span.kind` / `langfuse.observation.type` 只用于 span 类型。
 - 菜单项和页面标题统一为「评估器」，避免与「评估」小节标题连在一起时出现两个同名入口；`/quality?tab=evals` 深链保持不变。

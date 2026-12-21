@@ -32,11 +32,11 @@ func (s *Server) handleExportSessions(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", `attachment; filename="obs-sessions.csv"`)
 	cw := csv.NewWriter(w)
 	defer cw.Flush()
-	_ = cw.Write([]string{"session_id", "type", "status", "user_id", "agent", "start_time", "end_time",
+	_ = cw.Write([]string{"session_id", "status", "user_id", "agent", "start_time", "end_time",
 		"duration_ms", "turns", "traces", "error_count", "input_tokens", "output_tokens", "cost_usd"})
 	for _, x := range rows {
 		_ = cw.Write([]string{
-			x.SessionID, x.Type, x.Status, x.UserID, x.Agent,
+			x.SessionID, x.Status, x.UserID, x.Agent,
 			time.UnixMilli(x.StartMs).Format(time.RFC3339), time.UnixMilli(x.EndMs).Format(time.RFC3339),
 			strconv.FormatInt(x.EndMs-x.StartMs, 10), strconv.FormatInt(x.Turns, 10),
 			strconv.FormatInt(x.Traces, 10), strconv.FormatInt(x.ErrorCount, 10),

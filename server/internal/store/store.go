@@ -54,13 +54,12 @@ var ErrTagLimit = errors.New("too many tags on one object")
 type Filter struct {
 	Tenant string
 	Env    string
-	// Namespace 是命名空间（S支付平台…），与 service/app 是不同的维度。
+	// Namespace 是命名空间（S支付平台…），与 service/agent 是不同的维度。
 	Namespace string
 	Team      string
 
 	Service string
 	Agent   string
-	App     string
 	Kind    string
 	Model   string
 	Tool    string
@@ -108,10 +107,10 @@ type Filter struct {
 	// SessionText is a case-insensitive substring match over session_id,
 	// user_id and agent.
 	SessionText string
-	// AppText filters aggregated application rows by app, namespace, service
-	// or model. It is applied after aggregation so matching an app keeps all
-	// of that app's traffic instead of only traces containing the text.
-	AppText string
+	// ServiceText filters aggregated service rows by service, namespace or
+	// model. It is applied after aggregation so matching a service keeps all
+	// of that service's traffic instead of only traces containing the text.
+	ServiceText string
 
 	FromMs int64
 	ToMs   int64
@@ -251,10 +250,10 @@ type FacetItem struct {
 }
 
 // TableStat is used by the platform view to show storage growth.
-// AppStat 是一个 LLM 应用（ml_app）的请求级统计。
-type AppStat struct {
+// ServiceStat 是一个 LLM 服务的请求级统计。
+type ServiceStat struct {
 	Namespace string  `json:"namespace"`
-	App       string  `json:"app"`
+	Service   string  `json:"service"`
 	Requests  int64   `json:"requests"`
 	Errors    int64   `json:"errors"`
 	ErrorRate float64 `json:"error_rate"`
@@ -265,22 +264,18 @@ type AppStat struct {
 	Sessions     int64 `json:"sessions"`
 	AgentCount   int64 `json:"agent_count"`
 	ActiveAgents int64 `json:"active_agents"`
-	// AppModes 是该应用在窗口内出现过的应用模式（如 Dify workflow/chatflow/agent），
-	// 与智能体的 agent_type 无关。
-	AppModes     []string `json:"app_modes,omitempty"`
 	TokensIn     int64    `json:"tokens_in"`
 	TokensOut    int64    `json:"tokens_out"`
 	Tokens       int64    `json:"tokens"`
 	Cost         float64  `json:"cost_usd"`
-	Services     []string `json:"services,omitempty"`
 	Models       []string `json:"models,omitempty"`
 	Evals        int64    `json:"evals"`
 	EvalPassed   int64    `json:"eval_passed"`
 	EvalPassRate float64  `json:"eval_pass_rate"`
 }
 
-// AppSummary 是应用清单在「当前筛选条件」下的整窗汇总；分页时 KPI 不能只汇总当前一页。
-type AppSummary struct {
+// ServiceSummary 是服务清单在「当前筛选条件」下的整窗汇总；分页时 KPI 不能只汇总当前一页。
+type ServiceSummary struct {
 	Requests     int64   `json:"requests"`
 	TokensIn     int64   `json:"tokens_in"`
 	TokensOut    int64   `json:"tokens_out"`
@@ -291,11 +286,11 @@ type AppSummary struct {
 	EvalPassRate float64 `json:"eval_pass_rate"`
 }
 
-// AppList 是带总数与整窗汇总的应用清单（分页接口用）。
-type AppList struct {
-	Applications []AppStat  `json:"applications"`
-	Total        int64      `json:"total"`
-	Summary      AppSummary `json:"summary"`
+// ServiceList 是带总数与整窗汇总的 LLM 服务清单（分页接口用）。
+type ServiceList struct {
+	Services []ServiceStat  `json:"services"`
+	Total    int64          `json:"total"`
+	Summary  ServiceSummary `json:"summary"`
 }
 
 type TableStat struct {
@@ -493,7 +488,7 @@ func EvalGroupColumn(groupBy string) (string, bool) {
 	switch groupBy {
 	case "evaluator", "all":
 		return "evaluator", true
-	case "model", "prompt_version", "app", "namespace":
+	case "model", "prompt_version", "service", "namespace":
 		return groupBy, true
 	}
 	return "", false
@@ -564,9 +559,8 @@ type Store interface {
 	// SpanSeries 按 step 分桶聚合 span 级指标（模型/智能体/工具曲线）。
 	SpanSeries(ctx context.Context, f Filter, groupBy []string, stepMs int64) ([]SpanSeriesRow, error)
 
-	// Agents 按「智能体」聚合（trace 口径）：一个智能体 = 一组同名 agent 的链路。
-	// type 由根 span 名推导（Dify：workflow_<run>/message），不依赖额外字段。
-	Agents(ctx context.Context, f Filter, typ, q string, includeUnknown bool, limit, offset int) ([]AgentSummary, int64, error)
+	// Agents 按「智能体」聚合（trace 口径）：(namespace, service, agent)。
+	Agents(ctx context.Context, f Filter, q string, includeUnknown bool, limit, offset int) ([]AgentSummary, int64, error)
 
 	// AgentBreakdown aggregates traces by agent (tokens/cost attributed to the
 	// whole trace, not to a single span). Span-level agent breakdown reports 0
@@ -592,8 +586,8 @@ type Store interface {
 	ListSessions(ctx context.Context, f Filter) ([]model.Session, int64, error)
 	SessionTraces(ctx context.Context, tenant, sessionID string, f Filter) ([]model.TraceSummary, error)
 
-	// Applications 按应用（ml_app）聚合请求级指标 + 评估通过率。
-	Applications(ctx context.Context, f Filter) ([]AppStat, error)
+	// Services 按服务聚合请求级指标 + 评估通过率，供 AI 可观测的服务视图使用。
+	Services(ctx context.Context, f Filter) ([]ServiceStat, error)
 	// ObservedServiceNamespaces 观测到的 service → namespace 归属（链路口径）。
 	ObservedServiceNamespaces(ctx context.Context, f Filter) ([]SvcNamespace, error)
 
@@ -611,11 +605,11 @@ type Store interface {
 	// the single "all" line; a score passes when it reaches its own threshold.
 	EvalSeriesByGroup(ctx context.Context, fromMs, toMs, stepMs int64, groupBy string) ([]EvalGroupPoint, error)
 	// EvalScores lists scores for one evaluator (failedOnly = score < threshold).
-	EvalScores(ctx context.Context, evaluator string, failedOnly bool, fromMs, toMs int64, limit int, app, system, service string) ([]EvalScore, error)
+	EvalScores(ctx context.Context, evaluator string, failedOnly bool, fromMs, toMs int64, limit int, namespace, service string) ([]EvalScore, error)
 	// EvalScoresCount counts scores in a window (so the page can say "120 条"
 	// instead of silently showing the first 100). evaluator/failedOnly must
 	// match EvalScores so the total agrees with the filtered list.
-	EvalScoresCount(ctx context.Context, evaluator string, failedOnly bool, fromMs, toMs int64, app, system, service string) (int64, error)
+	EvalScoresCount(ctx context.Context, evaluator string, failedOnly bool, fromMs, toMs int64, namespace, service string) (int64, error)
 	ScoresForTrace(ctx context.Context, traceID string) ([]EvalScore, error)
 	// EvalScoreByID loads one score row by its id. Some backends' eval_scores have
 	// no id column (it is keyed by evaluator+ts_ms), so it answers
@@ -753,7 +747,6 @@ var BreakdownFields = map[string]string{
 	"team":          "team",
 	"prompt":        "prompt_name",
 	"provider":      "gen_ai_system",
-	"app":           "app",
 	"finish_reason": "finish_reason",
 	"user":          "user_id",
 }
@@ -832,9 +825,7 @@ type WebhookDelivery struct {
 type AgentSummary struct {
 	ID          string  `json:"id"`
 	Name        string  `json:"name"`
-	Type        string  `json:"type"` // workflow | chatflow | agent | ""
-	App         string  `json:"app"`
-	AppMode     string  `json:"app_mode,omitempty"`
+	Service     string  `json:"service"`
 	Namespace   string  `json:"namespace"`
 	Env         string  `json:"env"`
 	Requests    int64   `json:"requests"`

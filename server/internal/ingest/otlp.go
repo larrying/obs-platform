@@ -51,12 +51,11 @@ func otelSpanKind(k int) string {
 	}
 	return ""
 }
-
-// buildSpan turns the neutral representation into the stored model.
-// agentName 从 span 属性取 agent（真实 SDK 通常放 span 上），再退回 resource。
+// agentName 读取各 OTel 方言的统一智能体名。Dify Phoenix 走独立分支，
+// 只认 dify_project_name，不走这里。
 func agentName(spanAttrs, res map[string]any) string {
 	for _, k := range []string{
-		"gen_ai.agent.name", "agent.name", "ai.agent.name", "openinference.span.agent",
+		"gen_ai.agent.name", "agent.name",
 		"attributes.gen_ai.agent.name", "attributes.agent.name", "lc_agent_name",
 	} {
 		if v := attrStr(spanAttrs, k); v != "" {
@@ -71,28 +70,39 @@ func agentName(spanAttrs, res map[string]any) string {
 	return ""
 }
 
-// appName 只读取显式应用属性：ml_app → gen_ai.app.name → app.name → ai.app.name。
-// Dify metadata.app_name 与 service 兜底由 buildSpan 统一处理，避免把 agent 名当应用。
-func appName(spanAttrs, res map[string]any) string {
-	for _, k := range []string{"ml_app", "gen_ai.app.name", "app.name", "ai.app.name"} {
-		if v := attrStr(spanAttrs, k); v != "" {
-			return v
+// isDifyPhoenix 识别公司内部的 Dify Phoenix 方言。
+// 该方言的应用/服务来自 resource.instance_id，智能体来自 dify_project_name。
+func isDifyPhoenix(sp rawSpan, res map[string]any) bool {
+	if attrStr(sp.Attrs, "dify_project_name") != "" || str(res, "dify_project_name", "") != "" {
+		return true
+	}
+	if str(res, "instance_id", "") == "" {
+		return false
+	}
+	// 普通 OTel 也可能带 instance_id；仅在出现 Phoenix/OpenInference 或 Dify metadata
+	// 标记时才把 instance_id 归到 Dify 分支。
+	if str(res, "openinference.project.name", "") != "" || attrStr(sp.Attrs, "openinference.span.kind") != "" {
+		return true
+	}
+	if meta := phoenixMeta(sp.Attrs); meta != nil {
+		for _, k := range []string{"trace_entity_type", "node_id", "workspace_name", "conversation_id"} {
+			if metaStr(meta, k) != "" {
+				return true
+			}
 		}
 	}
-	for _, k := range []string{"ml_app", "gen_ai.app.name", "app.name", "ai.app.name"} {
-		if v := str(res, k, ""); v != "" {
-			return v
-		}
-	}
-	return ""
+	return str(res, "service.name", "") == ""
+}
+
+func difyAgentName(spanAttrs, res map[string]any) string {
+	return firstNonEmpty(attrStr(spanAttrs, "dify_project_name"), str(res, "dify_project_name", ""))
 }
 
 // phoenixMeta 解析 OpenInference/Phoenix 的 `metadata` 属性（JSON 字符串）。
 //
 // Dify 的 Phoenix exporter（api/providers/trace/trace-arize-phoenix）把业务上下文全部塞在
-// 这个 JSON 里：app_id / app_name（= Dify 应用名，也就是用户看到的「智能体」）/
-// workspace_name / tenant_id / conversation_id / user_id / level / status_message。
-// 不解析它，Dify 的接入就只剩 span 名字，看不到业务对象。
+// 这个 JSON 里：conversation_id / from_end_user_id / level / status_message。
+// app_name、app_id、app_mode 不再进入平台的应用/智能体维度，只在原始 metadata 中保留。
 func phoenixMeta(spanAttrs map[string]any) map[string]any {
 	for _, k := range []string{"metadata", "llm.metadata"} {
 		switch v := spanAttrs[k].(type) {
@@ -149,9 +159,8 @@ func buildSpan(sp rawSpan, res map[string]any, tenant, env string, now time.Time
 		TraceID:  sp.TraceID,
 		SpanID:   sp.SpanID,
 		ParentID: sp.ParentID,
-		// Phoenix 的 resource 里没有 service.name，只有 openinference.project.name
-		// （Dify 的 project 名，例如 dify-application-platform-gudaofuwu）。
-		// 不回退的话 Dify 的数据会全部落在 unknown 服务下。
+		// 原生 Phoenix 常只有 openinference.project.name（没有 service.name）。
+		// Dify Phoenix 不走这个兜底，下面会改取 resource.instance_id。
 		Service:    firstNonEmpty(str(res, "service.name", ""), str(res, "openinference.project.name", "")),
 		Namespace:  namespaceName(res),
 		Agent:      agentName(sp.Attrs, res),
@@ -180,73 +189,25 @@ func buildSpan(sp rawSpan, res map[string]any, tenant, env string, now time.Time
 	s.Namespace = normalizeNamespace(s.Namespace)
 	applyGenAIAttrs(s)
 	if s.AgentID == "" {
-		s.AgentID = firstNonEmpty(attrStr(s.Attrs, "gen_ai.agent.id"), attrStr(s.Attrs, "agent.id"), attrStr(s.Attrs, "ai.agent.id"))
+		s.AgentID = firstNonEmpty(attrStr(s.Attrs, "gen_ai.agent.id"), attrStr(s.Attrs, "agent.id"))
 	}
-	if s.AgentType == "" {
-		s.AgentType = normalizeAgentType(attrStr(s.Attrs, "gen_ai.agent.type"), attrStr(s.Attrs, "agent.type"),
-			attrStr(s.Attrs, "ai.agent.type"), attrStr(s.Attrs, "agent_type"))
-	}
-	if s.AppID == "" {
-		s.AppID = firstNonEmpty(attrStr(s.Attrs, "dify.app_id"), attrStr(s.Attrs, "dify.app.id"), attrStr(s.Attrs, "app.id"))
-	}
-	// Phoenix/Dify：span 上还有一个 dify_project_name（根 span 才有）
-	if s.Service == "" {
-		s.Service = attrStr(s.Attrs, "dify_project_name")
+	if isDifyPhoenix(sp, res) {
+		// Dify Phoenix：实例 ID 是服务，项目名是智能体；不使用 service.name、
+		// metadata.app_name、app_id、app_mode 做任何兜底或推导。
+		s.Service = str(res, "instance_id", "")
+		s.Agent = difyAgentName(sp.Attrs, res)
+		s.AgentID = ""
 	}
 	if s.Service == "" {
 		s.Service = "unknown"
 	}
 	metaErr := false
-	metaApp := ""
 	if meta := phoenixMeta(s.Attrs); meta != nil {
-		// 陷阱：Dify 的**节点** span 里也有 app_name，但那是 node_execution.title（节点标题），
-		// 不是应用名。节点 metadata 带 node_id，根/实体 span 带 trace_entity_type——据此区分。
-		isNode := metaStr(meta, "node_id") != ""
-		if !isNode {
-			// Dify 实体 span：app_* 是业务应用维度，不再冒充 agent。
-			if s.AppID == "" {
-				s.AppID = metaStr(meta, "app_id", "app.id")
-			}
-			if s.AppMode == "" {
-				s.AppMode = normalizeAppMode(metaStr(meta, "app_mode", "app_type", "mode"))
-			}
-			if metaApp == "" {
-				metaApp = metaStr(meta, "app_name", "app.name")
-			}
-		}
-		// 节点 metadata.app_name 是节点标题，不参与 app/agent；但真实 agent 标识
-		// 无论在根 span 还是节点 span 上都应进入 agent 字段。
-		if s.Agent == "" {
-			s.Agent = metaStr(meta, "agent_name", "agent.name", "gen_ai.agent.name")
-		}
-		if s.AgentID == "" {
-			s.AgentID = metaStr(meta, "agent_id", "agent.id", "gen_ai.agent.id")
-		}
-		if s.AgentType == "" {
-			s.AgentType = normalizeAgentType(metaStr(meta, "agent_type", "agent.type", "gen_ai.agent.type"))
-		}
 		if s.SessionID == "" {
 			s.SessionID = metaStr(meta, "conversation_id", "trace_session_id", "conversation.id")
 		}
 		if s.UserID == "" {
 			s.UserID = metaStr(meta, "from_end_user_id", "end_user_id", "user_id", "from_account_id")
-		}
-		// 把这几个键提升成一等属性，前端属性页与 agents 聚合都用得到。
-		for _, kv := range []struct{ key, val string }{
-			{"dify.app_id", metaStr(meta, "app_id")},
-			{"dify.app_name", func() string {
-				if isNode {
-					return ""
-				}
-				return metaStr(meta, "app_name")
-			}()},
-			{"dify.app_mode", normalizeAppMode(metaStr(meta, "app_mode"))},
-			{"dify.workspace_name", metaStr(meta, "workspace_name")},
-			{"dify.trace_entity_type", metaStr(meta, "trace_entity_type")},
-		} {
-			if kv.val != "" {
-				s.Attrs[kv.key] = kv.val
-			}
 		}
 		// Dify 的失败同时写在 level / status 上：level=ERROR 是显式失败声明，
 		// 即使 span 的 status 是 OK（节点内部捕获后仍标记 error）也要按失败处理。
@@ -257,29 +218,14 @@ func buildSpan(sp rawSpan, res map[string]any, tenant, env string, now time.Time
 			}
 		}
 	}
-	// 真实 agent 且 span kind=agent 时补一个通用 type；否则不凭空编造类型。
-	if s.Agent != "" {
-		if s.AgentType == "" && s.Kind == model.KindAgent {
-			s.AgentType = "agent"
-		}
-	} else {
+	if s.Agent == "" {
 		s.AgentID = ""
-		s.AgentType = ""
 	}
 	if s.StartMs == 0 {
 		s.StartMs = now.UnixMilli()
 	}
 	if s.EndMs == 0 {
 		s.EndMs = s.StartMs
-	}
-	explicitApp := appName(sp.Attrs, res)
-	switch {
-	case explicitApp != "":
-		s.App = explicitApp
-	case metaApp != "":
-		s.App = metaApp
-	default:
-		s.App = s.Service
 	}
 	switch sp.StatusCode {
 	case 2:
@@ -402,10 +348,12 @@ func applyGenAIAttrs(s *model.Span) {
 	}
 	s.FinishReason = get(semconv.GenAIResponseFinishReasonsKey, aGenAIResponseFinishReason, aLLMFinishReason, aAIResponseFinishReason)
 	s.ToolName = get(semconv.GenAIToolNameKey, aToolName, aToolNameLegacy, aAIToolName)
-	s.PromptName = get(semconv.GenAIPromptNameKey, aPromptName, aPromptNameLegacy, aLangfusePrompt)
-	s.PromptVersion = get(aGenAIPromptVersion, aPromptVersion, aLLMPromptTemplateVer, aLangfusePromptVer)
-	s.SessionID = get(semconv.GenAIConversationIDKey, aSessionID, aConversationID, aMLAppSessionID, aLangfuseSession)
-	s.UserID = get(aUserID, aEnduserID, aGenAIUserID, aMLAppUserID, aLangfuseUser)
+	s.PromptName = get(semconv.GenAIPromptNameKey, aPromptName, aPromptNameLegacy,
+		aLangfusePrompt, aLangfusePromptLegacy)
+	s.PromptVersion = get(aGenAIPromptVersion, aPromptVersion, aLLMPromptTemplateVer,
+		aLangfusePromptVer, aLangfusePromptVerLegacy)
+	s.SessionID = get(semconv.GenAIConversationIDKey, aSessionID, aConversationID, aLangfuseSession)
+	s.UserID = get(aUserID, aEnduserID, aGenAIUserID, aLangfuseUser)
 	// OTel 的 gen_ai.input.messages/output.messages 是结构化数组，
 	// 不是字符串；get() 取不到，导致很多 SDK 的输入/输出预览是空的。
 
@@ -501,11 +449,9 @@ const (
 	aPromptVersion              = attribute.Key("prompt.version")
 	aSessionID                  = attribute.Key("session.id")
 	aConversationID             = attribute.Key("conversation.id")
-	aMLAppSessionID             = attribute.Key("ml_app.session_id")
 	aUserID                     = attribute.Key("user.id")
 	aEnduserID                  = attribute.Key("enduser.id")
 	aGenAIUserID                = attribute.Key("gen_ai.user.id")
-	aMLAppUserID                = attribute.Key("ml_app.user_id")
 	aGenAIPrompt0Content        = attribute.Key("gen_ai.prompt.0.content")
 	aGenAICompletion0Content    = attribute.Key("gen_ai.completion.0.content")
 	// OTel 1.27 之前的键（大量存量 SDK 还在用）：整段 prompt/completion 字符串
@@ -527,7 +473,7 @@ const (
 	aLLMTokenPrompt        = attribute.Key("llm.token_count.prompt")
 	aLLMTokenCompletion    = attribute.Key("llm.token_count.completion")
 	aOpenInferenceSpanKind = attribute.Key("openinference.span.kind")
-	// Langfuse（v3 OTLP）私有属性：会话/用户/观测类型/级别/输入输出/环境/prompt
+	// Langfuse v4 OTLP 私有属性：会话/用户/观测类型/级别/输入输出/环境/prompt
 	aLangfuseSession    = attribute.Key("langfuse.session.id")
 	aLangfuseUser       = attribute.Key("langfuse.user.id")
 	aLangfuseType       = attribute.Key("langfuse.observation.type")
@@ -535,8 +481,11 @@ const (
 	aLangfuseInput      = attribute.Key("langfuse.observation.input")
 	aLangfuseOutput     = attribute.Key("langfuse.observation.output")
 	aLangfuseEnv        = attribute.Key("langfuse.environment")
-	aLangfusePrompt     = attribute.Key("langfuse.prompt.name")
-	aLangfusePromptVer  = attribute.Key("langfuse.prompt.version")
+	aLangfusePrompt     = attribute.Key("langfuse.observation.prompt.name")
+	aLangfusePromptVer  = attribute.Key("langfuse.observation.prompt.version")
+	// 旧版 Langfuse exporter 仍可能发送这两个键；只做同语义别名，不做应用维度兼容。
+	aLangfusePromptLegacy     = attribute.Key("langfuse.prompt.name")
+	aLangfusePromptVerLegacy  = attribute.Key("langfuse.prompt.version")
 	aLangfuseModel      = attribute.Key("langfuse.observation.model.name")
 	aLangfuseVersion    = attribute.Key("langfuse.version")
 	aAIModelID          = attribute.Key("ai.model.id")
@@ -974,34 +923,5 @@ func normalizeNamespace(v string) string {
 	}
 	// 不在这里兜底「默认命名空间」：交给 API 层在 service→namespace 映射之后再兜底，
 	// 否则空 namespace 会先被填成默认值，映射表永远不生效。
-	return ""
-}
-
-// normalizeAppMode 把各版本 Dify 应用模式收敛成稳定值，供应用页展示与筛选。
-// 这是应用自身的编排模式，不写进 agent_type。
-func normalizeAppMode(v string) string {
-	switch strings.ToLower(strings.TrimSpace(v)) {
-	case "":
-		return ""
-	case "advanced-chat", "chatflow", "chat":
-		return "chatflow"
-	case "agent-chat":
-		return "agent"
-	case "completion", "text-generation":
-		return "text-generation"
-	case "workflow", "agent":
-		return strings.ToLower(strings.TrimSpace(v))
-	default:
-		return strings.ToLower(strings.TrimSpace(v))
-	}
-}
-
-// normalizeAgentType 只接受显式真实 agent 类型；不从 Dify 应用模式或根 span 名推导。
-func normalizeAgentType(values ...string) string {
-	for _, raw := range values {
-		if v := strings.ToLower(strings.TrimSpace(raw)); v != "" {
-			return v
-		}
-	}
 	return ""
 }

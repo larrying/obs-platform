@@ -27,20 +27,11 @@ func TestTraceKindUsesSpanSubquery(t *testing.T) {
 	}
 }
 
-func TestSpanAppFilterUsesTraceApp(t *testing.T) {
+func TestServiceFilterIsDirect(t *testing.T) {
 	d := &DB{}
-	w, args := d.whereSpans(store.Filter{Tenant: "t", App: "App A"})
-	if !strings.Contains(w, "`trace_id` IN (SELECT `trace_id` FROM `traces`") {
-		t.Fatalf("span app filter did not include trace-level app: %s", w)
-	}
-	count := 0
-	for _, a := range args {
-		if a == "App A" {
-			count++
-		}
-	}
-	if count < 2 {
-		t.Fatalf("app args = %#v, want both trace subquery and span fallback", args)
+	w, args := d.whereSpans(store.Filter{Tenant: "t", Service: "svc-a"})
+	if !strings.Contains(w, "`service` = ?") || len(args) != 2 || args[1] != "svc-a" {
+		t.Fatalf("service filter = %q args=%#v", w, args)
 	}
 }
 

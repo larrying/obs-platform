@@ -1,5 +1,5 @@
 // 评分明细的唯一来源：GET /api/v1/evaluations/scores（一次取窗口内全部评估器的评分，
-// 后端把 limit 钳在 500）。字段按真实响应建模 —— source / app / namespace 都在响应里，
+// 后端把 limit 钳在 500）。字段按真实响应建模 —— source / service / namespace 都在响应里，
 // 而 src/data/agentApi.ts 的 AScore 没有这几个（那份契约给旧页面用，本车道不动它）。
 import { currentNamespace, winParams } from '../../data/agentApi';
 
@@ -17,7 +17,6 @@ export interface ScoreRow {
   source?: string;
   ts_ms?: number;
   service?: string;
-  app?: string;
   namespace?: string;
   agent?: string;
   model?: string;

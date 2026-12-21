@@ -277,8 +277,8 @@ exit 0
 | `gt-check` | 数据口径（53 条，含三方言） | 需 `--fresh` 灌的确定性数据 |
 | `ui-nav` / `ui-nav-groups` | 导航归属、高亮、菜单项 | — |
 | `ui-llm` | AI 可观测主链路 | 20 条演示链路 |
-| `ui-ai-pagination` | 应用与智能体（应用 Tab）/链路服务端分页与排序、评分标签语义、评分维度校验、Peek 通过率 | 需 6h 内 LLM 数据与评分 |
-| `ui-ai-review` | AI 页面逐按钮巡检：模型 CRUD/匹配、评估器开关、会话筛选/详情、评分分析、应用行跳转、链路详情开关 | 会临时建/删模型探测项、切换并复原评估器开关 |
+| `ui-ai-pagination` | 应用与智能体（服务 Tab）/链路服务端分页与排序、评分标签语义、评分维度校验、Peek 通过率 | 需 6h 内 LLM 数据与评分 |
+| `ui-ai-review` | AI 页面逐按钮巡检：模型 CRUD/匹配、评估器开关、会话筛选/详情、评分分析、服务行跳转、链路详情开关 | 会临时建/删模型探测项、切换并复原评估器开关 |
 | `ui-apm` / `ui-apm-traces` / `ui-apm-services` / `ui-apm-errors` | APM 四页（服务/链路/服务地图/异常） | 链路卡列表、服务详情 6 tab |
 | `ui-logs` | 日志页（真实数据 + 列选择 + CSV） | `/api/v1/query` 的 logs 信号 |
 | `ui-facets` | facets 侧栏（点值 → URL + 计数一致） | 同上 |
@@ -287,21 +287,21 @@ exit 0
 | `ui-entity` | 实体芯片跨信号跳转 | 需 6h 内有链路数据（1h 会空） |
 | `ui-time` / `ui-theme` / `ui-flows*` / `ui-annotations` / `ui-ai-model` / `ui-copilot*` / `ui-ux-audit` / `ui-service-types` / `ui-namespace` | 交互/主题/流程/审计 | 部分会写数据（排在前面） |
 | `namespace-check` | 命名空间维度 | 需要主实例与 OTLP 端口可写 |
-| `ai-3format-accuracy.py` | AI 可观测三方言（OTel / Dify Phoenix / Langfuse）全功能数据准确性：4 条链路×3 方言，核对应用/链路/详情/会话/模型/成本/错误/Prompt/评估/智能体/概览/流量曲线 | 独立空实例（见下），会自动等待分钟 rollup 与评估 worker（约 1–2 分钟） |
-| `ui-ai-extras` | AI 可观测 P0/P1/P2 新能力巡检：应用与智能体单入口/双 Tab/查询保留/类型筛选/下钻、评分分析 V2 三卡、链路人工纠错、评估模板新建/试跑/绑定/删除、Prompt 详情/导出/受保护 labels/导入、Playground 多轮消息与存为 Prompt、自动化新建/启停/删除 | 需主实例有 LLM 链路与 Prompt 数据；临时对象自动清理，可重复跑 |
+| `ai-4format-accuracy.py` | AI 可观测四格式（OTel GenAI / Phoenix / Dify Phoenix / Langfuse v4）全功能数据准确性：4 条链路×4 格式，核对服务/智能体/链路/详情/会话/模型/成本/错误/Prompt/评估/概览/流量曲线 | 独立空实例（见下），会自动等待分钟 rollup 与评估 worker（约 1–2 分钟） |
+| `ui-ai-extras` | AI 可观测 P0/P1/P2 新能力巡检：应用与智能体单入口/双 Tab/查询保留/服务与智能体列表/下钻、评分分析 V2 三卡、链路人工纠错、评估模板新建/试跑/绑定/删除、Prompt 详情/导出/受保护 labels/导入、Playground 多轮消息与存为 Prompt、自动化新建/启停/删除 | 需主实例有 LLM 链路与 Prompt 数据；临时对象自动清理，可重复跑 |
 
-### AI 可观测三方言数据准确性（独立实例）
+### AI 可观测四格式数据准确性（独立实例）
 
-`scripts/test/ai-3format-accuracy.py` 用 OTel GenAI、Dify→Phoenix（OpenInference + metadata）、Langfuse v3 三种真实上报形态各发同一份可手算数据，逐项核对 AI 可观测全部读接口，并断言三方言应用/链路/评估/智能体数字一致；其中 Dify 的 `metadata.app_name` / `metadata.app_mode` 只落应用与应用模式，真实智能体由 `agent_name` / `agent_id` / `agent_type` 提供，节点 span 的 `metadata.app_name` 不污染应用。**不要只在主实例上跑**（会多出 12 条链路，影响依赖“20 条链路”的确定性套件）；用独立端口 + 临时库：
+`scripts/test/ai-4format-accuracy.py` 用 OTel GenAI、原生 Phoenix、Dify Phoenix（`instance_id` → service、`dify_project_name` → agent）、Langfuse v4 四种真实上报形态各发同一份可手算数据，逐项核对 AI 可观测全部读接口，并断言四格式服务/链路/评估/智能体数字一致。平台只保留 service 与 agent 两维：不再有 `app` / `app_mode` / `agent_type`，`metadata.app_name` / `app_id` / `app_mode` 只保留在原始 metadata 中，节点 span 不污染两维。**不要只在主实例上跑**（会多出 16 条链路，影响依赖“20 条链路”的确定性套件）；用独立端口 + 临时库：
 
 ```bash
 go build -o bin/obs ./server/cmd/obs
-rm -rf /tmp/ai3-verify && mkdir -p /tmp/ai3-verify
-OBS_SQLITE_PATH=/tmp/ai3-verify/obs.db OBS_INGEST_SPOOL_DIR=/tmp/ai3-verify/spool \
+rm -rf /tmp/ai4-verify && mkdir -p /tmp/ai4-verify
+OBS_SQLITE_PATH=/tmp/ai4-verify/obs.db OBS_INGEST_SPOOL_DIR=/tmp/ai4-verify/spool \
   setsid nohup ./bin/obs --addr=:18710 --otlp-addr=:14330 --grpc-addr=:14331 \
-  >/tmp/ai3-verify/server.log 2>&1 </dev/null &
+  >/tmp/ai4-verify/server.log 2>&1 </dev/null &
 OTLP=http://127.0.0.1:14330 OBS=http://127.0.0.1:18710 \
-  python3 scripts/test/ai-3format-accuracy.py
+  python3 scripts/test/ai-4format-accuracy.py
 ```
 
 脚本每轮带随机 `RUN` 后缀，可重复执行；收尾可 `fuser -k 18710/tcp`。

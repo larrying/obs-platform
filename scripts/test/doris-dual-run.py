@@ -50,6 +50,7 @@ IDENTITY_KEYS = [
     ("key",),               # breakdown 行
     ("value",),             # 分面取值
     ("name",),              # 智能体
+    ("service", "namespace"), # 服务行
     ("id",),
 ]
 
@@ -57,7 +58,7 @@ IDENTITY_KEYS = [
 
 # 20 条链路 / 每条 3 span（agent + llm + tool）/ 60 span，数字全部可手算：
 #   服务:   llm-bot 12 条（S支付平台）, search-bot 8 条（S动卡空间）
-#   应用:   ml_app = refund-bot / search-bot（/applications、/agents 靠它分应用）
+#   智能体: AgentA / AgentB（/services、/agents 按 service 归属）
 #   模型:   gpt-4o 8 / qwen-max 7 / claude-3-5-sonnet 5
 #   token:  每条 llm span 输入 100 / 输出 50 → 每条链路 150, 合计 3000
 #   耗时:   第 i 条 = 1000 + i*100 ms → 最近秩 p95 = 2800
@@ -67,7 +68,6 @@ IDENTITY_KEYS = [
 #            翻出不同的值，那是数据歧义不是后端差异）
 SERVICES = ["llm-bot"] * 12 + ["search-bot"] * 8
 SYSTEMS = {"llm-bot": "S支付平台", "search-bot": "S动卡空间"}
-APPS = {"llm-bot": "refund-bot", "search-bot": "search-bot"}
 MODELS = ["gpt-4o"] * 8 + ["qwen-max"] * 7 + ["claude-3-5-sonnet"] * 5
 ERR = {3, 9, 15}
 TRACE_COUNT = 20
@@ -83,7 +83,7 @@ QUERIES = [
     ("trace_detail", None),  # 用两边都存在的 trace_id 现场拼路径
     ("sessions", "/api/v1/sessions?from={w}"),
     ("agents", "/api/v1/agents?from={w}"),
-    ("applications", "/api/v1/applications?from={w}"),
+    ("services", "/api/v1/services?from={w}"),
     # limit=200：默认 100 会把 120 条评分截断，截断后的采样顺序两边可能不同（假差异）
     ("eval_scores", "/api/v1/evaluations/scores?from={w}&limit=200"),
     ("distribution", "/api/v1/traces/distribution?from={w}"),
@@ -178,7 +178,7 @@ def build_fixture():
         dur = 1000 + k * 100
         start = base_ms + k * 60_000
         sess = "sess-" + "ABCDE"[k // 4]
-        svc, model, app = SERVICES[k], MODELS[k], APPS[SERVICES[k]]
+        svc, model = SERVICES[k], MODELS[k]
         agent = "AgentA" if svc == "llm-bot" else "AgentB"
 
         def span(sid, parent, name, offset, span_dur, attrs, kind=1, error=False):
@@ -196,20 +196,19 @@ def build_fixture():
             span(root, "", "agent.run", 0, dur, {
                 "gen_ai.agent.name": agent, "gen_ai.operation.name": "invoke_agent",
                 "gen_ai.conversation.id": sess, "user.id": "user-%d" % (k // 4),
-                "gen_ai.request.model": model, "ml_app": app}, kind=1),
+                "gen_ai.request.model": model}, kind=1),
             span(llm, root, "llm.chat", 100, dur - 200, {
                 "gen_ai.operation.name": "chat", "gen_ai.request.model": model,
                 "gen_ai.usage.input_tokens": 100, "gen_ai.usage.output_tokens": 50,
                 "gen_ai.response.finish_reasons": ["stop"],
                 "gen_ai.prompt.name": "refund-bot",
                 "gen_ai.prompt.version": "v1" if k % 2 == 0 else "v2",
-                "ml_app": app,
                 "gen_ai.input.messages": [{"role": "user", "content": "问题 %d：怎么退款" % k}],
                 "gen_ai.output.messages": [{"role": "assistant", "content": "回答 %d：已受理，预计 3 个工作日。" % k}]},
                 kind=2, error=k in ERR),
             span(tool, root, "tool.lookup", dur - 150, 60, {
                 "gen_ai.operation.name": "execute_tool", "gen_ai.tool.name": "lookup_order",
-                "gen_ai.tool.arguments": {"id": str(k)}, "ml_app": app}, kind=3),
+                "gen_ai.tool.arguments": {"id": str(k)}}, kind=3),
         ]
         bodies.append({"resourceSpans": [{
             "resource": {"attributes": [

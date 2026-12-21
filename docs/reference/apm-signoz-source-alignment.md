@@ -1648,7 +1648,6 @@ term    := field (":" | ":>" | ":>=" | ":<" | ":<=") value | quoted | word
 | --- | --- |
 | `service` | `service`, `svc` |
 | `agent` | `agent` |
-| `app` | `app`, `ml_app`, `application` |
 | `kind` | `kind`, `span.kind` |
 | `model` | `model` |
 | `tool` | `tool`, `tool.name` |
@@ -1672,7 +1671,7 @@ term    := field (":" | ":>" | ":>=" | ":<" | ":<=") value | quoted | word
 
 `traceFilterFields`（`query_traces.go:106-117`）是 traces 的统一查询/列表/funnel 前置白名单：
 
-`service, svc, agent, app, ml_app, application, kind, span.kind, model, tool, tool.name, status, namespace, sys, biz, domain, env, environment, tenant, team, user, user.id, enduser.id, session, session.id, trace, trace_id, name, prompt, prompt.name, provider, gen_ai.system, finish_reason, duration, duration_ms, cost, cost_usd, tokens, total_tokens, score`。
+`service, svc, agent, kind, span.kind, model, tool, tool.name, status, namespace, sys, biz, domain, env, environment, tenant, team, user, user.id, enduser.id, session, session.id, trace, trace_id, name, prompt, prompt.name, provider, gen_ai.system, finish_reason, duration, duration_ms, cost, cost_usd, tokens, total_tokens, score`。
 
 **别名覆盖差异（E1）**：
 
@@ -1775,7 +1774,7 @@ term    := field (":" | ":>" | ":>=" | ":<" | ":<=") value | quoted | word
 
 已有相关测试文件（`server/internal/query/parser_test.go`、`server/internal/api/query_test.go`、`query_traces_test.go`、`funnel_api_test.go`、`facets_test.go`、`facets_fields_test.go`）需要覆盖：
 
-1. 字段别名：`svc`、`ml_app`、`span.kind`、`tool.name`、`namespace/sys/biz/domain`、`user.id`、`session.id`、`trace_id`、`gen_ai.system`。
+1. 字段别名：`svc`、`span.kind`、`tool.name`、`namespace/sys/biz/domain`、`user.id`、`session.id`、`trace_id`、`gen_ai.system`。
 2. 布尔：`AND`/`OR`/`NOT`/`-`/括号；同字段 OR 折叠为 IN。
 3. 比较：`duration:>2000`、`duration:>2000ms`、`cost:<=0.01`、`tokens:>=100`、`@http.status_code:[400 TO 499]`。
 4. score：`score:pass`、`score:fail`、`score:accuracy:>=0.8`、非法 score 值报错。

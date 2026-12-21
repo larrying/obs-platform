@@ -88,7 +88,6 @@ const FIELD_HINTS: { insert: string; hint: string }[] = [
   { insert: 'name:', hint: '入口/操作名（支持 * 通配）' },
   { insert: 'model:', hint: '模型（支持 * 通配）' },
   { insert: 'agent:', hint: '智能体' },
-  { insert: 'app:', hint: 'LLM 应用' },
   { insert: 'session:', hint: '会话 ID' },
   { insert: 'kind:llm', hint: '只看 LLM span 所在链路' },
   { insert: 'tool:*', hint: '有工具调用' },

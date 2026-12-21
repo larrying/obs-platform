@@ -14,7 +14,7 @@ import (
 // 归属推导路径，返回「如果发出来会变成什么样」，不写库。
 //
 // 存在的理由：接入期最常见的问题不是发不出去，而是发出去以后 kind/token/应用名
-// 都不对（属性名写错、模型写进 resource、忘了 ml_app）。等到入库再去链路页里翻，
+// 都不对（属性名写错、模型写进 resource、忘了 service.name）。等到入库再去链路页里翻，
 // 反馈链太长；这里一次看清每个 span 会被解析成什么。
 type ingestParseRequest struct {
 	Body        string `json:"body"`
@@ -31,7 +31,8 @@ type ingestParseSpan struct {
 	OutputTokens  int64  `json:"output_tokens"`
 	InputPreview  string `json:"input_preview"`
 	OutputPreview string `json:"output_preview"`
-	App           string `json:"app"`
+	Service       string `json:"service"`
+	Agent         string `json:"agent"`
 	Namespace     string `json:"namespace"`
 	SessionID     string `json:"session_id"`
 	Status        string `json:"status"`
@@ -70,8 +71,8 @@ func (s *Server) handleIngestParse(w http.ResponseWriter, r *http.Request) {
 		fail("OTLP/JSON 解析成功但没有任何 span：检查 resourceSpans[].scopeSpans[].spans 是否为空")
 		return
 	}
-	// service→namespace / service→app 映射表是入库时补的（见 applyNamespaceDefaults）：
-	// 干跑不补的话，namespace/app 永远显示为空，用户会以为配置没生效。
+	// service→namespace 映射表是入库时补的（见 applyNamespaceDefaults）：
+	// 干跑不补的话，namespace 永远显示为空，用户会以为配置没生效。
 	s.applyNamespaceDefaults(r.Context(), spans)
 	out := make([]ingestParseSpan, 0, len(spans))
 	for _, sp := range spans {
@@ -83,7 +84,8 @@ func (s *Server) handleIngestParse(w http.ResponseWriter, r *http.Request) {
 			OutputTokens:  sp.OutputTokens,
 			InputPreview:  sp.InputPreview,
 			OutputPreview: sp.OutputPreview,
-			App:           sp.App,
+			Service:       sp.Service,
+			Agent:         sp.Agent,
 			Namespace:     sp.Namespace,
 			SessionID:     sp.SessionID,
 			Status:        string(sp.Status),

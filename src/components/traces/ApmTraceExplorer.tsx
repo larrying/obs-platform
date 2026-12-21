@@ -52,13 +52,12 @@ import {
 
 /** 链路页的 facets 字段：只放后端 traces filter 真支持的（operation/peer.service 会 400）。 */
 // 与后端 store.TracesFacets 的维度同名；计数是「链路条数」（不是 span 数）
-const TRACE_FACET_FIELDS = ['service', 'status', 'namespace', 'agent', 'app', 'model', 'tool', 'env'] as const;
+const TRACE_FACET_FIELDS = ['service', 'status', 'namespace', 'agent', 'model', 'tool', 'env'] as const;
 const TRACE_FACET_LABEL: Record<(typeof TRACE_FACET_FIELDS)[number], string> = {
   service: '服务',
   status: '状态',
   namespace: '命名空间',
   agent: '智能体',
-  app: '应用',
   model: '模型',
   tool: '工具',
   env: '环境',
@@ -295,7 +294,6 @@ export default function ApmTraceExplorer() {
       service: pick(r => r.service),
       namespace: pick(r => r.namespace),
       agent: pick(r => r.agent),
-      app: pick(r => r.app),
       status: pick(r => r.status),
       // 模型/工具来自行数据（一条链路可能有多个模型），去重后给补全用
       model: [...new Set(rows.flatMap(r => r.models ?? []))].slice(0, 20),
@@ -337,7 +335,7 @@ export default function ApmTraceExplorer() {
   const defaultCols = useMemo(() => {
     if (!llmView) return DEFAULT_TRACE_COLS;
     // LLM 视图首屏对齐 Langfuse TracesTable：时间 / 名称 / IO / 耗时 / Token / 成本 /
-    // 错误数 / 模型。trace_id、service、agent_type、span_count、session_id、user_id
+    // 错误数 / 模型。trace_id、service、agent、span_count、session_id、user_id
     // 等维度放「列」里按需打开（Langfuse 默认也隐藏 id / sessionId / userId），避免
     // 13~14 列把输入输出和成本挤出首屏。模型与 IO 保留在默认列是既有回归断言。
     const want = ['start_ms', 'name', 'io', 'duration_ms', 'tokens', 'cost_usd', 'error_count', 'models'];
@@ -613,7 +611,7 @@ export default function ApmTraceExplorer() {
         {llmView ? (
           <>
             <Badge variant="muted" className="shrink-0 whitespace-nowrap" data-testid="traces-llm-view">LLM 视图</Badge>
-            <Link to="/llm/apps" className="sg-link shrink-0 whitespace-nowrap text-note" data-testid="traces-back-llm">← 回 LLM 应用</Link>
+            <Link to="/llm/apps" className="sg-link shrink-0 whitespace-nowrap text-note" data-testid="traces-back-llm">← 回 LLM 服务</Link>
           </>
         ) : null}
         <div role="tablist" aria-label="链路视图" className="ml-3 flex shrink-0 items-center gap-1">

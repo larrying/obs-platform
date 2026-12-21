@@ -57,12 +57,12 @@ chk("会话 = 5 个", len(ss)==5, len(ss))
 chk("每会话 4 轮", all((s.get("traces") or s.get("count"))==4 for s in ss), [(s.get("session_id"),s.get("traces")) for s in ss])
 chk("会话成本合计 = 总成本", abs(sum(s.get("cost_usd",0) for s in ss) - EXP_TOTAL) < 1e-9, (sum(s.get("cost_usd",0) for s in ss), EXP_TOTAL))
 
-# ---------- 5. 应用 ----------
-apps = get("/applications?from=1h")["applications"]
-chk("应用 = 2 行（(system,app) 复合键）", len(apps)==2, [(a["app"],a.get("namespace")) for a in apps])
-chk("应用 requests = 12/8", sorted(a["requests"] for a in apps)==[8,12], [(a["app"],a["requests"]) for a in apps])
-# 按应用分组后各自 p95：llm-bot k=0..11 → 2100；search-bot k=12..19 → 2900
-chk("应用 p95（组内最近秩）= 2100/2900", sorted(a["p95"] for a in apps)==[2100,2900], [(a["app"],a["p95"]) for a in apps])
+# ---------- 5. 服务 ----------
+apps = get("/services?from=1h")["services"]
+chk("服务 = 2 行（(namespace, service) 复合键）", len(apps)==2, [(a["service"],a.get("namespace")) for a in apps])
+chk("服务 requests = 12/8", sorted(a["requests"] for a in apps)==[8,12], [(a["service"],a["requests"]) for a in apps])
+# 按服务分组后各自 p95：llm-bot k=0..11 → 2100；search-bot k=12..19 → 2900
+chk("服务 p95（组内最近秩）= 2100/2900", sorted(a["p95"] for a in apps)==[2100,2900], [(a["service"],a["p95"]) for a in apps])
 
 # ---------- 6. 成本（手算） ----------
 cost = get("/platform/cost?from=1h")
@@ -79,7 +79,7 @@ chk("评分 = 20×6 = 120", sc["total"]==120, sc.get("total"))
 evs = Counter_(s["evaluator"] for s in sc["scores"]) if False else {}
 for s in sc["scores"]: evs[s["evaluator"]] = evs.get(s["evaluator"],0)+1
 chk("每评估器 20 条", all(v==20 for v in evs.values()) and len(evs)==6, evs)
-chk("评估归因 app 非空", all(s.get("app") for s in sc["scores"]))
+chk("评估归因 service 非空", all(s.get("service") for s in sc["scores"]))
 chk("确定性数据 100% 通过", all(s["score"] >= (s.get("threshold") or 0.7) for s in sc["scores"]))
 
 # ---------- 8. 会话成本 vs 概览成本（页间一致性） ----------

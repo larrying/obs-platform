@@ -66,14 +66,14 @@ await sleep(1800);
 const went = await b.ev(`(()=>({hash: location.hash, wf: !!document.querySelector('.wf')}))()`);
 chk('LLM 链路点卡片直达详情瀑布', went.wf === true || /\/trace\//.test(went.hash), JSON.stringify(went));
 
-// 3) 应用
+// 3) 服务
 await b.nav(B+'/#/llm/apps'); await sleep(2500);
 const appTxt=await text();
-const appKpi = await b.ev(`(()=>{const k=[...document.querySelectorAll('.kpi')].find(x=>x.querySelector('.kpi-label')?.textContent.trim()==='应用数'); return k?.querySelector('.kpi-value')?.textContent.trim()||''})()`);
-chk('应用与智能体：应用 Tab 显示当前系统的 1 个应用', appTxt.includes('应用与智能体') && appKpi === '1', `kpi=${appKpi} text=${appTxt.slice(0,80)}`);
-chk('应用 llm-bot 请求 12 / 错误率 16.67%', /llm-bot[\s\S]{0,120}12[\s\S]{0,20}16\.67%/.test(appTxt), '');
+const appKpi = await b.ev(`(()=>{const k=[...document.querySelectorAll('.kpi')].find(x=>x.querySelector('.kpi-label')?.textContent.trim()==='服务数'); return k?.querySelector('.kpi-value')?.textContent.trim()||''})()`);
+chk('应用与智能体：应用 Tab 显示当前系统的 1 个服务', appTxt.includes('应用与智能体') && appKpi === '1', `kpi=${appKpi} text=${appTxt.slice(0,80)}`);
+chk('服务 llm-bot 请求 12 / 错误率 16.67%', /llm-bot[\s\S]{0,120}12[\s\S]{0,20}16\.67%/.test(appTxt), '');
 
-chk('应用 p95 精确 2.10s', appTxt.includes('2.10s'), appTxt.match(/\d\.\d\ds/g));
+chk('服务 p95 精确 2.10s', appTxt.includes('2.10s'), appTxt.match(/\d\.\d\ds/g));
 
 // 4) 会话
 await b.nav(B+'/#/sessions'); await sleep(2000);

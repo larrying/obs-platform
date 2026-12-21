@@ -133,7 +133,7 @@ func (d *DB) TopErrors(ctx context.Context, f store.Filter, limit int) ([]store.
 	return out, rows.Err()
 }
 
-// ListSessions 读 sessions 聚合表；namespace/service/app 通过 traces 反查。
+// ListSessions 读 sessions 聚合表；namespace/service/agent 直接过滤。
 func (d *DB) ListSessions(ctx context.Context, f store.Filter) ([]model.Session, int64, error) {
 	f.Normalize()
 	if f.Limit <= 0 || f.Limit > 500 {
@@ -161,7 +161,7 @@ func (d *DB) ListSessions(ctx context.Context, f store.Filter) ([]model.Session,
 		cond = append(cond, "`start_ms` < ?")
 		args = append(args, f.ToMs)
 	}
-	// 会话表已反范式化 namespace/env/service/app，直接过滤（老数据为空则落空）。
+	// 会话表已反范式化 namespace/env/service。
 	if f.Env != "" {
 		cond = append(cond, "`env` = ?")
 		args = append(args, f.Env)
@@ -178,10 +178,6 @@ func (d *DB) ListSessions(ctx context.Context, f store.Filter) ([]model.Session,
 		cond = append(cond, "`service` = ?")
 		args = append(args, f.Service)
 	}
-	if f.App != "" {
-		cond = append(cond, "`app` = ?")
-		args = append(args, f.App)
-	}
 	if f.Status != "" {
 		if f.Status == "error" {
 			cond = append(cond, "`error_count` > 0")
@@ -197,7 +193,7 @@ func (d *DB) ListSessions(ctx context.Context, f store.Filter) ([]model.Session,
 	if err := d.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM `sessions` WHERE "+where, args...).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("doris: count sessions: %w", err)
 	}
-	q := "SELECT `tenant`,`session_id`,`user_id`,`agent`,`type`,`start_ms`,`end_ms`,`turns`,`traces`," +
+	q := "SELECT `tenant`,`session_id`,`user_id`,`agent`,`start_ms`,`end_ms`,`turns`,`traces`," +
 		"`error_count`,`input_tokens`,`output_tokens`,`cost_usd`,`satisfaction` FROM `sessions` WHERE " + where +
 		" ORDER BY `start_ms` DESC LIMIT " + fmt.Sprint(f.Limit) + " OFFSET " + fmt.Sprint(f.Offset)
 	rows, err := d.db.QueryContext(ctx, q, args...)
@@ -208,7 +204,7 @@ func (d *DB) ListSessions(ctx context.Context, f store.Filter) ([]model.Session,
 	out := make([]model.Session, 0, f.Limit)
 	for rows.Next() {
 		var s model.Session
-		if err := rows.Scan(&s.Tenant, &s.SessionID, &s.UserID, &s.Agent, &s.Type, &s.StartMs, &s.EndMs,
+		if err := rows.Scan(&s.Tenant, &s.SessionID, &s.UserID, &s.Agent, &s.StartMs, &s.EndMs,
 			&s.Turns, &s.Traces, &s.ErrorCount, &s.InputTokens, &s.OutputTokens, &s.CostUSD, &s.Satisfaction); err != nil {
 			return nil, 0, fmt.Errorf("doris: scan session: %w", err)
 		}
@@ -232,8 +228,8 @@ func (d *DB) SessionTraces(ctx context.Context, tenant, sessionID string, f stor
 	return traces, err
 }
 
-var spanFacetFields = []string{"service", "status", "kind", "model", "agent", "app", "namespace", "env", "tool", "provider"}
-var traceFacetFields = []string{"service", "status", "namespace", "env", "agent", "app", "model", "tool"}
+var spanFacetFields = []string{"service", "status", "kind", "model", "agent", "namespace", "env", "tool", "provider"}
+var traceFacetFields = []string{"service", "status", "namespace", "env", "agent", "model", "tool"}
 
 // Facets 返回 span 维度的分面（每个字段一组 Top 值）。
 func (d *DB) Facets(ctx context.Context, f store.Filter) ([]store.Facet, error) {

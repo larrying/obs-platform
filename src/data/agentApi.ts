@@ -11,9 +11,7 @@ export interface AOverview {
 export interface ATrace {
   trace_id: string; service: string; agent: string;
   agent_id?: string;
-  /** 智能体类型（workflow/chatflow/agent）：对齐 Dify 监控截图的类型列 */
-  agent_type?: string;
-  app?: string; app_id?: string; app_mode?: string; namespace?: string; name: string; session_id: string; user_id: string;
+  namespace?: string; name: string; session_id: string; user_id: string;
   preview_in?: string; preview_out?: string;
   start_ms: number; end_ms: number; duration_ms: number; span_count: number; error_count: number;
   input_tokens: number; output_tokens: number; cost_usd: number; status: string; models?: string[]; tools?: string[];
@@ -113,7 +111,6 @@ export interface AExperiment {
 export interface ACost {
   by_namespace?: { key: string; count: number; errors: number; tokens: number; cost_usd: number }[];
   by_service?: Row[];
-  by_app?: { app: string; namespace?: string; requests: number; errors: number; p95: number; tokens: number; cost_usd: number }[];
   total_cost_usd: number;
   by_agent: Row[]; by_model: Row[]; by_team: Row[]; by_tenant: Row[];
   price_table: Record<string, [number, number]>;
@@ -139,8 +136,6 @@ export interface ASlo {
 export interface ASession {
   session_id: string; user_id: string; agent: string; start_ms: number; end_ms: number; turns: number;
   traces: number; error_count: number; input_tokens: number; output_tokens: number; cost_usd: number; satisfaction: number;
-  /** 智能体类型（workflow/chatflow/agent）：对齐 Dify 监控截图的类型列；会话里没有智能体信息时为空串 */
-  type?: string;
   /** 会话状态（normal/error）：后端由 error_count 派生，一条失败链路即 error */
   status?: string;
 }
@@ -282,16 +277,15 @@ export interface AAnnotationQueue { queue: string; pending: number; done: number
 export interface AAnnotationProgress { total: number; pending: number; pass: number; fail: number }
 export interface AAnnotationBatchResult { enqueued: number; skipped: number }
 
-export interface AApplication {
-  app: string;
+export interface AServiceRow {
+  service: string;
   namespace?: string; requests: number; errors: number; error_rate: number; p95: number;
-  tokens: number; cost_usd: number; services?: string[]; models?: string[];
-  app_modes?: string[];
+  tokens: number; cost_usd: number; models?: string[];
   evals: number; eval_passed: number; eval_pass_rate: number;
   tokens_in?: number; tokens_out?: number; sessions?: number; avg_ms?: number;
   agent_count?: number; active_agents?: number;
 }
-export interface AApplicationSummary {
+export interface AServiceSummary {
   requests: number; tokens_in: number; tokens_out: number; tokens: number;
   cost_usd: number; evals: number; eval_passed: number; eval_pass_rate: number;
 }
@@ -310,7 +304,7 @@ export const agentApi = {
   testDataSource: (id: string) => post<ASourceTest>(`/datasources/${encodeURIComponent(id)}/test`, {}),
   dataSourceRaw: (id: string, limit = 20) => get<{ rows: ASourceRawRow[]; columns: string[]; note: string; total?: number }>(
     `/datasources/${encodeURIComponent(id)}/raw`, { limit }),
-  series: (from: string, opts: { service?: string; app?: string; query?: string; to?: number; scope?: 'trace' } = {}) => get<{ series: SeriesPoint[] }>('/series', { from, ...opts }),
+  series: (from: string, opts: { service?: string; query?: string; to?: number; scope?: 'trace' } = {}) => get<{ series: SeriesPoint[] }>('/series', { from, ...opts }),
   breakdown: (from: string, field = 'service', opts: { scope?: 'span' | 'trace'; service?: string } = {}) =>
     get<{ field: string; rows: Row[] }>('/breakdown', { from, field, ...(opts.scope === 'trace' ? { scope: 'trace' } : {}), ...(opts.service ? { service: opts.service } : {}) }),
   analytics: (from: string, groupBy: string, query = '', service = '') => get<{ group_by: string[]; rows: Row[] }>(
@@ -358,17 +352,17 @@ export const agentApi = {
   setEvaluatorConfig: (name: string, enabled: boolean, threshold: number) =>
     post<{ evaluators: AEvaluator[] }>('/evaluator-configs', { name, enabled, threshold }),
   // limit=500（后端上限）：窗口内超过 100 条时不能只显示前 100 还不说
-  scores: (from: string, app?: string, namespace?: string) => get<{ scores: AScore[]; total?: number }>('/evaluations/scores', { from, limit: 500, ...(app ? { app } : {}), ...(namespace ? { namespace } : {}) }),
-  // LLM 应用清单（ml_app 维度）：服务端分页 + 服务端 LLM/服务过滤，total/summary 是全量窗口的
-  applications: (from: string, namespace?: string, opts: { limit?: number; offset?: number; service?: string; q?: string; llm?: boolean; sort?: string; dir?: 'asc' | 'desc' } = {}) =>
-    get<{ applications: AApplication[]; total: number; limit: number; offset: number; summary?: AApplicationSummary; sort?: string; dir?: string }>('/applications', {
+  scores: (from: string, service?: string, namespace?: string) => get<{ scores: AScore[]; total?: number }>('/evaluations/scores', { from, limit: 500, ...(service ? { service } : {}), ...(namespace ? { namespace } : {}) }),
+  // LLM 服务清单：服务端分页 + 服务端 LLM/服务过滤，total/summary 是全量窗口的
+  services: (from: string, namespace?: string, opts: { limit?: number; offset?: number; service?: string; q?: string; llm?: boolean; sort?: string; dir?: 'asc' | 'desc' } = {}) =>
+    get<{ services: AServiceRow[]; total: number; limit: number; offset: number; summary?: AServiceSummary; sort?: string; dir?: string }>('/services', {
       from, ...(namespace ? { namespace } : {}),
       ...(opts.limit ? { limit: opts.limit } : {}), ...(opts.offset ? { offset: opts.offset } : {}),
       ...(opts.service ? { service: opts.service } : {}), ...(opts.q ? { q: opts.q } : {}), ...(opts.llm ? { llm: 1 } : {}),
       ...(opts.sort ? { sort: opts.sort } : {}), ...(opts.dir ? { dir: opts.dir } : {}),
     }),
   observedServiceNamespaces: (from: string) => get<{ observed: { service: string; namespace: string; requests: number }[] }>('/service-namespaces', { observed: 1, from }),
-  // 服务类型（落库）：LLM 应用 vs 普通服务，与所选时间窗无关
+  // 服务类型（落库）：LLM 服务 vs 普通服务，与所选时间窗无关
   serviceTypes: () => get<{ services: AServiceType[] }>('/service-types'),
   setServiceType: (name: string, type: 'llm' | 'standard') => post<{ ok: boolean }>('/service-types', { name, type }),
   annotations: (queue = '', status = '') => get<{ items: AAnnotationItem[]; queues: AAnnotationQueue[]; progress?: AAnnotationProgress }>('/annotations', {
@@ -385,7 +379,7 @@ export const agentApi = {
   decideAnnotation: (id: string, decision: 'pass' | 'fail' | 'pending', note = '') =>
     post<AAnnotationDecideResult>(`/annotations/${encodeURIComponent(id)}/decide`, { decision, note }),
   prompts: () => get<{ prompts: APrompt[]; usage?: { name?: string; version?: string; count?: number }[] }>('/prompts'),
-  cost: (from: string, app?: string) => get<ACost>('/platform/cost', { from, ...(app ? { app } : {}) }),
+  cost: (from: string, service?: string) => get<ACost>('/platform/cost', { from, ...(service ? { service } : {}) }),
   // 价目表（每百万 token 的美元单价）：[输入, 输出]
   savePrices: (prices: Record<string, [number, number]>) =>
     post<{ prices: Record<string, [number, number]> }>('/prices', { prices }),

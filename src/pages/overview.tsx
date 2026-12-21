@@ -153,7 +153,7 @@ export default function Overview() {
             />
           </Card>
           <Card title="模型分布" sub={models.length ? `${models.length} 个模型 · 按 Span 统计` : '当前窗口没有模型调用'}>
-            {models.length === 0 ? <Empty main="没有模型调用" why="窗口内没有带 model 的 span（LLM 应用才会产生）" /> : (
+            {models.length === 0 ? <Empty main="没有模型调用" why="窗口内没有带 model 的 span（LLM 服务才会产生）" /> : (
               <Table<Row> dense
                 cols={[
                   { key: 'key', label: '模型', render: r => <span className="mono">{r.key}</span> },

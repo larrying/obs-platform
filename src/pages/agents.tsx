@@ -1,5 +1,5 @@
 // 智能体运行：真实执行单元清单 + 窗口内调用/错误/耗时/Token/会话。
-// 数据来自 GET /api/v1/agents（服务端按 type / q 过滤），Dify 应用模式不冒充智能体。
+// 数据来自 GET /api/v1/agents（服务端按 service / q 过滤）。
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agentsApi, type AgentRow } from '../data/aiExtrasApi';
@@ -8,10 +8,6 @@ import { errText, useUrlState } from '../hooks';
 import { Card, Empty, ErrorState, Kpi, PageWrap, Pill, SkeletonRows, Table, TitleRow, ms, nf, pct } from '../ui';
 import PaginationBar, { paginate } from '../components/PaginationBar';
 import { EntityMark } from '../components/EntityMark';
-import { agentTypeLabel } from '../components/traces/TraceTableView';
-import { appModeLabel } from '../lib/appMode';
-
-const TYPE_OPTS: [string, string][] = [['', '全部'], ['workflow', '工作流'], ['chatflow', '对话流'], ['agent', '智能体']];
 
 function relTime(ms?: number) {
   if (!ms) return '—';
@@ -29,7 +25,7 @@ function fullTime(ms?: number) {
 export default function Agents({ embedded = false }: { embedded?: boolean } = {}) {
   useNamespaces();
   const nav = useNavigate();
-  const [u, setU] = useUrlState({ win: '6h', type: '', q: '', page: '1', size: '50' });
+  const [u, setU] = useUrlState({ win: '6h', q: '', page: '1', size: '50' });
   const [rows, setRows] = useState<AgentRow[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -38,8 +34,6 @@ export default function Agents({ embedded = false }: { embedded?: boolean } = {}
   const [tick, setTick] = useState(0);
   const size = Math.min(200, Math.max(1, Number(u.size) || 50));
   const page = Math.max(1, Math.floor(Number(u.page) || 1));
-  const type = TYPE_OPTS.some(([v]) => v === u.type) ? u.type : '';
-
   useEffect(() => { setQDraft(u.q); }, [u.q]);
   useEffect(() => {
     const t = setTimeout(() => {
@@ -51,7 +45,7 @@ export default function Agents({ embedded = false }: { embedded?: boolean } = {}
   useEffect(() => {
     let alive = true;
     setLoading(true); setErr('');
-    agentsApi.list({ from: u.win, type: type || undefined, q: u.q || undefined, limit: 500, offset: 0 })
+    agentsApi.list({ from: u.win, q: u.q || undefined, limit: 500, offset: 0 })
       .then(r => {
         if (!alive) return;
         setRows(r.agents ?? []); setTotal(r.total ?? 0);
@@ -59,7 +53,7 @@ export default function Agents({ embedded = false }: { embedded?: boolean } = {}
       .catch(e => { if (alive) setErr(errText(e)); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
-  }, [u.win, type, u.q, tick]);
+  }, [u.win, u.q, tick]);
 
   const summary = useMemo(() => {
     const req = rows.reduce((n, r) => n + (r.requests ?? 0), 0);
@@ -76,7 +70,7 @@ export default function Agents({ embedded = false }: { embedded?: boolean } = {}
   const pg = paginate(total, size, page);
   const shown = rows.slice(pg.offset, pg.offset + size);
 
-  // 数据变少/深链页码超出末页时退到末页，避免停在空页（与 LLM 应用页同一口径）。
+  // 数据变少/深链页码超出末页时退到末页，避免停在空页（与 LLM 服务页同一口径）。
   useEffect(() => {
     if (!loading && page > pg.totalPages) {
       setU({ page: pg.totalPages > 1 ? String(pg.totalPages) : '1' });
@@ -86,17 +80,11 @@ export default function Agents({ embedded = false }: { embedded?: boolean } = {}
   const content = (
     <>
       {!embedded && <TitleRow title="智能体运行"
-        actions={<span className="dim" style={{ fontSize: 12 }}>{total} 个智能体{type ? ` · ${agentTypeLabel(type)}` : ''}</span>} />}
+        actions={<span className="dim" style={{ fontSize: 12 }}>{total} 个智能体</span>} />}
       <div className="queryrow">
-        <div className="seg" role="group" aria-label="智能体类型">
-          {TYPE_OPTS.map(([v, l]) => (
-            <button key={v} className={type === v ? 'on' : ''} aria-pressed={type === v}
-              onClick={() => setU({ type: v, page: '1' })}>{l}</button>
-          ))}
-        </div>
         <input className="input" style={{ maxWidth: 240 }} value={qDraft} onChange={e => setQDraft(e.target.value)}
-          placeholder="搜索智能体 / 应用…" aria-label="搜索智能体" />
-        {(u.q || type) && <button className="btn btn-ghost" onClick={() => { setQDraft(''); setU({ q: '', type: '', page: '1' }); }}>清除筛选</button>}
+          placeholder="搜索智能体 / 服务…" aria-label="搜索智能体" />
+        {u.q && <button className="btn btn-ghost" onClick={() => { setQDraft(''); setU({ q: '', page: '1' }); }}>清除筛选</button>}
       </div>
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
         <div className="kpis kpis-6" style={{ marginBottom: 10 }}>
@@ -112,26 +100,21 @@ export default function Agents({ embedded = false }: { embedded?: boolean } = {}
           {err ? <ErrorState msg={err} onRetry={() => setTick(t => t + 1)} />
             : loading ? <SkeletonRows n={6} />
               : rows.length === 0 ? (
-                <Empty main={u.q || type ? '没有匹配的智能体' : '当前窗口没有智能体'}
-                  why={u.q || type ? '换一个类型或关键词，或清除筛选' : '接入带 gen_ai.agent.name / agent.name / lc_agent_name 的链路后会自动出现'}
-                  action={(u.q || type) ? <button className="btn" onClick={() => { setQDraft(''); setU({ q: '', type: '', page: '1' }); }}>清除筛选</button> : undefined} />
+                <Empty main={u.q ? '没有匹配的智能体' : '当前窗口没有智能体'}
+                  why={u.q ? '换一个关键词，或清除筛选' : 'OTel / Langfuse 需上报 gen_ai.agent.name / agent.name / lc_agent_name；Dify Phoenix 使用 dify_project_name'}
+                  action={u.q ? <button className="btn" onClick={() => { setQDraft(''); setU({ q: '', page: '1' }); }}>清除筛选</button> : undefined} />
               ) : (
                 <>
                   <Table<AgentRow> dense
                     onRow={r => nav('/traces?panel=table&filter=' + encodeURIComponent(`kind:llm agent:${r.name}`))}
                     cols={[
                       { key: 'name', label: '智能体', render: r => {
-                        const modes = appModeLabel(r.app_mode);
                         const meta = [
                           r.namespace ? namespaceName(r.namespace) : '',
-                          r.type ? agentTypeLabel(r.type) : '',
-                          modes ? `应用模式 ${modes}` : '',
                         ].filter(Boolean);
                         const tip = [
-                          r.app ? `应用：${r.app}` : '',
+                          r.service ? `服务：${r.service}` : '',
                           r.namespace ? `命名空间：${namespaceName(r.namespace)}` : '',
-                          r.type ? `类型：${agentTypeLabel(r.type)}` : '',
-                          modes ? `应用模式：${modes}` : '',
                         ].filter(Boolean).join(' · ');
                         return (
                           <div className="entity-cell" title={tip || undefined}>
@@ -142,11 +125,11 @@ export default function Agents({ embedded = false }: { embedded?: boolean } = {}
                                 {r.name}
                               </span>
                               <span className="entity-sub">
-                                {r.app ? (
-                                  <>应用 <button type="button" className="entity-link mono"
-                                    title={`查看应用 ${r.app}`}
-                                    onClick={e => { e.stopPropagation(); nav('/llm/apps?q=' + encodeURIComponent(r.app)); }}>{r.app}</button></>
-                                ) : '未归属应用'}
+                                {r.service ? (
+                                  <>服务 <button type="button" className="entity-link mono"
+                                    title={`查看服务 ${r.service}`}
+                                    onClick={e => { e.stopPropagation(); nav('/llm/apps?q=' + encodeURIComponent(r.service)); }}>{r.service}</button></>
+                                ) : '未归属服务'}
                                 {meta.length > 0 && <> · {meta.join(' · ')}</>}
                               </span>
                             </div>

@@ -8,16 +8,16 @@ const types=await (await fetch(B+'/api/v1/service-types')).json();
 chk('接口返回落库的服务类型', Array.isArray(types.services) && types.services.length>0, JSON.stringify(types.services).slice(0,200));
 chk('LLM 服务被标为 llm', (types.services||[]).some(t=>t.type==='llm'), JSON.stringify((types.services||[]).slice(0,4)));
 
-// 不同窗口下，LLM 应用的集合应一致（分类不随窗口跳）
+// 不同窗口下，LLM 服务的集合应一致（分类不随窗口跳）
 const listLLM=async (hash)=>{
   await b.nav(B+'/?'+Date.now()+'#'+hash); await sleep(2400);
   return b.ev(`[...document.querySelectorAll('.tbl tbody tr')].map(tr=>tr.children[0]?.innerText.trim().split('\\n')[0]).filter(Boolean)`);
 };
 const at6h=await listLLM('/llm/apps?win=6h');
 const at24h=await listLLM('/llm/apps?win=24h');
-chk('切换窗口后 LLM 应用集合一致（分类不随窗口跳）', JSON.stringify(at6h)===JSON.stringify(at24h), `6h=${JSON.stringify(at6h)} 24h=${JSON.stringify(at24h)}`);
+chk('切换窗口后 LLM 服务集合一致（分类不随窗口跳）', JSON.stringify(at6h)===JSON.stringify(at24h), `6h=${JSON.stringify(at6h)} 24h=${JSON.stringify(at24h)}`);
 
-// 人工覆盖：把普通服务标成 llm → LLM 应用里出现
+// 人工覆盖：把普通服务标成 llm → LLM 服务里出现
 const before=at6h.length;
 await fetch(B+'/api/v1/service-types',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'manual-svc',type:'llm'})});
 const after=await listLLM('/llm/apps?win=15m');
@@ -34,13 +34,13 @@ chk('服务详情 tab = 概览/指标/外部调用/数据库调用/操作（LLM 
   ['概览','指标','外部调用','数据库调用','操作'].every(x => (svcTabs||[]).some(t => String(t).startsWith(x))),
   JSON.stringify(svcTabs));
 const llmJump = await b.ev(`!!document.querySelector('[data-testid="svc-goto-llm"]')`);
-chk('服务详情头部保留 LLM 应用入口', llmJump === true, String(llmJump));
-const hasLink=await b.ev(`[...document.querySelectorAll('button')].some(x=>/LLM 应用/.test(x.textContent))`);
-chk('服务详情提供「LLM 应用 →」入口（Correlate with APM）', hasLink===true, '');
+chk('服务详情头部保留 LLM 服务入口', llmJump === true, String(llmJump));
+const hasLink=await b.ev(`[...document.querySelectorAll('button')].some(x=>/LLM 服务/.test(x.textContent))`);
+chk('服务详情提供「LLM 服务 →」入口（Correlate with APM）', hasLink===true, '');
 if (hasLink) {
-  await b.ev(`(()=>{const btn=[...document.querySelectorAll('button')].find(x=>/LLM 应用/.test(x.textContent));btn&&btn.click();return 1})()`);
+  await b.ev(`(()=>{const btn=[...document.querySelectorAll('button')].find(x=>/LLM 服务/.test(x.textContent));btn&&btn.click();return 1})()`);
   await sleep(1600);
-  chk('入口跳到 LLM 应用清单并按服务过滤', /llm\/apps\?service=/.test(String(await b.ev('location.hash'))), await b.ev('location.hash'));
+  chk('入口跳到 LLM 服务清单并按服务过滤', /llm\/apps\?service=/.test(String(await b.ev('location.hash'))), await b.ev('location.hash'));
 }
 
 const bad=res.filter(([,ok])=>!ok);

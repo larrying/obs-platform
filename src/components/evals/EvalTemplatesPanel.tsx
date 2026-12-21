@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Card, Drawer, Empty, Field, Input, Modal, Pill, Select, SkeletonRows, Table, toast } from '../../ui';
 import { evalTemplateApi, type EvalTemplate, type EvalTemplateTestResult } from '../../data/aiExtrasApi';
 
-const ALLOWED_VARS = ['input', 'output', 'tools', 'model', 'error', 'trace_name', 'service', 'app'];
+const ALLOWED_VARS = ['input', 'output', 'tools', 'model', 'error', 'trace_name', 'service'];
 const VAR_RE = /\{\{([A-Za-z0-9_]+)\}\}/g;
 
 const judgeNotice = (msg?: string) => {
@@ -204,7 +204,7 @@ export function EvalTemplatesPanel() {
               <Input value={draft.categories} onChange={v => setDraft({ ...draft, categories: v })} placeholder="good=1, weak=0" mono />
             </Field>
           )}
-          <Field label="系统提示词" hint="可用 {{变量}}：input / output / tools / model / error / trace_name / service / app">
+          <Field label="系统提示词" hint="可用 {{变量}}：input / output / tools / model / error / trace_name / service">
             <textarea className="input mono" data-testid="eval-tpl-prompt" rows={7} value={draft.prompt}
               style={{ lineHeight: 1.55 }} placeholder="你是评审员，只输出 JSON：score / label / reason…"
               onChange={e => setDraft({ ...draft, prompt: e.target.value })} />

@@ -14,9 +14,9 @@ func guardListWindow(f store.Filter) error {
 	if f.TraceID != "" || len(f.TraceIDs) > 0 || f.Session != "" {
 		return nil
 	}
-	if f.ToMs-f.FromMs > maxListWindowMs && f.Service == "" && f.Namespace == "" && f.App == "" && f.Agent == "" {
+	if f.ToMs-f.FromMs > maxListWindowMs && f.Service == "" && f.Namespace == "" && f.Agent == "" {
 		days := (f.ToMs - f.FromMs) / (24 * 3600 * 1000)
-		return fmt.Errorf("明细列表时间窗最多 30 天（当前 %d 天且未按 service/namespace/app 收窄）；请缩小窗口或加过滤条件", days)
+		return fmt.Errorf("明细列表时间窗最多 30 天（当前 %d 天且未按 service/namespace/agent 收窄）；请缩小窗口或加过滤条件", days)
 	}
 	return nil
 }

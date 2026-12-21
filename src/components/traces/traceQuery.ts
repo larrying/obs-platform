@@ -18,9 +18,6 @@ export interface TraceRow {
   trace_id: string;
   service: string;
   agent: string;
-  /** 智能体类型（workflow/chatflow/agent，对齐 Dify 监控截图的类型列）；老数据为空串 */
-  agent_type?: string;
-  app: string;
   name: string;
   session_id: string;
   user_id: string;

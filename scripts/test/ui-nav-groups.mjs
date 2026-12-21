@@ -20,19 +20,19 @@ for (const [r, want] of routes) {
   if (!ok) fails.push([r, want, g]);
   console.log((ok?'PASS  ':'FAIL  ') + r.padEnd(28) + ' → ' + g + (ok?'':'  期望 '+want));
 }
-// 详情页（从 LLM 应用点进去）
+// 详情页（从 LLM 服务点进去）
 await b.nav(B+'/#/llm/apps'); await sleep(2200);
 await b.ev(`(()=>{const a=document.querySelector('.tbl tbody tr a');a&&a.click();return 1})()`);
 await sleep(2000);
 const svcHash = await b.ev('location.hash');
 const g1 = await b.ev(`document.querySelector('.rail-group.active .rail-l1-label')?.textContent.trim()`);
-console.log((g1==='AI 可观测'?'PASS  ':'FAIL  ')+'LLM 应用 → 应用详情 '+svcHash+' → '+g1);
+console.log((g1==='AI 可观测'?'PASS  ':'FAIL  ')+'LLM 服务 → 服务详情 '+svcHash+' → '+g1);
 if (g1!=='AI 可观测') fails.push([svcHash,'AI 可观测',g1]);
 await b.ev(`(()=>{const tr=document.querySelector('.tbl tbody tr');tr&&tr.click();return 1})()`);
 await sleep(1800);
 const trHash = await b.ev('location.hash');
 const g2 = await b.ev(`document.querySelector('.rail-group.active .rail-l1-label')?.textContent.trim()`);
-console.log((g2==='AI 可观测'?'PASS  ':'FAIL  ')+'LLM 应用 → 链路详情 '+trHash+' → '+g2);
+console.log((g2==='AI 可观测'?'PASS  ':'FAIL  ')+'LLM 服务 → 链路详情 '+trHash+' → '+g2);
 if (g2!=='AI 可观测') fails.push([trHash,'AI 可观测',g2]);
 // 详情页归属（直接打开）
 const details = [

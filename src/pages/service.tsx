@@ -3,7 +3,7 @@
 // （Overview / DB Calls / External Calls + Top Operations；指标是 Overview 里那组 RED/Apdex 图的独立入口）。
 //
 // 日志 / 链路 / LLM 不做 tab：上游也是跳到 Explorer（日志、链路是独立页面，带过滤条件过去），
-// 在这页再嵌一份列表等于把同一份数据做两套 UI。头部右侧给「链路 / 日志 / LLM 应用」三个跳转。
+// 在这页再嵌一份列表等于把同一份数据做两套 UI。头部右侧给「链路 / 日志 / LLM 服务」三个跳转。
 //
 // 每个 tab 自己取数、自己给空态，一个接口挂了不会把整页拖成空白。
 // ?tab= 是 tab 的唯一真源（useHashTab）：刷新、后退、分享链接都能还原。
@@ -57,7 +57,7 @@ export default function ServicePage() {
     <PageWrap>
       <TitleRow
         title={<span className="row" style={{ gap: 8 }}>{name}
-          {type && <Pill state="plain">{type === 'llm' ? 'LLM 应用' : '标准服务'}</Pill>}
+          {type && <Pill state="plain">{type === 'llm' ? 'LLM 服务' : '标准服务'}</Pill>}
         </span>}
         crumb={<button className="btn btn-ghost" onClick={() => nav('/apps')}>服务 ›</button>}
         actions={<>
@@ -66,8 +66,8 @@ export default function ServicePage() {
             onClick={() => nav('/traces?panel=table&filter=' + encodeURIComponent(`service:${name}`))}>链路<span className="nx-ar">→</span></button>
           <button className="btn" data-testid="svc-goto-logs"
             onClick={() => nav('/logs?filter=' + encodeURIComponent(`service='${name}'`))}>日志<span className="nx-ar">→</span></button>
-          <button className="btn" title="这个服务上报的 LLM 应用（ml_app）" data-testid="svc-goto-llm"
-            onClick={() => nav('/llm/apps?service=' + encodeURIComponent(name))}>LLM 应用<span className="nx-ar">→</span></button>
+          <button className="btn" title="这个服务上报的 LLM 调用与智能体" data-testid="svc-goto-llm"
+            onClick={() => nav('/llm/apps?service=' + encodeURIComponent(name))}>LLM 服务<span className="nx-ar">→</span></button>
           <button className="btn" onClick={() => nav('/apps')}>返回列表</button>
         </>}
       />

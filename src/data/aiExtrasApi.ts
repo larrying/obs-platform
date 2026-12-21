@@ -84,9 +84,7 @@ export const evalTemplateApi = {
 export interface AgentRow {
   id?: string;
   name: string;
-  type: string;
-  app: string;
-  app_mode?: string;
+  service: string;
   namespace?: string;
   env?: string;
   requests: number;
@@ -102,7 +100,7 @@ export interface AgentRow {
   active?: boolean;
 }
 export const agentsApi = {
-  list: (params: { from: string; type?: string; q?: string; limit?: number; offset?: number }) =>
+  list: (params: { from: string; q?: string; limit?: number; offset?: number }) =>
     get<{ agents: AgentRow[]; total: number; limit: number; offset: number }>('/agents', params),
 };
 

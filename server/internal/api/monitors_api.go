@@ -509,7 +509,7 @@ func scoreTrace(ctx context.Context, runID string, ev eval.Evaluator, detail *mo
 		TsMs:    time.Now().UnixMilli(),
 		Service: tr.Service, Agent: tr.Agent, Model: modelName,
 		PromptVersion: promptVer, Threshold: eval.Threshold(res.Evaluator),
-		App: tr.App, Namespace: tr.Namespace,
+		Namespace: tr.Namespace,
 	}, true, nil
 }
 

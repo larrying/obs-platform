@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""LLM 应用端到端自检：发一条 OTLP/JSON，然后验证 LLM 相关的每一个读路径。
+"""LLM 服务端到端自检：发一条 OTLP/JSON，然后验证 LLM 相关的每一个读路径。
 
 用法:
     # 1) 起一个干净的实例

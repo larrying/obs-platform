@@ -9,7 +9,7 @@ import (
 
 // Column maps for the two base tables.
 var spanLeafCols = map[string]string{
-	"service": "service", "app": "app", "agent": "agent", "kind": "kind", "model": "model",
+	"service": "service", "agent": "agent", "kind": "kind", "model": "model",
 	"tool": "tool_name", "status": "status", "env": "env", "tenant": "tenant",
 	"team": "team", "user": "user_id", "session": "session_id",
 	"trace": "trace_id", "name": "name", "prompt": "prompt_name",
@@ -17,7 +17,7 @@ var spanLeafCols = map[string]string{
 }
 
 var traceLeafCols = map[string]string{
-	"service": "service", "app": "app", "agent": "agent", "status": "status", "env": "env",
+	"service": "service", "agent": "agent", "status": "status", "env": "env",
 	"tenant": "tenant", "team": "team", "user": "user_id", "session": "session_id",
 	"trace": "trace_id", "name": "name", "model": "models",
 }

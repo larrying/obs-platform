@@ -4,6 +4,11 @@ import { createHashRouter, Navigate, RouterProvider } from 'react-router-dom';
 import './styles.css';
 import './tw.css';
 import './sig.css';
+import './styles-dashboards.css';
+import './styles-dashboard-studio.css';
+import './styles-explore.css';
+import './styles-metrics.css';
+import './styles-infra-components.css';
 import Shell from './shell';
 import Overview from './pages/overview';
 import Apps from './pages/apps';
@@ -41,6 +46,9 @@ import Containers from './pages/containers';
 import Playground from './pages/playground';
 import Automations from './pages/automations';
 import Monitors from './pages/monitors';
+import Dashboards from './pages/dashboards';
+import DashboardPage from './pages/dashboard';
+import ExplorePage from './pages/explore';
 
 // 先建但还没做的页面统一走占位，避免死链（也避免假装有数据）
 function Todo({ name }: { name: string }) {
@@ -77,12 +85,14 @@ const router = createHashRouter([
       { path: 'containers', element: <Containers /> },
       { path: 'containers/:name', element: <Containers /> },
       { path: 'metrics', element: <MetricsExplorer /> },
+      { path: 'metrics/:name', element: <MetricsExplorer /> },
+      { path: 'metrics/:name/inspect', element: <MetricsExplorer /> },
+      { path: 'explore', element: <ExplorePage /> },
       // 评分分析（对齐 Langfuse Score Analytics）：分布 / 相关 / 混淆矩阵
       { path: 'score-analytics', element: <ScoreAnalytics /> },
       // 模型定义（对齐 Langfuse Models）：matchPattern / 阶梯价 / unit
       { path: 'models', element: <ModelsPage /> },
       { path: 'score-configs', element: <ScoreConfigs /> },
-      { path: 'metric', element: <MetricsExplorer /> },
       { path: 'hosts', element: <InfraDetail kind="host" /> },
       { path: 'hosts/:name', element: <InfraDetail kind="host" /> },
       { path: 'databases', element: <InfraDetail kind="db" /> },
@@ -99,6 +109,8 @@ const router = createHashRouter([
       { path: 'cost', element: <Cost /> },
       { path: 'platform/storage', element: <StoragePage /> },
       { path: 'platform/access', element: <Access /> },
+      { path: 'platform/dashboards', element: <Dashboards /> },
+      { path: 'platform/dashboards/:uid', element: <DashboardPage /> },
       { path: 'settings/ai', element: <AISettings /> },
       { path: 'topology', element: <Topology /> },
       { path: 'slo', element: <Slo /> },

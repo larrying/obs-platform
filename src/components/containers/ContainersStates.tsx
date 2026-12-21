@@ -27,7 +27,7 @@ export function ContainersError({ failure, onRetry }: { failure: ContainersFailu
     <FailureLine
       failure={failure}
       subject="容器列表查询"
-      endpoint="/api/v1/infra/containers"
+      endpoint="/api/v1/infra/container/kubernetes/instances"
       onRetry={onRetry}
       testId="containers-error"
     />

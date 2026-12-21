@@ -24,7 +24,7 @@ docker compose up -d
 ```
 
 - 不要直接 `docker build .`：干净 clone 里 `server/web/ui/assets` 不在 git 中，会嵌到缺失/过期 UI；
-- 首次空库且 `OBS_DEMO_SEED=1` 会灌演示数据（6 个命名空间 × 5 链路，含 LLM 应用/模型/会话/错误），演示数据的 `env` 为 `prod`；
+- 首次空库且 `OBS_DEMO_SEED=1` 会灌演示数据（6 个命名空间 × 5 链路，含 LLM 服务/智能体/模型/会话/错误），演示数据的 `env` 为 `prod`；
 - 演示数据只在**空库首次启动**写一次；已经有数据后改 `OBS_DEMO_SEED` 不会重灌，需要换卷；接真实数据前可设 `OBS_DEMO_SEED=0`；
 - 启动后先看：`curl -s localhost:18700/healthz`、`curl -s localhost:18700/readyz`、`curl -s localhost:18700/api/v1/platform/storage`。
 
@@ -202,7 +202,7 @@ GRANT SELECT_PRIV, LOAD_PRIV, ALTER_PRIV, CREATE_PRIV, DROP_PRIV ON obs_dev.* TO
 
 ## 3. 演示数据
 
-`OBS_DEMO_SEED=1` 时首次启动会灌一批演示数据（多命名空间 × 多服务 × LLM 应用），便于打开就能看到 AI 可观测效果。
+`OBS_DEMO_SEED=1` 时首次启动会灌一批演示数据（多命名空间 × 多服务 × 智能体），便于打开就能看到 AI 可观测效果。
 演示数据的 `env` 为 `prod`，命名空间取演示目录里的命名空间名；只在空库首次启动写一次。
 接真实数据前设 `OBS_DEMO_SEED=0` 或换一个空卷。
 

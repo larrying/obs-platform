@@ -35,7 +35,7 @@ const mono = (v: ReactNode) => <span className="sg-mono">{v}</span>;
 // 每列的目标宽度（px）。表格是 auto layout，不给宽度时 14 列会被均分，
 // 结果每格都是「llm-…」「22:…」。给了宽度后按内容伸缩，超宽时横向滚动。
 const COL_W: Record<string, number> = {
-  trace_id: 132, service: 140, name: 140, agent: 90, agent_type: 84, app: 120, namespace: 120, env: 72,
+  trace_id: 132, service: 140, name: 140, agent: 90, namespace: 120, env: 72,
   session_id: 100, status: 72, duration_ms: 72, span_count: 68, error_count: 50,
   models: 100, io: 240, user_id: 92, score: 92, cost_usd: 70, tokens: 80, start_ms: 104, tags: 150,
 };
@@ -45,21 +45,6 @@ const LLM_COL_W: Record<string, number> = {
   // 否则 1100 窄屏下表头被裁成「Token 入/」「错」。模型列从 78 加到 96，长模型名少截一点，完整名看 hover。
   start_ms: 88, name: 104, io: 140, duration_ms: 60, tokens: 84, cost_usd: 66, error_count: 46, models: 96,
 };
-
-/**
- * 智能体类型文案的唯一真源：链路列表与会话列表共用，避免两页各写一套导致文案漂移。
- * 对齐 Dify 监控截图的类型列（workflow→工作流 / chatflow→对话流 / agent→智能体）。
- * 空值（老数据没有 agent_type）显示「—」；没收录的取值原样显示，不静默吞成「—」。
- */
-export const AGENT_TYPE_LABEL: Record<string, string> = {
-  workflow: '工作流',
-  chatflow: '对话流',
-  agent: '智能体',
-};
-export function agentTypeLabel(t: string | undefined): string {
-  if (!t) return '—';
-  return AGENT_TYPE_LABEL[t] ?? t;
-}
 
 export const TRACE_COLUMNS: TraceColumn[] = [
   {
@@ -77,9 +62,6 @@ export const TRACE_COLUMNS: TraceColumn[] = [
   // 空显示「—」。编辑走 TagEditor；行内不挂输入框（一屏几十行就是几十个）。
   { key: 'tags', label: '标签', render: (r, ctx) => <TagChips tags={ctx.tags[r.trace_id] ?? []} /> },
   { key: 'agent', label: '智能体', render: r => mono(r.agent || '—') },
-  // 类型列：对齐 Dify 监控截图的类型列，只展示不参与筛选（后端没有按 agent_type 过滤的条件）。
-  { key: 'agent_type', label: '类型', render: r => mono(agentTypeLabel(r.agent_type)) },
-  { key: 'app', label: '应用', render: r => mono(r.app || '—') },
   { key: 'namespace', label: '命名空间', render: r => mono(r.namespace || '—') },
   { key: 'env', label: '环境', render: r => mono(r.env || '—') },
   { key: 'session_id', label: '会话', render: r => mono(r.session_id ? `…${r.session_id.slice(-8)}` : '—') },
@@ -130,9 +112,9 @@ export const TRACE_COLUMNS: TraceColumn[] = [
 ];
 
 export const TRACE_COL_KEYS = TRACE_COLUMNS.map(c => c.key);
-/** APM 默认可见列：链路 ID / 服务 / 类型 / 入口 / 耗时 / Span / 错误 / 开始。
+/** APM 默认可见列：链路 ID / 服务 / 智能体 / 入口 / 耗时 / Span / 错误 / 开始。
  * LLM 视图使用 ApmTraceExplorer 里的 Langfuse 风格默认列（时间/名称/IO/耗时/Token/成本/错误/模型）。 */
-export const DEFAULT_TRACE_COLS = ['trace_id', 'service', 'agent_type', 'name', 'duration_ms', 'span_count', 'error_count', 'start_ms'];
+export const DEFAULT_TRACE_COLS = ['trace_id', 'service', 'agent', 'name', 'duration_ms', 'span_count', 'error_count', 'start_ms'];
 
 export function TraceTableView({
   rows,

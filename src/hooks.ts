@@ -2,6 +2,7 @@
 // 做法同 Datadog 的探索器：时间窗与筛选都放在 URL 查询串里，页面状态只是它的投影。
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { apiFetch } from '@obs/data';
 
 const WIN_KEY = 'obs:win';
 function readGlobalWin(): string {
@@ -29,6 +30,33 @@ export function useGlobalWin(fallback = '6h'): [string, (v: string) => void] {
     setSp(next, { replace: true });
   }, [setSp, sp]);
   return [win, set];
+}
+
+export function useControlPermissions() {
+  const [permissions, setPermissions] = useState<Record<string, boolean> | null>(null);
+  useEffect(() => {
+    const ctrl = new AbortController();
+    let alive = true;
+    apiFetch<{ permissions?: Record<string, boolean> }>('/api/v1/meta', {
+      signal: ctrl.signal,
+      timeoutMs: 5000,
+    }).then((meta) => {
+      if (alive && meta.permissions) setPermissions(meta.permissions);
+    }).catch(() => { /* backend still enforces permissions */ });
+    return () => {
+      alive = false;
+      ctrl.abort();
+    };
+  }, []);
+  const can = useCallback(
+    (action: string) => permissions == null || permissions[action] !== false,
+    [permissions],
+  );
+  return {
+    permissions,
+    can,
+    loaded: permissions !== null,
+  };
 }
 
 export function useUrlState<T extends Record<string, string>>(defaults: T) {

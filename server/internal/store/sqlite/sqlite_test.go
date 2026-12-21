@@ -134,9 +134,7 @@ func TestGetTraceSummaryUsesTraceRow(t *testing.T) {
 	now := time.Now().UnixMilli()
 	root := span("tn1", "r1", "", model.KindAgent, now-2000, 2000, 0)
 	root.Namespace = "ns-test"
-	root.App = "app-test"
 	root.AgentID = "agent-id-1"
-	root.AgentType = "workflow"
 	child := span("tn1", "l1", "r1", model.KindLLM, now-1800, 1000, 0.01)
 	if err := db.InsertSpans(ctx, []*model.Span{root, child}); err != nil {
 		t.Fatalf("insert: %v", err)
@@ -154,9 +152,7 @@ func TestGetTraceSummaryUsesTraceRow(t *testing.T) {
 		got, want string
 	}{
 		{"namespace", det.Summary.Namespace, "ns-test"},
-		{"app", det.Summary.App, "app-test"},
 		{"agent_id", det.Summary.AgentID, "agent-id-1"},
-		{"agent_type", det.Summary.AgentType, "workflow"},
 	} {
 		if got.got != got.want {
 			t.Errorf("%s = %q, want %q", got.name, got.got, got.want)

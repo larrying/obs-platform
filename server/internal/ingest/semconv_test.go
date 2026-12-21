@@ -11,12 +11,21 @@ import (
 // 用真实形态的 OTLP/JSON 校验方言兼容：这些键少一个，用户就会看到“发了但没数据”。
 func parseOne(t *testing.T, spanAttrs map[string]any, statusCode int, events []model.Event) *model.Span {
 	t.Helper()
+	return parseOneRes(t, spanAttrs, map[string]any{"service.name": "svc"}, statusCode, events)
+}
+
+func parseOneRes(t *testing.T, spanAttrs, resAttrs map[string]any, statusCode int, events []model.Event) *model.Span {
+	t.Helper()
 	attrs := []map[string]any{}
 	for k, v := range spanAttrs {
 		attrs = append(attrs, map[string]any{"key": k, "value": anyValueJSON(v)})
 	}
+	res := []map[string]any{}
+	for k, v := range resAttrs {
+		res = append(res, map[string]any{"key": k, "value": anyValueJSON(v)})
+	}
 	body := map[string]any{"resourceSpans": []any{map[string]any{
-		"resource": map[string]any{"attributes": []any{map[string]any{"key": "service.name", "value": map[string]any{"stringValue": "svc"}}}},
+		"resource": map[string]any{"attributes": res},
 		"scopeSpans": []any{map[string]any{"spans": []any{map[string]any{
 			"traceId": "11111111111111111111111111111111", "spanId": "aaaaaaaaaaaaaaa1",
 			"name": "span", "kind": 1, "startTimeUnixNano": "1000000000", "endTimeUnixNano": "2000000000",
@@ -164,7 +173,7 @@ func TestLangfuseAttributes(t *testing.T) {
 
 }
 
-// Langfuse v3 的模型名只出现在 observation 上（不写 gen_ai.request.model）；
+// Langfuse v4 的模型名只出现在 observation 上（不写 gen_ai.request.model）；
 // evaluator/guardrail 观察不是 LLM 调用，不能计入 token/成本。
 func TestLangfuseModelAndObservationKinds(t *testing.T) {
 	s := parseOne(t, map[string]any{
@@ -338,29 +347,33 @@ func TestLangfuseUsageDetails(t *testing.T) {
 	}
 }
 
-// Dify → Phoenix（OpenInference）真实形态：业务上下文几乎全在 metadata JSON 里。
-// 取自 api/providers/trace/trace-arize-phoenix：workflow/message 根 span 的
-// metadata={app_id,app_name,workspace_name,tenant_id,conversation_id,user_id,level,...}
-func TestDifyPhoenixMetadata(t *testing.T) {
+// Dify Phoenix：服务固定取 resource.instance_id，智能体固定取 dify_project_name。
+func TestDifyPhoenixInstanceAndProjectMapping(t *testing.T) {
 	meta := `{"app_id":"54bf212a","app_name":"5G_企微话术推荐（20260918_1）","workspace_name":"支付平台",` +
 		`"tenant_id":"t1","conversation_id":"conv-9","from_end_user_id":"ht_user_kzx",` +
 		`"level":"ERROR","status_message":"workflow node failed","trace_entity_type":"workflow","app_mode":"advanced-chat"}`
 	attrs := map[string]any{
 		"openinference.span.kind": "CHAIN",
 		"session.id":              "sess-from-attr",
+		"dify_project_name":       "Sales Workflow",
 		"metadata":                meta,
 		"input.value":             `{"query":"查账单"}`,
 		"output.value":            `{"answer":"您好"}`,
 	}
-	sp := parseOne(t, attrs, 1, nil)
-	if sp.App != "5G_企微话术推荐（20260918_1）" {
-		t.Fatalf("app = %q, want Dify app_name", sp.App)
+	res := map[string]any{
+		"service.name":             "should-not-win",
+		"instance_id":              "dify-instance-1",
+		"openinference.project.name": "dify-project",
 	}
-	if sp.AppID != "54bf212a" || sp.AppMode != "chatflow" {
-		t.Fatalf("app id/mode = %q/%q, want 54bf212a/chatflow", sp.AppID, sp.AppMode)
+	sp := parseOneRes(t, attrs, res, 1, nil)
+	if sp.Service != "dify-instance-1" {
+		t.Fatalf("service = %q, want resource.instance_id", sp.Service)
 	}
-	if sp.Agent != "" || sp.AgentID != "" || sp.AgentType != "" {
-		t.Fatalf("Dify app must not become agent: agent=%q id=%q type=%q", sp.Agent, sp.AgentID, sp.AgentType)
+	if sp.Agent != "Sales Workflow" {
+		t.Fatalf("agent = %q, want dify_project_name", sp.Agent)
+	}
+	if sp.AgentID != "" {
+		t.Fatalf("dify agent id = %q, want empty", sp.AgentID)
 	}
 	if sp.SessionID != "sess-from-attr" { // 属性优先，metadata 只做兜底
 		t.Fatalf("session = %q", sp.SessionID)
@@ -371,40 +384,74 @@ func TestDifyPhoenixMetadata(t *testing.T) {
 	if sp.Status != model.StatusError || sp.ErrorMsg != "workflow node failed" {
 		t.Fatalf("status = %v msg=%q", sp.Status, sp.ErrorMsg)
 	}
-	if sp.Attrs["dify.app_id"] != "54bf212a" || sp.Attrs["dify.workspace_name"] != "支付平台" {
-		t.Fatalf("dify attrs = %v", sp.Attrs)
+	if sp.Attrs["metadata"] != meta {
+		t.Fatalf("raw metadata must be preserved, got %v", sp.Attrs["metadata"])
 	}
-	if sp.Attrs["dify.app_mode"] != "chatflow" {
-		t.Fatalf("dify.app_mode attr = %v", sp.Attrs["dify.app_mode"])
+	if _, ok := sp.Attrs["dify.app_mode"]; ok {
+		t.Fatalf("app_mode must not be promoted: %v", sp.Attrs["dify.app_mode"])
 	}
 }
 
-func TestDifyNodeMetadataIsNotAppOrAgent(t *testing.T) {
+func TestDifyNodeMetadataDoesNotLeakIntoServiceOrAgent(t *testing.T) {
 	meta := `{"node_id":"node-1","app_id":"old-app-id","app_name":"LLM 节点","app_mode":"agent"}`
-	sp := parseOne(t, map[string]any{"metadata": meta}, 1, nil)
-	if sp.App != "svc" {
-		t.Fatalf("node app_name leaked into app: %q", sp.App)
+	sp := parseOneRes(t, map[string]any{"metadata": meta}, map[string]any{
+		"service.name": "should-not-win",
+		"instance_id":  "dify-instance-2",
+	}, 1, nil)
+	if sp.Service != "dify-instance-2" {
+		t.Fatalf("service = %q, want instance_id", sp.Service)
 	}
-	if sp.AppID != "" || sp.AppMode != "" {
-		t.Fatalf("node metadata leaked into app columns: id=%q mode=%q", sp.AppID, sp.AppMode)
+	if sp.Agent != "" || sp.AgentID != "" {
+		t.Fatalf("node metadata leaked into agent: name=%q id=%q", sp.Agent, sp.AgentID)
 	}
-	if sp.Agent != "" || sp.AgentType != "" {
-		t.Fatalf("node metadata leaked into agent: name=%q type=%q", sp.Agent, sp.AgentType)
-	}
-	if sp.Attrs["dify.app_id"] != "old-app-id" {
-		t.Fatalf("dify.app_id attribute should remain available: %v", sp.Attrs["dify.app_id"])
+	if sp.Attrs["metadata"] != meta {
+		t.Fatalf("raw metadata must be preserved, got %v", sp.Attrs["metadata"])
 	}
 }
 
-func TestDifyNodeRealAgentMetadataStillCaptured(t *testing.T) {
+func TestDifyNodeUsesProjectNameOnly(t *testing.T) {
 	meta := `{"node_id":"node-1","app_name":"LLM 节点","app_mode":"agent",` +
 		`"agent_name":"SupportAgent","agent_id":"agent-1","agent_type":"custom"}`
-	sp := parseOne(t, map[string]any{"metadata": meta}, 1, nil)
-	if sp.App != "svc" || sp.AppID != "" || sp.AppMode != "" {
-		t.Fatalf("node app metadata leaked into app: app=%q id=%q mode=%q", sp.App, sp.AppID, sp.AppMode)
+	sp := parseOneRes(t, map[string]any{
+		"metadata":          meta,
+		"dify_project_name": "Support Project",
+	}, map[string]any{"instance_id": "dify-instance-3"}, 1, nil)
+	if sp.Service != "dify-instance-3" || sp.Agent != "Support Project" || sp.AgentID != "" {
+		t.Fatalf("dify mapping = service %q agent %q id %q", sp.Service, sp.Agent, sp.AgentID)
 	}
-	if sp.Agent != "SupportAgent" || sp.AgentID != "agent-1" || sp.AgentType != "custom" {
-		t.Fatalf("node real agent not captured: name=%q id=%q type=%q", sp.Agent, sp.AgentID, sp.AgentType)
+}
+
+func TestDifyMissingInstanceIDDoesNotFallbackToServiceName(t *testing.T) {
+	sp := parseOne(t, map[string]any{"dify_project_name": "Support Project"}, 1, nil)
+	if sp.Service != "unknown" {
+		t.Fatalf("service = %q, want unknown (no fallback to service.name)", sp.Service)
+	}
+	if sp.Agent != "Support Project" {
+		t.Fatalf("agent = %q, want dify_project_name", sp.Agent)
+	}
+}
+
+func TestOTelDoesNotReadDifyFields(t *testing.T) {
+	sp := parseOne(t, map[string]any{
+		"gen_ai.agent.name": "SupportAgent",
+		"dify.app_id":       "must-not-be-used",
+		"app_id":            "must-not-be-used",
+		"metadata":          `{"app_name":"Dify App","agent_name":"Should Not Win"}`,
+	}, 1, nil)
+	if sp.Service != "svc" || sp.Agent != "SupportAgent" {
+		t.Fatalf("OTel mapping polluted by Dify fields: service=%q agent=%q", sp.Service, sp.Agent)
+	}
+}
+
+func TestOTelInstanceIDDoesNotTriggerDifyMode(t *testing.T) {
+	sp := parseOneRes(t, map[string]any{
+		"gen_ai.agent.name": "SupportAgent",
+	}, map[string]any{
+		"service.name": "svc-otel",
+		"instance_id":  "otel-pod-1",
+	}, 1, nil)
+	if sp.Service != "svc-otel" || sp.Agent != "SupportAgent" {
+		t.Fatalf("generic OTel instance_id was treated as Dify: service=%q agent=%q", sp.Service, sp.Agent)
 	}
 }
 
@@ -417,40 +464,39 @@ func TestLangfuseAgentAliases(t *testing.T) {
 			key:                         "Researcher",
 			"langfuse.observation.type": "AGENT",
 		}, 0, nil)
-		if sp.Agent != "Researcher" || sp.AgentType != "agent" {
-			t.Fatalf("%s: agent=%q type=%q", key, sp.Agent, sp.AgentType)
+		if sp.Agent != "Researcher" {
+			t.Fatalf("%s: agent=%q", key, sp.Agent)
 		}
 	}
 }
 
-func TestDifyAppModesNormalizeWithoutAgentType(t *testing.T) {
-	cases := map[string]string{
-		"workflow":        "workflow",
-		"advanced-chat":   "chatflow",
-		"agent-chat":      "agent",
-		"completion":      "text-generation",
-		"text-generation": "text-generation",
+func TestLangfuseV4PromptAttributes(t *testing.T) {
+	sp := parseOne(t, map[string]any{
+		"langfuse.observation.prompt.name":    "refund-bot",
+		"langfuse.observation.prompt.version": "4",
+		"langfuse.prompt.name":                "legacy",
+		"langfuse.prompt.version":             "1",
+	}, 0, nil)
+	if sp.PromptName != "refund-bot" || sp.PromptVersion != "4" {
+		t.Fatalf("prompt = %q/%q, want v4 canonical", sp.PromptName, sp.PromptVersion)
 	}
-	for raw, want := range cases {
-		sp := parseOne(t, map[string]any{
-			"metadata": `{"app_id":"app-mode","app_name":"Mode App","app_mode":"` + raw + `"}`,
-		}, 0, nil)
-		if sp.AppMode != want {
-			t.Fatalf("app_mode %q = %q, want %q", raw, sp.AppMode, want)
-		}
-		if sp.Agent != "" || sp.AgentType != "" {
-			t.Fatalf("app_mode %q leaked into agent: name=%q type=%q", raw, sp.Agent, sp.AgentType)
-		}
+	legacy := parseOne(t, map[string]any{
+		"langfuse.prompt.name":    "legacy",
+		"langfuse.prompt.version": "1",
+	}, 0, nil)
+	if legacy.PromptName != "legacy" || legacy.PromptVersion != "1" {
+		t.Fatalf("legacy prompt = %q/%q", legacy.PromptName, legacy.PromptVersion)
 	}
 }
 
-// 只有 resource 上没有 service.name 时，才用 openinference.project.name 兜底。
+// 原生 Phoenix 只有 openinference.project.name 时用它作为 Service；
+// 这不是 Dify 分支，Dify 必须使用 resource.instance_id。
 func TestPhoenixProjectNameFallback(t *testing.T) {
 	body := []byte(`{"resourceSpans":[{"resource":{"attributes":[
 		{"key":"openinference.project.name","value":{"stringValue":"dify-application-platform-gudaofuwu"}}]},
 		"scopeSpans":[{"spans":[{"traceId":"11111111111111111111111111111111","spanId":"aaaaaaaaaaaaaaa1",
 		"name":"workflow_wr1","kind":1,"startTimeUnixNano":"1000000000","endTimeUnixNano":"2000000000",
-		"attributes":[{"key":"dify_project_name","value":{"stringValue":"dify-application-platform-gudaofuwu"}}],
+		"attributes":[{"key":"agent.name","value":{"stringValue":"Researcher"}}],
 		"status":{"code":1}}]}]}]}`)
 	spans, err := ParseOTLPJSON(body, "default", "prod", time.Now())
 	if err != nil || len(spans) != 1 {
@@ -458,5 +504,8 @@ func TestPhoenixProjectNameFallback(t *testing.T) {
 	}
 	if got := spans[0].Service; got != "dify-application-platform-gudaofuwu" {
 		t.Fatalf("service = %q, want project name", got)
+	}
+	if spans[0].Agent != "Researcher" {
+		t.Fatalf("agent = %q, want Researcher", spans[0].Agent)
 	}
 }

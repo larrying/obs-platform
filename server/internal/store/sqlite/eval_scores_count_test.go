@@ -37,14 +37,14 @@ func TestEvalScoresCountMatchesFilters(t *testing.T) {
 		{"unknown evaluator", "nope", false, 0},
 	}
 	for _, c := range cases {
-		got, err := db.EvalScoresCount(ctx, c.evaluator, c.failedOnly, from, to, "", "", "")
+		got, err := db.EvalScoresCount(ctx, c.evaluator, c.failedOnly, from, to, "", "")
 		if err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
 		if got != c.want {
 			t.Fatalf("%s: count=%d, want %d", c.name, got, c.want)
 		}
-		list, err := db.EvalScores(ctx, c.evaluator, c.failedOnly, from, to, 100, "", "", "")
+		list, err := db.EvalScores(ctx, c.evaluator, c.failedOnly, from, to, 100, "", "")
 		if err != nil {
 			t.Fatalf("%s list: %v", c.name, err)
 		}

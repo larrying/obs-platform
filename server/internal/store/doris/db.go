@@ -143,10 +143,7 @@ type coreColumnMigration struct {
 }
 
 var coreColumnMigrations = []coreColumnMigration{
-	{table: "spans", column: "app_id", ddl: "VARCHAR(128) NOT NULL DEFAULT ''"},
-	{table: "spans", column: "app_mode", ddl: "VARCHAR(32) NOT NULL DEFAULT ''"},
-	{table: "traces", column: "app_id", ddl: "VARCHAR(128) NOT NULL DEFAULT ''"},
-	{table: "traces", column: "app_mode", ddl: "VARCHAR(32) NOT NULL DEFAULT ''"},
+	// 当前基线不再保留 app/app_id/app_mode/agent_type 列。
 }
 
 // migrateCoreSchema 给老表补新增列。Doris 的 CREATE TABLE IF NOT EXISTS 不会

@@ -19,7 +19,7 @@ import { useServiceLastSeen } from '../components/services/useServiceLastSeen';
 /** 后端与页面共同的列表上限：超过就不显示，并在卡片副标题里说清楚「已截断」。 */
 const ROW_CAP = 200;
 
-const TYPE_OPTIONS: [string, string][] = [['all', '全部'], ['llm', 'LLM 应用'], ['standard', '标准服务']];
+const TYPE_OPTIONS: [string, string][] = [['all', '全部'], ['llm', 'LLM 服务'], ['standard', '标准服务']];
 const SORT_OPTIONS: [string, string][] = [
   ['count', '请求数'],
   ['errRate', '错误率'],
@@ -144,11 +144,11 @@ export default function Apps() {
           {loading && views.length === 0 ? <SkeletonRows n={6} />
             : views.length === 0 ? (err ? null : (
               <Empty
-                main={q ? `没有匹配「${u.q.trim()}」的服务` : type === 'standard' ? '当前窗口没有标准服务' : type === 'llm' ? '当前窗口没有 LLM 应用' : '没有服务'}
+                main={q ? `没有匹配「${u.q.trim()}」的服务` : type === 'standard' ? '当前窗口没有标准服务' : type === 'llm' ? '当前窗口没有 LLM 服务' : '没有服务'}
                 why={q
                   ? '清空搜索条件，或换个时间范围再看。'
                   : type === 'standard'
-                    ? '当前实例接入的都是 LLM 应用（OTel gen_ai）。标准服务接入普通 OTel / OpenTelemetry SDK 后会自动出现在这里。'
+                    ? '当前实例接入的都是 LLM 服务（OTel gen_ai）。标准服务接入普通 OTel / OpenTelemetry SDK 后会自动出现在这里。'
                     : '自检流量（selftest-*）不计入服务列表；换一个时间范围，或先确认服务是否在上报。'}
                 action={
                   <span className="row" style={{ gap: 8 }}>

@@ -8,7 +8,7 @@ const TABS: [key: 'apps' | 'agents', label: string, to: string][] = [
   ['agents', '智能体', '/llm/agents'],
 ];
 
-// AI 可观测的两个实体维度收在一个入口下：应用 = 业务应用，智能体 = 真实执行单元。
+// AI 可观测的两个实体维度收在一个入口下：服务 = 业务服务（应用身份），智能体 = 执行单元。
 // /llm/apps 与 /llm/agents 两个深链都保留，只在这里切换页内 Tab，查询参数原样带上。
 export default function AiEntities() {
   const loc = useLocation();
@@ -23,7 +23,7 @@ export default function AiEntities() {
   return (
     <PageWrap>
       <TitleRow title="应用与智能体"
-        actions={<span className="dim" style={{ fontSize: 12 }}>应用看业务维度 · 智能体看真实执行单元</span>} />
+        actions={<span className="dim" style={{ fontSize: 12 }}>服务即应用 · 智能体看执行单元</span>} />
       <div className="tabs" role="tablist" aria-label="应用与智能体视图">
         {TABS.map(([key, label, to]) => (
           <button key={key} id={`ai-entity-tab-${key}`} type="button" role="tab"

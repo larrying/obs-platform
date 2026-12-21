@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"regexp"
 	"sort"
+	"strings"
 )
 
 // 指标目录：/api/v1/metrics/catalog 与 /api/v1/metrics/{name}/metadata 的数据来源。
@@ -52,6 +53,28 @@ type CatalogResult struct {
 	Truncated bool         `json:"truncated"`
 }
 
+type CatalogCapabilities struct {
+	Search      bool `json:"search"`
+	Stats       bool `json:"stats"`
+	Temporality bool `json:"temporality"`
+}
+
+type CatalogPageRequest struct {
+	Query  string
+	Type   string
+	Sort   string
+	Order  string
+	Limit  int
+	Offset int
+}
+
+type CatalogPageResult struct {
+	Metrics      []MetricMeta        `json:"metrics"`
+	Total        int                 `json:"total"`
+	Truncated    bool                `json:"truncated"`
+	Capabilities CatalogCapabilities `json:"capabilities"`
+}
+
 // MetricLabel 是一个 label 及其取值（最多 LabelValuesLimit 个）。
 type MetricLabel struct {
 	Name   string   `json:"name"`
@@ -74,6 +97,15 @@ type Cataloger interface {
 	LabelDetail(ctx context.Context, metric string) (MetricDetail, error)
 }
 
+// CatalogPager is implemented when the source can search and paginate the
+// complete metric-name set before truncating the HTTP response. Prometheus
+// metadata is optional; missing type/help/unit stays empty instead of being
+// guessed.
+type CatalogPager interface {
+	CatalogPage(ctx context.Context, req CatalogPageRequest) (CatalogPageResult, error)
+	Capabilities(ctx context.Context) CatalogCapabilities
+}
+
 // promMetricMeta 是 /api/v1/metadata 里一条指标的一项元数据。
 type promMetricMeta struct {
 	Type string `json:"type"`
@@ -86,31 +118,122 @@ type promMetricMeta struct {
 // metadata 是纯增强：后端没开 scraping 的 metadata 支持时该端点返回空对象，某些
 // 网关甚至直接 404 —— 这两种情况都只让 type/unit 留空，目录本身照常返回。
 func (p *prometheus) Catalog(ctx context.Context) (CatalogResult, error) {
+	all, err := p.catalogAll(ctx)
+	if err != nil {
+		return CatalogResult{}, err
+	}
+	out := CatalogResult{Metrics: make([]MetricMeta, 0, minInt(len(all), CatalogLimit))}
+	if len(all) > CatalogLimit {
+		all = all[:CatalogLimit]
+		out.Truncated = true
+	}
+	out.Metrics = append(out.Metrics, all...)
+	return out, nil
+}
+
+func (p *prometheus) catalogAll(ctx context.Context) ([]MetricMeta, error) {
 	var names []string
 	if err := p.getData(ctx, "/api/v1/label/__name__/values", nil, &names); err != nil {
-		return CatalogResult{}, err
+		return nil, err
 	}
 	meta := map[string][]promMetricMeta{}
 	_ = p.getData(ctx, "/api/v1/metadata", nil, &meta)
-
-	// 先排序再截断：截断结果必须是确定的（字母序前 N 个），否则每次刷新页面看到的
-	// 目录都不一样，翻页/对比都没法做。
 	sort.Strings(names)
-	out := CatalogResult{Metrics: make([]MetricMeta, 0, len(names))}
-	if len(names) > CatalogLimit {
-		names = names[:CatalogLimit]
-		out.Truncated = true
-	}
+	out := make([]MetricMeta, 0, len(names))
+	seen := map[string]bool{}
 	for _, name := range names {
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
 		m := MetricMeta{Name: name}
 		if entries := meta[name]; len(entries) > 0 {
-			// 同名多条（Prometheus 允许按 target 各报一条）取第一条：目录只需要一个
-			// 代表值，展开每条 target 的 metadata 是另一个页面的事。
 			m.Type, m.Help, m.Unit = entries[0].Type, entries[0].Help, entries[0].Unit
 		}
-		out.Metrics = append(out.Metrics, m)
+		out = append(out, m)
 	}
 	return out, nil
+}
+
+func (p *prometheus) Capabilities(context.Context) CatalogCapabilities {
+	return CatalogCapabilities{Search: true, Stats: false, Temporality: false}
+}
+
+func (p *prometheus) CatalogPage(ctx context.Context, req CatalogPageRequest) (CatalogPageResult, error) {
+	all, err := p.catalogAll(ctx)
+	if err != nil {
+		return CatalogPageResult{}, err
+	}
+	q := strings.ToLower(strings.TrimSpace(req.Query))
+	typ := strings.ToLower(strings.TrimSpace(req.Type))
+	filtered := make([]MetricMeta, 0, len(all))
+	for _, m := range all {
+		if q != "" && !strings.Contains(strings.ToLower(m.Name), q) &&
+			!strings.Contains(strings.ToLower(m.Help), q) {
+			continue
+		}
+		if typ != "" && strings.ToLower(m.Type) != typ {
+			continue
+		}
+		filtered = append(filtered, m)
+	}
+	sortKey := strings.ToLower(strings.TrimSpace(req.Sort))
+	if sortKey == "" || sortKey == "samples" || sortKey == "series" {
+		// Prometheus does not expose samples/timeseries as metadata. Sorting by
+		// those unsupported statistics would imply data we do not have.
+		sortKey = "name"
+	}
+	desc := strings.EqualFold(strings.TrimSpace(req.Order), "desc")
+	sort.SliceStable(filtered, func(i, j int) bool {
+		a, b := filtered[i], filtered[j]
+		var less bool
+		switch sortKey {
+		case "type":
+			less = strings.ToLower(a.Type) < strings.ToLower(b.Type)
+		case "unit":
+			less = strings.ToLower(a.Unit) < strings.ToLower(b.Unit)
+		case "help":
+			less = strings.ToLower(a.Help) < strings.ToLower(b.Help)
+		default:
+			less = strings.ToLower(a.Name) < strings.ToLower(b.Name)
+		}
+		if desc {
+			return !less && a.Name != b.Name
+		}
+		return less
+	})
+	total := len(filtered)
+	limit := req.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	if limit > 100 {
+		limit = 100
+	}
+	offset := req.Offset
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > total {
+		offset = total
+	}
+	end := offset + limit
+	if end > total {
+		end = total
+	}
+	return CatalogPageResult{
+		Metrics:      filtered[offset:end],
+		Total:        total,
+		Truncated:    end < total,
+		Capabilities: CatalogCapabilities{Search: true, Stats: false, Temporality: false},
+	}, nil
+}
+
+func minInt(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
 }
 
 // LabelDetail 返回一个指标的 label 名与取值。

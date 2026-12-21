@@ -78,7 +78,7 @@ tags:
 - name: 指标
   description: Prometheus 只读代理（Instant / Range），`filter` 直接是 PromQL；`groupBy` 由 `by()` 决定。
 - name: 应用与服务
-  description: 应用（LLM 应用 / 标准服务）清单、服务详情、外部调用与数据库调用。
+  description: 服务（LLM 服务 / 标准服务）清单、服务详情、外部调用与数据库调用。
 - name: 基础设施
   description: 主机、容器、数据库、中间件只读聚合（PromQL 可手算）。
 - name: 告警与规则
@@ -87,6 +87,8 @@ tags:
   description: LLM 链路与会话、评估器与评分、Prompt 版本、Playground、数据集与实验。
 - name: 平台与运维
   description: 命名空间与环境注册、数据源接入、存储与保留、审计与 API Key、平台自监控。
+- name: 仪表盘
+  description: Grafana 经典 Dashboard JSON 导入/导出、批量查询、变量解析与基础设施组件关联。
 - name: 接入
   description: OTLP（HTTP/gRPC）接入自检、数据源原始数据、摄入管道参数。
 
@@ -1490,8 +1492,8 @@ paths:
     get:
       tags:
       - AI 可观测
-      summary: 智能体清单（真实执行单元，按命名空间+应用+智能体聚合）
-      description: '一行 = (命名空间, 应用, 智能体)。只包含带真实 agent 标识的链路（如 gen_ai.agent.name / agent.name / openinference.span.agent / lc_agent_name）；Dify 的 app_name/app_mode 仅描述应用，不会进入本清单。type 取真实 agent_type，不从根 span 名或应用模式推导。\n\n口径与链路页一致：requests = 链路数，errors = 含错误 span 的链路数，success_rate = (requests-errors)/requests×100。'
+      summary: 智能体清单（按命名空间+服务+智能体聚合）
+      description: '一行 = (命名空间, 服务, 智能体)。只包含带 agent 标识的链路：OTel/Phoenix/Langfuse 取 gen_ai.agent.name / agent.name / lc_agent_name；Dify Phoenix 固定取 dify_project_name。智能体不再区分类型。\n\n口径与链路页一致：requests = 链路数，errors = 含错误 span 的链路数，success_rate = (requests-errors)/requests×100。'
       operationId: GET_api_v1_agents
       parameters:
       - name: from
@@ -1504,22 +1506,16 @@ paths:
       - name: service
         in: query
         schema: { type: string }
-      - name: app
-        in: query
-        schema: { type: string }
       - name: namespace
         in: query
         schema: { type: string }
       - name: env
         in: query
         schema: { type: string }
-      - name: type
-        in: query
-        schema: { type: string, enum: [workflow, chatflow, agent] }
       - name: q
         in: query
         schema: { type: string }
-        description: 按智能体名/应用名子串搜索
+        description: 按智能体名/服务名子串搜索
       - name: limit
         in: query
         schema: { type: integer, default: 100, maximum: 500 }
@@ -1544,9 +1540,7 @@ paths:
                       properties:
                         id: { type: string, description: 真实 agent_id（未上报时为空） }
                         name: { type: string }
-                        type: { type: string, description: '真实 agent_type（常见 workflow/chatflow/agent，未上报为空）' }
-                        app: { type: string }
-                        app_mode: { type: string, description: '所属应用模式（独立于 agent type）' }
+                        service: { type: string, description: '所属服务；Dify Phoenix 为 resource.instance_id' }
                         namespace: { type: string }
                         env: { type: string }
                         requests: { type: integer }
@@ -1560,16 +1554,16 @@ paths:
                         sessions: { type: integer }
                         last_seen_ms: { type: integer }
                         active: { type: boolean, description: '最近 1 小时有调用' }
-  /api/v1/applications:
+  /api/v1/services:
     get:
       tags:
       - 应用与服务
-      summary: LLM 应用清单（主键 = namespace + app）
+      summary: LLM 服务清单（主键 = namespace + service）
       description: |
         链路口径；评估通过率为窗口内全部评分。服务端分页（`limit`/`offset`），
         `total` 与 `summary` 都按当前筛选条件（含 `llm=1`、`service`、`namespace`）在全量窗口上计算，
-        不随页码变化；`sort`/`dir` 在分页前对全量匹配应用生效（`sort=p95` 先按整窗精确 p95 排序）。
-        应用维度来自 OTel 显式应用属性或 Dify 非节点 `metadata.app_name/app_id`；Langfuse 未上报应用字段时按 service 归并。
+        不随页码变化；`sort`/`dir` 在分页前对全量匹配服务生效（`sort=p95` 先按整窗精确 p95 排序）。
+        service 来源：OTel / 原生 Phoenix / Langfuse 取 `resource.service.name`；Dify Phoenix 取 `resource.instance_id`。
       parameters:
       - name: from
         in: query
@@ -1590,13 +1584,13 @@ paths:
         in: query
         schema:
           type: string
-        description: 按应用 / 命名空间 / 服务 / 模型模糊搜索（聚合后过滤，保留匹配应用的整窗汇总）
+        description: 按服务 / 命名空间 / 模型模糊搜索（聚合后过滤，保留匹配服务的整窗汇总）
       - name: llm
         in: query
         schema:
           type: string
           enum: ['1']
-        description: 只返回有模型或 token 的 LLM 应用（在分页前过滤）
+        description: 只返回有模型或 token 的 LLM 服务（在分页前过滤）
       - name: limit
         in: query
         schema:
@@ -1618,7 +1612,7 @@ paths:
           type: string
           enum: [requests, error_rate, p95, tokens, cost_usd]
           default: requests
-        description: 排序字段；同值按 namespace、app 升序
+        description: 排序字段；同值按 namespace、service 升序
       - name: dir
         in: query
         schema:
@@ -1626,14 +1620,14 @@ paths:
           enum: [asc, desc]
           default: desc
         description: 排序方向
-      operationId: GET_api_v1_applications
+      operationId: GET_api_v1_services
       responses:
         '200':
           description: OK
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AppList'
+                $ref: '#/components/schemas/ServiceList'
   /api/v1/breakdown:
     get:
       tags:
@@ -1663,7 +1657,6 @@ paths:
           enum:
           - service
           - namespace
-          - app
           - agent
           - model
           - tool
@@ -2126,8 +2119,6 @@ paths:
                         ts_ms:
                           type: integer
                         service:
-                          type: string
-                        app:
                           type: string
                         namespace:
                           type: string
@@ -2888,10 +2879,6 @@ paths:
         schema:
           type: string
         example: 6h
-      - name: app
-        in: query
-        schema:
-          type: string
       - name: namespace
         in: query
         schema:
@@ -3404,9 +3391,6 @@ paths:
                     - key: gen_ai.usage.input_tokens
                       value:
                         intValue: '120'
-                    - key: ml_app
-                      value:
-                        stringValue: refund-bot
       responses:
         '200':
           description: OK
@@ -3424,9 +3408,9 @@ paths:
 
         - 必配 `service.name`；建议 `service.namespace`（派生命名空间，缺省走映射表）
 
-        - 语义方言：`gen_ai.*`（OTel）、`llm.*`（Phoenix）、`langfuse.*`（Langfuse v3）
+        - 语义方言：`gen_ai.*`（OTel）、`llm.*`（Phoenix）、`langfuse.*`（Langfuse v4）
 
-        - 应用归属：`ml_app` > `gen_ai.app.name` > `app.name` > `ai.app.name` > `service.name`
+        - 服务归属：`resource.service.name`（Dify Phoenix 为 `resource.instance_id`）
 
         - 会话：`session.id` / `gen_ai.conversation.id`
 
@@ -3565,6 +3549,10 @@ paths:
                   ui_build: {type: string}
                   user: {type: string}
                   role: {type: string}
+                  principal_kind: {type: string, enum: [user, service, anonymous]}
+                  permissions:
+                    type: object
+                    additionalProperties: {type: boolean}
                   perspectives: {type: array, items: {type: string}}
                   storage: {type: string}
                   bus: {type: string}
@@ -3660,6 +3648,569 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
+  /api/v1/platform/dashboards:
+    get:
+      tags:
+      - 仪表盘
+      summary: 仪表盘列表
+      operationId: GET_api_v1_platform_dashboards
+      parameters:
+      - name: q
+        in: query
+        schema:
+          type: string
+        description: 搜索标题、描述与标签
+      - name: tag
+        in: query
+        schema:
+          type: string
+        description: 按标签过滤
+      - name: starred
+        in: query
+        schema:
+          type: string
+          enum: ['0', '1', 'true', 'false']
+        description: 仅收藏或全部
+      - name: datasource_type
+        in: query
+        schema: { type: string, example: prometheus }
+      - name: panel_type
+        in: query
+        schema: { type: string, example: timeseries }
+      - name: created_by
+        in: query
+        schema: { type: string }
+      - name: sort
+        in: query
+        schema: { type: string, enum: [updated, created, title, starred], default: updated }
+      - name: order
+        in: query
+        schema: { type: string, enum: [asc, desc], default: desc }
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+      - name: offset
+        in: query
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+      responses:
+        '200':
+          description: 仪表盘列表（按最近更新时间倒序）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardList'
+        '403':
+          description: 缺少 dashboard:read
+    post:
+      tags:
+      - 仪表盘
+      summary: 新建仪表盘
+      operationId: POST_api_v1_platform_dashboards
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title:
+                  type: string
+                description:
+                  type: string
+                tags:
+                  type: array
+                  items:
+                    type: string
+                doc:
+                  $ref: '#/components/schemas/DashboardDoc'
+              additionalProperties: false
+            example:
+              title: Kafka Overview
+              description: Kafka broker and topic health
+              tags: [kafka, prod]
+              doc:
+                uid: kafka-overview
+                schemaVersion: 42
+                panels: []
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  dashboard:
+                    $ref: '#/components/schemas/DashboardRecord'
+        '400':
+          description: 请求体或文档非法
+        '403':
+          description: 缺少 dashboard:write
+        '409':
+          description: UID 已存在
+  /api/v1/platform/dashboards/related:
+    get:
+      tags:
+      - 仪表盘
+      summary: 按基础设施组件查询相关仪表盘
+      operationId: GET_api_v1_platform_dashboards_related
+      parameters:
+      - name: kind
+        in: query
+        required: true
+        schema:
+          type: string
+          enum: [host, container, db, middleware]
+      - name: component
+        in: query
+        schema:
+          type: string
+          example: kafka
+        description: 组件名；省略时返回该 kind 下的全部关联
+      responses:
+        '200':
+          description: 相关仪表盘
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RelatedDashboard'
+                  total:
+                    type: integer
+        '400':
+          description: kind 或 component 非法
+        '403':
+          description: 缺少 dashboard:read
+  /api/v1/platform/dashboards/import:
+    post:
+      tags:
+      - 仪表盘
+      summary: 导入 Grafana 经典 Dashboard JSON
+      operationId: POST_api_v1_platform_dashboards_import
+      description: |
+        请求体可直接是 Grafana 经典 Dashboard JSON，也可使用
+        `{dashboard, links, dryRun, onConflict}` envelope。`dryRun=1` 只返回迁移报告，
+        不写数据库、不写审计。Grafana V2 Kubernetes 资源会被 400 拒绝。
+      parameters:
+      - name: dryRun
+        in: query
+        schema:
+          type: boolean
+          default: false
+        description: 为 true 或 1 时仅校验和生成导入报告
+      - name: onConflict
+        in: query
+        schema:
+          type: string
+          enum: [error, overwrite, clone]
+          default: error
+        description: UID 冲突策略
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - $ref: '#/components/schemas/DashboardDoc'
+              - $ref: '#/components/schemas/DashboardImportEnvelope'
+            example:
+              dashboard:
+                uid: kafka-overview
+                title: Kafka Overview
+                schemaVersion: 42
+                panels:
+                - id: 1
+                  type: stat
+                  title: Brokers
+                  gridPos: {h: 6, w: 8, x: 0, y: 0}
+                  targets:
+                  - refId: A
+                    expr: sum(kafka_brokers)
+              links: []
+      responses:
+        '200':
+          description: dryRun 校验报告
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportPreview'
+        '201':
+          description: 已导入；自动关联由 PromQL 指标前缀推断
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportResult'
+        '400':
+          description: JSON、schemaVersion、datasource 或链接非法
+        '403':
+          description: 缺少 dashboard:import
+        '409':
+          description: UID 已存在且 onConflict=error
+        '413':
+          description: 导入 JSON 超过 2 MiB
+  /api/v1/platform/dashboards/query:
+    post:
+      tags:
+      - 仪表盘
+      summary: 批量执行仪表盘面板查询
+      operationId: POST_api_v1_platform_dashboards_query
+      description: |
+        单次最多 24 个面板、每面板最多 10 个 target、每表达式最多 8 KiB、单面板最多返回 100 条 series。
+        相同 `(expr, step)` 去重并最多 4 路并发；单面板失败隔离在 `results[id].error`，不影响其他面板。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DashboardQueryRequest'
+            example:
+              from: 1766285000000
+              to: 1766306600000
+              vars:
+                cluster:
+                  values: [prod]
+                  multi: false
+              panels:
+              - id: timeseries-1-0
+                maxDataPoints: 500
+                minInterval: 30s
+                targets:
+                - refId: A
+                  datasource: { type: prometheus, uid: prometheus }
+                  expr: sum by (cluster) (kafka_brokers)
+                  editorMode: builder
+                  range: true
+                  legendFormat: '{{cluster}}'
+      responses:
+        '200':
+          description: 面板结果；每个面板独立状态
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardQueryResponse'
+        '400':
+          description: 请求、面板数量、target 数或时间范围非法
+        '403':
+          description: 缺少 dashboard:read
+        '503':
+          description: 指标数据源未配置
+  /api/v1/platform/dashboards/variables/query:
+    post:
+      tags:
+      - 仪表盘
+      summary: 解析 Dashboard 查询变量
+      operationId: POST_api_v1_platform_dashboards_variables_query
+      description: 仅支持 `label_names(metric)` 与 `label_values(metric, label)` 白名单语法；5 秒超时，结果去重排序后最多返回 1,000 项。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [query]
+              properties:
+                query:
+                  type: string
+                  example: label_values(kafka_brokers, cluster)
+                vars:
+                  type: object
+                  additionalProperties:
+                    $ref: '#/components/schemas/DashboardVariableValue'
+                  description: 变量查询依赖；服务端替换后仍必须匹配白名单语法
+              additionalProperties: false
+      responses:
+        '200':
+          description: 变量选项
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  values:
+                    type: array
+                    items:
+                      type: string
+                  truncated:
+                    type: boolean
+        '400':
+          description: 变量查询语法不支持
+        '403':
+          description: 缺少 dashboard:read
+        '503':
+          description: 指标数据源未配置
+  /api/v1/platform/dashboards/{uid}:
+    get:
+      tags:
+      - 仪表盘
+      summary: 仪表盘详情
+      operationId: GET_api_v1_platform_dashboards_uid
+      parameters:
+      - name: uid
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 仪表盘文档与组件关联
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  dashboard:
+                    $ref: '#/components/schemas/DashboardRecord'
+                  links:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DashboardComponentLink'
+                  starred:
+                    type: boolean
+        '403':
+          description: 缺少 dashboard:read
+        '404':
+          description: 仪表盘不存在
+    put:
+      tags:
+      - 仪表盘
+      summary: 保存仪表盘（乐观锁）
+      operationId: PUT_api_v1_platform_dashboards_uid
+      parameters:
+      - name: uid
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [dashboard, version]
+              properties:
+                dashboard:
+                  $ref: '#/components/schemas/DashboardDoc'
+                version:
+                  type: integer
+                  minimum: 1
+                message:
+                  type: string
+                  maxLength: 500
+              additionalProperties: false
+      responses:
+        '200':
+          description: 已保存，版本号加一
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  dashboard:
+                    $ref: '#/components/schemas/DashboardRecord'
+        '400':
+          description: 文档或 version 非法
+        '403':
+          description: 缺少 dashboard:write
+        '404':
+          description: 仪表盘不存在
+        '409':
+          description: 版本冲突；响应含 current_version
+    delete:
+      tags:
+      - 仪表盘
+      summary: 删除仪表盘
+      operationId: DELETE_api_v1_platform_dashboards_uid
+      parameters:
+      - name: uid
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 已删除
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted:
+                    type: string
+        '403':
+          description: 缺少 dashboard:write
+        '404':
+          description: 仪表盘不存在
+  /api/v1/platform/dashboards/{uid}/export:
+    get:
+      tags:
+      - 仪表盘
+      summary: 导出 Grafana 经典 Dashboard JSON
+      operationId: GET_api_v1_platform_dashboards_uid_export
+      parameters:
+      - name: uid
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: raw
+        in: query
+        schema:
+          type: integer
+          enum: [1]
+        description: 传 1 返回 text/plain 缩进 JSON
+      responses:
+        '200':
+          description: Grafana V1 兼容 JSON；移除平台 x_obs 元数据
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardDoc'
+            text/plain:
+              schema:
+                type: string
+        '403':
+          description: 缺少 dashboard:export
+        '404':
+          description: 仪表盘不存在
+  /api/v1/platform/dashboards/{uid}/links:
+    put:
+      tags:
+      - 仪表盘
+      summary: 替换仪表盘的基础设施组件关联
+      operationId: PUT_api_v1_platform_dashboards_uid_links
+      parameters:
+      - name: uid
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [links]
+              properties:
+                links:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/DashboardComponentLink'
+              additionalProperties: false
+      responses:
+        '200':
+          description: 已替换
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  links:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DashboardComponentLink'
+        '400':
+          description: 组件不支持
+        '403':
+          description: 缺少 dashboard:write
+        '404':
+          description: 仪表盘不存在
+  /api/v1/platform/dashboards/{uid}/default:
+    post:
+      tags:
+      - 仪表盘
+      summary: 设为组件默认仪表盘
+      operationId: POST_api_v1_platform_dashboards_uid_default
+      parameters:
+      - name: uid
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, component]
+              properties:
+                kind:
+                  type: string
+                  enum: [host, container, db, middleware]
+                component:
+                  type: string
+              additionalProperties: false
+            example:
+              kind: middleware
+              component: kafka
+      responses:
+        '200':
+          description: 已设为默认
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  default:
+                    type: string
+                  kind:
+                    type: string
+                  component:
+                    type: string
+        '400':
+          description: 组件非法或仪表盘未关联该组件
+        '403':
+          description: 缺少 dashboard:write
+    delete:
+      tags:
+      - 仪表盘
+      summary: 清除组件默认仪表盘
+      operationId: DELETE_api_v1_platform_dashboards_uid_default
+      parameters:
+      - name: uid
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: kind
+        in: query
+        required: true
+        schema:
+          type: string
+          enum: [host, container, db, middleware]
+      - name: component
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 已清除
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cleared:
+                    type: boolean
+        '400':
+          description: 组件非法
+        '403':
+          description: 缺少 dashboard:write
   /api/v1/platform/audit:
     get:
       tags:
@@ -3706,7 +4257,7 @@ paths:
     get:
       tags:
       - 应用与服务
-      summary: 成本与用量（模型/服务/应用/命名空间维度）
+      summary: 成本与用量（模型/服务/命名空间维度）
       parameters:
       - name: from
         in: query
@@ -3743,29 +4294,6 @@ paths:
                           type: number
                         share:
                           type: integer
-                  by_app:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        namespace:
-                          type: string
-                        app:
-                          type: string
-                        requests:
-                          type: integer
-                        errors:
-                          type: integer
-                        error_rate:
-                          type: number
-                        p95:
-                          type: integer
-                        tokens:
-                          type: integer
-                        cost_usd:
-                          type: number
-                        services:
-                          type: array
                           items:
                             type: string
                         models:
@@ -3940,39 +4468,6 @@ paths:
                   tokens: 1200
                   cost_usd: 0.00669
                   share: 40
-                by_app:
-                - namespace: ns_aa325005d8
-                  app: llm-bot
-                  requests: 12
-                  errors: 2
-                  error_rate: 16.666666666666664
-                  p95: 2100
-                  tokens: 1800
-                  cost_usd: 0.00792
-                  services:
-                  - llm-bot
-                  models:
-                  - gpt-4o
-                  - qwen-max
-                  evals: 72
-                  eval_passed: 72
-                  eval_pass_rate: 100
-                - namespace: ns_d4b2f7a8c9
-                  app: search-bot
-                  requests: 8
-                  errors: 1
-                  error_rate: 12.5
-                  p95: 2900
-                  tokens: 1200
-                  cost_usd: 0.00669
-                  services:
-                  - search-bot
-                  models:
-                  - qwen-max
-                  - claude-3-5-sonnet
-                  evals: 48
-                  eval_passed: 48
-                  eval_pass_rate: 100
                 by_model:
                 - key: gpt-4o
                   count: 8
@@ -4921,58 +5416,6 @@ paths:
                 step_ms: 1800000
         '400':
           description: step_ms 非法 / 时间窗非法
-  /api/v1/service-apps:
-    get:
-      tags:
-      - 平台与运维
-      summary: 服务→应用映射：查询
-      operationId: GET_api_v1_service_apps
-      parameters:
-      - name: from
-        in: query
-        schema:
-          type: string
-        description: 时间窗
-        example: 6h
-      responses:
-        '200':
-          description: OK（示例取自本地演示数据，字段为实际返回）
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  mappings:
-                    type: array
-                    items: {}
-              example:
-                mappings: []
-    post:
-      tags:
-      - 平台与运维
-      summary: 服务→应用映射：新增或更新
-      operationId: POST_api_v1_service_apps
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                service:
-                  type: string
-                app:
-                  type: string
-                delete:
-                  type: boolean
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
   /api/v1/servicemap:
     get:
       tags:
@@ -5478,7 +5921,7 @@ paths:
         in: query
         schema:
           type: string
-        example: ml_app:* status:error
+        example: service:* status:error
         description: DSL 过滤
       - name: service
         in: query
@@ -5751,9 +6194,9 @@ paths:
 
         - 必配 `service.name`；建议 `service.namespace`（派生命名空间，缺省走映射表）
 
-        - 语义方言：`gen_ai.*`（OTel）、`llm.*`（Phoenix）、`langfuse.*`（Langfuse v3）
+        - 语义方言：`gen_ai.*`（OTel）、`llm.*`（Phoenix）、`langfuse.*`（Langfuse v4）
 
-        - 应用归属：`ml_app` > `gen_ai.app.name` > `app.name` > `ai.app.name` > `service.name`
+        - 服务归属：`resource.service.name`（Dify Phoenix 为 `resource.instance_id`）
 
         - 会话：`session.id` / `gen_ai.conversation.id`
 
@@ -5763,7 +6206,7 @@ paths:
       tags:
       - 接入
       summary: 摄入干跑：解析 OTLP/JSON 但不写库
-      description: 复用真实 OTLP 解码器与 app/namespace 映射表，返回平台最终会落库的字段。内容级失败（不可解析/空 body/0 span）返回 200 + `errors[]`，只有请求信封错误才 400。
+      description: 复用真实 OTLP 解码器与 service→namespace 映射表，返回平台最终会落库的字段。内容级失败（不可解析/空 body/0 span）返回 200 + `errors[]`，只有请求信封错误才 400。
       requestBody:
         required: true
         content:
@@ -5805,7 +6248,9 @@ paths:
                           type: string
                         output_preview:
                           type: string
-                        app:
+                        service:
+                          type: string
+                        agent:
                           type: string
                         namespace:
                           type: string
@@ -6236,8 +6681,8 @@ paths:
 
         - `signal=logs`：`filter` 是过滤 DSL（`severity='ERROR' AND service='api-gateway' AND body CONTAINS 'timeout'`），
           支持字段 severity/service/host/pod/region/http.status_code/http.method/http.route；未知字段返回 400。
-        - `signal=metrics`：`filter` **是 PromQL 表达式**；`groupBy` 无意义（维度由 `by()` 决定，传了返回 400）；
-          `requestType=rows` 不可用。
+        - `signal=metrics`：唯一协议是 Grafana `targets[]`（`PromQuery` + `__expr__` math）。
+          不再接受旧 `filter/expr/aggregation/requestType` 字段；`groupBy` 无意义。
         - `signal=traces`：`filter` 是查询 DSL；`order` 支持列名（start_ms/duration_ms/cost_usd/span_count）配合 `dir`。
           支持 `aggregations`（count/error_rate/p95/p99/avg/max，field 仅 duration_ms）与 `having`。
         - `signal=spans`：**span 级时间序列**（模型/智能体/工具曲线）。`groupBy` 可选
@@ -6282,6 +6727,20 @@ paths:
                 order: { type: string, description: 'asc/desc（时间序）或列名' }
                 dir: { type: string, enum: [asc, desc] }
                 requestType: { type: string, enum: [scalar, series, rows] }
+                requestId: { type: string, description: 'Grafana DataQueryRequest request identity' }
+                targets:
+                  type: array
+                  maxItems: 16
+                  description: 'Grafana PromQuery batch；与面板 JSON 和 Explore/Saved View 共用同一契约'
+                  items:
+                    $ref: '#/components/schemas/DashboardQueryTarget'
+                scopedVars:
+                  type: object
+                  additionalProperties:
+                    $ref: '#/components/schemas/DashboardVariableValue'
+                interval: { type: string, example: 30s }
+                intervalMs: { type: integer, minimum: 1 }
+                maxDataPoints: { type: integer, minimum: 50, maximum: 2000 }
             examples:
               traces_rows:
                 summary: 链路列表（表格/行）
@@ -6305,8 +6764,23 @@ paths:
                 summary: 日志列表（游标分页）
                 value: { signal: logs, from: 1796918400000, to: 1796940000000, filter: "severity='ERROR'", requestType: rows, limit: 100 }
               metrics_range:
-                summary: Prometheus 区间查询（PromQL 直通）
-                value: { signal: metrics, from: 1796918400000, to: 1796940000000, filter: 'rate(http_requests_total[5m])', requestType: series, step: 60s }
+                summary: Prometheus Grafana target batch（含 service-side math）
+                value:
+                  signal: metrics
+                  from: 1796918400000
+                  to: 1796940000000
+                  interval: 60s
+                  maxDataPoints: 500
+                  targets:
+                  - refId: A
+                    datasource: { type: prometheus, uid: prometheus }
+                    expr: rate(http_requests_total[5m])
+                    editorMode: builder
+                    range: true
+                  - refId: F1
+                    datasource: { type: __expr__, uid: __expr__ }
+                    type: math
+                    expression: $A * 100
       operationId: POST_api_v1_query
       responses:
         '200':
@@ -6333,6 +6807,27 @@ paths:
                             minItems: 2
                             maxItems: 2
                   rows: { type: array, items: { type: object } }
+                  results:
+                    type: object
+                    description: 'targets 批量响应：key 为 refId'
+                    additionalProperties:
+                      type: object
+                      properties:
+                        refId: { type: string }
+                        state: { type: string, enum: [done, empty, error, cancelled] }
+                        type: { type: string, enum: [series, scalar] }
+                        series: { type: array, items: { type: object, additionalProperties: true } }
+                        scalar: { type: number, nullable: true }
+                        warnings: { type: array, items: { type: string } }
+                        error:
+                          oneOf:
+                          - type: object
+                            properties:
+                              status: { type: integer }
+                              message: { type: string }
+                          - type: 'null'
+                        meta: { type: object, additionalProperties: true }
+                  tookMs: { type: integer }
                   total: { type: integer, description: 'traces rows 的命中总数（与 offset 无关）' }
                   limit: { type: integer, description: '仅在 traces rows 出现：归一化后的页大小（超过 500 会钳制）' }
                   offset: { type: integer, description: '仅在 traces rows 出现：归一化后的偏移；0 省略' }
@@ -6406,6 +6901,19 @@ paths:
         in: query
         schema: { type: string, enum: [counter, gauge, histogram, summary] }
         description: 指标类型过滤
+      - name: sort
+        in: query
+        schema: { type: string, enum: [name, type, unit, help, samples, series], default: name }
+        description: 服务端排序；Prometheus 无统计能力时 samples/series 归一为 name
+      - name: order
+        in: query
+        schema: { type: string, enum: [asc, desc], default: asc }
+      - name: limit
+        in: query
+        schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+      - name: offset
+        in: query
+        schema: { type: integer, minimum: 0, default: 0 }
       operationId: GET_api_v1_metrics_catalog
       responses:
         '200':
@@ -6417,6 +6925,15 @@ paths:
                 properties:
                   source: { type: string, example: prometheus }
                   truncated: { type: boolean }
+                  total: { type: integer }
+                  limit: { type: integer }
+                  offset: { type: integer }
+                  capabilities:
+                    type: object
+                    properties:
+                      search: { type: boolean }
+                      stats: { type: boolean }
+                      temporality: { type: boolean }
                   metrics:
                     type: array
                     items:
@@ -6425,6 +6942,7 @@ paths:
                         name: { type: string }
                         type: { type: string }
                         help: { type: string }
+                        unit: { type: string }
         '503': { description: '指标数据源未配置（返回中文原因）' }
   /api/v1/metrics/{name}/metadata:
     get:
@@ -6456,6 +6974,28 @@ paths:
                       properties:
                         name: { type: string }
                         values: { type: array, items: { type: string } }
+                  help: { type: string }
+                  unit: { type: string }
+                  source:
+                    type: object
+                    properties:
+                      type: { type: string }
+                      help: { type: string }
+                      unit: { type: string }
+                      labels: { type: array, items: { type: object, additionalProperties: true } }
+                  overlay:
+                    type: object
+                    nullable: true
+                    additionalProperties: true
+                  effective:
+                    type: object
+                    properties:
+                      type: { type: string }
+                      help: { type: string }
+                      unit: { type: string }
+                      alias: { type: [string, 'null'] }
+                      preferred_visualization: { type: [string, 'null'] }
+                      labels: { type: array, items: { type: object, additionalProperties: true } }
         '404': { description: 指标不存在 }
   /api/v1/facets:
     get:
@@ -6694,136 +7234,6 @@ paths:
                         p50_ms: { type: number }
                         p99_ms: { type: number }
         '400': { description: 'kind 非法 / 时间窗非法' }
-  /api/v1/infra/hosts:
-    get:
-      tags:
-      - 基础设施
-      summary: 主机清单（Prometheus 只读聚合）
-      parameters:
-      - name: from
-        in: query
-        schema: { type: string }
-      - name: to
-        in: query
-        schema: { type: string }
-      operationId: GET_api_v1_infra_hosts
-      responses:
-        '200':
-          description: 主机行
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  source: { type: string }
-                  total: { type: integer }
-                  rows:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        name: { type: string }
-                        status: { type: string }
-                        cpu_pct: { type: number, nullable: true }
-                        mem_pct: { type: number, nullable: true }
-                        disk_pct: { type: number, nullable: true }
-                        net_in_bps: { type: number, nullable: true }
-                        net_out_bps: { type: number, nullable: true }
-                        region: { type: string }
-                        labels: { type: object, additionalProperties: { type: string } }
-        '503': { description: '指标数据源未配置（页面必须明说，不能画空图）' }
-  /api/v1/infra/hosts/{name}:
-    get:
-      tags:
-      - 基础设施
-      summary: 主机详情（时序 + labels）
-      parameters:
-      - name: name
-        in: path
-        required: true
-        schema: { type: string }
-      operationId: GET_api_v1_infra_hosts_name
-      responses:
-        '200':
-          description: 详情
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  name: { type: string }
-                  labels: { type: object, additionalProperties: { type: string } }
-                  last_seen_ms: { type: integer }
-                  series: { type: object, additionalProperties: { type: array } }
-  /api/v1/infra/containers:
-    get:
-      tags:
-      - 基础设施
-      summary: 容器清单
-      parameters:
-      - { name: from, in: query, schema: { type: string } }
-      - { name: to, in: query, schema: { type: string } }
-      - { name: namespace, in: query, schema: { type: string } }
-      - { name: workload, in: query, schema: { type: string } }
-      operationId: GET_api_v1_infra_containers
-      responses:
-        '200':
-          description: 容器行
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  source: { type: string }
-                  total: { type: integer }
-                  rows:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        name: { type: string }
-                        namespace: { type: string }
-                        workload: { type: string }
-                        node: { type: string }
-                        status: { type: string }
-                        cpu_cores: { type: number }
-                        mem_bytes: { type: number }
-                        restarts: { type: integer }
-                        uptime_s: { type: integer }
-  /api/v1/infra/db:
-    get:
-      tags:
-      - 基础设施
-      summary: 数据库实例清单
-      operationId: GET_api_v1_infra_db
-      responses:
-        '200':
-          description: 实例行（缺失指标为 null，不是 0）
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  source: { type: string }
-                  total: { type: integer }
-                  rows: { type: array, items: { type: object } }
-  /api/v1/infra/middleware:
-    get:
-      tags:
-      - 基础设施
-      summary: 中间件实例清单
-      operationId: GET_api_v1_infra_middleware
-      responses:
-        '200':
-          description: 实例行
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  source: { type: string }
-                  total: { type: integer }
-                  rows: { type: array, items: { type: object } }
   /api/v1/alert-history:
     get:
       tags:
@@ -7536,7 +7946,7 @@ paths:
     get:
       tags:
       - AI 可观测
-      summary: 评分通过率时序；可按 evaluator/all/model/prompt_version/app/namespace 分组
+      summary: 评分通过率时序；可按 evaluator/all/model/prompt_version/service/namespace 分组
       parameters:
       - name: from
         in: query
@@ -7556,7 +7966,7 @@ paths:
         required: false
         schema:
           type: string
-        description: evaluator（默认）/ all / model / prompt_version / app / namespace
+        description: evaluator（默认）/ all / model / prompt_version / service / namespace
         example: evaluator
       - name: step_ms
         in: query
@@ -8497,6 +8907,481 @@ paths:
               schema:
                 type: object
                 additionalProperties: true
+  /api/v1/metrics/{name}/overlay:
+    put:
+      tags: [指标]
+      summary: 保存平台指标显示覆盖层
+      operationId: PUT_api_v1_metrics_name_overlay
+      parameters:
+      - { name: name, in: path, required: true, schema: { type: string, example: kafka_brokers } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                description: { type: string, maxLength: 2000 }
+                unit: { type: string, maxLength: 2000 }
+                alias: { type: string, maxLength: 2000 }
+                preferred_visualization: { type: string, maxLength: 2000 }
+              additionalProperties: false
+      responses:
+        '200':
+          description: 已保存
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  overlay: { type: object, additionalProperties: true }
+        '400': { description: 指标名或至少一个覆盖字段非法 }
+        '403': { description: 缺少 metric_overlay:write }
+        '503': { description: 控制面不可用 }
+    delete:
+      tags: [指标]
+      summary: 删除平台指标显示覆盖层
+      operationId: DELETE_api_v1_metrics_name_overlay
+      parameters:
+      - { name: name, in: path, required: true, schema: { type: string, example: kafka_brokers } }
+      responses:
+        '200':
+          description: 已删除
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: { type: string }
+        '403': { description: 缺少 metric_overlay:write }
+        '404': { description: 没有平台覆盖层 }
+  /api/v1/metrics/{name}/stats:
+    get:
+      tags: [指标]
+      summary: 指标统计能力
+      description: Prometheus 标准端点不提供 samples/timeseries 库存时 supported=false，不伪造数字。
+      operationId: GET_api_v1_metrics_name_stats
+      parameters:
+      - { name: name, in: path, required: true, schema: { type: string, example: kafka_brokers } }
+      responses:
+        '200':
+          description: 能力描述
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  metric: { type: string }
+                  supported: { type: boolean }
+                  reason: { type: string }
+                  capabilities: { type: object, additionalProperties: true }
+        '400': { description: 指标名非法 }
+        '403': { description: 缺少 metrics:read }
+  /api/v1/metrics/{name}/references:
+    get:
+      tags: [指标]
+      summary: 指标被仪表盘与告警引用
+      operationId: GET_api_v1_metrics_name_references
+      parameters:
+      - { name: name, in: path, required: true, schema: { type: string, example: kafka_brokers } }
+      responses:
+        '200':
+          description: 引用列表；每类最多 50 项并返回 truncated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  metric: { type: string }
+                  dashboards: { type: array, items: { type: object, additionalProperties: true } }
+                  alerts: { type: array, items: { type: object, additionalProperties: true } }
+                  truncated: { type: boolean }
+        '400': { description: 指标名非法 }
+        '403': { description: 缺少 metrics:read }
+  /api/v1/metrics/inspect:
+    post:
+      tags: [指标]
+      summary: 指标 Inspect（最多 30 分钟、50 series、5,000 points/series）
+      operationId: POST_api_v1_metrics_inspect
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [target, from, to]
+              properties:
+                target: { $ref: '#/components/schemas/DashboardQueryTarget' }
+                from: { type: integer }
+                to: { type: integer }
+              additionalProperties: false
+      responses:
+        '200':
+          description: 规范化 Inspect 结果与最终等价 PromQL
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result: { type: object, additionalProperties: true }
+                  query: { type: string }
+                  stepMs: { type: integer }
+        '400': { description: 时间窗、指标或目标非法 }
+        '403': { description: 缺少 metrics:read }
+        '503': { description: 指标数据源未配置 }
+  /api/v1/saved-views:
+    get:
+      tags: [指标]
+      summary: Saved Views 列表（mine/shared 作用域）
+      operationId: GET_api_v1_saved_views
+      parameters:
+      - { name: source, in: query, schema: { type: string } }
+      - { name: scope, in: query, schema: { type: string, enum: [mine, shared, all], default: all } }
+      - { name: q, in: query, schema: { type: string } }
+      - { name: starred, in: query, schema: { type: string, example: '0' } }
+      - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+      - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200':
+          description: Saved View 分页列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/SavedView' } }
+                  total: { type: integer }
+                  limit: { type: integer }
+                  offset: { type: integer }
+        '403': { description: 缺少 saved_view:read }
+    post:
+      tags: [指标]
+      summary: 创建 Saved View
+      operationId: POST_api_v1_saved_views
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SavedView' }
+      responses:
+        '201':
+          description: 已创建
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  view: { $ref: '#/components/schemas/SavedView' }
+        '400': { description: 名称、payload 或时间设置非法 }
+        '403': { description: 缺少 saved_view:write 或 share 权限 }
+  /api/v1/saved-views/{id}:
+    get:
+      tags: [指标]
+      summary: Saved View 详情
+      operationId: GET_api_v1_saved_views_id
+      parameters:
+      - { name: id, in: path, required: true, schema: { type: string, example: sv_demo } }
+      responses:
+        '200':
+          description: Saved View
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  view: { $ref: '#/components/schemas/SavedView' }
+        '403': { description: 不可见；不泄露名称 }
+        '404': { description: 不存在 }
+    put:
+      tags: [指标]
+      summary: 更新 Saved View（版本冲突 409）
+      operationId: PUT_api_v1_saved_views_id
+      parameters:
+      - { name: id, in: path, required: true, schema: { type: string, example: sv_demo } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - $ref: '#/components/schemas/SavedView'
+              - type: object
+                required: [version]
+      responses:
+        '200':
+          description: 已更新
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  view: { $ref: '#/components/schemas/SavedView' }
+        '400': { description: version 或 payload 非法 }
+        '403': { description: 非本人或缺少 share 权限 }
+        '409': { description: Saved View 版本冲突 }
+    delete:
+      tags: [指标]
+      summary: 删除自己的 Saved View
+      operationId: DELETE_api_v1_saved_views_id
+      parameters:
+      - { name: id, in: path, required: true, schema: { type: string, example: sv_demo } }
+      responses:
+        '200':
+          description: 已删除
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: { type: string }
+        '403': { description: 非本人 }
+        '404': { description: 不存在 }
+  /api/v1/saved-views/{id}/clone:
+    post:
+      tags: [指标]
+      summary: 复制可见 Saved View
+      operationId: POST_api_v1_saved_views_id_clone
+      parameters:
+      - { name: id, in: path, required: true, schema: { type: string, example: sv_demo } }
+      responses:
+        '201':
+          description: 已复制为私有视图
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  view: { $ref: '#/components/schemas/SavedView' }
+        '403': { description: 不可见或不能写 }
+        '404': { description: 不存在 }
+  /api/v1/saved-views/{id}/star:
+    put:
+      tags: [指标]
+      summary: 收藏 Saved View
+      operationId: PUT_api_v1_saved_views_id_star
+      parameters:
+      - { name: id, in: path, required: true, schema: { type: string, example: sv_demo } }
+      responses:
+        '200':
+          description: 已收藏
+          content:
+            application/json:
+              schema: { type: object, properties: { starred: { type: boolean } } }
+        '403': { description: 不可见 }
+    delete:
+      tags: [指标]
+      summary: 取消收藏 Saved View
+      operationId: DELETE_api_v1_saved_views_id_star
+      parameters:
+      - { name: id, in: path, required: true, schema: { type: string, example: sv_demo } }
+      responses:
+        '200':
+          description: 已取消收藏
+          content:
+            application/json:
+              schema: { type: object, properties: { starred: { type: boolean } } }
+        '403': { description: 不可见 }
+  /api/v1/platform/dashboards/{uid}/star:
+    put:
+      tags: [仪表盘]
+      summary: 收藏仪表盘
+      operationId: PUT_api_v1_platform_dashboards_uid_star
+      parameters:
+      - { name: uid, in: path, required: true, schema: { type: string, example: api-overview-demo } }
+      responses:
+        '200':
+          description: 已收藏
+          content:
+            application/json:
+              schema: { type: object, properties: { starred: { type: boolean } } }
+        '404': { description: 不存在 }
+    delete:
+      tags: [仪表盘]
+      summary: 取消收藏仪表盘
+      operationId: DELETE_api_v1_platform_dashboards_uid_star
+      parameters:
+      - { name: uid, in: path, required: true, schema: { type: string, example: api-overview-demo } }
+      responses:
+        '200':
+          description: 已取消收藏
+          content:
+            application/json:
+              schema: { type: object, properties: { starred: { type: boolean } } }
+        '404': { description: 不存在 }
+  /api/v1/platform/dashboards/{uid}/clone:
+    post:
+      tags: [仪表盘]
+      summary: 复制仪表盘（创建新版本 1）
+      operationId: POST_api_v1_platform_dashboards_uid_clone
+      parameters:
+      - { name: uid, in: path, required: true, schema: { type: string, example: api-overview-demo } }
+      responses:
+        '201':
+          description: 已复制
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  dashboard: { $ref: '#/components/schemas/DashboardRecord' }
+        '403': { description: 缺少 dashboard:write }
+        '404': { description: 不存在 }
+  /api/v1/platform/dashboards/{uid}/versions:
+    get:
+      tags: [仪表盘]
+      summary: 仪表盘不可变版本历史
+      operationId: GET_api_v1_platform_dashboards_uid_versions
+      parameters:
+      - { name: uid, in: path, required: true, schema: { type: string, example: api-overview-demo } }
+      - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+      - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200':
+          description: 版本分页列表（倒序）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/DashboardVersionSummary' } }
+                  total: { type: integer }
+                  limit: { type: integer }
+                  offset: { type: integer }
+        '404': { description: 仪表盘不存在 }
+  /api/v1/platform/dashboards/{uid}/versions/{version}:
+    get:
+      tags: [仪表盘]
+      summary: 读取单个不可变版本
+      operationId: GET_api_v1_platform_dashboards_uid_versions_version
+      parameters:
+      - { name: uid, in: path, required: true, schema: { type: string, example: api-overview-demo } }
+      - { name: version, in: path, required: true, schema: { type: integer, minimum: 1, example: 1 } }
+      responses:
+        '200':
+          description: 版本记录
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: { $ref: '#/components/schemas/DashboardVersionRecord' }
+        '404': { description: 仪表盘或版本不存在 }
+  /api/v1/platform/dashboards/{uid}/versions/{version}/restore:
+    post:
+      tags: [仪表盘]
+      summary: 恢复到旧版本（生成新版本，不删除历史）
+      operationId: POST_api_v1_platform_dashboards_uid_versions_version_restore
+      parameters:
+      - { name: uid, in: path, required: true, schema: { type: string, example: api-overview-demo } }
+      - { name: version, in: path, required: true, schema: { type: integer, minimum: 1, example: 1 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version]
+              properties:
+                version: { type: integer, minimum: 1, description: 当前版本（乐观锁） }
+              additionalProperties: false
+      responses:
+        '200':
+          description: 已恢复并生成新版本
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  dashboard: { $ref: '#/components/schemas/DashboardRecord' }
+        '403': { description: 缺少 dashboard:write }
+        '404': { description: 仪表盘或版本不存在 }
+        '409': { description: 当前版本冲突 }
+  /api/v1/infra/{kind}:
+    get:
+      tags: [基础设施]
+      summary: 基础设施组件注册表
+      operationId: GET_api_v1_infra_kind
+      parameters:
+      - { name: kind, in: path, required: true, schema: { type: string, enum: [host, container, db, middleware], example: db } }
+      responses:
+        '200':
+          description: ComponentSpec 列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  kind: { type: string }
+                  source: { type: string, example: prometheus }
+                  components: { type: array, items: { $ref: '#/components/schemas/ComponentSpec' } }
+        '404': { description: 未知基础设施类型 }
+  /api/v1/infra/{kind}/{component}/overview:
+    get:
+      tags: [基础设施]
+      summary: 组件概览 KPI、趋势图与实例摘要
+      operationId: GET_api_v1_infra_kind_component_overview
+      parameters:
+      - { name: kind, in: path, required: true, schema: { type: string, example: middleware } }
+      - { name: component, in: path, required: true, schema: { type: string, example: kafka } }
+      - { name: from, in: query, schema: { type: string, example: 6h } }
+      - { name: to, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: 组件概览；未接入时 connected=false 且显示 exporter/presence
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        '400': { description: 时间范围非法 }
+        '404': { description: 组件不存在 }
+        '503': { description: 指标数据源未配置 }
+  /api/v1/infra/{kind}/{component}/instances:
+    get:
+      tags: [基础设施]
+      summary: 组件实例列表（q/status/limit/offset）
+      operationId: GET_api_v1_infra_kind_component_instances
+      parameters:
+      - { name: kind, in: path, required: true, schema: { type: string, example: middleware } }
+      - { name: component, in: path, required: true, schema: { type: string, example: kafka } }
+      - { name: q, in: query, schema: { type: string } }
+      - { name: status, in: query, schema: { type: string, enum: [up], example: up } }
+      - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 50 } }
+      - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        '200':
+          description: 实例分页列表；缺失指标值是 null，不补 0
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  kind: { type: string }
+                  component: { type: string }
+                  items: { type: array, items: { $ref: '#/components/schemas/ComponentInstance' } }
+                  total: { type: integer }
+                  limit: { type: integer }
+                  offset: { type: integer }
+        '404': { description: 组件不存在 }
+        '503': { description: 指标数据源未配置 }
+  /api/v1/infra/{kind}/{component}/instances/{instance}/series:
+    get:
+      tags: [基础设施]
+      summary: 逐实例时序（最多 8 条 MetricSpec）
+      operationId: GET_api_v1_infra_kind_component_instances_instance_series
+      parameters:
+      - { name: kind, in: path, required: true, schema: { type: string, example: host } }
+      - { name: component, in: path, required: true, schema: { type: string, example: linux } }
+      - { name: instance, in: path, required: true, schema: { type: string, example: demo-node-01 } }
+      - { name: from, in: query, schema: { type: string, example: 6h } }
+      - { name: to, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: ComponentSpec.InstanceSeries 查询结果
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: true }
+        '400': { description: 实例名或时间范围非法 }
+        '404': { description: 组件不存在 }
+        '503': { description: 指标数据源未配置 }
 
 components:
   securitySchemes:
@@ -8520,6 +9405,494 @@ components:
           type: string
       description: 统一错误体：{"error":"..."}
       title: Error
+    DashboardDoc:
+      type: object
+      description: Grafana 经典 Dashboard JSON（schemaVersion 42）；未知插件字段会保留用于往返导出。
+      additionalProperties: true
+      title: DashboardDoc
+    DashboardComponentLink:
+      type: object
+      required: [kind, component]
+      properties:
+        dashboard_uid:
+          type: string
+        kind:
+          type: string
+          enum: [host, container, db, middleware]
+        component:
+          type: string
+          example: kafka
+        relation:
+          type: string
+          enum: [auto, manual]
+        role:
+          type: string
+          enum: [primary, related]
+      description: 仪表盘到基础设施组件的关联，独立于 Grafana JSON 存储。
+      title: DashboardComponentLink
+    DashboardRecord:
+      type: object
+      properties:
+        uid:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        doc:
+          $ref: '#/components/schemas/DashboardDoc'
+        version:
+          type: integer
+        created_ms:
+          type: integer
+        created_by:
+          type: string
+        updated_ms:
+          type: integer
+        updated_by:
+          type: string
+      title: DashboardRecord
+    DashboardSummary:
+      type: object
+      properties:
+        uid:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        panel_count:
+          type: integer
+        version:
+          type: integer
+        created_ms:
+          type: integer
+        created_by:
+          type: string
+        updated_ms:
+          type: integer
+        updated_by:
+          type: string
+        warning_count:
+          type: integer
+        imported_from:
+          type: string
+          example: grafana-v1
+        starred:
+          type: boolean
+        datasources:
+          type: array
+          items:
+            type: string
+        panel_types:
+          type: array
+          items:
+            type: string
+      title: DashboardSummary
+    DashboardList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/DashboardSummary'
+        total:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
+      title: DashboardList
+    DashboardImportEnvelope:
+      type: object
+      required: [dashboard]
+      properties:
+        dashboard:
+          $ref: '#/components/schemas/DashboardDoc'
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/DashboardComponentLink'
+        dryRun:
+          type: boolean
+        onConflict:
+          type: string
+          enum: [error, overwrite, clone]
+      additionalProperties: false
+      title: DashboardImportEnvelope
+    ImportWarning:
+      type: object
+      properties:
+        path:
+          type: string
+        code:
+          type: string
+        message:
+          type: string
+      title: ImportWarning
+    ImportReport:
+      type: object
+      properties:
+        uid:
+          type: string
+        title:
+          type: string
+        applied:
+          type: object
+          additionalProperties:
+            type: integer
+        warnings:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImportWarning'
+        blocked:
+          type: array
+          items:
+            $ref: '#/components/schemas/ImportWarning'
+        components:
+          type: array
+          items:
+            $ref: '#/components/schemas/DashboardComponentLink'
+      title: ImportReport
+    ImportPreview:
+      type: object
+      properties:
+        report:
+          $ref: '#/components/schemas/ImportReport'
+        conflict:
+          type: boolean
+        dry_run:
+          type: boolean
+        existing_version:
+          type: integer
+      title: ImportPreview
+    ImportResult:
+      type: object
+      properties:
+        dashboard:
+          $ref: '#/components/schemas/DashboardRecord'
+        report:
+          $ref: '#/components/schemas/ImportReport'
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/DashboardComponentLink'
+        overwritten:
+          type: boolean
+      title: ImportResult
+    RelatedDashboard:
+      type: object
+      properties:
+        uid:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        version:
+          type: integer
+        updated_ms:
+          type: integer
+        updated_by:
+          type: string
+        warning_count:
+          type: integer
+        imported_from:
+          type: string
+        relation:
+          type: string
+          enum: [auto, manual]
+        role:
+          type: string
+          enum: [primary, related]
+        is_default:
+          type: boolean
+        components:
+          type: array
+          items:
+            $ref: '#/components/schemas/DashboardComponentLink'
+      title: RelatedDashboard
+    DashboardVariableValue:
+      type: object
+      properties:
+        values:
+          type: array
+          items:
+            type: string
+        text:
+          type: array
+          items:
+            type: string
+        multi:
+          type: boolean
+      title: DashboardVariableValue
+    DashboardQueryTarget:
+      type: object
+      required: [refId, expr]
+      description: Grafana DataQueryRequest PromQuery target；Dashboard、Explore 与查询批处理共用同一对象。
+      properties:
+        refId:
+          type: string
+        datasource:
+          type: object
+          properties:
+            type:
+              type: string
+              example: prometheus
+            uid:
+              type: string
+              example: prometheus
+        expr:
+          type: string
+        range:
+          type: boolean
+        instant:
+          type: boolean
+        rangeAndInstant:
+          type: boolean
+        format:
+          type: string
+        legendFormat:
+          type: string
+        editorMode:
+          type: string
+          enum: [builder, code]
+        exemplar:
+          type: boolean
+        hinting:
+          type: boolean
+        interval:
+          type: string
+        intervalMs:
+          type: integer
+        maxDataPoints:
+          type: integer
+        hide:
+          type: boolean
+        disabled:
+          type: boolean
+        type:
+          type: string
+          enum: [math]
+          description: datasource.type=__expr__ 时支持 Grafana math expression
+        expression:
+          type: string
+          example: $A / $B * 100
+      title: DashboardQueryTarget
+    DashboardQueryPanel:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: string
+        targets:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/DashboardQueryTarget'
+        from:
+          type: integer
+          description: 面板有效时间窗起点（毫秒）；省略时使用 Dashboard 全局 from
+        to:
+          type: integer
+          description: 面板有效时间窗终点（毫秒）；省略时使用 Dashboard 全局 to
+        compareFrom:
+          type: integer
+          description: Compare 时间窗起点；与 compareTo 同时出现
+        compareTo:
+          type: integer
+          description: Compare 时间窗终点
+        maxDataPoints:
+          type: integer
+        minInterval:
+          type: string
+          example: 30s
+        step:
+          type: string
+          example: auto
+      title: DashboardQueryPanel
+    DashboardQueryRequest:
+      type: object
+      required: [from, to, panels]
+      properties:
+        from:
+          type: integer
+          description: 毫秒时间戳
+        to:
+          type: integer
+          description: 毫秒时间戳；必须大于 from
+        vars:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/DashboardVariableValue'
+        panels:
+          type: array
+          minItems: 1
+          maxItems: 24
+          items:
+            $ref: '#/components/schemas/DashboardQueryPanel'
+      title: DashboardQueryRequest
+    DashboardQuerySeries:
+      type: object
+      properties:
+        refId:
+          type: string
+        name:
+          type: string
+        labels:
+          type: object
+          additionalProperties:
+            type: string
+        points:
+          type: array
+          items:
+            type: array
+            minItems: 2
+            maxItems: 2
+            items:
+              type: number
+      title: DashboardQuerySeries
+    DashboardPanelResult:
+      type: object
+      properties:
+        state:
+          type: string
+          enum: [done, empty, error, cancelled]
+        series:
+          type: array
+          items:
+            $ref: '#/components/schemas/DashboardQuerySeries'
+        warnings:
+          type: array
+          items:
+            type: string
+        error:
+          oneOf:
+          - type: object
+            properties:
+              status:
+                type: integer
+              message:
+                type: string
+          - type: 'null'
+        meta:
+          type: object
+          properties:
+            effectiveStepMs:
+              type: integer
+            seriesReturned:
+              type: integer
+            seriesLimit:
+              type: integer
+            truncated:
+              type: boolean
+            deduped:
+              type: boolean
+            durationMs:
+              type: integer
+      title: DashboardPanelResult
+    DashboardQueryResponse:
+      type: object
+      properties:
+        results:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/DashboardPanelResult'
+        tookMs:
+          type: integer
+      title: DashboardQueryResponse
+    DashboardVersionSummary:
+      type: object
+      properties:
+        dashboard_uid: { type: string }
+        version: { type: integer }
+        title: { type: string }
+        description: { type: string }
+        tags: { type: array, items: { type: string } }
+        message: { type: string }
+        created_ms: { type: integer }
+        created_by: { type: string }
+      required: [dashboard_uid, version, created_ms]
+      title: DashboardVersionSummary
+    DashboardVersionRecord:
+      allOf:
+      - $ref: '#/components/schemas/DashboardVersionSummary'
+      - type: object
+        properties:
+          doc:
+            $ref: '#/components/schemas/DashboardDoc'
+      title: DashboardVersionRecord
+    SavedView:
+      type: object
+      properties:
+        id: { type: string }
+        name: { type: string }
+        source: { type: string, example: prometheus }
+        visibility: { type: string, enum: [private, shared] }
+        query_payload: { type: object, additionalProperties: true }
+        time_settings: { type: object, additionalProperties: true }
+        tags: { type: array, items: { type: string } }
+        version: { type: integer, minimum: 1 }
+        created_ms: { type: integer }
+        created_by: { type: string }
+        updated_ms: { type: integer }
+        updated_by: { type: string }
+        starred: { type: boolean }
+      title: SavedView
+    ComponentMetricSpec:
+      type: object
+      required: [id, label, unit, query, agg]
+      properties:
+        id: { type: string }
+        label: { type: string }
+        unit: { type: string }
+        query: { type: string, description: 显式 PromQL 模板 }
+        agg: { type: string, enum: [avg, max, sum] }
+      title: ComponentMetricSpec
+    ComponentSpec:
+      type: object
+      required: [id, kind, display_name, exporter, presence_query, instance_label]
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [host, container, db, middleware] }
+        display_name: { type: string }
+        exporter: { type: string }
+        presence_query: { type: string }
+        instance_label: { type: string }
+        overview:
+          type: array
+          items: { $ref: '#/components/schemas/ComponentMetricSpec' }
+        instance_cols:
+          type: array
+          items: { $ref: '#/components/schemas/ComponentMetricSpec' }
+        instance_series:
+          type: array
+          maxItems: 8
+          items: { $ref: '#/components/schemas/ComponentMetricSpec' }
+      title: ComponentSpec
+    ComponentInstance:
+      type: object
+      required: [id, labels, values]
+      properties:
+        id: { type: string }
+        labels: { type: object, additionalProperties: { type: string } }
+        values:
+          type: object
+          additionalProperties:
+            type: [number, 'null']
+      title: ComponentInstance
     Trace:
       type: object
       properties:
@@ -8527,21 +9900,11 @@ components:
           type: string
         service:
           type: string
+          description: 业务服务；Dify Phoenix 为 resource.instance_id
         agent:
           type: string
         agent_id:
           type: string
-        agent_type:
-          type: string
-        app:
-          type: string
-          description: ml_app（应用）；缺失时退化为 service
-        app_id:
-          type: string
-          description: 应用 ID（如 Dify app_id）
-        app_mode:
-          type: string
-          description: 应用模式（如 workflow/chatflow/agent/text-generation），与 agent_type 独立
         namespace:
           type: string
           description: ns_xxx
@@ -8655,10 +10018,10 @@ components:
                 type: number
       description: 维度聚合行；p95 为最近秩 ceil(0.95n)
       title: BreakdownRows
-    App:
+    Service:
       type: object
       properties:
-        app:
+        service:
           type: string
         namespace:
           type: string
@@ -8686,28 +10049,19 @@ components:
           type: integer
         cost_usd:
           type: number
-        services:
-          type: array
-          items:
-            type: string
         models:
           type: array
           items:
             type: string
-        app_modes:
-          type: array
-          items:
-            type: string
-          description: 窗口内出现过的应用模式（如 Dify workflow/chatflow/agent），与智能体类型无关
         evals:
           type: integer
         eval_passed:
           type: integer
         eval_pass_rate:
           type: number
-      description: LLM 应用（主键 namespace+app）
-      title: App
-    AppSummary:
+      description: LLM 服务（主键 namespace+service）
+      title: Service
+    ServiceSummary:
       type: object
       properties:
         requests: { type: integer }
@@ -8719,17 +10073,17 @@ components:
         eval_passed: { type: integer }
         eval_pass_rate: { type: number, description: '0-100' }
       description: 当前筛选条件下的全窗口汇总（不随页码变化）
-      title: AppSummary
-    AppList:
+      title: ServiceSummary
+    ServiceList:
       type: object
       properties:
-        applications:
+        services:
           type: array
           items:
-            $ref: '#/components/schemas/App'
+            $ref: '#/components/schemas/Service'
         total:
           type: integer
-          description: 当前筛选条件下的应用总数（不是当前页条数）
+          description: 当前筛选条件下的服务总数（不是当前页条数）
         limit:
           type: integer
         offset:
@@ -8740,9 +10094,9 @@ components:
           type: string
           enum: [asc, desc]
         summary:
-          $ref: '#/components/schemas/AppSummary'
-      description: 应用清单（服务端分页响应）
-      title: AppList
+          $ref: '#/components/schemas/ServiceSummary'
+      description: 服务清单（服务端分页响应）
+      title: ServiceList
     CostBreakdown:
       type: object
       properties:
@@ -8756,15 +10110,11 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/BreakdownRows/properties/rows/items'
-        by_app:
-          type: array
-          items:
-            $ref: '#/components/schemas/App'
         by_namespace:
           type: array
           items:
             $ref: '#/components/schemas/BreakdownRows/properties/rows/items'
-      description: 成本与用量（模型/服务/应用/命名空间维度）
+      description: 成本与用量（模型/服务/命名空间维度）
       title: CostBreakdown
     EvalScore:
       type: object
@@ -8785,13 +10135,11 @@ components:
           type: string
         model:
           type: string
-        app:
-          type: string
         namespace:
           type: string
         ts_ms:
           type: integer
-      description: 评分记录（带 threshold 与归因：service/model/app/namespace）
+      description: 评分记录（带 threshold 与归因：service/model/namespace）
       title: EvalScore
     Namespace:
       type: object

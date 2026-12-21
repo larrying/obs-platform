@@ -9,7 +9,7 @@ function markColor(name: string) {
   return MARK_COLORS[(hash >>> 0) % MARK_COLORS.length];
 }
 
-export function EntityMark({ name, kind = 'app' }: { name: string; kind?: 'app' | 'agent' }) {
+export function EntityMark({ name, kind = 'service' }: { name: string; kind?: 'service' | 'agent' }) {
   const first = Array.from(name.trim())[0] ?? '?';
   return (
     <span className={`entity-mark ${kind}`} style={{ background: markColor(name) }} aria-hidden="true">

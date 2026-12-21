@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """发一条最小 OTLP span（测试/造数用）。
 
-用法：send-span.py <otlp_base> <service> [system] [app] [env]
+用法：send-span.py <otlp_base> <service> [system] [agent] [env]
 """
 import json, random, sys, time, urllib.request
 
 otlp = (sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:14320").rstrip("/")
 service = sys.argv[2] if len(sys.argv) > 2 else "probe-svc"
 system = sys.argv[3] if len(sys.argv) > 3 else ""
-app = sys.argv[4] if len(sys.argv) > 4 else ""
+agent = sys.argv[4] if len(sys.argv) > 4 else ""
 env = sys.argv[5] if len(sys.argv) > 5 else ""
 
 S = lambda v: {"stringValue": v}
@@ -17,7 +17,7 @@ if system:
     res_attrs.append({"key": "service.namespace", "value": S(system)})
 if env:
     res_attrs.append({"key": "deployment.environment.name", "value": S(env)})
-span_attrs = [{"key": "ml_app", "value": S(app)}] if app else []
+span_attrs = [{"key": "gen_ai.agent.name", "value": S(agent)}] if agent else []
 
 now = int(time.time() * 1e9)
 body = {"resourceSpans": [{

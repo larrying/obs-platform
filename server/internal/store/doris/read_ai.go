@@ -168,8 +168,7 @@ func (d *DB) AITokenSpendByCaller(ctx context.Context, fromMs, toMs int64) ([]st
 }
 
 // AIQualityStats 聚合窗口内的三个 AI 语义信号，与 SQLite 逐条对齐：
-//   - eval_scores 的条数与通过数：Doris 侧没有 threshold 列，通过线只能用默认值
-//     （与 SQLite 的 COALESCE(NULLIF(threshold,0),0.7) 同值，见 evalDefaultThreshold）；
+//   - eval_scores 的条数与通过数；
 //   - 被 ingest 脱敏过的 span（obs.pii_redacted 属性存在即事实）；
 //   - LLM span 的截断（finish_reason = 'length'）。
 //
@@ -184,17 +183,12 @@ func (d *DB) AIQualityStats(ctx context.Context, f store.Filter) (store.AIQualit
 	q := fmt.Sprintf("SELECT COUNT(*), COALESCE(SUM(CASE WHEN `score` >= %g THEN 1 ELSE 0 END),0) "+
 		"FROM `eval_scores` WHERE `ts_ms` >= ? AND `ts_ms` < ?", evalDefaultThreshold)
 	args := []any{f.FromMs, f.ToMs}
-	if f.App != "" {
-		q += " AND `app` = ?"
-		args = append(args, f.App)
-	}
 	if f.Namespace != "" && f.Namespace != "-" {
 		q += " AND `namespace` = ?"
 		args = append(args, f.Namespace)
 	}
-	// eval_scores 没有 service 列：用 trace 的归属服务反查（与 EvalScores 同一手法）。
 	if f.Service != "" {
-		q += " AND `trace_id` IN (SELECT `trace_id` FROM `traces` WHERE `service` = ?)"
+		q += " AND `service` = ?"
 		args = append(args, f.Service)
 	}
 	if err := d.db.QueryRowContext(ctx, q, args...).Scan(&out.EvalTotal, &out.EvalPassed); err != nil {

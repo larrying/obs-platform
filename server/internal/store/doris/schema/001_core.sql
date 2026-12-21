@@ -24,10 +24,6 @@ CREATE TABLE IF NOT EXISTS `spans` (
   `service` VARCHAR(128) NOT NULL DEFAULT '',
   `agent` VARCHAR(255) NOT NULL DEFAULT '',
   `agent_id` VARCHAR(128) NOT NULL DEFAULT '',
-  `agent_type` VARCHAR(32) NOT NULL DEFAULT '',
-  `app` VARCHAR(255) NOT NULL DEFAULT '',
-  `app_id` VARCHAR(128) NOT NULL DEFAULT '',
-  `app_mode` VARCHAR(32) NOT NULL DEFAULT '',
   `name` VARCHAR(255) NOT NULL DEFAULT '',
   `kind` VARCHAR(32) NOT NULL DEFAULT 'other',
   `span_kind` VARCHAR(32) NOT NULL DEFAULT '',
@@ -71,10 +67,6 @@ CREATE TABLE IF NOT EXISTS `traces` (
   `service` VARCHAR(128) NOT NULL DEFAULT '',
   `agent` VARCHAR(255) NOT NULL DEFAULT '',
   `agent_id` VARCHAR(128) NOT NULL DEFAULT '',
-  `agent_type` VARCHAR(32) NOT NULL DEFAULT '',
-  `app` VARCHAR(255) NOT NULL DEFAULT '',
-  `app_id` VARCHAR(128) NOT NULL DEFAULT '',
-  `app_mode` VARCHAR(32) NOT NULL DEFAULT '',
   `name` VARCHAR(255) NOT NULL DEFAULT '',
   `session_id` VARCHAR(128) NOT NULL DEFAULT '',
   `user_id` VARCHAR(128) NOT NULL DEFAULT '',
@@ -100,7 +92,6 @@ CREATE TABLE IF NOT EXISTS `sessions` (
   `session_id` VARCHAR(128) NOT NULL,
   `user_id` VARCHAR(128) NOT NULL DEFAULT '',
   `agent` VARCHAR(255) NOT NULL DEFAULT '',
-  `type` VARCHAR(32) NOT NULL DEFAULT '',
   `start_ms` BIGINT NOT NULL DEFAULT 0,
   `end_ms` BIGINT NOT NULL DEFAULT 0,
   `turns` BIGINT NOT NULL DEFAULT 0,
@@ -113,8 +104,7 @@ CREATE TABLE IF NOT EXISTS `sessions` (
   `updated_ms` BIGINT NOT NULL DEFAULT 0,
   `namespace` VARCHAR(64) NOT NULL DEFAULT '',
   `env` VARCHAR(32) NOT NULL DEFAULT '',
-  `service` VARCHAR(128) NOT NULL DEFAULT '',
-  `app` VARCHAR(255) NOT NULL DEFAULT ''
+  `service` VARCHAR(128) NOT NULL DEFAULT ''
 ) UNIQUE KEY(`tenant`, `session_id`)
 DISTRIBUTED BY HASH(`session_id`) BUCKETS 4
 PROPERTIES('enable_unique_key_merge_on_write' = 'true');
@@ -249,7 +239,6 @@ CREATE TABLE IF NOT EXISTS `eval_scores` (
   `reasoning` STRING NOT NULL,
   `source` VARCHAR(32) NOT NULL,
   `ts_ms` BIGINT NOT NULL,
-  `app` VARCHAR(255) NOT NULL,
   `namespace` VARCHAR(64) NOT NULL,
   `threshold` DOUBLE NOT NULL,
   `service` VARCHAR(128) NOT NULL,

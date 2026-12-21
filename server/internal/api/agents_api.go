@@ -8,8 +8,8 @@ import (
 	"github.com/obsplatform/obs/server/internal/store"
 )
 
-// handleAgents 是「智能体清单」的只读聚合：只统计带真实 agent 标识的执行单元，
-// 与链路页同口径，一行 = (命名空间, 应用, 智能体)；Dify 应用模式不冒充智能体类型。
+// handleAgents 是「智能体清单」的只读聚合：只统计带 agent 标识的执行单元，
+// 与链路页同口径，一行 = (命名空间, 服务, 智能体)。
 func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request) {
 	f, err := s.filter(r)
 	if err != nil {
@@ -26,15 +26,8 @@ func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request) {
 	if offset < 0 {
 		offset = 0
 	}
-	typ := strings.TrimSpace(qs.Get("type"))
-	switch typ {
-	case "", "workflow", "chatflow", "agent":
-	default:
-		writeErr(w, http.StatusBadRequest, "type 只支持 workflow / chatflow / agent")
-		return
-	}
 	includeUnknown := qs.Get("include_unknown") == "1"
-	rows, total, err := s.st.Agents(r.Context(), f, typ, strings.TrimSpace(qs.Get("q")), includeUnknown, limit, offset)
+	rows, total, err := s.st.Agents(r.Context(), f, strings.TrimSpace(qs.Get("q")), includeUnknown, limit, offset)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "智能体聚合失败："+err.Error())
 		return

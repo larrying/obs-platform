@@ -108,7 +108,7 @@
 | 能力 | 说明 |
 |---|---|
 | **业务系统维度（namespace）** | 从 `service.namespace` / 映射表派生，顶栏强制单选；Langfuse 只有 project + tag |
-| **三方言别名层** | OTel `gen_ai.*` / Phoenix `openinference.*` / Langfuse v3 都能接，且等价性有 44+13 条断言 |
+| **四格式别名层** | OTel `gen_ai.*` / Phoenix `openinference.*` / Dify Phoenix / Langfuse v4 都能接，且等价性有 44+13 条断言 |
 | **摄入干跑** | `POST /ingest/parse` 用真实解码器预览落库字段（Langfuse 只有 SDK 接入向导） |
 | **Jaeger 式分析视图** | 统计（service×operation 的 Count/Total/Avg/Min/Max/自身耗时）+ 火焰图 |
 | **告警 → 内部平台 webhook** | 不做告警生命周期，单出口推给公司平台（Langfuse 是 automations 多目标） |
@@ -152,7 +152,7 @@ Langfuse 的 `evals` 是"可编程评估平台"：
 
 ## 六、结论
 
-1. **链路观测层已对齐**：Langfuse 的 traces/sessions/scores/comments/annotation-queues 主要能力我们都有，且多了 Jaeger 式统计/火焰图与三方言别名。
+1. **链路观测层已对齐**：Langfuse 的 traces/sessions/scores/comments/annotation-queues 主要能力我们都有，且多了 Jaeger 式统计/火焰图与四格式别名。
 2. **评估层是唯一结构性落后**：Langfuse 是"可编程评估平台"（模板 + 目标过滤 + 采样 + 运行日志），我们是"固定 6 个规则 + 2 个硬编码 judge"。
 3. **平台治理层有意不追**：多项目/RBAC/公开分享/自由看板/多模态，与"内网单租户、5 类数据源、不自建告警平台"的定位不符。
 4. **建议下一步只做第 1 项（evals 模板化）**，其余按需；第 2 项（automations）在接入内部告警平台时再做更自然。

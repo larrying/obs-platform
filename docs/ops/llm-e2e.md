@@ -1,4 +1,4 @@
-# LLM 应用开箱即用（端到端验证）
+# LLM 服务开箱即用（端到端验证）
 
 目标：**只做一件事——把 OTLP 发到 `:14330`**，LLM 相关的每个页面立刻有数据、且数字对。
 
@@ -29,7 +29,7 @@ SLO / 看板（种子）/ 存储（保留窗口）/ **TTV**。
 |---|---|
 | 服务 | resource `service.name` |
 | 环境 | `deployment.environment.name` / `deployment.environment` |
-| Agent | span 或 resource：`gen_ai.agent.name` / `agent.name` / `openinference.span.agent` |
+| Agent | span 或 resource：`gen_ai.agent.name` / `agent.name`；Dify Phoenix 固定 `dify_project_name` |
 | 模型 | `gen_ai.request.model` / `gen_ai.response.model` / `llm.model` / `llm.model_name` / `ai.model.id` |
 | Token | `gen_ai.usage.input_tokens|output_tokens`、`gen_ai.usage.prompt_tokens|completion_tokens`、`llm.token_count.prompt|completion`、`ai.usage.inputTokens|outputTokens`、**v4** `ai.usage.promptTokens|completionTokens` |
 | 结束原因 | `gen_ai.response.finish_reasons`（数组）/ `gen_ai.response.finish_reason` / `llm.finish_reason` / `ai.response.finishReason`；`length` 与 `max_tokens` 都算截断 |

@@ -71,7 +71,7 @@ const (
 )
 
 // 聚合函数名。count 与分位数对应列表/服务页已有的口径，error_rate 是
-// "错误链路数 / 命中链路数"（百分数，与 Overview.ErrorRate、AppStat.ErrorRate 同一
+// "错误链路数 / 命中链路数"（百分数，与 Overview.ErrorRate、ServiceStat.ErrorRate 同一
 // 写法）。分位数一律最近秩（traceNearestRank），不插值。
 //
 // avg 是给服务页/外部调用页的对照值（SigNoz 的 avg duration），但**排障仍看 p95/p99**：
@@ -96,7 +96,7 @@ var traceAggFields = []string{traceAggFieldDuration}
 
 // traceGroupNames 是 series 支持的分组维度，顺序即错误提示里的顺序。
 // 只取 TraceSummary 上真实存在的列：Rollup 里没有的维度硬查会静默变成 (unknown)。
-var traceGroupNames = []string{"service", "namespace", "env", "status", "tenant", "agent", "app", "model"}
+var traceGroupNames = []string{"service", "namespace", "env", "status", "tenant", "agent", "model"}
 
 // traceFilterFields 是 filter DSL 里 traces 支持的字段名（含 query 包的同义写法）。
 //
@@ -104,7 +104,7 @@ var traceGroupNames = []string{"service", "namespace", "env", "status", "tenant"
 // （foo:bar 变成 name LIKE '%foo:bar%'），查询看起来成功、数字却是错的。前端
 // （src/data/logs.ts）对日志也做了同一件事：宁可报错，也不发一个会骗人的查询。
 var traceFilterFields = []string{
-	"service", "svc", "agent", "app", "ml_app", "application",
+	"service", "svc", "agent",
 	"kind", "span.kind", "model", "tool", "tool.name",
 	"status", "namespace", "sys", "namespace", "biz", "domain",
 	"env", "environment", "tenant", "team",
@@ -618,8 +618,6 @@ func traceGroupValue(field string, t model.TraceSummary) string {
 		v = t.Tenant
 	case "agent":
 		v = t.Agent
-	case "app":
-		v = t.App
 	case "model":
 		// traces.models 是逗号拼接串（与 facet 拆分口径一致）：一条链路命中多个模型时，
 		// 每个模型各算一次该链路，取第一个非空模型作为分组键（与前端 TRACE_GROUPS 对应）。

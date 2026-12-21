@@ -1,5 +1,5 @@
 // 平台 › AI 接入指南：回答「发什么、发到哪、发完在哪看」。
-// 判据是硬的：三个 resource 属性决定数据落到哪个应用/命名空间/环境，
+// 判据是硬的：resource 属性决定数据落到哪个服务/命名空间/环境，
 // gen_ai.* 决定模型、token 与成本能不能算出来 —— 少一个就在对应页面看不到东西。
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -13,7 +13,7 @@ async function copyCode(text: string, okMsg: string) {
   toast(ok ? okMsg : '复制失败：浏览器禁止访问剪贴板，请手动选中代码');
 }
 
-// 三方言对照表（D3）：内容以 server/internal/ingest/otlp.go 的实际映射为准，
+// 四格式对照表（D3）：内容以 server/internal/ingest/otlp.go 的实际映射为准，
 // 每一列写的是「这门方言下平台真的会读的键」；代码里没读的写法一律不列（不臆造）。
 interface DialectRow {
   /** 语义维度（中文） */
@@ -29,9 +29,7 @@ interface DialectRow {
 const brk = (s: string) => s.replace(/([._·/,;()])/g, '$1\u200b');
 
 const DIALECTS: DialectRow[] = [
-  { attr: '服务（resource）', otel: 'service.name', phoenix: 'service.name', langfuse: 'service.name', target: 'service' },
-  { attr: '应用', otel: 'ml_app · gen_ai.app.name · app.name · ai.app.name', phoenix: '非节点 metadata.app_name / app.id（节点 app_name 是节点标题）', langfuse: '—（无应用字段，回退 service）', target: 'app / app_id' },
-  { attr: '应用模式', otel: '—', phoenix: '非节点 metadata.app_mode / app_type / mode（workflow / chatflow / agent / text-generation）', langfuse: '—', target: 'app_mode（不写入 agent_type）' },
+  { attr: '服务（resource）', otel: 'service.name', phoenix: 'service.name（原生）· Dify Phoenix: resource.instance_id', langfuse: 'service.name', target: 'service' },
   { attr: '命名空间（resource）', otel: 'service.namespace · obs.namespace · sys', phoenix: 'service.namespace', langfuse: 'service.namespace', target: 'namespace' },
   { attr: '环境（resource）', otel: 'deployment.environment.name · deployment.environment', phoenix: 'deployment.environment.name', langfuse: 'langfuse.environment', target: 'env' },
   { attr: 'span 类型', otel: 'gen_ai.operation.name（obs.span_kind 可显式覆盖）', phoenix: 'openinference.span.kind（LLM/TOOL/AGENT/CHAIN/RETRIEVER/EMBEDDING；RERANKER→retriever）', langfuse: 'langfuse.observation.type（generation→llm、tool、agent、chain；span/event→chain，evaluator/guardrail→chain）', target: 'kind' },
@@ -46,12 +44,11 @@ const DIALECTS: DialectRow[] = [
   { attr: '工具名', otel: 'gen_ai.tool.name', phoenix: 'tool.name', langfuse: '—', target: 'tool_name' },
   { attr: '输入预览', otel: 'gen_ai.input.messages · gen_ai.prompt.0.content · 旧 gen_ai.prompt', phoenix: 'input.value · llm.input · retrieval.documents 首篇', langfuse: 'langfuse.observation.input', target: 'input_preview' },
   { attr: '输出预览', otel: 'gen_ai.output.messages · gen_ai.completion.0.content · 旧 gen_ai.completion', phoenix: 'output.value · llm.output', langfuse: 'langfuse.observation.output', target: 'output_preview' },
-  { attr: '会话', otel: 'gen_ai.conversation.id（旧 session.id · conversation.id · ml_app.session_id）', phoenix: 'session.id', langfuse: 'langfuse.session.id', target: 'session_id' },
-  { attr: '用户', otel: 'gen_ai.user.id（旧 user.id · enduser.id · ml_app.user_id）', phoenix: 'user.id', langfuse: 'langfuse.user.id', target: 'user_id' },
-  { attr: '智能体', otel: 'gen_ai.agent.name · agent.name · ai.agent.name · openinference.span.agent', phoenix: 'agent_name · gen_ai.agent.name（不认 app_name / app_mode）', langfuse: 'agent.name · gen_ai.agent.name · lc_agent_name', target: 'agent / agent_id' },
-  { attr: '智能体类型', otel: 'gen_ai.agent.type · agent.type · agent_type', phoenix: 'agent_type · agent.type · gen_ai.agent.type（非 app_mode）', langfuse: '—（真实 agent 且 kind=agent 时补 agent）', target: 'agent_type（独立于 app_mode）' },
+  { attr: '会话', otel: 'gen_ai.conversation.id（旧 session.id · conversation.id）', phoenix: 'session.id', langfuse: 'session.id（兼容 langfuse.session.id）', target: 'session_id' },
+  { attr: '用户', otel: 'gen_ai.user.id（旧 user.id · enduser.id）', phoenix: 'user.id', langfuse: 'user.id（兼容 langfuse.user.id）', target: 'user_id' },
+  { attr: '智能体', otel: 'gen_ai.agent.name · agent.name', phoenix: 'agent.name · gen_ai.agent.name · Dify Phoenix: dify_project_name', langfuse: 'agent.name · gen_ai.agent.name · lc_agent_name', target: 'agent / agent_id' },
   { attr: '失败标记', otel: 'OTLP status.code=2 · error.type · exception 事件', phoenix: 'OTLP status · exception · Dify metadata level=ERROR/status_message', langfuse: 'langfuse.observation.level=ERROR', target: 'status=error' },
-  { attr: 'Prompt 归因', otel: 'gen_ai.prompt.name · gen_ai.prompt.version', phoenix: 'llm.prompt_template.version', langfuse: 'langfuse.prompt.name · langfuse.prompt.version', target: 'prompt_name / prompt_version' },
+  { attr: 'Prompt 归因', otel: 'gen_ai.prompt.name · gen_ai.prompt.version', phoenix: 'llm.prompt_template.version', langfuse: 'langfuse.observation.prompt.name · langfuse.observation.prompt.version（兼容旧 langfuse.prompt.*）', target: 'prompt_name / prompt_version' },
   { attr: '成本', otel: 'obs.cost_usd · llm.cost', phoenix: '—', langfuse: 'langfuse.observation.cost_details（不采纳，见下）', target: 'cost_usd（按价目表算）' },
   { attr: '标签', otel: '—', phoenix: '—', langfuse: 'langfuse.trace.tags（逗号连接）', target: 'attributes: tags' },
   { attr: '首字延迟', otel: '—', phoenix: '—', langfuse: 'langfuse.observation.completion_start_time − span 开始', target: 'attributes: ttft_ms' },
@@ -63,6 +60,7 @@ interface NotAdopted { item: string; why: string }
 
 const NOT_ADOPTED: NotAdopted[] = [
   { item: 'langfuse.observation.cost_details', why: '成本一律按平台价目表（model × tokens）算；SDK 自算值带自己的价目版本，采纳会让同一模型在不同接入方算出不同单价。属性仍原样留在 attributes 里可查。' },
+  { item: 'Dify metadata.app_name / app_id / app_mode', why: '不进入平台应用或智能体维度，只在原始 metadata 中保留；Dify Phoenix 固定 service=resource.instance_id、agent=dify_project_name。' },
   { item: 'Langfuse project / Phoenix project_name', why: '不作为 namespace：namespace 只来自 resource 的 service.namespace / obs.namespace / sys，或 service→namespace 映射表。' },
   { item: 'gen_ai.request.max_tokens / temperature / top_p · gen_ai.response.id', why: '不加列（加列等于把方言固化成 schema），原样留在 attributes，属性 tab 可查。' },
   { item: 'Phoenix llm.invocation_parameters · llm.prompt_template.template · tool.parameters · input/output.mime_type', why: '同上：留在 attributes，不参与任何指标计算。' },
@@ -77,10 +75,9 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 
-# 这 4 个 resource 属性决定数据落到哪个应用/命名空间/环境（缺一个就会进「未归属」）
+# 这 3 个 resource 属性决定数据落到哪个服务/命名空间/环境（缺一个就会进「未归属」）
 resource = Resource.create({
     "service.name": "my-llm-service",
-    "ml_app": "order-assistant",              # → AI 可观测 › 应用与智能体
     "service.namespace": "S支付平台",          # → 顶栏「命名空间」
     "deployment.environment.name": "prod",    # → 环境字段 env
 })
@@ -103,7 +100,7 @@ const JAVA_CODE = `# 1) 启动参数（-javaagent 方式，不改代码）
 java \\
   -javaagent:/opt/otel/opentelemetry-javaagent.jar \\
   -Dotel.service.name=my-llm-service \\
-  -Dotel.resource.attributes=ml_app=order-assistant,service.namespace=S支付平台,deployment.environment.name=prod \\
+  -Dotel.resource.attributes=service.namespace=S支付平台,deployment.environment.name=prod \\
   -Dotel.exporter.otlp.protocol=http/protobuf \\
   -Dotel.exporter.otlp.endpoint=http://<平台地址>:14320 \\
   -Dotel.traces.exporter=otlp \\
@@ -130,7 +127,6 @@ const GO_CODE = `import (
 ctx := context.Background()
 res, _ := resource.New(ctx, resource.WithAttributes(
     semconv.ServiceName("my-llm-service"),
-    attribute.String("ml_app", "order-assistant"),            // → 应用与智能体
     semconv.ServiceNamespace("S支付平台"),                     // → 顶栏「命名空间」
     semconv.DeploymentEnvironmentName("prod"),                // → 环境字段 env
 ))
@@ -160,7 +156,6 @@ const CURL_CODE = `curl -sS -X POST http://<平台地址>:14320/v1/traces \\
     "resourceSpans": [{
       "resource": {"attributes": [
         {"key": "service.name", "value": {"stringValue": "my-llm-service"}},
-        {"key": "ml_app", "value": {"stringValue": "order-assistant"}},
         {"key": "service.namespace", "value": {"stringValue": "S支付平台"}},
         {"key": "deployment.environment.name", "value": {"stringValue": "prod"}}
       ]},
@@ -208,7 +203,6 @@ const DRYRUN_SAMPLE = `{
   "resourceSpans": [{
     "resource": {"attributes": [
       {"key": "service.name", "value": {"stringValue": "order-agent"}},
-      {"key": "ml_app", "value": {"stringValue": "order-assistant"}},
       {"key": "service.namespace", "value": {"stringValue": "S支付平台"}},
       {"key": "deployment.environment.name", "value": {"stringValue": "prod"}}
     ]},
@@ -222,6 +216,7 @@ const DRYRUN_SAMPLE = `{
         "endTimeUnixNano": "1793800001500000000",
         "status": {"code": 1},
         "attributes": [
+          {"key": "gen_ai.agent.name", "value": {"stringValue": "order-agent"}},
           {"key": "gen_ai.operation.name", "value": {"stringValue": "chat"}},
           {"key": "gen_ai.request.model", "value": {"stringValue": "gpt-4o-mini"}},
           {"key": "gen_ai.usage.input_tokens", "value": {"intValue": "128"}},
@@ -255,7 +250,8 @@ interface ParseSpan {
   output_tokens: number;
   input_preview: string;
   output_preview: string;
-  app: string;
+  service: string;
+  agent: string;
   namespace: string;
   session_id: string;
   status: string;
@@ -325,7 +321,8 @@ function DryRun() {
               { key: 'tokens', label: 'token 入/出', render: r => <span className="mono" style={{ fontSize: 11 }}>{r.input_tokens} / {r.output_tokens}</span> },
               { key: 'in', label: '输入预览', render: r => r.input_preview ? (() => { const t = decodeDisplayText(r.input_preview); return <span title={t} style={{ fontSize: 11 }}>{cut(t)}</span>; })() : <span className="dim">—</span> },
               { key: 'out', label: '输出预览', render: r => r.output_preview ? (() => { const t = decodeDisplayText(r.output_preview); return <span title={t} style={{ fontSize: 11 }}>{cut(t)}</span>; })() : <span className="dim">—</span> },
-              { key: 'app', label: 'app', render: r => <span className="mono" style={{ fontSize: 11 }}>{r.app || <span className="dim">—</span>}</span> },
+              { key: 'service', label: 'service', render: r => <span className="mono" style={{ fontSize: 11 }}>{r.service || <span className="dim">—</span>}</span> },
+              { key: 'agent', label: 'agent', render: r => <span className="mono" style={{ fontSize: 11 }}>{r.agent || <span className="dim">—</span>}</span> },
               { key: 'namespace', label: 'namespace', render: r => <span className="mono" style={{ fontSize: 11 }}>{r.namespace || <span className="dim">—</span>}</span> },
               { key: 'session', label: 'session', render: r => <span className="mono" style={{ fontSize: 11 }}>{r.session_id || <span className="dim">—</span>}</span> },
               { key: 'status', label: 'status', render: r => <span className="mono" style={{ fontSize: 11 }}>{r.status}</span> },
@@ -334,7 +331,7 @@ function DryRun() {
           <ul className="notelist">
             <li>kind 对不上：先看 span 上有没有 <code className="mono">gen_ai.operation.name</code>（或 <code className="mono">openinference.span.kind</code> / <code className="mono">langfuse.observation.type</code>），或直接用 <code className="mono">obs.span_kind</code> 指定。</li>
             <li>token 是 0：<code className="mono">gen_ai.usage.*</code> 的键名写错了（旧版用 <code className="mono">prompt_tokens/completion_tokens</code>）；SDK 不会替你写 token。</li>
-            <li>app/namespace 为空：resource 里没有 <code className="mono">ml_app</code> / <code className="mono">service.namespace</code>，也没配 service→app/namespace 映射。</li>
+            <li>service/namespace 为空：resource 里没有 <code className="mono">service.name</code>（Dify Phoenix 为 <code className="mono">instance_id</code>）/ <code className="mono">service.namespace</code>，也没配 service→namespace 映射。</li>
           </ul>
         </div>
       )}
@@ -353,7 +350,7 @@ export default function LLMOnboarding() {
           <Card title="三件事：发什么、发到哪、发完在哪看" sub="任何 OTel SDK 都能接，不需要专有 exporter">
             <ol className="step-list">
               <li><b>发到 OTLP</b>：把 trace 发到平台的 OTLP/HTTP <code className="mono">:14320/v1/traces</code>（或 gRPC <code className="mono">:14321</code>）。</li>
-              <li><b>带上 resource 属性</b>：<code className="mono">service.name</code> + <code className="mono">ml_app</code> + <code className="mono">service.namespace</code> + <code className="mono">deployment.environment.name</code>。</li>
+              <li><b>带上 resource 属性</b>：<code className="mono">service.name</code> + <code className="mono">service.namespace</code> + <code className="mono">deployment.environment.name</code>；service.name 就是应用/服务身份。</li>
               <li><b>把 LLM 调用包成 span</b>，塞 <code className="mono">gen_ai.*</code>（模型 / token / 工具），然后回到
                 {' '}<button className="linkbtn" onClick={() => nav('/llm/apps')}>应用与智能体</button> 就能看到它。</li>
             </ol>
@@ -366,14 +363,14 @@ export default function LLMOnboarding() {
                 { key: 'attr', label: '属性', render: r => <b style={{ fontSize: 12 }}>{r.attr}</b> },
                 { key: 'otel', label: 'OTel gen_ai', render: r => <span className="mono" style={{ fontSize: 11, display: 'inline-block', whiteSpace: 'normal', wordBreak: 'normal' }}>{brk(r.otel)}</span> },
                 { key: 'phoenix', label: 'Phoenix（OpenInference）', render: r => <span className="mono" style={{ fontSize: 11, display: 'inline-block', whiteSpace: 'normal', wordBreak: 'normal' }}>{brk(r.phoenix)}</span> },
-                { key: 'langfuse', label: 'Langfuse v3', render: r => <span className="mono" style={{ fontSize: 11, display: 'inline-block', whiteSpace: 'normal', wordBreak: 'normal' }}>{brk(r.langfuse)}</span> },
+                { key: 'langfuse', label: 'Langfuse v4', render: r => <span className="mono" style={{ fontSize: 11, display: 'inline-block', whiteSpace: 'normal', wordBreak: 'normal' }}>{brk(r.langfuse)}</span> },
                 { key: 'target', label: '→ 平台字段', render: r => <span className="mono" style={{ fontSize: 11, color: 'var(--primary)', display: 'inline-block', whiteSpace: 'normal', wordBreak: 'normal' }}>{brk(r.target)}</span> },
               ]}
               rows={DIALECTS} />
             <ul className="notelist">
-              <li>三家都发 resource：<code className="mono">service.name</code> 必需；应用/命名空间/环境三家都不一致，按上表补。Phoenix 的 Dify 应用来自非节点 <code className="mono">metadata</code>，缺失时回退 service；Langfuse 未上报应用字段，按 service 归并。</li>
+              <li>四格式统一只保留服务与智能体两维：OTel / 原生 Phoenix / Langfuse 的 service 取 <code className="mono">resource.service.name</code>；Dify Phoenix 特例取 <code className="mono">resource.instance_id</code>，智能体取 <code className="mono">dify_project_name</code>。</li>
               <li>除上表外还认这些别名：<code className="mono">llm.model_name · llm.token_count.* · llm.provider · llm.finish_reason</code>、<code className="mono">usage.prompt_tokens/completion_tokens</code>、<code className="mono">ai.model.id · ai.usage.inputTokens · ai.operationId</code>（Vercel AI SDK）、<code className="mono">tool_name · prompt_name</code>。</li>
-              <li>Dify → Phoenix：业务上下文多在节点/实体 span 的 <code className="mono">metadata</code> JSON 里（<code className="mono">app_id · app_name · app_mode · workspace_name · conversation_id · from_end_user_id · level · status_message</code>），平台会解析成应用 / 应用模式 / 会话 / 用户 / 失败标记；节点 span 的 <code className="mono">node_id</code> 表示节点标题，不算应用或智能体；<code className="mono">app_mode</code> 不会写成智能体类型。</li>
+              <li>Dify → Phoenix：业务上下文里的 <code className="mono">metadata</code> 原样保留，其中 <code className="mono">app_id / app_name / app_mode</code> 不再进入平台维度；<code className="mono">conversation_id / from_end_user_id / level / status_message</code> 继续解析为会话、用户与失败标记。</li>
             </ul>
             <div style={{ marginTop: 10 }}>
               <div className="field-label">明确不支持 / 不采纳</div>
@@ -406,7 +403,7 @@ export default function LLMOnboarding() {
             </ul>
           </Card>
 
-          <Card title="粘贴样本，看看会被解析成什么" sub="发之前先自检：属性名、token、应用/命名空间名一眼就能看出来">
+          <Card title="粘贴样本，看看会被解析成什么" sub="发之前先自检：属性名、token、服务/智能体/命名空间名一眼就能看出来">
             <DryRun />
           </Card>
 

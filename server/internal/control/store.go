@@ -139,6 +139,100 @@ CREATE TABLE IF NOT EXISTS dashboards (
   name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
   widgets TEXT NOT NULL DEFAULT '[]', created_ms INTEGER NOT NULL, updated_ms INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS dashboard_docs (
+  uid TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  tags_json TEXT NOT NULL DEFAULT '[]',
+  doc_json TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 1,
+  created_ms INTEGER NOT NULL,
+  created_by TEXT NOT NULL DEFAULT '',
+  updated_ms INTEGER NOT NULL,
+  updated_by TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_dashboard_docs_updated
+  ON dashboard_docs(updated_ms DESC);
+CREATE TABLE IF NOT EXISTS dashboard_versions (
+  dashboard_uid TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  tags_json TEXT NOT NULL DEFAULT '[]',
+  doc_json TEXT NOT NULL,
+  message TEXT NOT NULL DEFAULT '',
+  created_ms INTEGER NOT NULL,
+  created_by TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (dashboard_uid, version),
+  FOREIGN KEY (dashboard_uid) REFERENCES dashboard_docs(uid) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_dashboard_versions_created
+  ON dashboard_versions(dashboard_uid, version DESC);
+CREATE TABLE IF NOT EXISTS dashboard_stars (
+  dashboard_uid TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  created_ms INTEGER NOT NULL,
+  PRIMARY KEY (dashboard_uid, user_id),
+  FOREIGN KEY (dashboard_uid) REFERENCES dashboard_docs(uid) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_dashboard_stars_user
+  ON dashboard_stars(user_id, created_ms DESC);
+CREATE TABLE IF NOT EXISTS dashboard_component_links (
+  dashboard_uid TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  component TEXT NOT NULL,
+  relation TEXT NOT NULL DEFAULT 'manual',
+  role TEXT NOT NULL DEFAULT 'related',
+  created_ms INTEGER NOT NULL,
+  created_by TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (dashboard_uid, kind, component)
+);
+CREATE INDEX IF NOT EXISTS idx_dashboard_component_links_component
+  ON dashboard_component_links(kind, component);
+CREATE TABLE IF NOT EXISTS component_dashboard_defaults (
+  kind TEXT NOT NULL,
+  component TEXT NOT NULL,
+  dashboard_uid TEXT NOT NULL,
+  set_ms INTEGER NOT NULL,
+  set_by TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (kind, component)
+);
+CREATE TABLE IF NOT EXISTS saved_views (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  source TEXT NOT NULL,
+  visibility TEXT NOT NULL DEFAULT 'private',
+  query_payload_json TEXT NOT NULL,
+  time_settings_json TEXT NOT NULL DEFAULT '{}',
+  tags_json TEXT NOT NULL DEFAULT '[]',
+  version INTEGER NOT NULL DEFAULT 1,
+  created_ms INTEGER NOT NULL,
+  created_by TEXT NOT NULL,
+  updated_ms INTEGER NOT NULL,
+  updated_by TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_saved_views_source_updated
+  ON saved_views(source, updated_ms DESC);
+CREATE INDEX IF NOT EXISTS idx_saved_views_owner_updated
+  ON saved_views(created_by, updated_ms DESC);
+CREATE TABLE IF NOT EXISTS saved_view_stars (
+  saved_view_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  created_ms INTEGER NOT NULL,
+  PRIMARY KEY (saved_view_id, user_id),
+  FOREIGN KEY (saved_view_id) REFERENCES saved_views(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS metric_overlays (
+  source TEXT NOT NULL,
+  metric TEXT NOT NULL,
+  description TEXT,
+  unit TEXT,
+  alias TEXT,
+  preferred_visualization TEXT,
+  updated_ms INTEGER NOT NULL,
+  updated_by TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (source, metric)
+);
 CREATE TABLE IF NOT EXISTS slos (
   id TEXT PRIMARY KEY, tenant TEXT NOT NULL DEFAULT 'default',
   name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'metric',
@@ -153,10 +247,6 @@ CREATE TABLE IF NOT EXISTS service_types (
 CREATE TABLE IF NOT EXISTS namespaces (
   id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, source TEXT NOT NULL DEFAULT 'auto',
   created_ms INTEGER NOT NULL
-);
-CREATE TABLE IF NOT EXISTS service_apps (
-  service TEXT PRIMARY KEY, app TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'manual',
-  updated_ms INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS service_namespaces (
   service TEXT PRIMARY KEY, namespace TEXT NOT NULL, source TEXT NOT NULL DEFAULT 'manual',
@@ -1424,62 +1514,6 @@ func (s *Store) SystemNameMap(ctx context.Context) (map[string]string, error) {
 		m[x.ID] = x.Name
 	}
 	return m, nil
-}
-
-// ServiceApp 是 service → app 的映射（没上报 ml_app 的服务，靠它归到应用）。
-type ServiceApp struct {
-	Service   string `json:"service"`
-	App       string `json:"app"`
-	Source    string `json:"source"`
-	UpdatedMs int64  `json:"updated_ms"`
-}
-
-func (s *Store) ListServiceApps(ctx context.Context) ([]ServiceApp, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT service, app, source, updated_ms FROM service_apps ORDER BY app, service`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []ServiceApp{}
-	for rows.Next() {
-		var r ServiceApp
-		if err := rows.Scan(&r.Service, &r.App, &r.Source, &r.UpdatedMs); err == nil {
-			out = append(out, r)
-		}
-	}
-	return out, rows.Err()
-}
-
-func (s *Store) ServiceAppMap(ctx context.Context) (map[string]string, error) {
-	list, err := s.ListServiceApps(ctx)
-	if err != nil {
-		return nil, err
-	}
-	m := make(map[string]string, len(list))
-	for _, r := range list {
-		if r.Service != "" && r.App != "" {
-			m[r.Service] = r.App
-		}
-	}
-	return m, nil
-}
-
-func (s *Store) UpsertServiceApp(ctx context.Context, service, app, source string) error {
-	if service == "" || app == "" {
-		return fmt.Errorf("service 与 app 都必填")
-	}
-	if source == "" {
-		source = "manual"
-	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO service_apps (service, app, source, updated_ms)
-		VALUES (?,?,?,?) ON CONFLICT(service) DO UPDATE SET app=excluded.app, source=excluded.source, updated_ms=excluded.updated_ms`,
-		service, app, source, time.Now().UnixMilli())
-	return err
-}
-
-func (s *Store) DeleteServiceApp(ctx context.Context, service string) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM service_apps WHERE service = ?`, service)
-	return err
 }
 
 // ---------------------------------------------------------------------------

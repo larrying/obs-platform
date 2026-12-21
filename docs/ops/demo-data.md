@@ -1,6 +1,6 @@
-# 演示数据集（LLM 应用 + 标准应用）
+# 演示数据集（LLM 服务 + 标准服务）
 
-一句话：`scripts/demo/demo-dataset.py` 造「多命名空间 × 多服务 × LLM 应用 × 标准应用」的数据，
+一句话：`scripts/demo/demo-dataset.py` 造「多命名空间 × 多服务 × 智能体」的数据，
 链路深（9–14 个 span、5 层嵌套）、含**数据库调用**与**外部调用**，用来演示服务页、
 链路瀑布、外部/数据库调用面板、异常、漏斗、服务地图。
 
@@ -16,7 +16,7 @@ python3 scripts/demo/demo-dataset.py http://127.0.0.1:14320 --systems 2 --per-sy
 ```
 
 参数：
-- `--systems N`：用 CATALOG 前 N 个命名空间（每个命名空间有自己的标准服务 / LLM 服务 / 应用 / 模型）
+- `--systems N`：用 CATALOG 前 N 个命名空间（每个命名空间有自己的标准服务 / LLM 服务 / 智能体 / 模型）
 - `--per-sys M`：每个（服务）造 M 条 LLM 链路
 - `--std-per-sys K`：每个标准服务造 K 条链路
 - `--seed`：随机种子（只影响时间微抖与错误落点；trace/span id 用 uuid4，跨运行不冲突）
@@ -29,7 +29,7 @@ python3 scripts/demo/demo-dataset.py http://127.0.0.1:14320 --systems 2 --per-sy
 
 ```
 POST /v1/agent/chat            server  http.status_code
-└ agent.run                    gen_ai.agent.name / conversation.id / user.id / model / ml_app
+└ agent.run                    gen_ai.agent.name / conversation.id / user.id / model
   ├ agent.plan                 chat（小模型，tokens）
   ├ retriever.search           retrieval.query / retrieval.documents
   │  ├ embeddings              gen_ai.operation.name=embeddings
@@ -52,7 +52,7 @@ POST /v1/agent/chat            server  http.status_code
 
 ## 怎么在界面上看
 
-1. 「服务」页：LLM 应用 2 行 + 标准服务 2 行；点行直达详情
+1. 「服务」页：LLM 服务 2 行 + 标准服务 2 行；点行直达详情
 2. 服务详情：**外部调用** tab（redis-cache / inventory-api / payment-api …）、**数据库调用** tab（postgresql / mysql / redis）
 3. 「链路」页默认表格：耗时、错误、模型、输入输出摘要
 4. 点任意链路：瀑布里 kinds = `LLM / RET / EMB / DB / TOOL / RPC / CACHE / INT`
@@ -60,8 +60,8 @@ POST /v1/agent/chat            server  http.status_code
 ## 页面口径说明
 
 1. **统一查询带命名空间作用域**：`packages/data` 的 `apiFetch` 会自动补 `namespace`（`scopeParams()`），页面不用各自记；`env` 保留为记录字段，可在查询/facets 中按数据过滤，不再有顶栏环境门户。
-2. **LLM 应用清单混进标准服务**：`/llm/apps` 直接展示 `/api/v1/applications` 的全部行，
-   标准服务的 app 回落成服务名后被当成「LLM 应用」。现在按「有模型或 token > 0」过滤。
+2. **LLM 服务清单**：`/llm/apps` 调用 `/api/v1/services?llm=1`，按「有模型或 token > 0」过滤；
+   页面上的“应用”就是 `service`，不再维护独立 App 维度。
 
 另外：瀑布行首的 kind 之前对数据库/外部调用都显示 `INTERNAL`。现在按 OTel `span_kind=client`
 + 属性显示 `DB / CACHE / RPC`，并给 `retriever / embedding` 加了 `RET / EMB` 短标签（列宽 44px）。

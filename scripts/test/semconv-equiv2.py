@@ -2,7 +2,7 @@
 """三种属性方言的**全功能**等价性断言（在 semconv-equiv.py 之上的第二层）。
 
 前置：fresh 环境里 gt-dataset + gt-semconv.py 三种方言各 6 条（service=sem-<方言>）。
-覆盖：应用归属 / 成本（手算核对）/ 评估 / 会话详情 / 话题聚类 / I/O 预览 / 错误明细。
+覆盖：服务归属 / 成本（手算核对）/ 评估 / 会话详情 / 话题聚类 / I/O 预览 / 错误明细。
 断言原则：三方言数字两两一致；能手算的绝对值直接断言。
 """
 import json, sys, urllib.request, urllib.parse
@@ -24,23 +24,23 @@ def traces(prof):
 def detail(tid):
     return get(f"/traces/{tid}")
 
-# ---------- 1. 应用归属 ----------
+# ---------- 1. 服务归属 ----------
 apps_by_prof = {}
 for p in PROFILES:
-    apps = get("/applications?from=1h")["applications"]
-    mine = [a for a in apps if a["app"] == f"sem-{p}"]
+    apps = get("/services?from=1h")["services"]
+    mine = [a for a in apps if a["service"] == f"sem-{p}"]
     apps_by_prof[p] = mine
-    chk(f"[{p}] 应用清单有 1 行（app=服务名兜底）", len(mine) == 1, mine)
+    chk(f"[{p}] 服务清单有 1 行", len(mine) == 1, mine)
     if mine:
         a = mine[0]
-        chk(f"[{p}] 应用请求数=6 错误率=33.3%", a["requests"] == 6 and abs(a["error_rate"] - 33.333) < 0.1, a)
-        chk(f"[{p}] 应用 token=900", a["tokens"] == 900, a)
-chk("应用行互不串（三方言三行）", len({a[0] and a[0]["app"] for a in apps_by_prof.values()}) == 3,
-    {k: v and v[0]["app"] for k, v in apps_by_prof.items()})
+        chk(f"[{p}] 服务请求数=6 错误率=33.3%", a["requests"] == 6 and abs(a["error_rate"] - 33.333) < 0.1, a)
+        chk(f"[{p}] 服务 token=900", a["tokens"] == 900, a)
+chk("服务行互不串（三方言三行）", len({a[0] and a[0]["service"] for a in apps_by_prof.values()}) == 3,
+    {k: v and v[0]["service"] for k, v in apps_by_prof.items()})
 
 # ---------- 2. 评估 ----------
 for p in PROFILES:
-    sc = get(f"/evaluations/scores?from=1h&app=sem-{p}&limit=200")["scores"]
+    sc = get(f"/evaluations/scores?from=1h&service=sem-{p}&limit=200")["scores"]
     # sem 链路只有 LLM span（无工具调用）：tool_failure/tool_args_invalid 不适用不产分
     # → 6 链路 × 4 评估器 = 24（行为与 gt 链路[有 tool span]的 6 评估器对照）
     chk(f"[{p}] 评分 = 6 链路 × 4 评估器 = 24（无工具调用不产工具分）", len(sc) == 24, len(sc))
@@ -48,8 +48,8 @@ for p in PROFILES:
         evs = Counter(s["evaluator"] for s in sc)
         chk(f"[{p}] 每个适用评估器 6 条", all(v == 6 for v in evs.values()) and len(evs) == 4, dict(evs))
         chk(f"[{p}] 全部通过（rules-only 数据集）", all(s["score"] >= (s.get("threshold") or 0.7) for s in sc))
-        apps = {s.get("app") for s in sc}
-        chk(f"[{p}] 评分归因 app 正确", apps == {f"sem-{p}"}, apps)
+        svcs = {s.get("service") for s in sc}
+        chk(f"[{p}] 评分归因 service 正确", svcs == {f"sem-{p}"}, svcs)
 
 # ---------- 3. 会话 ----------
 sess_all = get("/sessions?from=1h&limit=100").get("sessions") or []

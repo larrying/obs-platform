@@ -96,17 +96,34 @@ func (s *Server) handleMeta(w http.ResponseWriter, r *http.Request) {
 	if b, err := web.FS.ReadFile("ui/build.txt"); err == nil {
 		uiBuild = strings.TrimSpace(string(b))
 	}
+	permissions := map[string]bool{}
+	for _, action := range []dashboardAction{
+		metricsRead, dashboardRead, dashboardWrite, dashboardImport, dashboardExport,
+		savedViewRead, savedViewWrite, savedViewShare, overlayWrite,
+	} {
+		ok, _ := canControl(r, action)
+		permissions[string(action)] = ok
+	}
+	principalKind := "user"
+	switch strings.ToLower(strings.TrimSpace(p.User)) {
+	case "anonymous":
+		principalKind = "anonymous"
+	case "api", "portal", "ingest":
+		principalKind = "service"
+	}
 	writeJSON(w, 200, map[string]any{
-		"version":      s.version,
-		"ui_build":     uiBuild,
-		"user":         p.User,
-		"role":         p.Role,
-		"perspectives": []string{"dev", "ops", "platform"},
-		"storage":      s.cfg.Storage.Driver,
-		"bus":          s.cfg.Bus.Driver,
-		"role_mode":    s.cfg.Role,
-		"uptime_s":     int64(time.Since(s.started).Seconds()),
-		"cost_table":   costs,
+		"version":        s.version,
+		"ui_build":       uiBuild,
+		"user":           p.User,
+		"role":           p.Role,
+		"principal_kind": principalKind,
+		"permissions":    permissions,
+		"perspectives":   []string{"dev", "ops", "platform"},
+		"storage":        s.cfg.Storage.Driver,
+		"bus":            s.cfg.Bus.Driver,
+		"role_mode":      s.cfg.Role,
+		"uptime_s":       int64(time.Since(s.started).Seconds()),
+		"cost_table":     costs,
 		"retention": map[string]int{
 			"metadata_days": s.cfg.Retention.MetadataDays,
 			"content_days":  s.cfg.Retention.ContentDays,
@@ -577,7 +594,7 @@ func (s *Server) handleProblems(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Problems 表只有 tenant/status/service/时间/文本这几列：其它维度（env/namespace/
-	// app/agent/team/model/kind/...）无法作用到 SQL 上。与其静默返回全量、让用户以为
+	// agent/team/model/kind/...）无法作用到 SQL 上。与其静默返回全量、让用户以为
 	// 过滤生效（B-08），不如显式 400 告诉调用方这些条件不支持。
 	// 全局命名空间下拉会把 namespace 自动附带到每个请求上；problems 表没有该列，
 	// 自动附带时静默忽略（并在响应里标 scope_ignored），只有显式 query/field 写了
@@ -616,8 +633,6 @@ func unsupportedProblemFilter(f store.Filter) string {
 		return "env"
 	case f.Namespace != "":
 		return "namespace"
-	case f.App != "":
-		return "app"
 	case f.Agent != "":
 		return "agent"
 	case f.Team != "":

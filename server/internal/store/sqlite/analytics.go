@@ -240,7 +240,7 @@ func sortRowsByMetric(rows []model.BreakdownRow, metric string) {
 func (d *DB) TracesBreakdown(ctx context.Context, f store.Filter, field string, limit int) ([]model.BreakdownRow, error) {
 	d.ensureRollup(ctx, f.ToMs)
 	// namespace 不在 trace_1m 里（rollup 未加该维度），直接走 traces 明细，
-	// 口径与 /applications 一致（链路级，不是 span 级）。
+	// 口径与 /services 一致（链路级，不是 span 级）。
 	if field == "namespace" {
 		w, args := whereTraces(f)
 		q := fmt.Sprintf(`SELECT COALESCE(NULLIF(namespace,''),'(unknown)') k, COUNT(*),
@@ -253,35 +253,9 @@ func (d *DB) TracesBreakdown(ctx context.Context, f store.Filter, field string, 
 			return []model.BreakdownRow{}, nil
 		}
 		// B-05/D-36：namespace 分组此前用 16 个全 0 的直方图占位，P95 恒为 0。
-		// 24h 内走明细窗口函数算精确 P95（与 service/app 同一最近秩口径）。
+		// 24h 内走明细窗口函数算精确 P95（与服务行同一最近秩口径）。
 		if f.ToMs-f.FromMs <= 24*3600_000 {
 			if exact, err := d.exactP95Traces(ctx, clampRaw(f, 24*3600_000), "namespace"); err == nil {
-				for i := range rows {
-					if v, ok := exact[rows[i].Key]; ok {
-						rows[i].P95 = v
-					}
-				}
-			}
-		}
-		return rows, nil
-	}
-	if field == "app" {
-		// app 不在 trace_1m 的维度里，但「按应用看请求量/耗时」是应用页的核心，
-		// 走明细（与 /applications 同一份 traces 表，口径天然一致）。
-		w, args := whereTraces(f)
-		q := fmt.Sprintf(`SELECT COALESCE(NULLIF(app,''),'(unknown)') k, COUNT(*),
-			COALESCE(SUM(CASE WHEN error_count>0 THEN 1 ELSE 0 END),0),
-			COALESCE(SUM(duration_ms),0), COALESCE(SUM(input_tokens),0), COALESCE(SUM(output_tokens),0),
-			COALESCE(SUM(cost_usd),0), %s
-			FROM traces WHERE %s GROUP BY k ORDER BY 2 DESC LIMIT 100`,
-			strings.Repeat("0,", 15)+"0", w)
-		rows := d.scanBreakdown(ctx, q, args)
-		if rows == nil {
-			rows = []model.BreakdownRow{}
-		}
-		// 直方图占位 0：应用页要真实 p95，窗口不大时按明细算精确值。
-		if f.ToMs-f.FromMs <= 24*3600_000 {
-			if exact, err := d.exactP95Traces(ctx, clampRaw(f, 24*3600_000), "app"); err == nil {
 				for i := range rows {
 					if v, ok := exact[rows[i].Key]; ok {
 						rows[i].P95 = v
@@ -297,30 +271,6 @@ func (d *DB) TracesBreakdown(ctx context.Context, f store.Filter, field string, 
 	}
 	if limit <= 0 || limit > 500 {
 		limit = 100
-	}
-	// app 不在 trace_1m 里：带 app 过滤时必须按 traces 明细聚合，否则服务维度会混入其他应用。
-	if f.App != "" {
-		w, args := whereTraces(clampRaw(f, 24*3600_000))
-		q := fmt.Sprintf(`SELECT COALESCE(NULLIF(%s,''),'(unknown)') k, COUNT(*),
-			COALESCE(SUM(CASE WHEN error_count>0 THEN 1 ELSE 0 END),0),
-			COALESCE(SUM(duration_ms),0), COALESCE(SUM(input_tokens),0), COALESCE(SUM(output_tokens),0),
-			COALESCE(SUM(cost_usd),0), %s
-			FROM traces WHERE %s GROUP BY k ORDER BY 2 DESC LIMIT %d`,
-			col, strings.Repeat("0,", 15)+"0", w, limit)
-		rows := d.scanBreakdown(ctx, q, args)
-		if rows == nil {
-			rows = []model.BreakdownRow{}
-		}
-		if f.ToMs-f.FromMs <= 24*3600_000 {
-			if exact, err := d.exactP95Traces(ctx, clampRaw(f, 24*3600_000), field); err == nil {
-				for i := range rows {
-					if v, ok := exact[rows[i].Key]; ok {
-						rows[i].P95 = v
-					}
-				}
-			}
-		}
-		return rows, nil
 	}
 	w, args := traceRollupWhere(f)
 	// trace_1m 没有 duration_ms，直方图桶已经算好（b0..b15），直接求和
@@ -408,7 +358,7 @@ func (d *DB) SLO(ctx context.Context, f store.Filter, target float64) (*model.SL
 		target = 99
 	}
 	st := &model.SLOStatus{Target: target, WindowMs: f.ToMs - f.FromMs}
-	useRaw := f.App != "" || !d.hasRollup(ctx, f.FromMs, f.ToMs)
+	useRaw := !d.hasRollup(ctx, f.FromMs, f.ToMs)
 	if !useRaw {
 		w, args := traceRollupWhere(f)
 		if err := d.r.QueryRowContext(ctx,
@@ -457,17 +407,10 @@ func (d *DB) SLO(ctx context.Context, f store.Filter, target float64) (*model.SL
 	shortF.FromMs = f.ToMs - 3600_000
 	var sc, se int64
 	var shortErr error
-	if f.App == "" {
-		sw, sargs := traceRollupWhere(shortF)
-		shortErr = d.r.QueryRowContext(ctx,
-			"SELECT COALESCE(SUM(cnt),0), COALESCE(SUM(errors),0) FROM trace_1m WHERE "+sw, sargs...).
-			Scan(&sc, &se)
-	} else {
-		sw, sargs := whereTraces(shortF)
-		shortErr = d.r.QueryRowContext(ctx,
-			"SELECT COUNT(*), COALESCE(SUM(CASE WHEN error_count>0 THEN 1 ELSE 0 END),0) FROM traces WHERE "+sw, sargs...).
-			Scan(&sc, &se)
-	}
+	sw, sargs := traceRollupWhere(shortF)
+	shortErr = d.r.QueryRowContext(ctx,
+		"SELECT COALESCE(SUM(cnt),0), COALESCE(SUM(errors),0) FROM trace_1m WHERE "+sw, sargs...).
+		Scan(&sc, &se)
 	if shortErr == nil && sc > 0 {
 		st.ShortAvail = float64(sc-se) / float64(sc) * 100
 		allowedRate := 1 - target/100
@@ -558,11 +501,10 @@ func (d *DB) analyticsRaw(ctx context.Context, f store.Filter, dims []string, me
 	return out, rows.Err()
 }
 
-// Agents 聚合真实智能体执行单元（trace 口径，与链路页/应用页一致）：
-//   - 只包含带真实 agent 标识的链路，不把 Dify 应用名/应用模式伪装成智能体
+// Agents 聚合真实智能体执行单元（trace 口径，与链路页/服务页一致）：
+//   - 只包含带 agent 标识的链路
 //   - requests/errors/tokens/耗时/会话：从 traces 表（一条链路一行）
-//   - type：只读落库的真实 agent_type；应用模式单独放 app_mode
-func (d *DB) Agents(ctx context.Context, f store.Filter, typ, q string, includeUnknown bool, limit, offset int) ([]store.AgentSummary, int64, error) {
+func (d *DB) Agents(ctx context.Context, f store.Filter, q string, includeUnknown bool, limit, offset int) ([]store.AgentSummary, int64, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
@@ -570,25 +512,22 @@ func (d *DB) Agents(ctx context.Context, f store.Filter, typ, q string, includeU
 		offset = 0
 	}
 	w, args := whereTraces(clampRaw(f, 31*86400_000))
-	// 智能体 = 「命名空间 + 应用 + 执行单元」的组合：同名 agent 出现在两个应用或
-	// 命名空间下必须是两行，否则不同应用的量会被合并成一行。
+	// 智能体 = (namespace, service, agent) 的组合。
 	inner := `SELECT MAX(agent_id) id, COALESCE(MAX(NULLIF(agent,'')),'(unknown)') name,
-		COALESCE(NULLIF(app,''),service) app, COALESCE(NULLIF(namespace,''),'') namespace, MAX(env) env,
-		COALESCE(MAX(NULLIF(app_mode,'')),'') app_mode,
+		service, COALESCE(NULLIF(namespace,''),'') namespace, MAX(env) env,
 		COUNT(*) requests, SUM(CASE WHEN error_count>0 THEN 1 ELSE 0 END) errors,
 		COALESCE(SUM(input_tokens),0) tin, COALESCE(SUM(output_tokens),0) tout,
 		COALESCE(SUM(duration_ms),0) dur,
 		COUNT(DISTINCT NULLIF(session_id,'')) sessions, MAX(end_ms) last_ms,
-		COALESCE(MAX(NULLIF(agent_type,'')),'') atype,
 		SUM(CASE WHEN start_ms >= ? THEN 1 ELSE 0 END) active
 		FROM traces WHERE ` + w + ` AND (COALESCE(agent,'') <> '' OR COALESCE(agent_id,'') <> '')
-		GROUP BY COALESCE(NULLIF(namespace,''),''), COALESCE(NULLIF(app,''),service),
+		GROUP BY COALESCE(NULLIF(namespace,''),''), service,
 			COALESCE(NULLIF(agent_id,''), NULLIF(agent,''), '(unknown)')`
 	like := "%" + q + "%"
 	// total 用窗口函数一次拿到（COUNT(*) OVER ()），避免 count 与分页两套参数错位。
-	sqlQ := `SELECT COALESCE(id,''), name, app, namespace, env, app_mode, requests, errors, tin, tout, dur, sessions, last_ms,
-		atype, active, COUNT(*) OVER () total FROM (` + inner + `) x
-		WHERE (? = '' OR atype = ?) AND (? = '' OR name LIKE ? OR app LIKE ?)
+	sqlQ := `SELECT COALESCE(id,''), name, service, namespace, env, requests, errors, tin, tout, dur, sessions, last_ms,
+		active, COUNT(*) OVER () total FROM (` + inner + `) x
+		WHERE (? = '' OR name LIKE ? OR service LIKE ?)
 		AND (? = 1 OR name <> '(unknown)')
 		ORDER BY requests DESC, name ASC LIMIT ? OFFSET ?`
 	nowMs := f.ToMs
@@ -598,7 +537,7 @@ func (d *DB) Agents(ctx context.Context, f store.Filter, typ, q string, includeU
 	// 占位符顺序：inner 的 active 条件（start_ms>=?）在 SELECT 列表里，比 WHERE 先出现。
 	qargs := []any{nowMs - 3600_000}
 	qargs = append(qargs, args...)
-	qargs = append(qargs, typ, typ, q, like, like, includeUnknown, limit, offset)
+	qargs = append(qargs, q, like, like, includeUnknown, limit, offset)
 	rows, err := d.r.QueryContext(ctx, sqlQ, qargs...)
 	if err != nil {
 		return nil, 0, err
@@ -610,8 +549,8 @@ func (d *DB) Agents(ctx context.Context, f store.Filter, typ, q string, includeU
 		var a store.AgentSummary
 		var sumDur int64
 		var active int64
-		if err := rows.Scan(&a.ID, &a.Name, &a.App, &a.Namespace, &a.Env, &a.AppMode, &a.Requests, &a.Errors,
-			&a.TokensIn, &a.TokensOut, &sumDur, &a.Sessions, &a.LastSeenMs, &a.Type, &active, &total); err != nil {
+		if err := rows.Scan(&a.ID, &a.Name, &a.Service, &a.Namespace, &a.Env, &a.Requests, &a.Errors,
+			&a.TokensIn, &a.TokensOut, &sumDur, &a.Sessions, &a.LastSeenMs, &active, &total); err != nil {
 			return nil, 0, err
 		}
 		a.Tokens = a.TokensIn + a.TokensOut
@@ -631,11 +570,11 @@ func (d *DB) Agents(ctx context.Context, f store.Filter, typ, q string, includeU
 	// 翻页翻过头时窗口函数没有行可返回，total 会变成 0；单独查一次总数。
 	if len(out) == 0 && offset > 0 {
 		cq := `SELECT COUNT(*) FROM (` + inner + `) x
-			WHERE (? = '' OR atype = ?) AND (? = '' OR name LIKE ? OR app LIKE ?)
+			WHERE (? = '' OR name LIKE ? OR service LIKE ?)
 			AND (? = 1 OR name <> '(unknown)')`
 		cargs := []any{nowMs - 3600_000}
 		cargs = append(cargs, args...)
-		cargs = append(cargs, typ, typ, q, like, like, includeUnknown)
+		cargs = append(cargs, q, like, like, includeUnknown)
 		if err := d.r.QueryRowContext(ctx, cq, cargs...).Scan(&total); err != nil {
 			return nil, 0, err
 		}
@@ -644,24 +583,24 @@ func (d *DB) Agents(ctx context.Context, f store.Filter, typ, q string, includeU
 	if len(out) > 0 {
 		if p95, err := d.agentP95(ctx, f); err == nil {
 			for i := range out {
-				out[i].P95Ms = p95[out[i].Namespace+"\x00"+out[i].App+"\x00"+out[i].Name]
+				out[i].P95Ms = p95[out[i].Namespace+"\x00"+out[i].Service+"\x00"+out[i].Name]
 			}
 		}
 	}
 	return out, total, nil
 }
 
-// agentP95 按 (namespace, app, agent) 算精确 95 分位（最近秩）。
+// agentP95 按 (namespace, service, agent) 算精确 95 分位（最近秩）。
 func (d *DB) agentP95(ctx context.Context, f store.Filter) (map[string]float64, error) {
 	w, args := whereTraces(f)
 	q := `WITH x AS (
-		SELECT COALESCE(NULLIF(namespace,''),'') || char(0) || COALESCE(NULLIF(app,''),service) ||
+		SELECT COALESCE(NULLIF(namespace,''),'') || char(0) || service ||
 		       char(0) || COALESCE(NULLIF(agent,''),'(unknown)') k,
 		       duration_ms v,
 		       ROW_NUMBER() OVER (PARTITION BY COALESCE(NULLIF(namespace,''),'') || char(0) ||
-		           COALESCE(NULLIF(app,''),service) || char(0) || COALESCE(NULLIF(agent,''),'(unknown)') ORDER BY duration_ms) rn,
+		           service || char(0) || COALESCE(NULLIF(agent,''),'(unknown)') ORDER BY duration_ms) rn,
 		       COUNT(*) OVER (PARTITION BY COALESCE(NULLIF(namespace,''),'') || char(0) ||
-		           COALESCE(NULLIF(app,''),service) || char(0) || COALESCE(NULLIF(agent,''),'(unknown)')) n
+		           service || char(0) || COALESCE(NULLIF(agent,''),'(unknown)')) n
 		FROM traces WHERE ` + w + ` AND (COALESCE(agent,'') <> '' OR COALESCE(agent_id,'') <> '')
 	) SELECT k, MAX(CASE WHEN rn <= (n*95+99)/100 THEN v END) FROM x GROUP BY k`
 	rows, err := d.r.QueryContext(ctx, q, args...)

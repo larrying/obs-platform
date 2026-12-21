@@ -30,7 +30,7 @@ if (tid) {
 }
 
 // A2：group_by 五个维度都能返回 points
-for (const g of ['evaluator', 'model', 'prompt_version', 'app', 'namespace', 'all']) {
+for (const g of ['evaluator', 'model', 'prompt_version', 'service', 'namespace', 'all']) {
   const r = await api(`/evaluations/series?from=6h&group_by=${g}`);
   chk(`A2 group_by=${g} 可用`, r.code === 200 && Array.isArray(r.body?.points), JSON.stringify(r.body).slice(0, 100));
 }
@@ -38,7 +38,7 @@ for (const g of ['evaluator', 'model', 'prompt_version', 'app', 'namespace', 'al
 // A11：监控器 CRUD + run
 {
   const name = 'ui-plan3-monitor-' + Date.now();
-  const create = await api('/monitors', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, query: 'ml_app:*', every_minutes: 15, evaluators: ['latency'], enabled: true }) });
+  const create = await api('/monitors', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, query: 'service:*', every_minutes: 15, evaluators: ['latency'], enabled: true }) });
   chk('A11 监控器可创建', create.code === 200 && create.body?.monitor?.id, JSON.stringify(create.body).slice(0, 160));
   const mid = create.body?.monitor?.id;
   if (mid) {

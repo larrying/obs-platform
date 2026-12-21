@@ -9,7 +9,7 @@ import (
 	"github.com/obsplatform/obs/server/internal/store"
 )
 
-// 概览「会话数」必须跟着筛选维度收窄（service / namespace / env / app / model …），
+// 概览「会话数」必须跟着筛选维度收窄（service / namespace / env / model …），
 // 否则切命名空间或按服务看概览时显示的仍是全站会话数，与 /sessions 列表不一致。
 // 两条读路径（raw 与 rollup）都要覆盖。
 func TestOverviewSessionsRespectsFilter(t *testing.T) {
@@ -17,10 +17,10 @@ func TestOverviewSessionsRespectsFilter(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now().UnixMilli()
 	base := (now/60000)*60000 - 5*60000 // 5 分钟前整分，rollup 可覆盖
-	add := func(traceID, spanID, svc, ns, env, app, modelName, session, user string, start int64, status model.Status) {
+	add := func(traceID, spanID, svc, ns, env, modelName, session, user string, start int64, status model.Status) {
 		sp := &model.Span{
 			Tenant: "default", Env: env, Namespace: ns, TraceID: traceID, SpanID: spanID,
-			Service: svc, App: app, Model: modelName, Agent: "agent-" + svc,
+			Service: svc, Model: modelName, Agent: "agent-" + svc,
 			SessionID: session, UserID: user, Name: "chat", Kind: model.KindLLM,
 			StartMs: start, EndMs: start + 500, DurationMs: 500, Status: status,
 			InputTokens: 10, OutputTokens: 5, CostUSD: 0.01,
@@ -30,11 +30,11 @@ func TestOverviewSessionsRespectsFilter(t *testing.T) {
 		}
 	}
 	// 服务 A：2 个会话（s1 两条链路、s2 一条），命名空间 ns-a，env prod
-	add("ta1", "sa1", "svc-a", "ns-a", "prod", "app-a", "gpt-4o", "sess-a1", "u1", base, model.StatusOK)
-	add("ta2", "sa2", "svc-a", "ns-a", "prod", "app-a", "gpt-4o", "sess-a1", "u1", base+1000, model.StatusError)
-	add("ta3", "sa3", "svc-a", "ns-a", "prod", "app-a", "gpt-4o", "sess-a2", "u2", base+2000, model.StatusOK)
+	add("ta1", "sa1", "svc-a", "ns-a", "prod", "gpt-4o", "sess-a1", "u1", base, model.StatusOK)
+	add("ta2", "sa2", "svc-a", "ns-a", "prod", "gpt-4o", "sess-a1", "u1", base+1000, model.StatusError)
+	add("ta3", "sa3", "svc-a", "ns-a", "prod", "gpt-4o", "sess-a2", "u2", base+2000, model.StatusOK)
 	// 服务 B：1 个会话，命名空间 ns-b，env test（同库里混环境）
-	add("tb1", "sb1", "svc-b", "ns-b", "test", "app-b", "qwen-max", "sess-b1", "u3", base, model.StatusOK)
+	add("tb1", "sb1", "svc-b", "ns-b", "test", "qwen-max", "sess-b1", "u3", base, model.StatusOK)
 
 	check := func(stage string) {
 		t.Helper()
@@ -54,7 +54,6 @@ func TestOverviewSessionsRespectsFilter(t *testing.T) {
 			{"service", func(f *store.Filter) { f.Service = "svc-a" }, 2},
 			{"namespace", func(f *store.Filter) { f.Namespace = "ns-a" }, 2},
 			{"env", func(f *store.Filter) { f.Env = "test" }, 1},
-			{"app", func(f *store.Filter) { f.App = "app-b" }, 1},
 			{"model", func(f *store.Filter) { f.Model = "gpt-4o" }, 2},
 			{"agent", func(f *store.Filter) { f.Agent = "agent-svc-a" }, 2},
 		}

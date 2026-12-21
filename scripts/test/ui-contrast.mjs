@@ -100,7 +100,7 @@ const SECONDARY = new Set(['.dim', '.card-sub', '.kpi-foot']);
  * charts: true = 该页有 ECharts 图表，额外采前 MAX_CHARTS_PER_PAGE 张图的图内文字。
  */
 const PAGES = [
-  // Applications（/#/llm/apps）：5 张 KPI 卡 + 「应用清单」Card 里的 Table（表格行里有 .pill）；
+  // 服务清单（/#/llm/apps）：5 张 KPI 卡 + 「服务清单」Card 里的 Table（表格行里有 .pill）；
   // 无 tab / seg / 图表，.btn 的「看全部应用」只出现在空态 action 里，靠全局集覆盖即可。
   { key: 'llm-apps', path: '/#/llm/apps', sels: ['kpi-label', 'kpi-foot', 'card-sub', 'pill', 'tbl-td', 'tbl-th'] },
   // Sessions：KPI 行（有数据才渲染）+ 「多轮会话」Table（表里的状态 Pill）+ 分页的 ghost 按钮。
@@ -129,7 +129,7 @@ for (const p of PAGES) {
   }
 }
 
-/** PAGES 的简写别名：命令行里写 apps 也能选中 /#/llm/apps（「LLM 应用」页）。 */
+/** PAGES 的简写别名：命令行里写 apps 也能选中 /#/llm/apps（「LLM 服务」页）。 */
 const PAGE_ALIAS = { apps: 'llm-apps' };
 
 /** PAGES=apps,sessions → Set；空或 all → null（全部）。 */

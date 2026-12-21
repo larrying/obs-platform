@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""演示用多系统数据集：一条命令造出「多系统 × 多服务 × LLM 应用 × 标准应用」的数据。
+"""演示用多系统数据集：一条命令造出「多系统 × 多服务 × 智能体」的数据。
 
 与 gt-dataset.py 的区别：gt-dataset 的数字是**手算断言**用的（20 条、固定 p95），
 不能随便加数据；这个脚本专门给演示/探索环境造“看起来像真系统”的数据。
@@ -32,7 +32,7 @@ for i, a in enumerate(sys.argv):
         SEED = int(sys.argv[i + 1])
 rnd = random.Random(SEED)
 
-# 系统 → (标准服务, LLM 服务, LLM 应用, 主模型, 备模型)
+# 系统 → (标准服务, LLM 服务, 智能体, 主模型, 备模型)
 CATALOG = [
     ("S支付平台", "pay-gateway", "pay-agent", "pay-assistant", "gpt-4o", "gpt-4o-mini"),
     ("S动卡空间", "card-center", "card-agent", "card-assistant", "qwen-max", "qwen-plus"),
@@ -114,7 +114,7 @@ def send(spans, service, system):
 
 
 # ---------------------------------------------------------------- LLM 链路
-def llm_trace(system, service, app, model, alt_model, base, k, err_span=None):
+def llm_trace(system, service, agent, model, alt_model, base, k, err_span=None):
     tid, sess = new_id(128), f"{system[:2]}-sess-{k % 5}"
     user = f"user-{k % 7}"
     prompt = PROMPTS[k % len(PROMPTS)].format(n=k)
@@ -131,9 +131,9 @@ def llm_trace(system, service, app, model, alt_model, base, k, err_span=None):
 
     # 2) agent.run（内部）
     spans.append(span(tid, agent, rid, "agent.run", base + 10, dur - 40, {
-        "gen_ai.agent.name": S(f"{service}-agent"),
+        "gen_ai.agent.name": S(agent),
         "gen_ai.conversation.id": S(sess), "session.id": S(sess), "user.id": S(user),
-        "gen_ai.request.model": S(model), "ml_app": S(app),
+        "gen_ai.request.model": S(model),
     }, kind=1))
 
     t = base + 20
@@ -142,7 +142,6 @@ def llm_trace(system, service, app, model, alt_model, base, k, err_span=None):
     spans.append(span(tid, plan, agent, "agent.plan", t, 180, {
         "gen_ai.operation.name": S("chat"), "gen_ai.request.model": S(alt_model),
         "gen_ai.usage.input_tokens": N(60 + k * 3), "gen_ai.usage.output_tokens": N(24 + k),
-        "ml_app": S(app),
     }, kind=1))
     t += 190
 
@@ -150,11 +149,11 @@ def llm_trace(system, service, app, model, alt_model, base, k, err_span=None):
     ret = new_id(64)
     spans.append(span(tid, ret, agent, "retriever.search", t, 260, {
         "gen_ai.operation.name": S("retriever"), "retrieval.query": S(prompt),
-        "retrieval.documents": A(["faq-refund", "policy-2026"]), "ml_app": S(app),
+        "retrieval.documents": A(["faq-refund", "policy-2026"]),
     }, kind=1))
     spans.append(span(tid, new_id(64), ret, "embeddings", t + 10, 90, {
         "gen_ai.operation.name": S("embeddings"), "gen_ai.request.model": S("text-embedding-3-small"),
-        "gen_ai.usage.input_tokens": N(80 + k * 2), "ml_app": S(app),
+        "gen_ai.usage.input_tokens": N(80 + k * 2),
     }, kind=1))
     dbsys, dbname, pg = DB_SYSTEMS[k % len(DB_SYSTEMS)]
     spans.append(span(tid, new_id(64), ret, f"{dbsys}.query", t + 110, 70, {
@@ -170,7 +169,7 @@ def llm_trace(system, service, app, model, alt_model, base, k, err_span=None):
         "gen_ai.operation.name": S("chat"), "gen_ai.request.model": S(model),
         "gen_ai.usage.input_tokens": N(tok_in), "gen_ai.usage.output_tokens": N(tok_out),
         "gen_ai.request.temperature": N(0), "gen_ai.response.finish_reasons": A(["stop"]),
-        "gen_ai.prompt": S(prompt), "ml_app": S(app),
+        "gen_ai.prompt": S(prompt),
     }, kind=1, error=(err_span == "llm")))
     t += 530
 
@@ -181,7 +180,6 @@ def llm_trace(system, service, app, model, alt_model, base, k, err_span=None):
         spans.append(span(tid, tspan, agent, f"tool.{tool}", t, 200 + ti * 40, {
             "gen_ai.operation.name": S("execute_tool"), "gen_ai.tool.name": S(tool),
             "tool.parameters": S(json.dumps({"order_id": f"O{1000 + k}", "scene": "demo"})),
-            "ml_app": S(app),
         }, kind=1))
         host = EXT_HOSTS[(k + ti) % len(EXT_HOSTS)]
         spans.append(span(tid, new_id(64), tspan, f"GET http://{host}/v1/query", t + 20, 120, {
@@ -197,7 +195,7 @@ def llm_trace(system, service, app, model, alt_model, base, k, err_span=None):
     spans.append(span(tid, new_id(64), agent, "llm.chat.final", t, 380, {
         "gen_ai.operation.name": S("chat"), "gen_ai.request.model": S(alt_model if k % 4 == 0 else model),
         "gen_ai.usage.input_tokens": N(tok2_in), "gen_ai.usage.output_tokens": N(tok2_out),
-        "gen_ai.completion": S(answer), "ml_app": S(app),
+        "gen_ai.completion": S(answer),
     }, kind=1))
     t += 390
 
@@ -207,7 +205,7 @@ def llm_trace(system, service, app, model, alt_model, base, k, err_span=None):
         "cache.key": S(f"answer:{sess}:{k}"),
     }, kind=3))
     spans.append(span(tid, new_id(64), rid, "response.write", base + dur - 25, 20, {
-        "http.status_code": N(200), "ml_app": S(app),
+        "http.status_code": N(200),
     }, kind=1))
     return spans
 
@@ -264,7 +262,7 @@ sent = traces = 0
 # 位置 7/8 → ext / db，其余为 None。entry 级失败再少一档（20 条里 1 条）。
 ERR_SPANS = [None] * 19 + ["ext"]
 
-for si, (system, std_service, llm_service, app, model, alt_model) in enumerate(CATALOG[:SYSTEMS_N]):
+for si, (system, std_service, llm_service, agent_name, model, alt_model) in enumerate(CATALOG[:SYSTEMS_N]):
     # 每个系统额外派生服务（DEMO_SERVICES_PER_SYS），让服务列表有多行
     extra = int(os.environ.get("DEMO_SERVICES_PER_SYS", "1"))
     for svc_i in range(extra):
@@ -274,7 +272,7 @@ for si, (system, std_service, llm_service, app, model, alt_model) in enumerate(C
             e = ERR_SPANS[(si * 3 + k) % len(ERR_SPANS)]
             if (si * 7 + k) % 40 == 0:
                 e = "entry"  # 整条失败：入口 5xx（约 5%）
-            if send(llm_trace(system, llm_service + suffix, app + (suffix or ""), model, alt_model, base, k, e),
+            if send(llm_trace(system, llm_service + suffix, agent_name + (suffix or ""), model, alt_model, base, k, e),
                     llm_service + suffix, system):
                 sent += 1
             traces += 1

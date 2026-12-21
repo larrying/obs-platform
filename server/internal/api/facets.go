@@ -260,7 +260,7 @@ func writeFacetsErr(w http.ResponseWriter, err error) {
 }
 
 // traceFacetFields 是链路侧栏允许的字段（与 store.TracesFacets 的维度同名）。
-var traceFacetFields = []string{"service", "namespace", "app", "agent", "env", "status", "model", "tool"}
+var traceFacetFields = []string{"service", "namespace", "agent", "env", "status", "model", "tool"}
 
 // traceFacetFieldsFromQuery parses GET /api/v1/facets?scope=trace&fields=namespace.
 func traceFacetFieldsFromQuery(raw string) ([]string, error) {

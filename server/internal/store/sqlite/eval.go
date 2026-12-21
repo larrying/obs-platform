@@ -55,8 +55,8 @@ func (d *DB) SaveEvalScores(ctx context.Context, list []store.EvalScore) error {
 	defer tx.Rollback()
 	st, err := tx.PrepareContext(ctx, `INSERT INTO eval_scores
 		(run_id, trace_id, span_id, evaluator, score, label, reasoning, source, ts_ms,
-		 threshold, service, agent, model, prompt_version, app, namespace)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+		 threshold, service, agent, model, prompt_version, namespace)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
 	if err != nil {
 		return err
 	}
@@ -71,7 +71,7 @@ func (d *DB) SaveEvalScores(ctx context.Context, list []store.EvalScore) error {
 		}
 		if _, err := st.ExecContext(ctx, s.RunID, s.TraceID, s.SpanID, s.Evaluator,
 			s.Score, s.Label, s.Reasoning, s.Source, s.TsMs,
-			th, s.Service, s.Agent, s.Model, s.PromptVersion, s.App, s.Namespace); err != nil {
+			th, s.Service, s.Agent, s.Model, s.PromptVersion, s.Namespace); err != nil {
 			return err
 		}
 	}
@@ -150,10 +150,10 @@ func (d *DB) EvalScoreByID(ctx context.Context, id int64) (*store.EvalScore, err
 	err := d.r.QueryRowContext(ctx, `SELECT id, run_id, trace_id, span_id, evaluator, score,
 		label, reasoning, source, ts_ms, COALESCE(NULLIF(threshold,0),0.7),
 		COALESCE(service,''), COALESCE(agent,''), COALESCE(model,''), COALESCE(prompt_version,''),
-		COALESCE(app,''), COALESCE(namespace,'')
+		COALESCE(namespace,'')
 		FROM eval_scores WHERE id = ?`, id).Scan(&s.ID, &s.RunID, &s.TraceID, &s.SpanID,
 		&s.Evaluator, &s.Score, &s.Label, &s.Reasoning, &s.Source, &s.TsMs, &s.Threshold,
-		&s.Service, &s.Agent, &s.Model, &s.PromptVersion, &s.App, &s.Namespace)
+		&s.Service, &s.Agent, &s.Model, &s.PromptVersion, &s.Namespace)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -245,7 +245,7 @@ func (d *DB) tracesForEval(ctx context.Context, evaluator string, fromMs int64, 
 	}
 	rows, err := d.r.QueryContext(ctx, `SELECT t.tenant, t.env, t.namespace, t.trace_id, t.service, t.agent, t.name,
 		t.session_id, t.user_id, t.start_ms, t.end_ms, t.duration_ms, t.span_count, t.error_count,
-		t.input_tokens, t.output_tokens, t.cost_usd, t.status, t.models, t.tools, t.app
+		t.input_tokens, t.output_tokens, t.cost_usd, t.status, t.models, t.tools
 		FROM traces t
 		LEFT JOIN eval_scores s ON s.trace_id = t.trace_id AND s.evaluator = ?
 		WHERE t.start_ms >= ? AND s.id IS NULL
@@ -268,7 +268,7 @@ func scanEvalTraces(rows interface {
 		var models, tools string
 		if err := rows.Scan(&t.Tenant, &t.Env, &t.Namespace, &t.TraceID, &t.Service, &t.Agent, &t.Name,
 			&t.SessionID, &t.UserID, &t.StartMs, &t.EndMs, &t.DurationMs, &t.SpanCount,
-			&t.ErrorCount, &t.InputTokens, &t.OutputTokens, &t.CostUSD, &t.Status, &models, &tools, &t.App); err != nil {
+			&t.ErrorCount, &t.InputTokens, &t.OutputTokens, &t.CostUSD, &t.Status, &models, &tools); err != nil {
 			return nil, err
 		}
 		t.Models = splitNonEmpty(models)
@@ -463,20 +463,15 @@ func (d *DB) edgesRollup(ctx context.Context, f store.Filter) ([]store.Edge, err
 }
 
 // EvalScores lists scores for one evaluator (failedOnly = score < 0.7).
-func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, fromMs, toMs int64, limit int, app, namespace, service string) ([]store.EvalScore, error) {
+func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, fromMs, toMs int64, limit int, namespace, service string) ([]store.EvalScore, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
 	q := `SELECT run_id, trace_id, span_id, evaluator, score, label, reasoning, source, ts_ms,
 		COALESCE(NULLIF(threshold,0),0.7), COALESCE(service,''), COALESCE(agent,''),
-		COALESCE(model,''), COALESCE(prompt_version,''), COALESCE(app,''), COALESCE(namespace,'')
+		COALESCE(model,''), COALESCE(prompt_version,''), COALESCE(namespace,'')
 		FROM eval_scores WHERE 1=1`
 	args := []any{}
-	// 评估页按应用过滤（LLM 应用的评估通过率要能下钻到具体评分）
-	if app != "" {
-		q += " AND COALESCE(NULLIF(app,''),'') = ?"
-		args = append(args, app)
-	}
 	if namespace != "" {
 		q += " AND COALESCE(NULLIF(namespace,''),'') = ?"
 		args = append(args, namespace)
@@ -515,7 +510,7 @@ func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, 
 	for rows.Next() {
 		var s store.EvalScore
 		if err := rows.Scan(&s.RunID, &s.TraceID, &s.SpanID, &s.Evaluator, &s.Score, &s.Label,
-			&s.Reasoning, &s.Source, &s.TsMs, &s.Threshold, &s.Service, &s.Agent, &s.Model, &s.PromptVersion, &s.App, &s.Namespace); err == nil {
+			&s.Reasoning, &s.Source, &s.TsMs, &s.Threshold, &s.Service, &s.Agent, &s.Model, &s.PromptVersion, &s.Namespace); err == nil {
 			out = append(out, s)
 		}
 	}
@@ -524,13 +519,9 @@ func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, 
 
 // EvalScoresCount 返回窗口内的评分条数（页面要能说“窗口内 120 条”，
 // 而不是把默认 limit 100 当成总数）。
-func (d *DB) EvalScoresCount(ctx context.Context, evaluator string, failedOnly bool, fromMs, toMs int64, app, namespace, service string) (int64, error) {
+func (d *DB) EvalScoresCount(ctx context.Context, evaluator string, failedOnly bool, fromMs, toMs int64, namespace, service string) (int64, error) {
 	q := "SELECT COUNT(*) FROM eval_scores WHERE 1=1"
 	args := []any{}
-	if app != "" {
-		q += " AND COALESCE(NULLIF(app,''),'') = ?"
-		args = append(args, app)
-	}
 	if namespace != "" {
 		q += " AND COALESCE(NULLIF(namespace,''),'') = ?"
 		args = append(args, namespace)
@@ -583,7 +574,7 @@ func (d *DB) EvalSeries(ctx context.Context, fromMs, toMs, stepMs int64) ([]stor
 // EvalSeriesByGroup buckets scores per evaluator (or into the single "all"
 // line) so the trend can be broken down instead of collapsing every evaluator
 // into one pass rate. A score passes at its own threshold: latency and PII do
-// not share a cut-off. groupBy=model|prompt_version|app|namespace splits the same
+// not share a cut-off. groupBy=model|prompt_version|service|namespace splits the same
 // buckets by that attribution column instead (empty values → "(unknown)":
 // scores written before the column existed must not vanish from the chart).
 func (d *DB) EvalSeriesByGroup(ctx context.Context, fromMs, toMs, stepMs int64, groupBy string) ([]store.EvalGroupPoint, error) {

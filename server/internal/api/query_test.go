@@ -35,7 +35,8 @@ func TestQueryMetricsNotConfigured(t *testing.T) {
 	t.Setenv("PROM_USER", "")
 	t.Setenv("PROM_PASS", "")
 
-	rec := postQuery(t, newQueryServer(""), `{"signal":"metrics","from":1000,"to":2000,"filter":"up"}`)
+	rec := postQuery(t, newQueryServer(""),
+		`{"signal":"metrics","from":1000,"to":2000,"targets":[{"refId":"A","expr":"up"}]}`)
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want 503; body = %s", rec.Code, rec.Body.String())
 	}
@@ -50,8 +51,8 @@ func TestQueryMetricsNotConfigured(t *testing.T) {
 	}
 }
 
-// requestType=scalar 走 instant（/api/v1/query），响应是 scalar 而不是 series。
-func TestQueryMetricsScalarUsesInstant(t *testing.T) {
+// target.instant=true 走 /api/v1/query，而不是 query_range。
+func TestQueryMetricTargetInstantUsesInstant(t *testing.T) {
 	t.Setenv("PROM_URL", "")
 	t.Setenv("PROM_TOKEN", "")
 
@@ -72,7 +73,7 @@ func TestQueryMetricsScalarUsesInstant(t *testing.T) {
 	defer prom.Close()
 
 	rec := postQuery(t, newQueryServer(prom.URL),
-		`{"signal":"metrics","from":1700000000000,"to":1700000200000,"filter":"sum(up)","requestType":"scalar"}`)
+		`{"signal":"metrics","from":1700000000000,"to":1700000200000,"targets":[{"refId":"A","expr":"sum(up)","instant":true}]}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body = %s", rec.Code, rec.Body.String())
 	}
@@ -82,20 +83,28 @@ func TestQueryMetricsScalarUsesInstant(t *testing.T) {
 	if got := atomic.LoadInt32(&rangeCalls); got != 0 {
 		t.Errorf("range calls = %d, want 0 (scalar 不该走 query_range)", got)
 	}
-	var resp queryResponse
+	var resp struct {
+		Results map[string]struct {
+			State  string `json:"state"`
+			Series []struct {
+				Points [][2]any `json:"points"`
+			} `json:"series"`
+		} `json:"results"`
+	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("decode: %v (%s)", err, rec.Body.String())
 	}
-	if resp.Type != "scalar" {
-		t.Errorf("type = %q, want scalar", resp.Type)
+	result := resp.Results["A"]
+	if result.State != "done" || len(result.Series) != 1 || len(result.Series[0].Points) != 1 {
+		t.Errorf("result A = %+v", result)
 	}
-	if resp.Value != 0.5 {
-		t.Errorf("value = %v, want 0.5（浮点不能被截断）", resp.Value)
+	if got := result.Series[0].Points[0][1].(float64); got != 0.5 {
+		t.Errorf("value = %v, want 0.5", got)
 	}
 }
 
-// series 没有 step 就没法确定分辨率：400 并说清楚要什么，不能悄悄用默认步长。
-func TestQueryMetricsSeriesRequiresStep(t *testing.T) {
+// metrics 不再解析旧 filter/expr/requestType，只接受 Grafana targets。
+func TestQueryMetricsRejectsLegacyFilterOnlyRequest(t *testing.T) {
 	t.Setenv("PROM_URL", "")
 
 	var calls int32
@@ -110,8 +119,8 @@ func TestQueryMetricsSeriesRequiresStep(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400; body = %s", rec.Code, rec.Body.String())
 	}
-	if !strings.Contains(rec.Body.String(), "step") {
-		t.Errorf("body = %s, 未说明缺 step", rec.Body.String())
+	if !strings.Contains(rec.Body.String(), "targets") {
+		t.Errorf("body = %s, 未说明只接受 targets", rec.Body.String())
 	}
 	if got := atomic.LoadInt32(&calls); got != 0 {
 		t.Errorf("upstream calls = %d, want 0（参数校验不该先打后端）", got)

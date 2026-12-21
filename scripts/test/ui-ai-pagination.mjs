@@ -1,4 +1,4 @@
-// AI 可观测：LLM 应用 / LLM 链路分页排序 + 评分标签 / 评分维度弹窗校验 / Playground 对比文案
+// AI 可观测：LLM 服务 / LLM 链路分页排序 + 评分标签 / 评分维度弹窗校验 / Playground 对比文案
 import { start } from '../pwlib.mjs';
 
 const B = (process.argv[2] || 'http://127.0.0.1:18700').replace(/\/$/, '');
@@ -18,8 +18,8 @@ const SYS = systems.find(s => s.name === 'S支付平台') || systems[0];
 await b.ev(`(()=>{localStorage.setItem('obs:namespace', ${JSON.stringify(SYS.id)}); localStorage.setItem('obs:win','6h'); return 1})()`);
 const scope = `namespace=${SYS.id}`;
 
-// ── 1. LLM 应用：服务端分页 + 排序 ───────────────────────────
-const appsAll = await api(`/applications?from=6h&llm=1&limit=500&${scope}`);
+// ── 1. LLM 服务：服务端分页 + 排序 ───────────────────────────
+const appsAll = await api(`/services?from=6h&llm=1&limit=500&${scope}`);
 const appTotal = appsAll.total;
 await open('/llm/apps?win=6h&size=10', 2200);
 for (let i = 0; i < 30; i++) {
@@ -28,39 +28,39 @@ for (let i = 0; i < 30; i++) {
 }
 const appInfo = String(await b.ev(`document.querySelector('[data-testid="apps-pager-info"]')?.innerText || ''`));
 const appRows = await b.ev(`document.querySelectorAll('.tbl tbody tr').length`);
-chk('LLM 应用：分页条显示总条数', appInfo.includes(`共 ${appTotal} 条`), `ui=${appInfo} api=${appTotal}`);
-chk('LLM 应用：每页条数不超过 size=10', appRows === Math.min(10, appTotal), `${appRows} / total ${appTotal}`);
+chk('LLM 服务：分页条显示总条数', appInfo.includes(`共 ${appTotal} 条`), `ui=${appInfo} api=${appTotal}`);
+chk('LLM 服务：每页条数不超过 size=10', appRows === Math.min(10, appTotal), `${appRows} / total ${appTotal}`);
 
 if (appTotal > 10) {
-  await b.call('browser_click', { element: 'LLM 应用下一页', target: '[data-testid="apps-pager-next"]' });
+  await b.call('browser_click', { element: 'LLM 服务下一页', target: '[data-testid="apps-pager-next"]' });
   await sleep(1000);
   const h2 = decodeURIComponent(String(await b.ev('location.hash')));
   const rows2 = await b.ev(`document.querySelectorAll('.tbl tbody tr').length`);
-  chk('LLM 应用：翻到第 2 页写入 URL 且行数正确', /page=2/.test(h2) && rows2 === Math.min(10, appTotal - 10), `${h2} rows=${rows2}`);
+  chk('LLM 服务：翻到第 2 页写入 URL 且行数正确', /page=2/.test(h2) && rows2 === Math.min(10, appTotal - 10), `${h2} rows=${rows2}`);
   const firstDisabled = await b.ev(`document.querySelector('[data-testid="apps-pager-first"]')?.disabled`);
   const nextDisabled = await b.ev(`document.querySelector('[data-testid="apps-pager-next"]')?.disabled`);
-  chk('LLM 应用：第 2 页首页按钮可用、末页下一页禁用', firstDisabled === false && nextDisabled === true, JSON.stringify({ firstDisabled, nextDisabled }));
-  await b.call('browser_click', { element: 'LLM 应用第一页', target: '[data-testid="apps-pager-first"]' });
+  chk('LLM 服务：第 2 页首页按钮可用、末页下一页禁用', firstDisabled === false && nextDisabled === true, JSON.stringify({ firstDisabled, nextDisabled }));
+  await b.call('browser_click', { element: 'LLM 服务第一页', target: '[data-testid="apps-pager-first"]' });
   await sleep(900);
   const h1 = decodeURIComponent(String(await b.ev('location.hash')));
-  chk('LLM 应用：回第一页清掉 page', !/[?&]page=/.test(h1), h1);
+  chk('LLM 服务：回第一页清掉 page', !/[?&]page=/.test(h1), h1);
 }
 
 // 点 p95 表头排序，URL 写入 sort/dir
 await b.ev(`(()=>{const th=[...document.querySelectorAll('main thead th')].find(x=>x.innerText.startsWith('p95')); th?.click(); return 1})()`);
 await sleep(900);
 const sortHash = decodeURIComponent(String(await b.ev('location.hash')));
-chk('LLM 应用：点 p95 列头服务端排序写入 URL', /sort=p95/.test(sortHash) && (!/[?&]dir=/.test(sortHash) || /[?&]dir=(asc|desc)/.test(sortHash)), sortHash);
+chk('LLM 服务：点 p95 列头服务端排序写入 URL', /sort=p95/.test(sortHash) && (!/[?&]dir=/.test(sortHash) || /[?&]dir=(asc|desc)/.test(sortHash)), sortHash);
 await b.ev(`(()=>{const th=[...document.querySelectorAll('main thead th')].find(x=>x.innerText.startsWith('p95')); th?.click(); return 1})()`);
 await sleep(800);
 const sortHash2 = decodeURIComponent(String(await b.ev('location.hash')));
-chk('LLM 应用：再次点同一列头切换方向（dir=asc）', /sort=p95/.test(sortHash2) && /[?&]dir=asc/.test(sortHash2), sortHash2);
+chk('LLM 服务：再次点同一列头切换方向（dir=asc）', /sort=p95/.test(sortHash2) && /[?&]dir=asc/.test(sortHash2), sortHash2);
 
 // 改每页条数重置回第 1 页
 await b.ev(`(()=>{const s=document.querySelector('[data-testid="apps-pager-size"]'); s.value='20'; s.dispatchEvent(new Event('change',{bubbles:true})); return 1})()`);
 await sleep(800);
 const sizeHash = decodeURIComponent(String(await b.ev('location.hash')));
-chk('LLM 应用：切每页 20 条后仍为第 1 页', /[?&]size=20/.test(sizeHash) && !/[?&]page=/.test(sizeHash), sizeHash);
+chk('LLM 服务：切每页 20 条后仍为第 1 页', /[?&]size=20/.test(sizeHash) && !/[?&]page=/.test(sizeHash), sizeHash);
 
 // 深链 page 超出末页时回退到最后一页
 await open('/llm/apps?win=6h&size=10&page=99', 2000);
@@ -71,7 +71,7 @@ for (let i = 0; i < 30; i++) {
 const fallbackHash = decodeURIComponent(String(await b.ev('location.hash')));
 const fallbackRows = await b.ev(`document.querySelectorAll('.tbl tbody tr').length`);
 const lastPage = Math.max(1, Math.ceil(appTotal / 10));
-chk('LLM 应用：越界 page 回退到末页且有数据',
+chk('LLM 服务：越界 page 回退到末页且有数据',
   fallbackRows > 0 && (lastPage <= 1 ? !/[?&]page=/.test(fallbackHash) : fallbackHash.includes(`page=${lastPage}`)),
   `${fallbackHash} rows=${fallbackRows} last=${lastPage}`);
 

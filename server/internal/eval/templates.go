@@ -38,7 +38,7 @@ type TemplateCategory struct {
 // interpolate. A prompt can only read these: there is no expression language,
 // so a template can never reach arbitrary span attributes (or the DB).
 var TemplateVariables = []string{
-	"input", "output", "tools", "model", "error", "trace_name", "service", "app",
+	"input", "output", "tools", "model", "error", "trace_name", "service",
 }
 
 var templateVarRe = regexp.MustCompile(`\{\{([A-Za-z0-9_]+)\}\}`)
@@ -232,7 +232,6 @@ func TemplateVarValues(t *model.TraceDetail) map[string]string {
 		"tools":      ctxText,
 		"trace_name": t.Summary.Name,
 		"service":    t.Summary.Service,
-		"app":        t.Summary.App,
 	}
 	for _, s := range t.Spans {
 		if s.Kind == model.KindLLM && s.Model != "" {

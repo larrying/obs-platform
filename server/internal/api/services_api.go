@@ -126,7 +126,7 @@ func (s *Server) handleServiceMetrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !exists {
-		writeErr(w, http.StatusNotFound, "服务不存在："+name+"（该服务名下没有任何链路；服务清单见 /api/v1/service-apps）")
+		writeErr(w, http.StatusNotFound, "服务不存在："+name+"（该服务名下没有任何链路；服务清单见 /api/v1/services）")
 		return
 	}
 	scan, err := s.scanServiceTraces(ctx, name, from, to, namespace, r)

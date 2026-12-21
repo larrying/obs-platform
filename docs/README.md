@@ -17,6 +17,6 @@
 - Doris：`doris/full-review.md`、`doris/poc-results.md`、`doris/version-selection.md`
 - 产品：`product/ia.md`、`product/design-system.md`、`product/interaction-design.md`、`product/known-issues.md`、`product/ui-review.md`
 - 接入：`ops/llm-onboarding.md`、`ops/logstore-contract.md`
-- 参考：`reference/apm-signoz-source-alignment.md`、`reference/langfuse-comparison.md`
+- 参考：`reference/apm-signoz-source-alignment.md`、`reference/metrics-design.md`、`reference/langfuse-comparison.md`
 
 > 历史材料（旧版对照、旧计划、十轮 review、已被推翻的方案）在 `archive/`，只作追溯，不作为实现依据。

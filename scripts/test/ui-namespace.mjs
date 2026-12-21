@@ -1,4 +1,4 @@
-// 命名空间维度 UI 回归：作用域选择器 / 强制单选 / 列 / 应用清单
+// 命名空间维度 UI 回归：作用域选择器 / 强制单选 / 列 / 服务清单
 import { start } from '../pwlib.mjs';
 const B = (process.argv[2] || 'http://127.0.0.1:18700').replace(/\/$/, '');
 const b = await start(); const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -39,12 +39,12 @@ const sysVal2 = await b.ev(`document.querySelector('.nspick select')?.value || '
 const total2 = await (await fetch(`${B}/api/v1/traces?from=6h&limit=1&namespace=${encodeURIComponent(sysVal2)}`)).json().then(j => j.total).catch(() => -1);
 chk(`切到另一系统后行数 = 该接口条数（${total2}）`, rows2 === total2 && total2 > 0 && total2 !== total, `${rows2} 行 vs 接口 ${total2}（原系统 ${total}）`);
 
-// 5) 应用清单只列该系统下的应用
+// 5) 服务清单只列该系统下的服务
 await b.nav(B + '/#/llm/apps'); await sleep(3000);
 const app = await b.ev(`(()=>{const hs=[...document.querySelectorAll('.tbl thead th')].map(x=>x.innerText.trim());
   return {cols:hs, rows:[...document.querySelectorAll('.tbl tbody tr')].map(tr=>tr.innerText.replace(/\\t/g,' ').trim())}})()`);
-chk('应用清单有「命名空间」列', app.cols.some(c => /^命名空间/.test(c)), JSON.stringify(app.cols));
-chk('应用清单只剩当前系统的应用', app.rows.length === 1 && app.rows[0].includes('search-bot'), JSON.stringify(app.rows));
+chk('服务清单有「命名空间」列', app.cols.some(c => /^命名空间/.test(c)), JSON.stringify(app.cols));
+chk('服务清单只剩当前系统的服务', app.rows.length === 1 && app.rows[0].includes('search-bot'), JSON.stringify(app.rows));
 
 // 6) 系统列值只可能是真实系统名
 const sysCells = await b.ev(`(()=>{const hs=[...document.querySelectorAll('.tbl thead th')];

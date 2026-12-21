@@ -155,7 +155,7 @@ check('链路页仍高亮「链路」（带 ?filter= 也算）', tracesOn.length
 const deepLinks = [
   ['评分记录 tab','#/quality?tab=scores&win=30d','评估器'],
   ['评估无 tab','#/quality?win=30d','评估器'],
-  ['LLM 应用详情','#/apps/llm-bot?type=llm&win=30d','应用与智能体'],
+  ['LLM 服务详情','#/apps/llm-bot?type=llm&win=30d','应用与智能体'],
   ['实验详情','#/experiments/x?win=30d','数据集与实验'],
 ];
 // 链路详情已在上面用真实行验证；实验详情用 ui-nav-groups 已确认不会崩的 /experiments/x。

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """业务系统（system）专项验收：复合键分行 + 映射表兜底。
 
-放在 run-all 的最后跑：它会额外灌 3 条链路（1 条映射表、2 条同名应用跨系统），
+放在 run-all 的最后跑：它会额外灌 3 条链路（1 条映射表、2 条同名服务跨系统），
 如果提前跑会把其它套件依赖的「20 条链路」打破。
 """
 import json, random, sys, time, urllib.request, urllib.parse
@@ -35,14 +35,14 @@ def post(path, body):
 S = lambda v: {"stringValue": v}
 
 
-def send(service, attrs, ml_app, tag):
+def send(service, attrs, tag):
     # trace_id 必须 32 hex、span_id 必须 16 hex 且不能全 0（否则 OTLP 直接拒）
     trace = "%032x" % random.getrandbits(128)
     span = {
         "traceId": trace, "spanId": "%016x" % random.getrandbits(64), "name": "agent.run",
         "kind": 1, "startTimeUnixNano": str(int(time.time() * 1e9)),
         "endTimeUnixNano": str(int(time.time() * 1e9) + 300000000),
-        "attributes": [{"key": "ml_app", "value": S(ml_app)}],
+        "attributes": [],
     }
     body = {"resourceSpans": [{
         "resource": {"attributes": [{"key": "service.name", "value": S(service)}] +
@@ -57,11 +57,11 @@ def send(service, attrs, ml_app, tag):
 # 每次运行用唯一名字：链路写进库后删不掉，固定名字会让上一次的数据混进来
 RUN = str(int(time.time()))
 LEGACY = "legacy-svc-" + RUN
-SHARED = "shared-app-" + RUN
+SHARED = "shared-svc-" + RUN
 
 # 1) 映射表兜底：legacy 服务不报 service.namespace，靠平台映射补齐
 post("/service-namespaces", {"service": LEGACY, "namespace": "S历史系统"})
-code, tid = send(LEGACY, {}, "legacy-app", "legacy")
+code, tid = send(LEGACY, {}, "legacy")
 time.sleep(4)
 row = get(f"/traces?from=15m&limit=50&query={urllib.parse.quote('trace:' + tid)}")["traces"]
 chk("上报成功（legacy 服务）", code == 200, code)
@@ -69,18 +69,18 @@ sid = systems().get("S历史系统", "")
 chk("映射表兜底：system 被补成 S历史系统", bool(row) and row[0].get("namespace") == sid,
     row[0].get("namespace") if row else "no trace")
 
-# 2) 同名应用跨系统：两个系统各一条 shared-app，必须分行
-send("pay-svc-" + RUN, {"service.namespace": "S支付平台"}, SHARED, "pay")
-send("card-svc-" + RUN, {"service.namespace": "S动卡空间"}, SHARED, "card")
+# 2) 同名服务跨系统：两个系统各一条 shared-svc，必须分行
+send(SHARED, {"service.namespace": "S支付平台"}, "pay")
+send(SHARED, {"service.namespace": "S动卡空间"}, "card")
 time.sleep(4)
-apps = get("/applications?from=15m")["applications"]
-shared = [a for a in apps if a["app"] == SHARED]
-chk("同名应用跨系统拆成两行", len(shared) == 2, [(a.get("namespace"), a["app"], a["requests"]) for a in shared])
+apps = get("/services?from=15m")["services"]
+shared = [a for a in apps if a["service"] == SHARED]
+chk("同名服务跨系统拆成两行", len(shared) == 2, [(a.get("namespace"), a["service"], a["requests"]) for a in shared])
 ids = systems()
 chk("两行的系统各自正确",
     sorted(a.get("namespace") for a in shared) == sorted([ids.get("S支付平台"), ids.get("S动卡空间")]),
     [a.get("namespace") for a in shared])
-pay_only = get("/applications?from=15m&namespace=" + urllib.parse.quote(ids.get("S支付平台", "")))["applications"]
+pay_only = get("/services?from=15m&namespace=" + urllib.parse.quote(ids.get("S支付平台", "")))["services"]
 chk("按系统过滤后只剩该系统", pay_only and all(a.get("namespace") == ids.get("S支付平台") for a in pay_only),
     [a.get("namespace") for a in pay_only])
 

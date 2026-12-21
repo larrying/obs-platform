@@ -25,8 +25,8 @@ type Query struct {
 // Series 是一条时间序列。Points 用二元数组 [ts_ms, value]：
 // 与 /api/v1/query 响应里的 series.points 同构，图表直接吃，且体积比对象小一半。
 type Series struct {
-	Labels map[string]string
-	Points [][2]any // [int64 毫秒时间戳, float64 值]
+	Labels map[string]string `json:"labels"`
+	Points [][2]any          `json:"points"` // [int64 毫秒时间戳, float64 值]
 }
 
 // Source 是指标后端。

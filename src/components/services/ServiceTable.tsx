@@ -16,7 +16,7 @@ export function ServiceTable({ rows, sort, onSort, onOpen, onOpenDetail, onOpenL
   onOpen: (r: ServiceRowView) => void;
   /** 服务名 = 详情页（保留深链与中键新开） */
   onOpenDetail: (r: ServiceRowView) => void;
-  /** LLM 徽标 = 该服务的 LLM 应用清单 */
+  /** LLM 徽标 = 该服务的 LLM 服务清单 */
   onOpenLlmApps: (r: ServiceRowView) => void;
   win: string;
 }) {
@@ -37,7 +37,7 @@ export function ServiceTable({ rows, sort, onSort, onOpen, onOpenDetail, onOpenL
             <span className="row" style={{ gap: 6 }}>
               <a className="sg-link" onClick={e => { e.stopPropagation(); onOpenDetail(r); }} title="打开服务详情">{r.name}</a>
               {r.isLlm
-                ? <a className="badge-llm" title="看这个服务的 LLM 应用" onClick={e => { e.stopPropagation(); onOpenLlmApps(r); }}>LLM</a>
+                ? <a className="badge-llm" title="看这个服务的 LLM 服务视图" onClick={e => { e.stopPropagation(); onOpenLlmApps(r); }}>LLM</a>
                 : <span className="pill plain">标准</span>}
             </span>
           ),

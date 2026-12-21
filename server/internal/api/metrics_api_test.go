@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/obsplatform/obs/server/internal/config"
+	"github.com/obsplatform/obs/server/internal/control"
 	"github.com/obsplatform/obs/server/internal/metrics"
 )
 
@@ -180,7 +182,45 @@ func TestMetricsCatalogFiltersOnServerSide(t *testing.T) {
 	}
 }
 
-// 指标名超过 CatalogLimit 时响应带 truncated:true，让页面提示用搜索缩小范围。
+func TestMetricsCatalogAppliesOverlayDisplayFields(t *testing.T) {
+	prom := mockPromCatalog(t, []string{"http_requests_total"}, catalogMetadata)
+	s := newMetricsServer(t, prom.URL)
+	ctl, err := control.Open(filepath.Join(t.TempDir(), "control.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ctl.Close() })
+	s.ctl = ctl
+	description, unit := "业务请求总数", "req"
+	if _, err := ctl.UpsertMetricOverlay(t.Context(), control.MetricOverlay{
+		Source: "prometheus", Metric: "http_requests_total",
+		Description: &description, Unit: &unit,
+	}, "alice"); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := getMetrics(t, s, "/api/v1/metrics/catalog?q=http")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var response struct {
+		Metrics []struct {
+			Name string `json:"name"`
+			Help string `json:"help"`
+			Unit string `json:"unit"`
+		} `json:"metrics"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	if len(response.Metrics) != 1 ||
+		response.Metrics[0].Help != description ||
+		response.Metrics[0].Unit != unit {
+		t.Fatalf("catalog overlay = %+v", response.Metrics)
+	}
+}
+
+// 完整目录超过内存截断上限时，服务端分页仍然可以访问后面的指标。
 func TestMetricsCatalogTruncated(t *testing.T) {
 	names := make([]string, 0, metrics.CatalogLimit+1)
 	for i := 0; i <= metrics.CatalogLimit; i++ {
@@ -196,6 +236,8 @@ func TestMetricsCatalogTruncated(t *testing.T) {
 	var resp struct {
 		Metrics   []metrics.MetricMeta `json:"metrics"`
 		Truncated bool                 `json:"truncated"`
+		Total     int                  `json:"total"`
+		Limit     int                  `json:"limit"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("decode: %v", err)
@@ -203,8 +245,22 @@ func TestMetricsCatalogTruncated(t *testing.T) {
 	if !resp.Truncated {
 		t.Errorf("truncated = false, want true")
 	}
-	if len(resp.Metrics) != metrics.CatalogLimit {
-		t.Errorf("len = %d, want %d", len(resp.Metrics), metrics.CatalogLimit)
+	if len(resp.Metrics) != 50 || resp.Total != len(names) || resp.Limit != 50 {
+		t.Errorf("page = len:%d total:%d limit:%d, want 50/%d/50", len(resp.Metrics), resp.Total, resp.Limit, len(names))
+	}
+
+	// A name beyond CatalogLimit must still be searchable server-side.
+	last := names[len(names)-1]
+	recSearch := getMetrics(t, s, "/api/v1/metrics/catalog?q="+last)
+	var searchResp struct {
+		Metrics []metrics.MetricMeta `json:"metrics"`
+		Total   int                  `json:"total"`
+	}
+	if err := json.Unmarshal(recSearch.Body.Bytes(), &searchResp); err != nil {
+		t.Fatalf("decode search: %v", err)
+	}
+	if searchResp.Total != 1 || len(searchResp.Metrics) != 1 || searchResp.Metrics[0].Name != last {
+		t.Errorf("search beyond CatalogLimit = %+v, want %q", searchResp, last)
 	}
 }
 

@@ -369,16 +369,16 @@ export default function Quality() {
   const [scoresTotal, setScoresTotal] = useState(0);
   const [prompts, setPrompts] = useState<APrompt[]>([]);
   const [agentFilter, setAgentFilter] = useState('');
-  const appSel = spQ.get('app') ?? '';
-  const setAppSel = (v: string) => {
+  const serviceSel = spQ.get('service') ?? '';
+  const setServiceSel = (v: string) => {
     const next = new URLSearchParams(spQ);
-    if (v) next.set('app', v); else next.delete('app');
+    if (v) next.set('service', v); else next.delete('service');
     setSpQ(next, { replace: true });
   };
-  const [apps, setApps] = useState<string[]>([]);
+  const [services, setServices] = useState<string[]>([]);
   useEffect(() => {
     setAgentFilter('');
-  }, [appSel, win]);
+  }, [serviceSel, win]);
   const [exps, setExps] = useState<AExperiment[]>([]);
   // D2：对比选中的实验 id。空数组＝还没选，页面默认对比最近两个（不写回 state，
   // 用户一旦手选就以他的手选为准）。
@@ -459,7 +459,7 @@ export default function Quality() {
 
   useEffect(() => {
     let alive = true; setLoading(true);
-    Promise.all([agentApi.evaluators(win, systemParam || undefined), agentApi.scores(win, appSel, systemParam || undefined), agentApi.prompts(), agentApi.experiments(), agentApi.datasets()])
+    Promise.all([agentApi.evaluators(win, systemParam || undefined), agentApi.scores(win, serviceSel, systemParam || undefined), agentApi.prompts(), agentApi.experiments(), agentApi.datasets()])
       .then(([e, s, p, x, ds]) => {
         if (!alive) return;
         const ev: { stats?: typeof stats; series?: typeof trend; judge?: { mode?: string }; runs?: typeof runs } = e as never;
@@ -469,12 +469,12 @@ export default function Quality() {
       .catch(e => { if (alive) setErr(String((e as Error).message ?? e).replace(/^\d{3}\s*/, '')); })
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
-  }, [win, appSel, systemParam]);
+  }, [win, serviceSel, systemParam]);
 
-  // 应用下拉的候选（来自 /applications，避免只列本页出现过的应用）
+  // 服务下拉的候选（来自 /services，避免只列本页出现过的服务）
   useEffect(() => {
     let alive = true;
-    agentApi.applications(win, undefined, { limit: 500 }).then(r => { if (alive) setApps((r.applications ?? []).map(a => a.app).filter(Boolean)); }).catch(() => {});
+    agentApi.services(win, undefined, { limit: 500 }).then(r => { if (alive) setServices((r.services ?? []).map(s => s.service).filter(Boolean)); }).catch(() => {});
     return () => { alive = false; };
   }, [win]);
 
@@ -580,7 +580,7 @@ export default function Quality() {
     try {
       const sum = await runEvaluationsNow(50);
       toast(`已跑一次：${sum.scored ?? 0} 条评分${sum.errors?.length ? ' · ' + sum.errors[0] : ''}`);
-      setScores((await agentApi.scores(win, appSel, systemParam || undefined)).scores ?? []);
+      setScores((await agentApi.scores(win, serviceSel, systemParam || undefined)).scores ?? []);
     } catch (e) { toast('评估失败：' + errText(e)); } finally { setRunBusy(false); }
   };
 
@@ -736,10 +736,10 @@ export default function Quality() {
         {tab === 'scores' && (
           <Card title="评分记录" sub="通过/不通过用该评估器当时的阈值判定（与 KPI 同口径）"
             right={<div className="row" style={{ gap: 8 }}>
-              <span className="dim" style={{ fontSize: 11.5 }}>应用</span>
-              <select className="btn" style={{ height: 26 }} value={appSel} onChange={e => setAppSel(e.target.value)}>
+              <span className="dim" style={{ fontSize: 11.5 }}>服务</span>
+              <select className="btn" style={{ height: 26 }} value={serviceSel} onChange={e => setServiceSel(e.target.value)}>
                 <option value="">全部</option>
-                {apps.map(a => <option key={a} value={a}>{a}</option>)}
+                {services.map(s => <option key={s} value={s}>{s}</option>)}
               </select>
               <span className="dim" style={{ fontSize: 11.5 }}>智能体</span>
               <select className="btn" style={{ height: 26 }} value={agentFilter} onChange={e => setAgentFilter(e.target.value)}>

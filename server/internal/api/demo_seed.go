@@ -16,15 +16,15 @@ import (
 // 而不是一堆空态。只在“库是空的 + 没灌过”时执行一次，写进控制面 settings 做幂等标记。
 // ---------------------------------------------------------------------------
 
-type demoNS struct{ namespace, service, app, model string }
+type demoNS struct{ namespace, service, model string }
 
 var demoCatalog = []demoNS{
-	{"S支付平台", "pay-gateway", "pay-assistant", "gpt-4o"},
-	{"S动卡空间", "card-center", "card-assistant", "qwen-max"},
-	{"S风控中台", "risk-engine", "risk-copilot", "deepseek-chat"},
-	{"S会员中心", "member-svc", "member-bot", "claude-3-5-sonnet"},
-	{"S营销平台", "promo-svc", "promo-bot", "qwen-plus"},
-	{"S客服工单", "ticket-svc", "ticket-bot", "glm-4-plus"},
+	{"S支付平台", "pay-gateway", "gpt-4o"},
+	{"S动卡空间", "card-center", "qwen-max"},
+	{"S风控中台", "risk-engine", "deepseek-chat"},
+	{"S会员中心", "member-svc", "claude-3-5-sonnet"},
+	{"S营销平台", "promo-svc", "qwen-plus"},
+	{"S客服工单", "ticket-svc", "glm-4-plus"},
 }
 
 // SeedDemoIfNeeded 在空库且未灌过时写入演示数据。
@@ -85,7 +85,7 @@ func buildDemoSpans(now time.Time, env string) []*model.Span {
 					Tenant: "default", Env: env, Namespace: d.namespace,
 					TraceID: traceID, SpanID: spanID, ParentID: parent,
 					SessionID: sess, UserID: "user-" + string(rune('1'+k%5)),
-					Service: d.service, Agent: d.service + "-agent", App: d.app,
+					Service: d.service, Agent: d.service + "-agent",
 					Name: name, Kind: kind, StartMs: st, EndMs: en, DurationMs: en - st,
 					Status: status, Attrs: attrs, IngestedMs: now.UnixMilli(),
 				}
@@ -95,7 +95,6 @@ func buildDemoSpans(now time.Time, env string) []*model.Span {
 				"gen_ai.conversation.id": sess,
 				"user.id":                "user-" + string(rune('1'+k%5)),
 				"gen_ai.request.model":   d.model,
-				"ml_app":                 d.app,
 				"obs.namespace":          d.namespace,
 			})
 			st := model.StatusOK
@@ -105,11 +104,10 @@ func buildDemoSpans(now time.Time, env string) []*model.Span {
 			llm := mk(llmID, rootID, "llm.chat", model.KindLLM, start+50, start+dur-200, st, map[string]any{
 				"gen_ai.operation.name":  "chat",
 				"gen_ai.request.model":   d.model,
-				"gen_ai.prompt.name":     d.app,
+				"gen_ai.prompt.name":     d.service + "-prompt",
 				"gen_ai.prompt.version":  "v1",
 				"gen_ai.input.messages":  []map[string]string{{"role": "user", "content": "怎么退款"}},
 				"gen_ai.output.messages": []map[string]string{{"role": "assistant", "content": "已受理，3 个工作日。"}},
-				"ml_app":                 d.app,
 			})
 			llm.GenAISystem = "openai"
 			llm.Model = d.model
@@ -119,7 +117,6 @@ func buildDemoSpans(now time.Time, env string) []*model.Span {
 			tool := mk(toolID, rootID, "tool.lookup", model.KindTool, start+dur-200, start+dur-80, model.StatusOK, map[string]any{
 				"gen_ai.operation.name": "execute_tool",
 				"gen_ai.tool.name":      "query_order",
-				"ml_app":                d.app,
 			})
 			tool.ToolName = "query_order"
 			out = append(out, root, llm, tool)

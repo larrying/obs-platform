@@ -12,7 +12,7 @@ import { useNamespaceRegistry } from './data/namespaces';
 // 左栏两级：L1 = 可折叠分组（带图标与计数），L2 = 分组内的页面。
 // 只有当前路由所在组默认展开，其余收起 —— 30+ 项全平铺时看不出层级。
 // hash 路由下查询串在 location.hash 里；用 location.search 会永远拿到空串，
-// 结果就是“点了 LLM 应用，展开的却是 APM”。
+// 结果就是“点了 LLM 服务，展开的却是 APM”。
 const hashQuery = () => new URLSearchParams(location.hash.split('?')[1] ?? '');
 
 type NavLinkItem = [to: string, label: string, soon?: string];
@@ -51,7 +51,7 @@ const GROUPS: NavGroup[] = [
   { title: '日志', icon: 'search', items: [['/logs', '日志']] },
   // 指标 = 查询工具；基础设施 = 资源清单（Datadog 也是两条独立 L1，
   // 用"和"把两者拼在一条会让用户说不清这个分组是干嘛的）
-  { title: '指标', icon: 'search', items: [['/metrics', '指标']] },
+  { title: '指标', icon: 'search', items: [['/metrics', '指标中心'], ['/explore', 'Explore']] },
   { title: '基础设施', icon: 'layers', items: [
     ['/hosts', '主机'],
     ['/containers', '容器'],
@@ -66,11 +66,12 @@ const GROUPS: NavGroup[] = [
     ['/slo', 'SLO'],
     ['/events', '事件'],
   ] },
-  // 平台：6 个独立页面，一页一件事（原来 7 个 tab 被 6 个菜单项切碎）
+  // 平台：独立页面，一页一件事（基础设施始终保留固定四项，不在此处动态增删）
   { title: '平台', icon: 'gear', items: [
     ['/datasources', '接入与数据源'],
     ['/llm/onboarding', 'AI 接入指南'],
     ['/cost', '成本与用量'],
+    ['/platform/dashboards', '仪表盘'],
     ['/platform/storage', '存储与保留'],
     ['/platform/access', '访问与审计'],
     ['/models', '模型定义'],
@@ -79,12 +80,12 @@ const GROUPS: NavGroup[] = [
 ];
 
 // 详情页要归属到对应分组（否则 /trace/:id、/problems/:id 打开时整栏都是收起的）
-// 详情页归到哪个 L1：/apps/:name 既可能是 LLM 应用也可能是普通应用，
+// 详情页归到哪个 L1：/apps/:name 既可能是 LLM 服务也可能是普通应用，
 // 由跳转时带上的 ?type= 决定；否则点开 cs-agent 会被硬塞进 APM。
 function detailGroupFor(path: string, q: URLSearchParams): string {
   if (/^\/apps\//.test(path)) return q.get('type') === 'llm' ? 'AI 可观测' : 'APM';
   // 链路详情既可能来自 APM 也可能来自 AI 可观测：由跳转方带上的 ?type= 决定，
-  // 否则从“LLM 应用 → 链路”打开时会错误地高亮 APM。
+  // 否则从“LLM 服务 → 链路”打开时会错误地高亮 APM。
   if (/^\/trace\//.test(path)) return q.get('type') === 'llm' ? 'AI 可观测' : 'APM';
   if (/^\/problems\//.test(path)) return 'APM';
   if (/^\/llm\/agents$/.test(path)) return 'AI 可观测';
@@ -96,10 +97,10 @@ function detailGroupFor(path: string, q: URLSearchParams): string {
 
 // 同一路由的第二个入口（main.tsx 里并存两个 path），面包屑不能因为走了别名就消失。
 // /llm/agents 是「应用与智能体」页内的智能体 Tab，高亮归到同一入口，面包屑仍显示“智能体”。
-const PATH_ALIAS: Record<string, string> = { '/overview': '/', '/metric': '/metrics', '/llm/agents': '/llm/apps' };
+const PATH_ALIAS: Record<string, string> = { '/overview': '/', '/llm/agents': '/llm/apps' };
 
 // 当前路由命中的侧栏项：面包屑与「当前分组高亮」共用同一条判定，
-// 否则会出现「左栏高亮服务、面包屑写着 LLM 应用」这种自相矛盾。
+  // 否则会出现「左栏高亮服务、面包屑写着 LLM 服务」这种自相矛盾。
 // 同一组里多个入口互为前缀时，取路径最长的那一条。
 // quality 页把评估器/评分记录收在「评估器」，Prompt 与数据集/实验则拆成侧栏两个入口：
 //   评估器 = evals + scores（评分记录是评估器页内的二级 tab）
@@ -169,7 +170,7 @@ function navEntryMatches(to: string, path: string, q: URLSearchParams): boolean 
     for (const [k, v] of want.entries()) {
       const have = q.get(k) ?? '';
       // filter 用「包含」匹配：AI 区的 LLM 链路入口是 ?filter=kind:llm，
-      // 从应用页下钻时 URL 会变成 ?filter=kind:llm app:xxx，严格相等就认不出来，
+      // 从服务页下钻时 URL 会变成 ?filter=kind:llm service:xxx，严格相等就认不出来，
       // 面包屑会从「AI 可观测」掉到「APM」。
       if (k === 'filter') {
         const toks = v.split(/\s+/).filter(Boolean);
@@ -225,7 +226,7 @@ const G_JUMP: Record<string, string> = { l: '/logs', t: '/traces', m: '/metrics'
 // 详情页没有侧栏项，但面包屑第二段仍要说出“这是哪一页”，不能写成裸 id。
 function detailCrumbLabel(path: string, group: string): string {
   const llm = group === 'AI 可观测';
-  if (/^\/apps\//.test(path)) return llm ? 'LLM 应用详情' : '服务详情';
+  if (/^\/apps\//.test(path)) return llm ? 'LLM 服务详情' : '服务详情';
   if (/^\/trace\//.test(path)) return llm ? 'LLM 链路详情' : '链路详情';
   if (/^\/sessions\//.test(path)) return '会话详情';
   if (/^\/problems\/compare/.test(path)) return '异常对比';
@@ -235,6 +236,7 @@ function detailCrumbLabel(path: string, group: string): string {
   if (/^\/experiments\//.test(path)) return '实验详情';
   if (/^\/hosts\//.test(path)) return '主机详情';
   if (/^\/containers\//.test(path)) return '容器详情';
+  if (/^\/platform\/dashboards\//.test(path)) return '仪表盘详情';
   return '';
 }
 
@@ -244,7 +246,7 @@ export default function Shell() {
   // 顶栏是时间范围的唯一真源（B+）：页面里只显示只读标签
   const [winTop, setWinTop] = useGlobalWin('6h');
   const loc = useLocation();
-  // 全局「命名空间」作用域：写进 ?namespace=，页面按需消费（应用清单/链路查询/成本）
+  // 全局「命名空间」作用域：写进 ?namespace=，页面按需消费（服务清单/链路查询/成本）
   const sp0 = new URLSearchParams(loc.search);
   const nsSel = sp0.get('namespace') ?? '';
   const { list: allNamespaces, loading: nsLoading } = useNamespaceRegistry();
@@ -389,6 +391,7 @@ export default function Shell() {
     { group: '页面', label: 'SLO', hint: '/slo', run: () => nav('/slo') },
     { group: '页面', label: '数据源', hint: '/datasources', run: () => nav('/datasources') },
     { group: '页面', label: 'AI 接入指南', hint: '/llm/onboarding', run: () => nav('/llm/onboarding') },
+    { group: '页面', label: '仪表盘', hint: '/platform/dashboards', run: () => nav('/platform/dashboards') },
 
     { group: '页面', label: 'AI 模型设置', hint: '/settings/ai', run: () => nav('/settings/ai') },
     { group: '页面', label: '平台', hint: '/platform', run: () => nav('/platform') },

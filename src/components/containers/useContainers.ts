@@ -1,4 +1,4 @@
-// 容器页取数：一次 GET /api/v1/infra/containers，配一个四态状态机。
+// 容器页取数：ComponentSpec container/kubernetes 实例端点，配一个四态状态机。
 //
 // 与指标页同一套取舍（那边在 src/components/metrics/useMetrics.ts，这里不跨车道 import，
 // 两条车道各自持有自己的取数状态机，改一边不会牵动另一边）：

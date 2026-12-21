@@ -15,7 +15,6 @@ func TestUnsupportedProblemFilter(t *testing.T) {
 		{"empty", store.Filter{}, ""},
 		{"env", store.Filter{Env: "prod"}, "env"},
 		{"namespace", store.Filter{Namespace: "ns-1"}, "namespace"},
-		{"app", store.Filter{App: "app-a"}, "app"},
 		{"agent", store.Filter{Agent: "bot"}, "agent"},
 		{"team", store.Filter{Team: "t1"}, "team"},
 		{"model", store.Filter{Model: "gpt-4o"}, "model"},

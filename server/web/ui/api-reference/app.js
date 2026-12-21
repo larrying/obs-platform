@@ -277,7 +277,7 @@
     var ul = el('ul');
     [['统一查询（logs / metrics / traces）', 'post/api/v1/query'],
      ['链路列表（链路口径）', 'get/api/v1/traces'],
-     ['应用与服务', 'get/api/v1/applications'],
+     ['服务清单', 'get/api/v1/services'],
      ['告警规则', 'get/api/v1/alert-rules']].forEach(function (x) {
       var li = el('li');
       var a = el('a', null, x[0]); a.href = '#/' + x[1];

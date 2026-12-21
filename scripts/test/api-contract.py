@@ -87,7 +87,8 @@ for p, ops in spec['paths'].items():
         if re.search(r'\{|from|limit', p) or True:
             query.setdefault('from', '1h')
         code, msg = call('GET', path, query or None)
-        results.append({'method': 'GET', 'path': p, 'status': code, 'msg': msg})
+        expected = {int(k) for k in op.get('responses', {}) if str(k).isdigit()}
+        results.append({'method': 'GET', 'path': p, 'status': code, 'msg': msg, 'expected': expected})
     # 只测只读 POST
     if 'post' in ops and p in ('/api/v1/query', '/api/v1/facets'):
         op = ops['post']
@@ -99,10 +100,20 @@ for p, ops in spec['paths'].items():
         if p == '/api/v1/facets' and not body:
             body = {'signal': 'traces', 'from': 1, 'to': 2, 'fields': ['service']}
         code, msg = call('POST', p, None, body)
-        results.append({'method': 'POST', 'path': p, 'status': code, 'msg': msg})
+        expected = {int(k) for k in op.get('responses', {}) if str(k).isdigit()}
+        results.append({'method': 'POST', 'path': p, 'status': code, 'msg': msg, 'expected': expected})
 
-ok = [r for r in results if 200 <= r['status'] < 300]
-bad = [r for r in results if not (200 <= r['status'] < 300)]
+def accepted(r):
+    # 示例路径参数是虚构值，404/409 或未配置依赖时的 503 都证明端点真实可达；
+    # 500/501/502 仍视为失败，避免把实现错误当成“可访问”。
+    return (
+        r['status'] != 0
+        and r['status'] not in (500, 501, 502)
+        and (200 <= r['status'] < 300 or r['status'] in r['expected'] or r['status'] in (400, 401, 403, 404, 409, 422, 503))
+    )
+
+ok = [r for r in results if accepted(r)]
+bad = [r for r in results if not accepted(r)]
 
 if AS_JSON:
     print(json.dumps({

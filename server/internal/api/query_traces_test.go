@@ -355,7 +355,7 @@ func TestQueryTracesP95UsesNearestRank(t *testing.T) {
 	}
 }
 
-// error_rate 是"错误链路数 / 命中链路数"，百分数（与 Overview/AppStat 一致）。
+// error_rate 是"错误链路数 / 命中链路数"，百分数（与 Overview/ServiceStat 一致）。
 func TestQueryTracesSeriesErrorRate(t *testing.T) {
 	tr := []model.TraceSummary{
 		mkTrace("t1", "svc-a", traceBaseMs+10_000, 100, 0),
@@ -401,7 +401,7 @@ func TestQueryTracesRejectsUnsupported(t *testing.T) {
 		{
 			name: "分组维度",
 			body: `{` + window + `,"requestType":"series","step":"1m","groupBy":["severity"]}`,
-			want: "支持：service namespace env status tenant agent app model",
+			want: "支持：service namespace env status tenant agent model",
 		},
 		{
 			name: "filter 字段",

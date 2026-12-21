@@ -22,16 +22,16 @@ const SYS = systems.find(s => s.name === 'S支付平台') || systems[0];
 await b.ev(`(()=>{localStorage.setItem('obs:namespace', ${JSON.stringify(SYS.id)}); localStorage.setItem('obs:win','6h'); return 1})()`);
 const scope = `namespace=${SYS.id}`;
 const llm = await api(`/traces?from=6h&limit=500&query=${encodeURIComponent('kind:llm')}&${scope}`);
-const apps = (await api(`/applications?from=6h&limit=500&${scope}`)).applications.filter(a => (a.models || []).length || a.tokens > 0);
+const apps = (await api(`/services?from=6h&limit=500&${scope}`)).services.filter(a => (a.models || []).length || a.tokens > 0);
 
-// ── 1. LLM 应用 ─────────────────────────────────────────────
+// ── 1. LLM 服务 ─────────────────────────────────────────────
 await open('/llm/apps');
 const appTxt = await text();
 const appRows = await b.ev(`document.querySelectorAll('.tbl tbody tr').length`);
-chk('LLM 应用：只列出有模型/token 的应用', appRows === apps.length && appRows > 0, `${appRows} vs ${apps.length}`);
+chk('LLM 服务：只列出有模型/token 的服务', appRows === apps.length && appRows > 0, `${appRows} vs ${apps.length}`);
 const kpiReq = num((appTxt.match(/调用\s*([\d,.]+)/) || [])[1]);
 const sumReq = apps.reduce((n, a) => n + a.requests, 0);
-chk('LLM 应用：KPI 调用数 = 接口汇总', Math.abs(kpiReq - sumReq) <= 1, `ui=${kpiReq} api=${sumReq}`);
+chk('LLM 服务：KPI 调用数 = 接口汇总', Math.abs(kpiReq - sumReq) <= 1, `ui=${kpiReq} api=${sumReq}`);
 
 // ── 2. LLM 链路（统一链路页的 LLM 视图）────────────────────────
 await open('/traces?panel=table&filter=kind%3Allm');

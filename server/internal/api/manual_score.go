@@ -88,7 +88,7 @@ func (s *Server) createManualScore(w http.ResponseWriter, r *http.Request) {
 		RunID: manualRunID, TraceID: traceID, SpanID: spanID, Evaluator: ev.Name,
 		Score: score, Label: label, Reasoning: strings.TrimSpace(body.Reasoning),
 		Source: manualScoreBy, TsMs: time.Now().UnixMilli(),
-		Service: attr.Service, App: attr.App, Namespace: attr.Namespace, Agent: attr.Agent,
+		Service: attr.Service, Namespace: attr.Namespace, Agent: attr.Agent,
 		Model: attr.Model, PromptVersion: attr.PromptVersion,
 		// 阈值取该评估器当前配置：人工分和自动分要在同一条通过线上比。
 		Threshold: ev.Threshold,
@@ -98,7 +98,7 @@ func (s *Server) createManualScore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 回读一次只为拿自增 id：DELETE 按 id 定位，前端拿到响应就能撤销这一条。
-	// 只取 id，不要把回读结果整体覆盖回去：ScoresForTrace 不选 app/namespace，
+	// 只取 id，不要把回读结果整体覆盖回去：ScoresForTrace 不选 namespace，
 	// 整行覆盖会让刚写入的归因字段在响应里凭空变空。
 	if list, err := s.st.ScoresForTrace(r.Context(), traceID); err == nil {
 		for _, x := range list {
@@ -237,7 +237,6 @@ func categoryScore(sc scoreScale, label string) (float64, error) {
 // which is exactly what the evaluation trend now does (group_by=model|...).
 type scoreAttribution struct {
 	Service       string
-	App           string
 	Namespace     string
 	Agent         string
 	Model         string
@@ -245,7 +244,7 @@ type scoreAttribution struct {
 }
 
 // traceAttribution fills the attribution for a score on spanID ("" = trace
-// level). The root span names the trace's service/app/namespace/agent; the scored
+// level). The root span names the trace's service/namespace/agent; the scored
 // span — or, for a trace-level score, the last LLM span (same rule as the
 // evaluation worker) — names the model and prompt version. The second result is
 // false when an explicit spanID is not part of the trace.
@@ -254,7 +253,7 @@ func traceAttribution(d *model.TraceDetail, spanID string) (scoreAttribution, bo
 	var target *model.Span
 	for _, sp := range d.Spans {
 		if sp.IsRoot() {
-			a.Service, a.App, a.Namespace, a.Agent = sp.Service, sp.App, sp.Namespace, sp.Agent
+			a.Service, a.Namespace, a.Agent = sp.Service, sp.Namespace, sp.Agent
 		}
 		if spanID != "" && sp.SpanID == spanID {
 			target = sp
@@ -278,9 +277,6 @@ func traceAttribution(d *model.TraceDetail, spanID string) (scoreAttribution, bo
 		a.Model, a.PromptVersion = target.Model, target.PromptVersion
 		if a.Service == "" {
 			a.Service = target.Service
-		}
-		if a.App == "" {
-			a.App = target.App
 		}
 		if a.Namespace == "" {
 			a.Namespace = target.Namespace

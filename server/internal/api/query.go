@@ -10,6 +10,7 @@ import (
 
 	"github.com/obsplatform/obs/server/internal/config"
 	"github.com/obsplatform/obs/server/internal/logs"
+	"github.com/obsplatform/obs/server/internal/metricquery"
 	"github.com/obsplatform/obs/server/internal/metrics"
 )
 
@@ -17,13 +18,11 @@ import (
 // POST /api/v1/query —— 全站唯一的查询入口
 // ---------------------------------------------------------------------------
 //
-// 为什么不直接照搬 SigNoz 的 /api/v5/query_range：
-//   - 那是 CompositeQuery（builder_query/formula/promql + having/limitBy/functions/
-//     secondaryAggregations…），实现一遍要几天，而且**每吸收一个新页面就要再补一节**；
-//   - 前端代码允许改，所以"零改动"没有收益，只剩长期维护两套契约的成本；
-//   - Langfuse 走 tRPC，我们本来就要重写它的数据调用 —— 两边一致对待更简单。
+// logs / traces / spans 使用共享的 filter + aggregations 字段；metrics 只接受
+// Grafana DataQueryRequest 兼容的 targets[]（PromQuery + __expr__ math）。
+// 旧的 metrics filter/expr/requestType 协议已移除，不保留双格式解析。
 //
-// 契约只有 9 个字段，覆盖 logs/metrics/traces 的列表、表格、时间序列三类视图：
+// 非 metrics 查询使用以下核心字段：
 //
 //	{ signal, from, to, filter, groupBy[], aggregations[], step, limit, order }
 //
@@ -60,6 +59,14 @@ type queryRequest struct {
 	// Metrics 仅 signal=spans 使用：每个分桶返回哪些指标（count/errors/avg_ms/p95_ms/
 	// tokens_in/tokens_out/tokens/cost_usd）。缺省 ["count"]。
 	Metrics []string `json:"metrics"`
+	// Grafana DataQueryRequest-compatible target batch. These targets are also
+	// the exact objects stored in Dashboard JSON and Explore/Saved View state.
+	RequestID     string                          `json:"requestId,omitempty"`
+	Targets       []metricquery.PromQuery         `json:"targets,omitempty"`
+	ScopedVars    map[string]metricquery.VarValue `json:"scopedVars,omitempty"`
+	Interval      string                          `json:"interval,omitempty"`
+	IntervalMs    int64                           `json:"intervalMs,omitempty"`
+	MaxDataPoints int                             `json:"maxDataPoints,omitempty"`
 }
 
 type queryAggregation struct {
@@ -103,6 +110,17 @@ func (s *Server) handleQuery(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "时间范围非法：to 必须大于 from")
 		return
 	}
+	if req.Signal == "" && len(req.Targets) > 0 {
+		req.Signal = "metrics"
+	}
+	if req.Signal == "metrics" {
+		if len(req.Targets) == 0 {
+			writeErr(w, http.StatusBadRequest, "指标查询只接受 Grafana targets；请提交 target.expr 与 refId")
+			return
+		}
+		s.queryMetricTargets(w, r, req, began)
+		return
+	}
 	stepMs, err := parseStep(req.Step)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
@@ -112,8 +130,6 @@ func (s *Server) handleQuery(w http.ResponseWriter, r *http.Request) {
 	switch req.Signal {
 	case "logs":
 		s.queryLogs(w, r, req, stepMs, began)
-	case "metrics":
-		s.queryMetrics(w, r, req, stepMs, began)
 	case "traces":
 		s.queryTraces(w, r, req, stepMs, began)
 	case "spans":
@@ -226,118 +242,6 @@ func logRows(ctx context.Context, src logs.Source, q logs.Query) ([]logs.Record,
 	return rows, "", err
 }
 
-// queryMetrics 处理 signal=metrics：把请求翻译成对既有指标数据源（Prometheus 协议）的查询。
-//
-// 三处与 logs 不同，都是因为有意的语义差异，不是遗漏：
-//   - req.Filter 装的是**表达式**（Prometheus 即 PromQL），不是我们自己的过滤 DSL；
-//   - groupBy 无意义：指标的维度由表达式的 by() 决定，两边都做分组会打架；
-//   - rows 不可用：指标没有"原始行"，硬给空列表会让页面看起来"查询成功但没有数据"。
-func (s *Server) queryMetrics(w http.ResponseWriter, r *http.Request, req queryRequest, stepMs int64, began time.Time) {
-	expr := strings.TrimSpace(req.Filter)
-	if expr == "" {
-		writeErr(w, http.StatusBadRequest,
-			"指标查询需要 PromQL 表达式：表达式放在 filter 字段，例如 rate(http_requests_total[5m])")
-		return
-	}
-	if len(req.GroupBy) > 0 {
-		writeErr(w, http.StatusBadRequest,
-			"指标查询不支持 groupBy：指标的维度由 PromQL 的 by() 决定，请改写表达式（如 sum by (service) (…)）并清空 groupBy")
-		return
-	}
-
-	kind := req.RequestType
-	if kind == "" {
-		// 与 logs 同一套推断：有 step 就是时间序列，否则是单值。
-		if stepMs > 0 {
-			kind = "series"
-		} else {
-			kind = "scalar"
-		}
-	}
-	switch kind {
-	case "scalar":
-	case "series":
-		if stepMs <= 0 {
-			writeErr(w, http.StatusBadRequest,
-				"指标时间序列需要 step（示例 60s / 5m）：没有 step 无法确定图表分辨率")
-			return
-		}
-	case "rows":
-		writeErr(w, http.StatusBadRequest,
-			"指标没有原始行概念：requestType=rows 不可用，请用 series（图表）或 scalar（单值）")
-		return
-	default:
-		writeErr(w, http.StatusBadRequest, "未知 requestType："+kind+"（可选 scalar|series）")
-		return
-	}
-
-	src, err := newMetricsSourceFromEnv(s.cfg)
-	if err != nil {
-		writeMetricsErr(w, err)
-		return
-	}
-	q := metrics.Query{Expr: expr, FromMs: req.From, ToMs: req.To, StepMs: stepMs}
-
-	if kind == "series" {
-		series, err := src.Range(r.Context(), q)
-		if err != nil {
-			writeMetricsErr(w, err)
-			return
-		}
-		out, points := metricSeriesPoints(series)
-		writeJSON(w, 200, queryResponse{
-			Type:   "series",
-			Series: out,
-			Stats:  queryStats{RowsScanned: points, DurationMs: time.Since(began).Milliseconds(), StepMs: stepMs},
-		})
-		return
-	}
-
-	// scalar：instant 查询（在 to 时刻取一个值）。
-	series, err := src.Instant(r.Context(), q)
-	if err != nil {
-		writeMetricsErr(w, err)
-		return
-	}
-	if len(series) > 1 {
-		// 表达式没有聚合到底（例如直接查 up）：不静默取第一条，如实返回多条序列，
-		// 让页面提示用户加 sum()/by()，而不是显示一个和图表对不上的数。
-		out, points := metricSeriesPoints(series)
-		writeJSON(w, 200, queryResponse{
-			Type:   "series",
-			Series: out,
-			Stats:  queryStats{RowsScanned: points, DurationMs: time.Since(began).Milliseconds()},
-		})
-		return
-	}
-	var value float64
-	if len(series) == 1 && len(series[0].Points) > 0 {
-		value, _ = series[0].Points[0][1].(float64)
-	}
-	writeJSON(w, 200, queryResponse{
-		Type:  "scalar",
-		Value: value,
-		Stats: queryStats{DurationMs: time.Since(began).Milliseconds()},
-	})
-}
-
-// metricSeriesPoints 把指标序列转成响应形状；同时统计点数，作为 stats.rowsScanned。
-// 指标没有"扫描行数"这个概念，用点数代替：前端拿它判断"是不是真的没数据"，
-// 恒为 0 的话看起来和未接入一样。
-func metricSeriesPoints(series []metrics.Series) ([]querySeriesPoint, int64) {
-	out := make([]querySeriesPoint, 0, len(series))
-	var points int64
-	for _, s := range series {
-		pts := s.Points
-		if pts == nil {
-			pts = [][2]any{}
-		}
-		out = append(out, querySeriesPoint{Labels: s.Labels, Points: pts})
-		points += int64(len(pts))
-	}
-	return out, points
-}
-
 // newMetricsSourceFromEnv 按配置与环境变量构造指标源。
 //
 // 端点复用 config.Sources.PrometheusURL（即 OBS_PROM_URL，数据源页读的也是这个字段）；
@@ -355,12 +259,12 @@ func newMetricsSourceFromEnv(cfg *config.Config) (metrics.Source, error) {
 	if strings.TrimSpace(baseURL) == "" {
 		baseURL = os.Getenv("PROM_URL")
 	}
-	return metrics.NewPrometheus(metrics.PrometheusConfig{
-		BaseURL: baseURL,
-		Token:   os.Getenv("PROM_TOKEN"),
-		User:    os.Getenv("PROM_USER"),
-		Pass:    os.Getenv("PROM_PASS"),
-	})
+	return sharedMetricsSource(
+		baseURL,
+		os.Getenv("PROM_TOKEN"),
+		os.Getenv("PROM_USER"),
+		os.Getenv("PROM_PASS"),
+	)
 }
 
 // writeMetricsErr 把指标后端的错误翻译成 HTTP 状态：

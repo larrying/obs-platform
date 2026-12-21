@@ -24,11 +24,11 @@ const J = (x) => ({ method: 'POST', headers: { 'Content-Type': 'application/json
 
 // P0-2 评估配置扩展
 {
-  const ok = await api('/evaluator-configs', J({ name: 'truncated', enabled: true, threshold: 0.5, scale: { kind: 'boolean' }, filter: 'app:llm-bot', sampling: 50 }));
+  const ok = await api('/evaluator-configs', J({ name: 'truncated', enabled: true, threshold: 0.5, scale: { kind: 'boolean' }, filter: 'service:llm-bot', sampling: 50 }));
   chk('P0-2 filter+sampling 可保存', ok.code === 200, JSON.stringify(ok.body).slice(0, 120));
   const read = await api('/evaluator-configs');
   const ev = (read.body?.evaluators || []).find(x => x.name === 'truncated');
-  chk('P0-2 配置可读回', ev?.options?.filter === 'app:llm-bot' && ev?.options?.sampling === 50, JSON.stringify(ev?.options));
+  chk('P0-2 配置可读回', ev?.options?.filter === 'service:llm-bot' && ev?.options?.sampling === 50, JSON.stringify(ev?.options));
   const badFilter = await api('/evaluator-configs', J({ name: 'truncated', enabled: true, threshold: 0.5, scale: { kind: 'boolean' }, filter: 'status:' }));
   chk('P0-2 非法 filter 返回 400', badFilter.code === 400, JSON.stringify(badFilter.body).slice(0, 120));
   const badSample = await api('/evaluator-configs', J({ name: 'truncated', enabled: true, threshold: 0.5, scale: { kind: 'boolean' }, sampling: 200 }));

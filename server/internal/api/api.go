@@ -650,6 +650,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/problems/{id}/assign", s.handleAssignProblem)
 
 	// platform
+	s.dashboardRoutes()
+	s.savedViewRoutes()
 	s.mux.HandleFunc("GET /api/v1/platform/pipeline", s.handlePipeline)
 	s.mux.HandleFunc("GET /api/v1/platform/storage", s.handleStorage)
 	s.mux.HandleFunc("GET /api/v1/platform/cost", s.handleCostBreakdown)
@@ -695,10 +697,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/evaluations/scores", s.handleEvalScores)
 	// 标注队列：入队 / 列表 / 判定（人工复核结论回写）
 	s.mux.HandleFunc("GET /api/v1/agents", s.handleAgents)
-	s.mux.HandleFunc("GET /api/v1/applications", s.handleApplications)
+	s.mux.HandleFunc("GET /api/v1/services", s.handleServices)
 	s.mux.HandleFunc("GET /api/v1/namespaces", s.handleNamespaces)
-	s.mux.HandleFunc("GET /api/v1/service-apps", s.handleServiceApps)
-	s.mux.HandleFunc("POST /api/v1/service-apps", s.handleServiceApps)
 	s.mux.HandleFunc("GET /api/v1/service-namespaces", s.handleServiceNamespaces)
 	s.mux.HandleFunc("POST /api/v1/service-namespaces", s.handleServiceNamespaces)
 	s.mux.HandleFunc("GET /api/v1/service-types", s.handleServiceTypes)
@@ -791,9 +791,10 @@ func (s *Server) routes() {
 	// 指标目录：只读，数据来自公司已有采集系统（Prometheus 协议），本平台不接入不存储。
 	s.mux.HandleFunc("GET /api/v1/metrics/catalog", s.handleMetricsCatalog)
 	s.mux.HandleFunc("GET /api/v1/metrics/{name}/metadata", s.handleMetricMetadata)
+	s.metricExtraRoutes()
 	// 基础设施四页的只读聚合端点（主机/容器/数据库/中间件）：数据来自公司采集系统的
 	// Prometheus 协议，本平台不接入不存储；未配置时统一 503 并说明原因。
-	s.infraRoutes()
+	s.infraComponentRoutes()
 	// 服务详情：Apdex/p50/p90/p99（SigNoz Service Overview 口径）+ 外部/数据库调用聚合。
 	s.mux.HandleFunc("GET /api/v1/services/{name}/metrics", s.handleServiceMetrics)
 	s.mux.HandleFunc("GET /api/v1/services/{name}/calls", s.handleServiceCalls)
@@ -953,9 +954,15 @@ func (s *Server) filter(r *http.Request) (store.Filter, error) {
 		return store.Filter{}, err
 	}
 	q := r.URL.Query().Get("query")
+	if err := checkTraceFilterFields(q); err != nil {
+		return store.Filter{}, err
+	}
 	f, err := query.Parse(q, store.Filter{FromMs: from, ToMs: to})
 	if err != nil {
 		return f, err
+	}
+	if r.URL.Query().Has("app") || r.URL.Query().Has("ml_app") {
+		return f, fmt.Errorf("app 过滤已移除，请使用 service")
 	}
 	// Perspective scoping: dev users only see their own team unless admin.
 	if p := userOf(r); p.Role == "dev" {
@@ -983,8 +990,6 @@ func (s *Server) filter(r *http.Request) (store.Filter, error) {
 		switch strings.ToLower(fld) {
 		case "service":
 			f.Service = val
-		case "app":
-			f.App = val
 		case "agent":
 			f.Agent = val
 		case "model":
@@ -1006,7 +1011,7 @@ func (s *Server) filter(r *http.Request) (store.Filter, error) {
 		case "tool":
 			f.Tool = val
 		default:
-			return f, fmt.Errorf("field=%s 不支持（可选 service/app/agent/model/kind/status/env/namespace/user/session/trace/tool）", fld)
+			return f, fmt.Errorf("field=%s 不支持（可选 service/agent/model/kind/status/env/namespace/user/session/trace/tool）", fld)
 		}
 	}
 	// Convenience params so scripts/clients don't have to build query strings.
@@ -1014,7 +1019,7 @@ func (s *Server) filter(r *http.Request) (store.Filter, error) {
 		name string
 		dst  *string
 	}{
-		{"service", &f.Service}, {"app", &f.App}, {"tool", &f.Tool}, {"model", &f.Model},
+		{"service", &f.Service}, {"tool", &f.Tool}, {"model", &f.Model},
 		{"kind", &f.Kind}, {"status", &f.Status}, {"agent", &f.Agent}, {"env", &f.Env},
 		{"namespace", &f.Namespace},
 	} {

@@ -15,12 +15,27 @@ function inline(text: string, key: string): ReactNode[] {
     else if (tok.startsWith('`')) out.push(<code key={`${key}-c${i++}`} className="md-code">{tok.slice(1, -1)}</code>);
     else {
       const mm = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(tok);
-      out.push(<a key={`${key}-a${i++}`} href={mm?.[2]} target="_blank" rel="noreferrer">{mm?.[1]}</a>);
+      const href = safeLink(mm?.[2] ?? '');
+      out.push(href
+        ? <a key={`${key}-a${i++}`} href={href} target="_blank" rel="noreferrer">{mm?.[1]}</a>
+        : <span key={`${key}-a${i++}`}>{mm?.[1]}</span>);
     }
     last = m.index + tok.length;
   }
   if (last < text.length) out.push(text.slice(last));
   return out;
+}
+
+function safeLink(raw: string): string | undefined {
+  const href = raw.trim();
+  if (!href) return undefined;
+  if (/^(\/(?!\/)|#|\?)/.test(href)) return href;
+  try {
+    const parsed = new URL(href);
+    return ['https:', 'http:', 'mailto:'].includes(parsed.protocol) ? href : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function Md({ text }: { text: string }) {

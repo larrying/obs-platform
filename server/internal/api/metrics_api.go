@@ -1,9 +1,12 @@
 package api
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"strings"
 
+	"github.com/obsplatform/obs/server/internal/control"
 	"github.com/obsplatform/obs/server/internal/metrics"
 )
 
@@ -19,9 +22,13 @@ import (
 // metricsCatalogResponse 是 /api/v1/metrics/catalog 的响应体。
 // source 固定 prometheus：本平台只查询既有 Prometheus 协议端点。
 type metricsCatalogResponse struct {
-	Metrics   []metrics.MetricMeta `json:"metrics"`
-	Source    string               `json:"source"`
-	Truncated bool                 `json:"truncated"`
+	Metrics      []metrics.MetricMeta        `json:"metrics"`
+	Source       string                      `json:"source"`
+	Truncated    bool                        `json:"truncated"`
+	Total        int                         `json:"total"`
+	Limit        int                         `json:"limit"`
+	Offset       int                         `json:"offset"`
+	Capabilities metrics.CatalogCapabilities `json:"capabilities"`
 }
 
 // GET /api/v1/metrics/catalog?q=&type=
@@ -30,8 +37,36 @@ type metricsCatalogResponse struct {
 // 指标，而且上万个名字传一次就是几 MB。q 是大小写不敏感的子串匹配，type 是
 // metadata 里的类型（counter/gauge/histogram/summary）。
 func (s *Server) handleMetricsCatalog(w http.ResponseWriter, r *http.Request) {
+	if !requireControl(w, r, metricsRead) {
+		return
+	}
 	cat, ok := s.metricsCataloger(w)
 	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	limit := queryInt(r, "limit", 50)
+	offset := queryInt(r, "offset", 0)
+	pageReq := metrics.CatalogPageRequest{
+		Query: q.Get("q"), Type: q.Get("type"), Sort: q.Get("sort"), Order: q.Get("order"),
+		Limit: limit, Offset: offset,
+	}
+	if pager, ok := cat.(metrics.CatalogPager); ok {
+		page, err := pager.CatalogPage(r.Context(), pageReq)
+		if err != nil {
+			writeMetricsErr(w, err)
+			return
+		}
+		items, err := s.applyMetricOverlays(r.Context(), page.Metrics)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, "读取指标显示覆盖层失败："+err.Error())
+			return
+		}
+		writeJSON(w, 200, metricsCatalogResponse{
+			Metrics: items, Source: "prometheus", Truncated: page.Truncated,
+			Total: page.Total, Limit: clampInt(limit, 1, 100), Offset: maxInt(offset, 0),
+			Capabilities: page.Capabilities,
+		})
 		return
 	}
 	res, err := cat.Catalog(r.Context())
@@ -39,11 +74,11 @@ func (s *Server) handleMetricsCatalog(w http.ResponseWriter, r *http.Request) {
 		writeMetricsErr(w, err)
 		return
 	}
-	q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
-	typ := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("type")))
+	query := strings.ToLower(strings.TrimSpace(pageReq.Query))
+	typ := strings.ToLower(strings.TrimSpace(pageReq.Type))
 	out := make([]metrics.MetricMeta, 0, len(res.Metrics))
 	for _, m := range res.Metrics {
-		if q != "" && !strings.Contains(strings.ToLower(m.Name), q) {
+		if query != "" && !strings.Contains(strings.ToLower(m.Name), query) {
 			continue
 		}
 		if typ != "" && strings.ToLower(m.Type) != typ {
@@ -51,7 +86,53 @@ func (s *Server) handleMetricsCatalog(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, m)
 	}
-	writeJSON(w, 200, metricsCatalogResponse{Metrics: out, Source: "prometheus", Truncated: res.Truncated})
+	total := len(out)
+	if offset > total {
+		offset = total
+	}
+	end := offset + clampInt(limit, 1, 100)
+	if end > total {
+		end = total
+	}
+	items, err := s.applyMetricOverlays(r.Context(), out[offset:end])
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "读取指标显示覆盖层失败："+err.Error())
+		return
+	}
+	writeJSON(w, 200, metricsCatalogResponse{
+		Metrics: items, Source: "prometheus", Truncated: res.Truncated || end < total,
+		Total: total, Limit: clampInt(limit, 1, 100), Offset: maxInt(offset, 0),
+		Capabilities: metrics.CatalogCapabilities{Search: true},
+	})
+}
+
+func (s *Server) applyMetricOverlays(ctx context.Context, items []metrics.MetricMeta) ([]metrics.MetricMeta, error) {
+	if s.ctl == nil || len(items) == 0 {
+		return items, nil
+	}
+	overlays, err := s.ctl.ListMetricOverlays(ctx, "prometheus")
+	if err != nil {
+		return nil, err
+	}
+	byMetric := make(map[string]control.MetricOverlay, len(overlays))
+	for _, overlay := range overlays {
+		byMetric[overlay.Metric] = overlay
+	}
+	out := make([]metrics.MetricMeta, len(items))
+	copy(out, items)
+	for i := range out {
+		overlay, ok := byMetric[out[i].Name]
+		if !ok {
+			continue
+		}
+		if overlay.Description != nil {
+			out[i].Help = *overlay.Description
+		}
+		if overlay.Unit != nil {
+			out[i].Unit = *overlay.Unit
+		}
+	}
+	return out, nil
 }
 
 // GET /api/v1/metrics/{name}/metadata
@@ -59,6 +140,9 @@ func (s *Server) handleMetricsCatalog(w http.ResponseWriter, r *http.Request) {
 // 名字先校验再打到后端：非法名字（带引号、斜杠、花括号）会被拼进路径与 match[]，
 // 必须在这里拦住，而不是指望上游报错。
 func (s *Server) handleMetricMetadata(w http.ResponseWriter, r *http.Request) {
+	if !requireControl(w, r, metricsRead) {
+		return
+	}
 	name := r.PathValue("name")
 	if !metrics.ValidMetricName(name) {
 		writeErr(w, http.StatusBadRequest,
@@ -74,7 +158,51 @@ func (s *Server) handleMetricMetadata(w http.ResponseWriter, r *http.Request) {
 		writeMetricsErr(w, err)
 		return
 	}
-	writeJSON(w, 200, detail)
+	response := metricMetadataResponse{
+		Name: detail.Name, Type: detail.Type, Help: detail.Help, Unit: detail.Unit, Labels: detail.Labels,
+		Source:    metricMetadataSource{Type: detail.Type, Help: detail.Help, Unit: detail.Unit, Labels: detail.Labels},
+		Effective: metricMetadataSource{Type: detail.Type, Help: detail.Help, Unit: detail.Unit, Labels: detail.Labels},
+	}
+	if s.ctl != nil {
+		overlay, err := s.ctl.GetMetricOverlay(r.Context(), "prometheus", name)
+		if err == nil {
+			response.Overlay = &overlay
+			if overlay.Description != nil {
+				response.Effective.Help = *overlay.Description
+				response.Help = *overlay.Description
+			}
+			if overlay.Unit != nil {
+				response.Effective.Unit = *overlay.Unit
+				response.Unit = *overlay.Unit
+			}
+			response.Effective.Alias = overlay.Alias
+			response.Effective.PreferredVisualization = overlay.PreferredVisualization
+		} else if !errors.Is(err, control.ErrMetricOverlayNotFound) {
+			writeErr(w, http.StatusInternalServerError, "读取指标显示覆盖层失败："+err.Error())
+			return
+		}
+	}
+	writeJSON(w, 200, response)
+}
+
+type metricMetadataSource struct {
+	Type                   string                `json:"type"`
+	Help                   string                `json:"help"`
+	Unit                   string                `json:"unit"`
+	Alias                  *string               `json:"alias,omitempty"`
+	PreferredVisualization *string               `json:"preferred_visualization,omitempty"`
+	Labels                 []metrics.MetricLabel `json:"labels,omitempty"`
+}
+
+type metricMetadataResponse struct {
+	Name      string                 `json:"name"`
+	Type      string                 `json:"type"`
+	Help      string                 `json:"help"`
+	Unit      string                 `json:"unit"`
+	Labels    []metrics.MetricLabel  `json:"labels"`
+	Source    metricMetadataSource   `json:"source"`
+	Overlay   *control.MetricOverlay `json:"overlay,omitempty"`
+	Effective metricMetadataSource   `json:"effective"`
 }
 
 // metricsCataloger 复用 /api/v1/query 的数据源构造与错误翻译：未配置 → 503

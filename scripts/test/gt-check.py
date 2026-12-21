@@ -151,7 +151,7 @@ chk("评估带归因（service/model/prompt_version）",
     all(s["service"] and s["model"] and s["prompt_version"] for s in scores),
     scores[0] if scores else None)
 
-# ---------- 业务系统（service.namespace）与 (system, app) 复合键 ----------
+# ---------- 业务系统（service.namespace）与 (namespace, service) 复合键 ----------
 # 参数一律用命名空间 id（ns_xxx），中文名只用于展示。
 SYS = {x["name"]: x["id"] for x in get("/namespaces")["namespaces"]}
 PAY_ID, CARD_ID = SYS.get("S支付平台", ""), SYS.get("S动卡空间", "")
@@ -160,12 +160,12 @@ card = get(f"/traces?from=6h&limit=1&namespace={CARD_ID}")["total"]
 chk("系统过滤：S支付平台 = 12", pay == 12, pay)
 chk("系统过滤：S动卡空间 = 8", card == 8, card)
 chk("两个系统之和 = 20", pay + card == 20, f"{pay}+{card}")
-apps_all = get("/applications?from=6h")["applications"]
-chk("应用按 (系统, 应用) 分行",
-    sorted((a.get("namespace") or "", a["app"]) for a in apps_all) == sorted([(CARD_ID, "search-bot"), (PAY_ID, "llm-bot")]),
-    [(a.get("namespace"), a["app"]) for a in apps_all])
-pay_apps = get(f"/applications?from=6h&namespace={PAY_ID}")["applications"]
-chk("按系统过滤应用清单只含该系统的应用",
+apps_all = get("/services?from=6h")["services"]
+chk("服务按 (系统, 服务) 分行",
+    sorted((a.get("namespace") or "", a["service"]) for a in apps_all) == sorted([(CARD_ID, "search-bot"), (PAY_ID, "llm-bot")]),
+    [(a.get("namespace"), a["service"]) for a in apps_all])
+pay_apps = get(f"/services?from=6h&namespace={PAY_ID}")["services"]
+chk("按系统过滤服务清单只含该系统的服务",
     len(pay_apps) == 1 and pay_apps[0]["requests"] == 12, pay_apps)
 # namespace=- 是“未归属”哨兵：本次数据都带系统，应为 0
 unknown = get("/traces?from=6h&limit=1&namespace=-")["total"]

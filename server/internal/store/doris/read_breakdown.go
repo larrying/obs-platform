@@ -19,10 +19,8 @@ import (
 // 聚合表是分钟粒度，未覆盖的尾部静默丢掉会表现为“有明细但分组为空”。
 
 // bdSpanCols 是 span 口径允许的分组字段（对应 spans 列名）。
-// metrics_1m 没有 app 列，app 维度只能走 spans 明细。
 var bdSpanCols = map[string]string{
 	"service":   "service",
-	"app":       "app",
 	"agent":     "agent",
 	"model":     "model",
 	"kind":      "kind",
@@ -36,14 +34,13 @@ var bdSpanCols = map[string]string{
 }
 
 // bdTraceCols 是 trace 口径允许的分组字段（对应 traces 列名）。
-// trace_1m 没有 app/agent 列，这两个维度只能走 traces 明细。
+// trace_1m 没有 agent 列，这个维度只能走 traces 明细。
 var bdTraceCols = map[string]string{
 	"service":   "service",
 	"status":    "status",
 	"namespace": "namespace",
 	"env":       "env",
 	"tenant":    "tenant",
-	"app":       "app",
 	"agent":     "agent",
 }
 
@@ -75,8 +72,6 @@ var bdTraceRollupCols = map[string]string{
 // bdZeroHist 让 traces 明细查询与 bdScanRows 的列序保持一致（明细没有预聚合桶）。
 const bdZeroHist = "0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0"
 
-const bdAgentAppExpr = "COALESCE(NULLIF(`app`,''),`service`)"
-
 const bdAgentKeyExpr = "COALESCE(NULLIF(`agent_id`,''), NULLIF(`agent`,''), '(unknown)')"
 
 // Breakdown 按 span 口径聚合一个维度。
@@ -96,7 +91,7 @@ func (d *DB) Breakdown(ctx context.Context, f store.Filter, field string) ([]mod
 	}
 
 	var rows []model.BreakdownRow
-	if col != "app" && d.bdRollupReady(ctx, f) {
+	if d.bdRollupReady(ctx, f) {
 		var err error
 		rows, err = d.breakdownRollup(ctx, f, field, kindCond, kindArgs)
 		if err != nil {
@@ -187,7 +182,7 @@ func (d *DB) TracesBreakdown(ctx context.Context, f store.Filter, field string, 
 	}
 
 	var rows []model.BreakdownRow
-	if col != "app" && col != "agent" && d.bdRollupReady(ctx, f) {
+	if col != "agent" && d.bdRollupReady(ctx, f) {
 		var err error
 		rows, err = d.tracesBreakdownRollup(ctx, f, col, limit)
 		if err != nil {
@@ -251,9 +246,8 @@ func (d *DB) tracesBreakdownRaw(ctx context.Context, f store.Filter, col string,
 	return d.bdQuery(ctx, q, args, "traces breakdown detail")
 }
 
-// Agents 聚合智能体清单（trace 口径）：智能体 = (namespace, app, agent_id) 的一组链路。
-// 同名 agent 出现在两个应用/命名空间下必须是两行，否则量会被合并。
-func (d *DB) Agents(ctx context.Context, f store.Filter, typ string, q string, includeUnknown bool, limit int, offset int) ([]store.AgentSummary, int64, error) {
+// Agents 聚合智能体清单（trace 口径）：智能体 = (namespace, service, agent_id) 的一组链路。
+func (d *DB) Agents(ctx context.Context, f store.Filter, q string, includeUnknown bool, limit int, offset int) ([]store.AgentSummary, int64, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
@@ -270,28 +264,22 @@ func (d *DB) Agents(ctx context.Context, f store.Filter, typ string, q string, i
 	// active：最近 1 小时内有链路的智能体（与列表页绿点一致）。
 	activeSince := f.ToMs - 3600_000
 	inner := "SELECT COALESCE(MAX(`agent_id`),'') id, " +
-		"COALESCE(MAX(NULLIF(`agent`,'')),'(unknown)') name, " + bdAgentAppExpr + " app, " +
-		"COALESCE(MAX(NULLIF(`app_mode`,'')),'') app_mode, " +
+		"COALESCE(MAX(NULLIF(`agent`,'')),'(unknown)') name, `service`, " +
 		"`namespace` AS ns, MAX(`env`) env, COUNT(*) requests, " +
 		"COALESCE(SUM(CASE WHEN `error_count` > 0 THEN 1 ELSE 0 END),0) errors, " +
 		"COALESCE(SUM(`input_tokens`),0) tin, COALESCE(SUM(`output_tokens`),0) tout, " +
 		"COALESCE(SUM(`duration_ms`),0) dur, COUNT(DISTINCT NULLIF(`session_id`,'')) sessions, " +
 		"MAX(`end_ms`) last_ms, " +
-		"COALESCE(MAX(NULLIF(`agent_type`,'')),'') atype, " +
 		"SUM(CASE WHEN `start_ms` >= ? THEN 1 ELSE 0 END) active " +
 		"FROM `traces` WHERE " + w + " AND (COALESCE(`agent`,'') <> '' OR COALESCE(`agent_id`,'') <> '')" +
-		" GROUP BY ns, " + bdAgentAppExpr + ", " + bdAgentKeyExpr
+		" GROUP BY ns, `service`, " + bdAgentKeyExpr
 
 	// 过滤条件在 Go 侧拼：避免 Doris 对 `? = ''` 的参数类型推断失败。
 	var filters []string
 	var fargs []any
-	if typ != "" {
-		filters = append(filters, "atype = ?")
-		fargs = append(fargs, typ)
-	}
 	if q != "" {
 		pattern := "%" + escapeLike(q) + "%"
-		filters = append(filters, "(name LIKE ? OR app LIKE ?)")
+		filters = append(filters, "(name LIKE ? OR `service` LIKE ?)")
 		fargs = append(fargs, pattern, pattern)
 	}
 	if !includeUnknown {
@@ -304,8 +292,8 @@ func (d *DB) Agents(ctx context.Context, f store.Filter, typ string, q string, i
 
 	baseArgs := append([]any{activeSince}, wargs...)
 	queryArgs := append(append([]any{}, baseArgs...), fargs...)
-	pageSQL := "SELECT id, name, app, app_mode, ns, env, requests, errors, tin, tout, dur, sessions, last_ms, " +
-		"atype, active FROM (" + inner + ") x" + wherePart +
+	pageSQL := "SELECT id, name, `service`, ns, env, requests, errors, tin, tout, dur, sessions, last_ms, " +
+		"active FROM (" + inner + ") x" + wherePart +
 		" ORDER BY requests DESC, name LIMIT " + fmt.Sprint(limit) + " OFFSET " + fmt.Sprint(offset)
 	rows, err := d.db.QueryContext(ctx, pageSQL, queryArgs...)
 	if err != nil {
@@ -327,7 +315,7 @@ func (d *DB) Agents(ctx context.Context, f store.Filter, typ string, q string, i
 	if f.ToMs-f.FromMs <= 24*3600_000 && len(out) > 0 {
 		if p95, err := d.bdAgentP95(ctx, bdClamp(f, 24*3600_000)); err == nil {
 			for i := range out {
-				out[i].P95Ms = p95[out[i].Namespace+"\x00"+out[i].App+"\x00"+out[i].Name]
+				out[i].P95Ms = p95[out[i].Namespace+"\x00"+out[i].Service+"\x00"+out[i].Name]
 			}
 		}
 	}
@@ -341,8 +329,8 @@ func scanAgentRows(rows *sql.Rows) ([]store.AgentSummary, error) {
 	for rows.Next() {
 		var a store.AgentSummary
 		var sumDur, active int64
-		if err := rows.Scan(&a.ID, &a.Name, &a.App, &a.AppMode, &a.Namespace, &a.Env, &a.Requests, &a.Errors,
-			&a.TokensIn, &a.TokensOut, &sumDur, &a.Sessions, &a.LastSeenMs, &a.Type, &active); err != nil {
+		if err := rows.Scan(&a.ID, &a.Name, &a.Service, &a.Namespace, &a.Env, &a.Requests, &a.Errors,
+			&a.TokensIn, &a.TokensOut, &sumDur, &a.Sessions, &a.LastSeenMs, &active); err != nil {
 			return nil, err
 		}
 		a.Tokens = a.TokensIn + a.TokensOut
@@ -539,7 +527,7 @@ func bdInExclude(cond []string, args []any, f store.Filter, cols map[string]stri
 
 // bdMetricsRollupWhere 构造 metrics_1m 的 WHERE；不可表达时 ok=false。
 func bdMetricsRollupWhere(f store.Filter) (string, []any, bool) {
-	if bdFlatOnlyReject(f) || f.App != "" {
+	if bdFlatOnlyReject(f) {
 		return "", nil, false
 	}
 	c := []string{"`bucket_ms` >= ?", "`bucket_ms` < ?"}
@@ -563,7 +551,7 @@ func bdMetricsRollupWhere(f store.Filter) (string, []any, bool) {
 
 // bdTraceRollupWhere 构造 trace_1m 的 WHERE；维度比 metrics_1m 更少。
 func bdTraceRollupWhere(f store.Filter) (string, []any, bool) {
-	if bdFlatOnlyReject(f) || f.App != "" || f.Agent != "" || f.Kind != "" || f.Model != "" {
+	if bdFlatOnlyReject(f) || f.Agent != "" || f.Kind != "" || f.Model != "" {
 		return "", nil, false
 	}
 	c := []string{"`bucket_ms` >= ?", "`bucket_ms` < ?"}
@@ -587,7 +575,7 @@ func bdTraceRollupWhere(f store.Filter) (string, []any, bool) {
 // bdToolRollupWhere 构造 tool_1m 的 WHERE。该表只有 tenant/env/tool 三个可过滤维度，
 // 其他条件（service/namespace/状态/IN…）一律回退 spans 明细，避免静默算成全量。
 func bdToolRollupWhere(f store.Filter) (string, []any, bool) {
-	if bdFlatOnlyReject(f) || f.App != "" || f.Service != "" || f.Namespace != "" ||
+	if bdFlatOnlyReject(f) || f.Service != "" || f.Namespace != "" ||
 		f.Agent != "" || f.Kind != "" || f.Model != "" || f.Status != "" ||
 		len(f.In) > 0 || len(f.Exclude) > 0 {
 		return "", nil, false
@@ -683,15 +671,15 @@ func (d *DB) bdExactAvgTraces(ctx context.Context, f store.Filter, col string) (
 	return out, rows.Err()
 }
 
-// bdAgentP95 按 (namespace, app, agent) 算精确 95 分位，键用 \x00 连接。
+// bdAgentP95 按 (namespace, service, agent) 算精确 95 分位，键用 \x00 连接。
 func (d *DB) bdAgentP95(ctx context.Context, f store.Filter) (map[string]float64, error) {
 	w, args := d.whereTraces(f)
-	key := "`namespace`, " + bdAgentAppExpr + ", " + bdAgentKeyExpr
-	q := "WITH x AS (SELECT `namespace` ns, " + bdAgentAppExpr + " app, " + bdAgentKeyExpr + " ag, " +
+	key := "`namespace`, `service`, " + bdAgentKeyExpr
+	q := "WITH x AS (SELECT `namespace` ns, `service`, " + bdAgentKeyExpr + " ag, " +
 		"`duration_ms` v, ROW_NUMBER() OVER (PARTITION BY " + key + " ORDER BY `duration_ms`) rn, " +
 		"COUNT(*) OVER (PARTITION BY " + key + ") n FROM `traces` WHERE " + w +
 		" AND (COALESCE(`agent`,'') <> '' OR COALESCE(`agent_id`,'') <> '')) " +
-		"SELECT ns, app, ag, MAX(CASE WHEN rn * 100 <= n * 95 + 99 THEN v END) FROM x GROUP BY ns, app, ag"
+		"SELECT ns, `service`, ag, MAX(CASE WHEN rn * 100 <= n * 95 + 99 THEN v END) FROM x GROUP BY ns, `service`, ag"
 	rows, err := d.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, fmt.Errorf("doris: agent p95: %w", err)
@@ -699,13 +687,13 @@ func (d *DB) bdAgentP95(ctx context.Context, f store.Filter) (map[string]float64
 	defer rows.Close()
 	out := map[string]float64{}
 	for rows.Next() {
-		var ns, app, ag string
+		var ns, svc, ag string
 		var v sql.NullInt64
-		if err := rows.Scan(&ns, &app, &ag, &v); err != nil {
+		if err := rows.Scan(&ns, &svc, &ag, &v); err != nil {
 			return nil, err
 		}
 		if v.Valid {
-			out[ns+"\x00"+app+"\x00"+ag] = float64(v.Int64)
+			out[ns+"\x00"+svc+"\x00"+ag] = float64(v.Int64)
 		}
 	}
 	return out, rows.Err()

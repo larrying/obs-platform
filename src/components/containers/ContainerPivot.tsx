@@ -6,7 +6,7 @@
 //   cell.memBytes   = Σ rows[i].mem_bytes（单位：字节，同上）
 //   行尾合计        = 该 namespace 全部容器的合计（Σ 整行，不只是有数据的格子）
 // 格子里一个容器都没有 CPU 指标时显示「—」，不显示 0 核。
-// 数字全部来自 /api/v1/infra/containers 当前返回的行；筛选（搜索/下拉）会一起改变统计范围。
+// 数字全部来自 container/kubernetes 实例端点当前返回的行；筛选（搜索/下拉）会一起改变统计范围。
 //
 // 版式（docs/product/ui-review.md R6）：这块不再是大卡片里的说明文，而是一个 ≤260px 的紧凑区块：
 // 表头 24、行 24、table-layout: fixed（列不被内容拉散）；口径说明放在区块的 title 里，

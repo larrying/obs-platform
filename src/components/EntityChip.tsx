@@ -4,7 +4,7 @@
 // 三条规则照 P4 原文实现，不在这里"改进"：
 //   1) 只显示短 ID：trace 取后 16 位、span 取后 12 位。上游的 trace id 是同一前缀的
 //      32 位十六进制，取前 N 位全站看起来一模一样（见 service.tsx 既有写法）。
-//      service / app / host 本身就是人给的名字，直接显示（超长用 CSS 截断）。
+//      service / host 本身就是人给的名字，直接显示（超长用 CSS 截断）。
 //   2) 跳转保留当前 namespace / 时间窗：跨信号跳过去必须还是同一口径，否则从日志
 //      跳到链路会莫名其妙换掉命名空间和时间范围，数字对不上。
 //   3) 用 <a href>：键盘 Enter 原生可激活，浏览器后退即回原位，不自己造历史栈。
@@ -14,7 +14,6 @@
 //   trace   → /trace/:id
 //   span    → /trace/:traceId?span=:id   （trace 页读 ?span= 定位瀑布里的 span）
 //   service → /apps/:name                （原规格写 /service/<name>，实际路由是 apps/:name）
-//   app     → /llm/apps?q=:id
 //   session → /sessions/:id              （原规格写 /session/<id>，实际路由是 sessions/:id）
 //   host    → /hosts?host=:name          （主机详情路由还有 /hosts/:name，本芯片按 P4 规格用 query 形式；
 //                                          infra-detail 列表页目前只把这个参数收下，还没按它过滤）
@@ -25,19 +24,18 @@ import { toast } from '../ui';
 import { copyText } from '../lib/clipboard';
 import type { LogRecord } from '../data/logs';
 
-export type EntityKind = 'trace' | 'span' | 'service' | 'app' | 'session' | 'host';
+export type EntityKind = 'trace' | 'span' | 'service' | 'session' | 'host';
 
 /** 芯片上那半个字：中文名让「这个短 ID 是什么」不用猜。 */
 const KIND_NAME: Record<EntityKind, string> = {
   trace: '链路',
   span: 'Span',
   service: '服务',
-  app: '应用',
   session: '会话',
   host: '主机',
 };
 
-/** 只对这些实体截尾：trace/span 是机器 ID，service/app/host 是名字（截断交给 CSS）。 */
+/** 只对这些实体截尾：trace/span 是机器 ID，service/host 是名字（截断交给 CSS）。 */
 const TAIL: Partial<Record<EntityKind, number>> = { trace: 16, span: 12 };
 
 /** 跨页要带过去的作用域与时间窗参数（本期全站就这几个口径，见 P4 规则二）。 */
@@ -53,8 +51,6 @@ function targetOf(kind: EntityKind, id: string, traceId: string): string {
       return traceId ? `/trace/${enc(traceId)}?span=${enc(id)}` : '';
     case 'service':
       return `/apps/${enc(id)}`;
-    case 'app':
-      return `/llm/apps?q=${enc(id)}`;
     case 'session':
       return `/sessions/${enc(id)}`;
     case 'host':

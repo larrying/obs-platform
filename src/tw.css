@@ -130,7 +130,7 @@
 
 /* SigNoz 原始变量（上游 SCSS 直接写 var(--bg-robin-500) / var(--l1-background)）。
    值全部是 var() 引用，深浅主题随我们的 token 走，没有第二套色值。
-   未别名：--surface-1/2/3（与我们的 --surface-2/3 撞名）、neutral-*/base-*（v2 里极少用）。 */
+   未别名：--surface-1/2/3（与我们的 --surface-2/3 撞名）、neutral 与 base 通配前缀（v2 里极少用）。 */
 :root {
   /* v1 调色板：500 是主档；100–300 是浅底/描边档，用 color-mix 从主档调和 */
   --bg-robin-200: color-mix(in srgb, var(--primary) 12%, var(--surface));

@@ -533,10 +533,6 @@ func rollupExprCond(e *store.Expr, cols map[string]string) (string, []any, bool)
 // rollupWhereFor 按目标表的列构造 where；返回 ok=false 表示该表无法表达当前过滤条件
 // （例如 tool_1m 没有 status/service 列），调用方应跳过该维度而不是退化成全表扫。
 func rollupWhereFor(f store.Filter, table string, cols map[string]string) (string, []any, bool) {
-	// rollup 表没有 app 列：带 app 的过滤不能走预聚合，否则会静默算成全站。
-	if f.App != "" {
-		return "", nil, false
-	}
 	ok := func(field string) bool {
 		if field == "tool" {
 			return table == "tool_1m"
@@ -578,9 +574,6 @@ func pick(v string, ok bool) string {
 
 // rollupWhereFull = 基础条件 + 表达式条件；不可翻译时 ok=false。
 func rollupWhereFull(f store.Filter, cols map[string]string) (string, []any, bool) {
-	if f.App != "" {
-		return "", nil, false
-	}
 	base, args := rollupWhere(f)
 	c, a, ok := rollupExprCond(f.Expr, cols)
 	if !ok {
@@ -603,10 +596,6 @@ func rollupExprSafe(f store.Filter) bool {
 
 func canRollup(f store.Filter) bool {
 	if f.ForceRaw {
-		return false
-	}
-	// rollup 表没有 app 列：带 app 的过滤必须回退 raw，否则成本/曲线会算成全站。
-	if f.App != "" {
 		return false
 	}
 	// rollup 表没有 team 列：带 team 的过滤必须回退 raw，否则会静默算成全租户
@@ -715,9 +704,9 @@ func (d *DB) rollupFresh(ctx context.Context, to int64) bool {
 
 func (d *DB) Overview(ctx context.Context, f store.Filter) (*model.Overview, error) {
 	d.ensureRollup(ctx, f.ToMs)
-	// trace_1m 没有 agent/app/model 维度：按它们收窄时必须走明细，
+	// trace_1m 没有 agent/model 维度：按它们收窄时必须走明细，
 	// 否则概览会返回全量（按智能体筛完仍是全站数字）。
-	scoped := f.Agent != "" || f.App != "" || f.Model != ""
+	scoped := f.Agent != "" || f.Model != ""
 	if !scoped && canRollup(f) && d.hasRollup(ctx, f.FromMs, f.ToMs) {
 		if o, err := d.overviewRollup(ctx, f); err == nil {
 			o, _ = d.appendRollupTail(ctx, o, f)
@@ -1042,7 +1031,7 @@ func (d *DB) overviewRollup(ctx context.Context, f store.Filter) (*model.Overvie
 		o.AvgCost = o.CostUSD / float64(o.Traces)
 	}
 
-	// Sessions (indexed small table)：只要带了会话表表达不了的筛选（env/namespace/service/app/
+	// Sessions (indexed small table)：只要带了会话表表达不了的筛选（env/namespace/service/
 	// model/agent/query…），必须用 traces 反查 session_id —— 之前这里只按时间过滤，切命名空间或
 	// 按服务看概览时「会话数」仍是全站数字（/sessions 列表却已收窄，两个页面互相打架）。
 	if needsTraceSessionScope(f) {
@@ -1077,10 +1066,10 @@ func (d *DB) overviewRollup(ctx context.Context, f store.Filter) (*model.Overvie
 
 // needsTraceSessionScope reports whether f narrows traces beyond time/tenant, so a
 // session count has to go through traces (sessions table only has tenant/time/user/
-// agent/type columns; env/namespace/service/app/model/query live on traces).
+// agent columns; env/namespace/service/model/query live on traces).
 func needsTraceSessionScope(f store.Filter) bool {
 	return f.Env != "" || f.Namespace != "" || f.Team != "" || f.Service != "" || f.Agent != "" ||
-		f.App != "" || f.Kind != "" || f.Model != "" || f.Tool != "" || f.Status != "" ||
+		f.Kind != "" || f.Model != "" || f.Tool != "" || f.Status != "" ||
 		f.UserID != "" || f.Session != "" || f.TraceID != "" || f.SpanID != "" ||
 		len(f.TraceIDs) > 0 || f.Text != "" || len(f.ExcludeText) > 0 || len(f.Exclude) > 0 ||
 		f.MinDurationMs > 0 || f.MaxDurationMs > 0 || f.MinCost > 0 || f.MinTokens > 0 ||
@@ -1630,7 +1619,7 @@ func fieldCond(field string, alias string) (string, []any) {
 // 用 span 口径会出现“服务 llm-bot 36”但列表只有 12 行的对不上号
 // （3 个 span/链路），这正是用户报的“计算不准确”。
 func (d *DB) TracesFacets(ctx context.Context, f store.Filter) ([]store.Facet, error) {
-	return d.TracesFacetsFields(ctx, f, []string{"service", "namespace", "app", "agent", "env", "status", "model", "tool"})
+	return d.TracesFacetsFields(ctx, f, []string{"service", "namespace", "agent", "env", "status", "model", "tool"})
 }
 
 // TracesFacetsFields 只统计调用方要的维度：链路侧栏按 fields 请求，
@@ -1638,7 +1627,7 @@ func (d *DB) TracesFacets(ctx context.Context, f store.Filter) ([]store.Facet, e
 func (d *DB) TracesFacetsFields(ctx context.Context, f store.Filter, fields []string) ([]store.Facet, error) {
 	f.Normalize()
 	if len(fields) == 0 {
-		fields = []string{"service", "namespace", "app", "agent", "env", "status", "model", "tool"}
+		fields = []string{"service", "namespace", "agent", "env", "status", "model", "tool"}
 	}
 	w, args := whereTraces(f)
 	// 单维度给 SQL 聚合（壳层只要 namespace，可走索引，不必把整张结果集拉回 Go）。
@@ -1647,7 +1636,7 @@ func (d *DB) TracesFacetsFields(ctx context.Context, f store.Filter, fields []st
 		var fc store.Facet
 		var err error
 		switch field {
-		case "service", "namespace", "app", "agent", "env", "status":
+		case "service", "namespace", "agent", "env", "status":
 			fc, err = d.traceFacetScalar(ctx, field, w, args)
 		case "model", "tool":
 			col := "models"
@@ -1677,7 +1666,7 @@ func (d *DB) TracesFacetsFields(ctx context.Context, f store.Filter, fields []st
 func (d *DB) traceFacetsOnePass(ctx context.Context, fields []string, where string, args []any) ([]store.Facet, error) {
 	want := make(map[string]bool, len(fields))
 	for _, f := range fields {
-		if f == "service" || f == "namespace" || f == "app" || f == "agent" || f == "env" || f == "status" || f == "model" || f == "tool" {
+		if f == "service" || f == "namespace" || f == "agent" || f == "env" || f == "status" || f == "model" || f == "tool" {
 			want[f] = true
 		}
 	}
@@ -1702,21 +1691,20 @@ func (d *DB) traceFacetsOnePass(ctx context.Context, fields []string, where stri
 		}
 	}
 	rows, err := d.r.QueryContext(ctx, `SELECT service, COALESCE(NULLIF(namespace,''),'-'),
-		COALESCE(NULLIF(app,''), service), agent, env, status, models, tools
+		agent, env, status, models, tools
 		FROM traces WHERE `+where, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var svc, ns, app, agent, env, status, models, tools string
-		if err := rows.Scan(&svc, &ns, &app, &agent, &env, &status, &models, &tools); err != nil {
+		var svc, ns, agent, env, status, models, tools string
+		if err := rows.Scan(&svc, &ns, &agent, &env, &status, &models, &tools); err != nil {
 			return nil, err
 		}
 		isErr := status == "error"
 		add("service", svc, isErr)
 		add("namespace", ns, isErr)
-		add("app", app, isErr)
 		add("agent", agent, isErr)
 		add("env", env, isErr)
 		add("status", status, isErr)
@@ -1783,7 +1771,6 @@ func (d *DB) traceFacetScalar(ctx context.Context, field, where string, args []a
 	expr := map[string]string{
 		"service":   "service",
 		"namespace": "COALESCE(NULLIF(namespace,''),'-')",
-		"app":       "COALESCE(NULLIF(app,''), service)",
 		"agent":     "agent",
 		"env":       "env",
 		"status":    "status",
@@ -1814,7 +1801,7 @@ func (d *DB) traceFacetSplit(ctx context.Context, field, col, where string, args
 func (d *DB) exactAvgTraces(ctx context.Context, f store.Filter, field string) (map[string]float64, error) {
 	col, ok := map[string]string{
 		"service": "service", "env": "env", "status": "status",
-		"tenant": "tenant", "app": "app", "agent": "agent", "namespace": "namespace",
+		"tenant": "tenant", "agent": "agent", "namespace": "namespace",
 	}[field]
 	if !ok {
 		return nil, fmt.Errorf("unsupported trace breakdown field %q", field)
@@ -1843,7 +1830,7 @@ func (d *DB) exactAvgTraces(ctx context.Context, f store.Filter, field string) (
 // trace_1m 只有直方图桶，插值会落在桶内任意位置（可能超过真实最大值）。
 func (d *DB) exactP95Traces(ctx context.Context, f store.Filter, field string) (map[string]float64, error) {
 	col, ok := map[string]string{"service": "service", "env": "env", "status": "status",
-		"tenant": "tenant", "app": "app", "namespace": "namespace"}[field]
+		"tenant": "tenant", "namespace": "namespace", "agent": "agent"}[field]
 	if !ok {
 		return nil, fmt.Errorf("unsupported trace breakdown field %q", field)
 	}

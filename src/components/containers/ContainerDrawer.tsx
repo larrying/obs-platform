@@ -1,7 +1,7 @@
 // 容器详情抽屉：点行不跳页，URL ?activeId= 可深链（docs/design-namespace.md §3.3）。
 //
 // 抽屉里的「指标小图」= 横向条形对比，三条：本容器 / 同 namespace 中位数 / 全体中位数。
-// 数值全部由 /api/v1/infra/containers 当前返回的行现算（median 口径见 model.ts：
+// 数值全部由 container/kubernetes 实例端点当前返回的行现算（median 口径见 model.ts：
 // 奇数取正中间、偶数取中间两数均值，只统计有该指标的行）。
 // 本平台不存指标：不配置 PROM_URL 就拿不到按容器的时间序列，所以这里不画任何曲线——
 // 曲线必须等后端提供 per-container series 再接，猜标签名拼 PromQL 会造出假序列。

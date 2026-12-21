@@ -2,7 +2,7 @@
 """AI 可观测数据准确性：全部从「明细行」手算，再和各个聚合接口逐项对上。
 
 为什么不用 UI 断言数字：UI 断言只能证明"页面和接口一致"，不能证明"接口算对了"。
-这里把 traces 明细拉全，用最近秩 p95 / 求和 / 去重自己算一遍，再比 /applications、
+这里把 traces 明细拉全，用最近秩 p95 / 求和 / 去重自己算一遍，再比 /services、
 /breakdown、/sessions、/evaluations/scores —— 任何一处口径漂移都会红。
 
 用法：
@@ -60,22 +60,22 @@ p95 = durs[max(0, (len(durs) * 95 + 99) // 100 - 1)] if durs else 0   # 最近�
 
 chk(f"明细数量与 total 一致（{n} 条）", n == total and n > 0, f"total={total}")
 
-# ---- 应用页：调用数 / token / 成本 / 错误率 / p95
-apps = get("/applications", from_=W, **SCOPE)["applications"]
-app = next((a for a in apps if a["app"] == "pay-agent"), None)
-# 应用清单里也会出现标准服务（app 回落成服务名、无模型无 token）：AI 口径只算 LLM 应用
-llm_apps = [a for a in apps if (a.get("models") or []) or a.get("tokens", 0) > 0]
-agg_req = sum(a["requests"] for a in llm_apps)
-agg_tok = sum(a["tokens"] for a in llm_apps)
-agg_cost = sum(a["cost_usd"] for a in llm_apps)
-chk("应用页：总调用数 = 明细条数", agg_req == n, f"{agg_req} vs {n}")
-chk("应用页：token 合计 = 明细求和", agg_tok == tok, f"{agg_tok} vs {tok}")
-chk("应用页：成本合计 = 明细求和（±0.0001）", abs(agg_cost - cost) < 1e-4, f"{agg_cost} vs {cost}")
-if app:
-    chk("应用页：pay-agent 错误率 = 错误链路/该应用链路",
-        abs(app["error_rate"] - (sum(1 for t in rows if t.get("app") == "pay-agent" and t["error_count"] > 0)
-                                  / max(1, sum(1 for t in rows if t.get("app") == "pay-agent")) * 100)) < 0.01,
-        app["error_rate"])
+# ---- 服务页：调用数 / token / 成本 / 错误率 / p95
+services = get("/services", from_=W, **SCOPE)["services"]
+# 清单里也会出现标准服务（无模型无 token）：AI 口径只算 LLM 服务
+llm_services = [a for a in services if (a.get("models") or []) or a.get("tokens", 0) > 0]
+agg_req = sum(a["requests"] for a in llm_services)
+agg_tok = sum(a["tokens"] for a in llm_services)
+agg_cost = sum(a["cost_usd"] for a in llm_services)
+chk("服务页：总调用数 = 明细条数", agg_req == n, f"{agg_req} vs {n}")
+chk("服务页：token 合计 = 明细求和", agg_tok == tok, f"{agg_tok} vs {tok}")
+chk("服务页：成本合计 = 明细求和（±0.0001）", abs(agg_cost - cost) < 1e-4, f"{agg_cost} vs {cost}")
+svc = next((a for a in services if a["service"] == "llm-bot"), None)
+if svc:
+    chk("服务页：llm-bot 错误率 = 错误链路/该服务链路",
+        abs(svc["error_rate"] - (sum(1 for t in rows if t.get("service") == "llm-bot" and t["error_count"] > 0)
+                                  / max(1, sum(1 for t in rows if t.get("service") == "llm-bot")) * 100)) < 0.01,
+        svc["error_rate"])
 
 # ---- 模型分布（span 维度）与明细里 models 的计数
 bd = get("/breakdown", **{"from": W, "scope": "span", "field": "model", **SCOPE})["rows"]

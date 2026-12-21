@@ -28,8 +28,8 @@ await b.nav(B + '/#/'); await sleep(600);
 await b.ev(`(()=>{try{localStorage.removeItem('obs:namespace');localStorage.setItem('obs:win','6h');}catch{} return 1})()`);
 
 // ── 1. 应用与智能体：单入口 + 页内双 Tab ────────────────────────
-const allApps = await api('/applications?from=6h&llm=1&limit=500');
-const dataNs = String(allApps.body.applications?.[0]?.namespace || '');
+const allApps = await api('/services?from=6h&llm=1&limit=500');
+const dataNs = String(allApps.body.services?.[0]?.namespace || '');
 if (dataNs) {
   await b.ev(`localStorage.setItem('obs:namespace', ${JSON.stringify(dataNs)})`);
 }
@@ -37,13 +37,13 @@ await open('/llm/apps?win=6h&size=10', 2400);
 const appsTxt = await bodyText();
 const ns = String(await b.ev(`localStorage.getItem('obs:namespace')||''`));
 const nsq = ns ? `&namespace=${encodeURIComponent(ns)}` : '';
-const appsApi = await api('/applications?from=6h&llm=1&limit=500' + nsq);
-chk('应用与智能体：单入口页面、应用清单与双 Tab 可见',
-  appsTxt.includes('应用与智能体') && appsTxt.includes('应用清单') && appsApi.body.total >= 1
+const appsApi = await api('/services?from=6h&llm=1&limit=500' + nsq);
+chk('应用与智能体：单入口页面、服务清单与双 Tab 可见',
+  appsTxt.includes('应用与智能体') && appsTxt.includes('服务清单') && appsApi.body.total >= 1
   && await b.ev(`!!document.querySelector('[role="tablist"][aria-label="应用与智能体视图"]') && !!document.querySelector('#ai-entity-tab-apps[aria-selected="true"]') && !!document.querySelector('#ai-entity-tab-agents[aria-selected="false"]')`),
   `total=${appsApi.body.total} text=${appsTxt.slice(0, 100)}`);
-chk('应用 Tab：Langfuse 未上报应用字段时按 service 归并说明可见',
-  appsTxt.includes('未上报应用字段时按服务归并'), appsTxt.slice(0, 160));
+chk('应用 Tab：服务即应用的口径说明可见',
+  appsTxt.includes('业务服务') && appsTxt.includes('服务'), appsTxt.slice(0, 160));
 
 // 切 Tab 必须保留查询参数，且 URL 落到独立深链。
 await open('/llm/apps?win=6h&size=10&q=no-such-ai-entity', 1000);
@@ -68,9 +68,9 @@ const agKpi = await b.ev(`(()=>{const k=[...document.querySelectorAll('.kpi')].f
 chk('智能体 Tab：总数与接口一致且真实执行单元文案可见',
   Number(agKpi) === agApi.body.total && agentsTxt.includes('智能体运行') && agentsTxt.includes('真实执行单元'),
   `ui=${agKpi} api=${agApi.body.total}`);
-chk('智能体 Tab：6 个 KPI 与智能体类型筛选存在',
+chk('智能体 Tab：6 个 KPI 存在且不再提供类型筛选',
   ['智能体数', '活跃智能体', '调用', '错误率', 'Token', '会话'].every(k => agentsTxt.includes(k))
-  && await b.ev(`!!document.querySelector('[aria-label="智能体类型"]')`));
+  && await b.ev(`!document.querySelector('[aria-label="智能体类型"]')`));
 
 const agRows0 = await b.ev(`document.querySelectorAll('.tbl tbody tr').length`);
 if (agApi.body.total > 0) {
@@ -92,31 +92,17 @@ if (agApi.body.total > 0) {
     chk('智能体：清除筛选移除 q 并恢复列表', !/[?&]q=/.test(clearedHash) && (await b.ev(`document.querySelectorAll('.tbl tbody tr').length`)) > 0, clearedHash);
   }
 
-  // 真实类型筛选：只按真实 agent_type，不把 app_mode 当类型。
-  const workflowApi = await api('/agents?from=6h&type=workflow&limit=500' + nsq);
-  const wfBtn = await b.ev(`(()=>{const el=[...document.querySelectorAll('[aria-label="智能体类型"] button')].find(x=>x.textContent.trim()==='工作流'); el?.click(); return !!el})()`);
-  await sleep(900);
-  const workflowHash = decodeURIComponent(String(await b.ev('location.hash')));
-  const workflowRows = await b.ev(`document.querySelectorAll('.tbl tbody tr').length`);
-  const workflowEmpty = (await bodyText()).includes('没有匹配的智能体');
-  chk('智能体：类型筛选写入 URL 且与接口结果一致',
-    wfBtn && workflowHash.includes('type=workflow')
-    && (workflowApi.body.total > 0 ? workflowRows === Math.min(10, workflowApi.body.total) : workflowEmpty),
-    `${workflowHash} rows=${workflowRows} api=${workflowApi.body.total}`);
-  await b.ev(`[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='清除筛选')?.click()`);
-  await sleep(700);
-
   await b.ev(`document.querySelector('.tbl tbody tr')?.click()`); await sleep(1200);
   const drillHash = decodeURIComponent(String(await b.ev('location.hash')));
   chk('智能体：点行下钻到带 agent 过滤的 LLM 链路', drillHash.includes('/traces') && drillHash.includes('agent:'), drillHash.slice(0, 120));
 
-  // 所属应用链接跳回应用 Tab 并按应用名搜索。
+  // 所属服务链接跳回应用 Tab 并按服务名搜索。
   await open('/llm/agents?win=6h&size=10', 1800);
   const appLink = await b.ev(`(()=>{const el=document.querySelector('.tbl tbody tr .entity-link'); if(!el) return {found:false}; const text=el.textContent.trim(); el.click(); return {found:true,text};})()`);
   await sleep(1300);
   const appLinkHash = String(await b.ev('location.hash'));
   const linkParams = new URLSearchParams(appLinkHash.split('?')[1] || '');
-  chk('智能体：所属应用链接跳到应用 Tab 并带 q 过滤',
+  chk('智能体：所属服务链接跳到应用 Tab 并带 q 过滤',
     appLink.found && appLinkHash.startsWith('#/llm/apps') && linkParams.get('q') === appLink.text
     && await b.ev(`document.querySelector('#ai-entity-tab-apps')?.getAttribute('aria-selected')==='true'`),
     appLinkHash);

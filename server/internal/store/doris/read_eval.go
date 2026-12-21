@@ -19,22 +19,19 @@ import (
 // （毫秒时间戳 * 1000 + 批内序号），既能按 id 删也能按 id 排序；批量写就是
 // 普通 INSERT，同一个 id 重复投递被合并，所以重试幂等（对齐 INV-1）。
 //
-// 表结构（schema/001_core.sql）只有 evaluator/app/namespace 三个归因列，
-// 没有 threshold/service/agent/model/prompt_version，因此：
-//   - 通过线统一按默认 0.7（与 SQLite 的 COALESCE(NULLIF(threshold,0),0.7) 同值）；
-//   - service 过滤用 traces 反查（与 ListSessions 的维度反查同一手法）；
-//   - 按 model/prompt_version 分组无法表达，明确报错而不是编造 "(unknown)"。
+// eval_scores 直接保存 threshold/service/agent/model/prompt_version/namespace，
+// 与 SQLite 保持同一份归因口径；没有阈值的旧行按默认 0.7 处理。
 
 // evalDefaultThreshold 是表里没有 threshold 列时唯一可用的通过线。
 const evalDefaultThreshold = 0.7
 
-// evalScoreChunkRows：单条 INSERT 的行数上限（500 × 12 列 = 6000 个占位符）。
+// evalScoreChunkRows：单条 INSERT 的行数上限（500 × 16 列 = 8000 个占位符）。
 const evalScoreChunkRows = 500
 
 // evalScoreColumns 同时用作 INSERT 列清单和 SELECT 列表；改动必须与
 // SaveEvalScores 的 args 顺序、scanEvalScore 的 Scan 顺序保持一致。
 const evalScoreColumns = "`id`,`run_id`,`trace_id`,`span_id`,`evaluator`,`score`," +
-	"`label`,`reasoning`,`source`,`ts_ms`,`app`,`namespace`,`threshold`,`service`,`agent`,`model`,`prompt_version`"
+	"`label`,`reasoning`,`source`,`ts_ms`,`namespace`,`threshold`,`service`,`agent`,`model`,`prompt_version`"
 
 // evalScoreIDSeq 让同进程内的多批写入 id 严格递增：只靠 UnixMilli()*1000 时，
 // 同一毫秒的两个批次（评估 worker 与人工评分并发）会写出同一段 id，Unique Key
@@ -56,12 +53,11 @@ func nextEvalScoreIDBase(n int64) int64 {
 	}
 }
 
-// scanEvalScore 读一行 eval_scores。Threshold 只能填默认通过线（表里没有
-// threshold 列）；Service/Agent/Model/PromptVersion 在 Doris 侧不存在，留空。
+// scanEvalScore 读一行 eval_scores。
 func scanEvalScore(sc interface{ Scan(dest ...any) error }) (store.EvalScore, error) {
 	var s store.EvalScore
 	if err := sc.Scan(&s.ID, &s.RunID, &s.TraceID, &s.SpanID, &s.Evaluator, &s.Score,
-		&s.Label, &s.Reasoning, &s.Source, &s.TsMs, &s.App, &s.Namespace,
+		&s.Label, &s.Reasoning, &s.Source, &s.TsMs, &s.Namespace,
 		&s.Threshold, &s.Service, &s.Agent, &s.Model, &s.PromptVersion); err != nil {
 		return s, err
 	}
@@ -133,7 +129,7 @@ func (d *DB) SaveEvalScores(ctx context.Context, list []store.EvalScore) error {
 			end = len(list)
 		}
 		ph := make([]string, 0, end-start)
-		args := make([]any, 0, (end-start)*17)
+		args := make([]any, 0, (end-start)*16)
 		for i, s := range list[start:end] {
 			ts := s.TsMs
 			if ts == 0 {
@@ -145,7 +141,7 @@ func (d *DB) SaveEvalScores(ctx context.Context, list []store.EvalScore) error {
 			}
 			ph = append(ph, one)
 			args = append(args, base+int64(start+i), s.RunID, s.TraceID, s.SpanID, s.Evaluator,
-				s.Score, s.Label, s.Reasoning, s.Source, ts, s.App, s.Namespace,
+				s.Score, s.Label, s.Reasoning, s.Source, ts, s.Namespace,
 				th, s.Service, s.Agent, s.Model, s.PromptVersion)
 		}
 		q := "INSERT INTO `eval_scores` (" + evalScoreColumns + ") VALUES " + strings.Join(ph, ",")
@@ -168,17 +164,13 @@ func (d *DB) SaveEvalScores(ctx context.Context, list []store.EvalScore) error {
 // ---------------------------------------------------------------------------
 
 // EvalScores 列一个评估器的评分明细（failedOnly = 低于通过线）。
-// 时间窗/app/namespace/service 与 SQLite 逐条对齐；service 使用写入时归因列。
-func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, fromMs, toMs int64, limit int, app, system, service string) ([]store.EvalScore, error) {
+// 时间窗/namespace/service 与 SQLite 逐条对齐。
+func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, fromMs, toMs int64, limit int, system, service string) ([]store.EvalScore, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
 	q := "SELECT " + evalScoreColumns + " FROM `eval_scores` WHERE 1=1"
 	args := make([]any, 0, 8)
-	if app != "" {
-		q += " AND `app` = ?"
-		args = append(args, app)
-	}
 	if system != "" {
 		// 接口参数名是历史遗留的 system（业务维度已改名为 namespace），列名以库为准。
 		q += " AND `namespace` = ?"
@@ -225,13 +217,9 @@ func (d *DB) EvalScores(ctx context.Context, evaluator string, failedOnly bool, 
 // EvalScoresCount 返回窗口内的评分条数（页面要说“窗口内 N 条”，而不是默认 limit）。
 // 过滤条件必须与 EvalScores 完全一致（除 evaluator/failedOnly 外），否则
 // 列表条数与总数对不上。
-func (d *DB) EvalScoresCount(ctx context.Context, evaluator string, failedOnly bool, fromMs, toMs int64, app, system, service string) (int64, error) {
+func (d *DB) EvalScoresCount(ctx context.Context, evaluator string, failedOnly bool, fromMs, toMs int64, system, service string) (int64, error) {
 	q := "SELECT COUNT(*) FROM `eval_scores` WHERE 1=1"
 	args := make([]any, 0, 8)
-	if app != "" {
-		q += " AND `app` = ?"
-		args = append(args, app)
-	}
 	if system != "" {
 		q += " AND `namespace` = ?"
 		args = append(args, system)
@@ -429,7 +417,7 @@ func (d *DB) EvalSeriesByGroup(ctx context.Context, fromMs, toMs, stepMs int64, 
 		col = "evaluator"
 	}
 	if !evalGroupColumnAvailable(col) {
-		return nil, fmt.Errorf("doris: eval_scores 没有 %s 列，无法按 %s 分组（可用 evaluator/all/app/namespace）", col, groupBy)
+		return nil, fmt.Errorf("doris: eval_scores 没有 %s 列，无法按 %s 分组（可用 evaluator/all/service/namespace）", col, groupBy)
 	}
 	// 先 CAST 再乘：Doris 的 `/` 对整数操作数返回 DECIMAL，若先乘回 stepMs 再
 	// CAST，小数精度会让结果还原成原始毫秒（等于不分桶）。先把商截断成整数
@@ -465,7 +453,7 @@ func (d *DB) EvalSeriesByGroup(ctx context.Context, fromMs, toMs, stepMs int64, 
 // 拼进 SQL 会变成 1054 Unknown column —— 提前报明确错误。
 func evalGroupColumnAvailable(col string) bool {
 	switch col {
-	case "evaluator", "app", "namespace":
+	case "evaluator", "service", "namespace":
 		return true
 	}
 	return false
@@ -502,7 +490,7 @@ func (d *DB) tracesForEval(ctx context.Context, evaluator string, fromMs int64, 
 	}
 	w, wargs := d.whereTraces(store.Filter{FromMs: fromMs})
 	q := "SELECT t.`tenant`,t.`env`,t.`namespace`,t.`trace_id`,t.`service`,t.`agent`," +
-		"t.`agent_id`,t.`agent_type`,COALESCE(NULLIF(t.`app`,''),t.`service`),t.`name`," +
+		"t.`agent_id`,t.`name`," +
 		"t.`session_id`,t.`user_id`,t.`start_ms`,t.`end_ms`,t.`duration_ms`,t.`span_count`," +
 		"t.`error_count`,t.`input_tokens`,t.`output_tokens`,t.`cost_usd`,t.`status`,t.`models`,t.`tools` " +
 		"FROM `traces` t LEFT JOIN `eval_scores` s ON s.`trace_id` = t.`trace_id` " +
@@ -519,7 +507,7 @@ func (d *DB) tracesForEval(ctx context.Context, evaluator string, fromMs int64, 
 		var t model.TraceSummary
 		var status, models, tools string
 		if err := rows.Scan(&t.Tenant, &t.Env, &t.Namespace, &t.TraceID, &t.Service, &t.Agent,
-			&t.AgentID, &t.AgentType, &t.App, &t.Name, &t.SessionID, &t.UserID, &t.StartMs,
+			&t.AgentID, &t.Name, &t.SessionID, &t.UserID, &t.StartMs,
 			&t.EndMs, &t.DurationMs, &t.SpanCount, &t.ErrorCount, &t.InputTokens,
 			&t.OutputTokens, &t.CostUSD, &status, &models, &tools); err != nil {
 			return nil, fmt.Errorf("doris: scan traces for eval: %w", err)

@@ -1,10 +1,8 @@
 // 容器页的数据模型与「可手算」聚合口径（主线按这里的公式写断言）。
 //
-// 唯一数据源：GET /api/v1/infra/containers —— 后端查公司已有采集系统（Prometheus 协议）的
-// container_* / kube_* 指标，本平台只查询、不接入。契约见 server/internal/api/infra_api.go
-// 与 server/internal/infra/containers.go：
-//   {source:'prometheus', total:N, rows:[{name,namespace,workload,node,status,
-//     cpu_cores,mem_bytes,restarts,uptime_s}]}
+// 唯一数据源：ComponentSpec registry 的 container/kubernetes 实例端点。后端查公司已有
+// Prometheus 协议的 container_* / kube_* 指标，本平台只查询、不接入。实例值来自
+// ComponentSpec.InstanceCols，页面再映射为容器行做透视与散点。
 // 数值字段**可空**（后端用 *float64）：没有 cAdvisor 指标的容器也照样列出，
 // 这里保持 undefined，页面渲染「—」。绝不补 0——补出来的 0 会被读成真实用量。
 //
@@ -16,7 +14,7 @@
 //
 // 未配置指标数据源时后端返回 503 {"error":"指标数据源未配置：请设置 PROM_URL（Prometheus 协议）"}，
 // 页面必须把这个原因原样展示，不能退化成「空表」。
-import { apiFetch } from '@obs/data';
+import { fetchComponentInstances } from '../infra/componentApi';
 
 export interface ContainerRow {
   /** container 标签值（同一个 Pod 内的容器名）。 */
@@ -45,10 +43,6 @@ export interface ContainersResult {
   rows: ContainerRow[];
 }
 
-function asRecord(v: unknown): Record<string, unknown> | null {
-  return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
-}
-
 /** 只接受有限数字；null / 空串 / 非数字一律当「接口没给这个值」。 */
 function num(v: unknown): number | undefined {
   if (typeof v === 'number') return Number.isFinite(v) ? v : undefined;
@@ -59,48 +53,35 @@ function num(v: unknown): number | undefined {
   return undefined;
 }
 
-function str(v: unknown): string {
-  return typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '';
-}
-
-/** 一行原始 JSON → ContainerRow。没有 name 的行无法标识（也无法做 DOM 行标记），丢弃。 */
-function normalizeRow(raw: unknown): ContainerRow | null {
-  const r = asRecord(raw);
-  if (!r) return null;
-  const name = str(r.name).trim();
-  if (!name) return null;
-  return {
-    name,
-    namespace: str(r.namespace),
-    workload: str(r.workload),
-    node: str(r.node),
-    status: str(r.status).trim(),
-    cpu_cores: num(r.cpu_cores),
-    mem_bytes: num(r.mem_bytes),
-    restarts: num(r.restarts),
-    uptime_s: num(r.uptime_s),
-  };
-}
-
-/** GET /api/v1/infra/containers?from=&to= —— from/to 是毫秒时间戳（后端 parseRange）。 */
 export async function fetchContainers(
   p: { from: number; to: number },
   signal?: AbortSignal,
 ): Promise<ContainersResult> {
-  const raw = await apiFetch<unknown>('/api/v1/infra/containers', {
-    query: { from: p.from, to: p.to },
+  const page = await fetchComponentInstances(
+    'container',
+    'kubernetes',
+    p,
+    { limit: 500, offset: 0 },
     signal,
-    timeoutMs: 20_000,
+  );
+  const rows = page.items.map((instance): ContainerRow => {
+    const labels = instance.labels ?? {};
+    const pod = labels.pod || '';
+    const workload = labels.workload || labels.app || labels.job
+      || pod.replace(/-[a-z0-9]+-[a-z0-9]+$/i, '');
+    return {
+      name: instance.id,
+      namespace: labels.namespace || '',
+      workload,
+      node: labels.node || labels.nodename || labels.instance || '',
+      status: 'running',
+      cpu_cores: num(instance.values.cpu_by_container),
+      mem_bytes: num(instance.values.memory_by_container),
+      restarts: num(instance.values.restarts_by_container),
+      uptime_s: undefined,
+    };
   });
-  const body = asRecord(raw);
-  if (!body) throw new Error('容器列表响应不是 JSON 对象');
-  if (body.rows !== undefined && body.rows !== null && !Array.isArray(body.rows)) {
-    throw new Error('容器列表响应里的 rows 不是数组');
-  }
-  const rows = ((body.rows as unknown[] | undefined) ?? [])
-    .map(normalizeRow)
-    .filter((r): r is ContainerRow => r !== null);
-  return { source: str(body.source), total: num(body.total) ?? rows.length, rows };
+  return { source: 'prometheus', total: page.total, rows };
 }
 
 // ---------------------------------------------------------------------------

@@ -453,16 +453,32 @@ export function Table<T extends object>({ cols, rows, onRow, dense, logs, rowTon
 // ---------- 图表 ----------
 const PALETTE = ['#632ca6', '#006cc2', '#40c565', '#f99d00', '#ec354b'];
 
-export function Chart({ series, height = 220, onPick, range, valueFmt }: { series: MetricSeries[]; height?: number; onPick?: (ts: number) => void; range?: { from: number; to: number }; valueFmt?: (v: number) => string }) {
+export function Chart({ series, height = 220, onPick, onTimeRangeSelect, range, valueFmt }: {
+  series: MetricSeries[];
+  height?: number;
+  onPick?: (ts: number) => void;
+  onTimeRangeSelect?: (from: number, to: number) => void;
+  range?: { from: number; to: number };
+  valueFmt?: (v: number) => string;
+}) {
   const theme = useTheme(); // 深色/浅色切换后图表要重绘（颜色来自 CSS 变量）
   const ref = useRef<HTMLDivElement>(null);
   const inst = useRef<echarts.ECharts | null>(null);
+  const rangeSelectRef = useRef(onTimeRangeSelect);
+  useEffect(() => { rangeSelectRef.current = onTimeRangeSelect; }, [onTimeRangeSelect]);
   useEffect(() => {
     if (!ref.current) return;
     inst.current = echarts.init(ref.current);
     inst.current.on('click', (p: unknown) => {
       const d = (p as { data?: [number, number] }).data;
       if (d && onPick) onPick(d[0]);
+    });
+    inst.current.on('brushSelected', (p: unknown) => {
+      const event = p as { batch?: Array<{ areas?: Array<{ coordRange?: [number, number] }> }> };
+      const coord = event.batch?.[0]?.areas?.[0]?.coordRange;
+      if (coord && Number.isFinite(coord[0]) && Number.isFinite(coord[1])) {
+        rangeSelectRef.current?.(Math.min(coord[0], coord[1]), Math.max(coord[0], coord[1]));
+      }
     });
     const ro = new ResizeObserver(() => inst.current?.resize());
     ro.observe(ref.current);
@@ -509,6 +525,14 @@ export function Chart({ series, height = 220, onPick, range, valueFmt }: { serie
         { type: 'value', splitNumber: ySplit, splitLine: { lineStyle: { color: cssVar('--surface-3', '#f0f2f5') } }, axisLabel: { color: cssVar('--t2', '#4a5a66'), fontSize: fs, hideOverlap: true, formatter: (v: number) => axf(v, peakLeft) } },
         { type: 'value', show: hasRight, splitNumber: ySplit, splitLine: { show: false }, axisLabel: { color: cssVar('--t2', '#4a5a66'), fontSize: fs, hideOverlap: true, formatter: (v: number) => axf(v, peakRight) } },
       ],
+      brush: onTimeRangeSelect ? {
+        xAxisIndex: 0,
+        brushMode: 'single',
+        brushType: 'lineX',
+        throttleType: 'debounce',
+        throttleDelay: 300,
+        removeOnClick: false,
+      } : undefined,
       series: series.map((s, i) => ({
         name: s.name, type: s.chart === 'bar' ? 'bar' : 'line',
         sampling: s.chart === 'bar' ? undefined : 'lttb',
@@ -523,7 +547,14 @@ export function Chart({ series, height = 220, onPick, range, valueFmt }: { serie
         data: s.points.map(p => [p.ts, p.value]),
       })),
     }, true);
-  }, [series, theme, range?.from, range?.to, valueFmt]);
+    if (onTimeRangeSelect) {
+      inst.current.dispatchAction({
+        type: 'takeGlobalCursor',
+        key: 'brush',
+        brushOption: { brushType: 'lineX', brushMode: 'single' },
+      });
+    }
+  }, [series, theme, range?.from, range?.to, valueFmt, onTimeRangeSelect]);
   return <div ref={ref} style={{ height, width: '100%' }} />;
 }
 

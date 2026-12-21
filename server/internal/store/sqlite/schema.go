@@ -24,10 +24,6 @@ CREATE TABLE IF NOT EXISTS spans (
   service       TEXT    NOT NULL DEFAULT '',
   agent         TEXT    NOT NULL DEFAULT '',
   agent_id      TEXT    NOT NULL DEFAULT '',
-  agent_type    TEXT    NOT NULL DEFAULT '',
-  app           TEXT    NOT NULL DEFAULT '',
-  app_id        TEXT    NOT NULL DEFAULT '',
-  app_mode      TEXT    NOT NULL DEFAULT '',
   name          TEXT    NOT NULL DEFAULT '',
   kind          TEXT    NOT NULL DEFAULT 'other',
   span_kind     TEXT    NOT NULL DEFAULT '',
@@ -56,7 +52,6 @@ CREATE TABLE IF NOT EXISTS spans (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ux_spans_id ON spans(trace_id, span_id);
 CREATE INDEX IF NOT EXISTS ix_spans_start     ON spans(start_ms);
-CREATE INDEX IF NOT EXISTS ix_spans_app      ON spans(app, start_ms);
 CREATE INDEX IF NOT EXISTS ix_spans_namespace   ON spans(namespace, start_ms);
 CREATE INDEX IF NOT EXISTS ix_spans_trace     ON spans(trace_id);
 -- 链路过滤/预览按 trace_id + tenant(+kind/tool) 命中，避免 N 条链路反复扫
@@ -81,10 +76,6 @@ CREATE TABLE IF NOT EXISTS traces (
   service       TEXT    NOT NULL DEFAULT '',
   agent         TEXT    NOT NULL DEFAULT '',
   agent_id      TEXT    NOT NULL DEFAULT '',
-  agent_type    TEXT    NOT NULL DEFAULT '',
-  app           TEXT    NOT NULL DEFAULT '',
-  app_id        TEXT    NOT NULL DEFAULT '',
-  app_mode      TEXT    NOT NULL DEFAULT '',
   name          TEXT    NOT NULL DEFAULT '',
   session_id    TEXT    NOT NULL DEFAULT '',
   user_id       TEXT    NOT NULL DEFAULT '',
@@ -105,7 +96,6 @@ CREATE TABLE IF NOT EXISTS traces (
   is_root       INTEGER NOT NULL DEFAULT 0,
   updated_ms    INTEGER NOT NULL DEFAULT 0
 );
-CREATE INDEX IF NOT EXISTS ix_traces_app      ON traces(app, start_ms);
 CREATE INDEX IF NOT EXISTS ix_traces_namespace   ON traces(namespace, start_ms);
 CREATE INDEX IF NOT EXISTS ix_traces_start    ON traces(start_ms);
 CREATE INDEX IF NOT EXISTS ix_traces_service  ON traces(service, start_ms);
@@ -155,7 +145,6 @@ CREATE TABLE IF NOT EXISTS sessions (
   session_id    TEXT    NOT NULL,
   user_id       TEXT    NOT NULL DEFAULT '',
   agent         TEXT    NOT NULL DEFAULT '',
-  type          TEXT    NOT NULL DEFAULT '',
   start_ms      INTEGER NOT NULL,
   end_ms        INTEGER NOT NULL,
   turns         INTEGER NOT NULL DEFAULT 0,
@@ -274,7 +263,6 @@ CREATE TABLE IF NOT EXISTS eval_scores (
   agent      TEXT NOT NULL DEFAULT '',
   model      TEXT NOT NULL DEFAULT '',
   prompt_version TEXT NOT NULL DEFAULT '',
-  app        TEXT NOT NULL DEFAULT '',
   namespace  TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS ix_scores_trace ON eval_scores(trace_id);

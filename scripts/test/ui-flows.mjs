@@ -4,20 +4,20 @@ const b=await start(); const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const res=[]; const chk=(n,ok,d='')=>{res.push([n,ok]);console.log((ok?'PASS  ':'FAIL  ')+n+(ok?'':'  · '+d));};
 const click=(tpl)=>b.ev(`(()=>{const el=[...document.querySelectorAll('button,a')].find(x=>x.textContent.trim().includes(${JSON.stringify(tpl)}));if(!el)return 'no';el.click();return 'ok'})()`);
 
-// A1 LLM 应用（清单）→ 链路；服务（APM）→ 服务详情 → 返回
+// A1 LLM 服务（清单）→ 链路；服务（APM）→ 服务详情 → 返回
 await b.nav(B+'/#/llm/apps'); await sleep(2600);
 let r = await b.ev(`(()=>{const tr=document.querySelector('.tbl tbody tr');if(!tr)return 'no';tr.click();return 'ok'})()`);
 await sleep(2000);
 let h = await b.ev('location.hash');
-chk('应用行 → 该应用的 LLM 链路（统一链路页 + app 过滤）',
-  r==='ok' && /^#\/traces\?/.test(h) && /filter=.*app%3A|filter=.*app:/.test(h) && /panel=table/.test(h), h);
+chk('服务行 → 该服务的 LLM 链路（统一链路页 + service 过滤）',
+  r==='ok' && /^#\/traces\?/.test(h) && /filter=.*service%3A|filter=.*service:/.test(h) && /panel=table/.test(h), h);
 await b.nav(B+'/#/apps'); await sleep(2400);
 r = await b.ev(`(()=>{const a=document.querySelector('.tbl tbody tr a');if(!a)return 'no';a.click();return 'ok'})()`);
 await sleep(1800);
 h = await b.ev('location.hash');
 chk('服务名 → 服务详情', r==='ok' && /^#\/apps\//.test(h), h);
 await click('返回列表'); await sleep(1200);
-// LLM 服务的详情是从 /apps?type=llm 进来的，返回时回到 LLM 应用清单（旧入口已重定向）
+// LLM 服务的详情是从 /apps?type=llm 进来的，返回时回到 LLM 服务清单（旧入口已重定向）
 chk('服务详情「返回列表」回到对应列表', /#\/(apps|llm\/apps)$/.test(String(await b.ev('location.hash'))), await b.ev('location.hash'));
 
 // A2 LLM 链路：行抽屉（先做，避免分组状态污染）+ 分组（统一 seg）

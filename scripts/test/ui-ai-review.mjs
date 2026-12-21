@@ -1,4 +1,4 @@
-// AI 可观测剩余页面交互巡检：模型 CRUD/匹配、评估器开关、会话筛选、评分分析按钮、应用行跳转
+// AI 可观测剩余页面交互巡检：模型 CRUD/匹配、评估器开关、会话筛选、评分分析按钮、服务行跳转
 import { start } from '../pwlib.mjs';
 
 const B = (process.argv[2] || 'http://127.0.0.1:18700').replace(/\/$/, '');
@@ -116,21 +116,21 @@ if (thInput) {
 await b.ev(`(()=>{const b=[...document.querySelectorAll('[data-testid="sa-page"] button')].find(x=>x.innerText.trim()==='刷新'); b?.click(); return 1})()`); await sleep(600);
 chk('评分分析：刷新按钮可点且页面仍在', await b.ev(`!!document.querySelector('[data-testid="sa-page"]')`));
 
-// ── 5. 应用行快捷按钮：链路 → 带 app 过滤的统一链路页 ──────
+// ── 5. 服务行快捷按钮：链路 → 带 service 过滤的统一链路页 ──────
 await open('/llm/apps?win=6h', 2000);
 for (let i = 0; i < 30; i++) { if (await b.ev(`document.querySelectorAll('.tbl tbody tr').length > 0`)) break; await sleep(200); }
 const appName = String(await b.ev(`document.querySelector('.tbl tbody tr td')?.innerText.trim() || ''`));
 await b.ev(`(()=>{const tr=[...document.querySelectorAll('.tbl tbody tr')][0]; [...(tr?.querySelectorAll('button')||[])].find(x=>x.innerText.trim()==='链路')?.click(); return 1})()`); await sleep(1600);
 const hash = decodeURIComponent(String(await b.ev('location.hash')));
-chk('应用行：点「链路」跳到带 app 过滤的链路页', hash.includes('/traces') && hash.includes('app:') && hash.includes('kind:llm'), hash);
+chk('服务行：点「链路」跳到带 service 过滤的链路页', hash.includes('/traces') && hash.includes('service:') && hash.includes('kind:llm'), hash);
 
-// 应用行另外两个快捷入口：成本 / 评估
+// 服务行另外两个快捷入口：成本 / 评估
 await open('/llm/apps?win=6h', 1600);
 await b.ev(`(()=>{const tr=[...document.querySelectorAll('.tbl tbody tr')][0]; if(!tr) return 0; [...tr.querySelectorAll('button')].find(x=>x.innerText.trim()==='成本')?.click(); return 1})()`); await sleep(700);
-chk('应用行：点「成本」跳到成本页', String(await b.ev('location.hash')).includes('/cost'), await b.ev('location.hash'));
+chk('服务行：点「成本」跳到成本页', String(await b.ev('location.hash')).includes('/cost'), await b.ev('location.hash'));
 await open('/llm/apps?win=6h', 1600);
 await b.ev(`(()=>{const tr=[...document.querySelectorAll('.tbl tbody tr')][0]; if(!tr) return 0; [...tr.querySelectorAll('button')].find(x=>x.innerText.trim()==='评估')?.click(); return 1})()`); await sleep(700);
-chk('应用行：点「评估」跳到评分页', String(await b.ev('location.hash')).includes('/quality') && String(await b.ev('location.hash')).includes('tab=scores'), await b.ev('location.hash'));
+chk('服务行：点「评估」跳到评分页', String(await b.ev('location.hash')).includes('/quality') && String(await b.ev('location.hash')).includes('tab=scores'), await b.ev('location.hash'));
 
 // ── 6. 链路详情：快捷开关按钮 + 返回列表 ──────────────────
 await open('/traces?panel=table&filter=kind%3Allm&win=6h', 2200);

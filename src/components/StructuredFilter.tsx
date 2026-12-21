@@ -25,7 +25,6 @@ const OPS: [FilterOp, string][] = [
  *  canonical() 对得上；写错会退化成全文检索，所以这里不允许自由输入字段。 */
 const FIELDS: { key: string; label: string }[] = [
   { key: 'service', label: '服务 service' },
-  { key: 'ml_app', label: '应用 ml_app' },
   { key: 'agent', label: '智能体 agent' },
   { key: 'model', label: '模型 model' },
   { key: 'status', label: '状态 status' },

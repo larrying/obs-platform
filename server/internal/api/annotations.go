@@ -276,7 +276,7 @@ func (s *Server) handleAnnotationDecide(w http.ResponseWriter, r *http.Request) 
 
 // writeHumanReviewScore 把复核结论写进 eval_scores：source=human、
 // evaluator=human_review、score=1|0、label=pass|fail、threshold=0.5，并补上归因
-// 字段（服务/app/命名空间/agent/模型/prompt 版本），否则这条分只能当全局平均看。
+// 字段（服务/命名空间/agent/模型/prompt 版本），否则这条分只能当全局平均看。
 func (s *Server) writeHumanReviewScore(ctx context.Context, it control.AnnotationItem) error {
 	d, err := s.st.GetTrace(ctx, it.Tenant, it.TraceID)
 	if err != nil {
@@ -314,7 +314,7 @@ func (s *Server) writeHumanReviewScore(ctx context.Context, it control.Annotatio
 		RunID: "annotation:" + it.ID, TraceID: it.TraceID, SpanID: spanID,
 		Evaluator: humanReviewEvaluator, Score: score, Label: label, Reasoning: reasoning,
 		Source: manualScoreBy, TsMs: time.Now().UnixMilli(), Threshold: humanReviewThreshold,
-		Service: attr.Service, App: attr.App, Namespace: attr.Namespace, Agent: attr.Agent,
+		Service: attr.Service, Namespace: attr.Namespace, Agent: attr.Agent,
 		Model: attr.Model, PromptVersion: attr.PromptVersion,
 	}})
 }

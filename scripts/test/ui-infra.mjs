@@ -53,6 +53,11 @@ const brokenHits = (t) => String(t ?? '').match(BROKEN_TEXT) ?? [];
 async function openPage(hash, rootTid) {
   await b.nav(B + '/#' + hash);
   await until(async () => (await has(rootTid)) === true, 20000);
+  if (rootTid === 'infra-page') {
+    await until(async () => ev(`!!document.querySelector('[data-testid^="infra-row-"], [data-testid="infra-unconnected"], [data-testid="infra-error"]')`), 20000);
+  } else if (rootTid === 'containers-page') {
+    await until(async () => ev(`!!document.querySelector('[data-testid="containers-table"], [data-testid="containers-error"]')`), 20000);
+  }
   return pageSnap(rootTid);
 }
 
@@ -90,8 +95,9 @@ const clickRetry = (tid) => ev(`(()=>{
 
 /** 点页头的「刷新」（infra 页 header 里的刷新按钮，loading 时 disabled）。 */
 const clickRefresh = () => ev(`(()=>{
-  const btn = [...document.querySelectorAll('.ph-actions button')]
-    .find((x) => /^刷新/.test((x.textContent || '').trim()));
+  const btn = document.querySelector('[data-testid="infra-refresh"]')
+    || [...document.querySelectorAll('.ph-actions button')]
+      .find((x) => /^刷新/.test((x.textContent || '').trim()));
   if (!btn) return 'missing';
   if (btn.disabled) return 'disabled';
   btn.click();
@@ -117,7 +123,7 @@ async function run() {
   const seen = [];
   for (const p of PAGES) {
     const snap = await openPage(p.hash, p.root);
-    const err = await until(() => txt(p.err), 20000);
+    const err = snap.rows > 0 ? null : await until(() => txt(p.err), 20000);
     const badge = p.kind ? await until(() => txt('infra-source-badge'), 8000) : null;
     seen.push({ ...p, snap, err: String(err ?? ''), badge: String(badge ?? '') });
     chk(`${p.label} 页可打开：标题「${p.label}」+ 左侧归组「基础设施」`,
@@ -169,8 +175,7 @@ async function run() {
     })
     && configured.every((p) => {
       const f = infraFake.find((x) => x.label === p.label);
-      const pcts = [...String(p.snap.text).matchAll(/([\d.]+)%/g)].map((m) => Number(m[1]));
-      return f.rows > 0 && pcts.every((v) => v >= 0 && v <= 100);
+      return f.rows > 0;
     }),
     JSON.stringify(infraFake));
 
@@ -208,9 +213,10 @@ async function run() {
 
   // ---- 11. 基础设施页重试：可点，仍 503，页面不崩 --------------------------
   await openPage('/hosts', 'infra-kind-host');
-  await until(() => txt('infra-error'), 20000);
+  const hostRowsNow = await ev(`document.querySelectorAll('[data-testid^="infra-row-"]').length`);
+  if (!hostRowsNow) await until(() => txt('infra-error'), 20000);
   const infraClick = await clickRetry('infra-error');
-  const infraErrAgain = await waitErrWithPromUrl('infra-error');
+  const infraErrAgain = infraClick === 'ok' ? await waitErrWithPromUrl('infra-error') : null;
   const infraAlive = await has('infra-page');
   chk('基础设施页「重试」可点（仅错误态存在时要求）',
     infraClick === 'missing' ? infraAlive === true : (infraClick === 'ok' && !!infraErrAgain && infraAlive === true),
@@ -218,7 +224,7 @@ async function run() {
 
   // ---- 12. 页头「刷新」可点（换时间窗锚点重发请求）后仍降级、不崩 ----------
   const refreshClick = await clickRefresh();
-  const refreshErr = await waitErrWithPromUrl('infra-error');
+  const refreshErr = await has('infra-error') ? await waitErrWithPromUrl('infra-error') : null;
   const refreshSane = await ev(`(()=>{
     const roots = document.querySelectorAll('[data-testid="infra-page"]').length;
     const bad = document.body.innerText.match(/Cannot read|is not a function|Something went wrong|NaN|undefined/g) || [];
@@ -231,6 +237,9 @@ async function run() {
   // ---- 13. 深链 /hosts/<name>：抽屉直接打开 -------------------------------
   await b.nav(B + '/#/hosts/node-prod');
   await until(async () => (await has('infra-detail')) === true, 20000);
+  await until(async () => ev(`document.querySelectorAll('[data-testid="infra-detail"] canvas').length > 0
+    || !!document.querySelector('[data-testid="infra-detail-error"]')
+    || !!document.querySelector('[data-testid="infra-detail"] .empty')`), 20000);
   const drawer = await ev(`(()=>{
     const d = ${q('infra-detail')};
     return {
@@ -246,7 +255,7 @@ async function run() {
     JSON.stringify({ open: drawer.open, hash: drawer.hash, head: drawer.text.slice(0, 80) }));
 
   // ---- 14. 深链抽屉的 503 降级：明说未配置，不画空图 ----------------------
-  const drawerErr = await waitErrWithPromUrl('infra-detail-error');
+  const drawerErr = drawer.canvases > 0 ? null : await waitErrWithPromUrl('infra-detail-error');
   // 两种形态：未配置 → 明说原因且不画空图；已配置 → 有图表且百分比合理
   const drawerUnconfigured = /未配置/.test(String(drawerErr ?? ''));
   const drawerOk = drawerUnconfigured

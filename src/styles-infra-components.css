@@ -1,0 +1,410 @@
+/* ComponentSpec-driven infrastructure pages and instance drawers. */
+
+.infra-page {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--page);
+  color: var(--t1);
+}
+
+.infra-toolbar {
+  min-height: 42px;
+  flex: 0 0 auto;
+  gap: 7px;
+  padding: 5px 12px;
+  flex-wrap: wrap;
+}
+
+.infra-toolbar > input {
+  width: 280px;
+  flex: 0 1 280px;
+  height: 28px;
+  font-size: 12px;
+}
+
+.infra-toolbar > select {
+  width: 132px;
+  flex: 0 0 132px;
+  height: 28px;
+  font-size: 12px;
+}
+
+.infra-summary {
+  max-width: 38vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.infra-content {
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow: auto;
+  padding: 8px 10px 24px;
+}
+
+.infra-kpis {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 8px;
+}
+
+.infra-kpis .kpi {
+  height: 100%;
+  min-height: 76px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.infra-kpis .kpi-value {
+  margin-top: 3px;
+  font-size: 20px;
+  line-height: 26px;
+}
+
+.infra-panel-head {
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 9px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--t3);
+  font-size: 10.5px;
+}
+
+.infra-panel-head > strong {
+  color: var(--t1);
+  font-size: 11.5px;
+}
+
+.infra-overview-charts,
+.infra-instance-panel,
+.infra-unconnected,
+.infra-overview-empty {
+  flex: 0 0 auto;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.infra-overview-empty {
+  min-height: 42px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  color: var(--t3);
+  font-size: 11px;
+}
+
+.infra-overview-empty strong {
+  color: var(--t1);
+}
+
+.infra-chart-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 8px;
+}
+
+.infra-chart-card {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface);
+}
+
+.infra-chart-card > header {
+  min-height: 27px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 7px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+}
+
+.infra-chart-card > header strong {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--t2);
+  font-size: 10.5px;
+}
+
+.infra-chart-card > header span {
+  color: var(--t3);
+  font-size: 9px;
+  white-space: nowrap;
+}
+
+.infra-component-table {
+  min-height: 0;
+  max-height: 56vh;
+  overflow: auto;
+}
+
+.infra-component-table .sg-row {
+  cursor: pointer;
+}
+
+.infra-component-table .sg-row.active-row {
+  background: var(--primary-weak);
+}
+
+.infra-pager {
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+  padding: 4px 9px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--t3);
+  font-size: 10.5px;
+}
+
+.infra-pager .btn {
+  height: 26px;
+  padding: 0 8px;
+  font-size: 10.5px;
+}
+
+.infra-unconnected .empty {
+  padding: 22px 16px 14px;
+}
+
+.infra-unconnected-steps {
+  max-width: 680px;
+  margin: 0 auto 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface-2);
+  color: var(--t2);
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.infra-unconnected-steps ol {
+  margin: 5px 0 0;
+  padding-left: 20px;
+}
+
+.infra-unconnected-steps code {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--surface-3);
+  color: var(--t1);
+  font-family: var(--mono);
+  font-size: 10px;
+}
+
+.infra-component-drawer {
+  z-index: 45;
+  width: min(680px, 62vw);
+}
+
+.infra-component-drawer .drawer-head {
+  height: 44px;
+  flex: 0 0 44px;
+  padding: 0 10px;
+}
+
+.infra-drawer-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.infra-component-drawer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 10px;
+  overflow: auto;
+}
+
+.infra-drawer-meta {
+  min-height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--t3);
+  font-size: 10.5px;
+}
+
+.infra-drawer-meta strong {
+  color: var(--t1);
+  font-size: 12px;
+}
+
+.infra-drawer-loading {
+  padding: 22px 10px;
+  color: var(--t3);
+  text-align: center;
+  font-size: 11px;
+}
+
+.infra-drawer-charts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.infra-drawer-section {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface);
+}
+
+.infra-drawer-section > header {
+  min-height: 29px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--t3);
+  font-size: 10px;
+}
+
+.infra-drawer-section > header strong {
+  color: var(--t2);
+  font-size: 11px;
+}
+
+.infra-kv {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0;
+  padding: 6px 8px;
+  gap: 0 14px;
+}
+
+.infra-kv > div {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(78px, 0.75fr) minmax(0, 1.25fr);
+  align-items: baseline;
+  gap: 7px;
+  min-height: 25px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.infra-kv dt {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--t3);
+  font-size: 10px;
+}
+
+.infra-kv dd {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--t1);
+  font-size: 10.5px;
+  text-align: right;
+}
+
+.infra-drawer-actions {
+  display: flex;
+  gap: 6px;
+  padding-top: 1px;
+}
+
+.infra-drawer-actions .btn {
+  height: 28px;
+  font-size: 11px;
+}
+
+@media (max-width: 1100px) {
+  .infra-summary {
+    display: none;
+  }
+
+  .infra-component-drawer {
+    width: min(680px, 78vw);
+  }
+}
+
+@media (max-width: 767px) {
+  .infra-toolbar {
+    align-items: center;
+  }
+
+  .infra-component-seg {
+    width: 100%;
+    overflow-x: auto;
+  }
+
+  .infra-toolbar > input {
+    min-width: 180px;
+    flex: 1 1 220px;
+  }
+
+  .infra-toolbar > select {
+    flex: 0 1 124px;
+  }
+
+  .infra-content {
+    padding: 7px 7px 20px;
+  }
+
+  .infra-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .infra-chart-grid,
+  .infra-drawer-charts {
+    grid-template-columns: 1fr;
+  }
+
+  .infra-component-drawer {
+    width: 100vw;
+    max-width: 100vw;
+  }
+
+  .infra-kv {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 420px) {
+  .infra-kpis {
+    grid-template-columns: 1fr;
+  }
+
+  .infra-toolbar > select {
+    flex: 1 1 100px;
+  }
+
+  .infra-panel-head .sg-sub {
+    display: none;
+  }
+}

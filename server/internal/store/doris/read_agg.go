@@ -16,7 +16,7 @@ import (
 //
 // 双轨读法：窗口能被已完成的分钟桶覆盖时读 *_1m 聚合表（trace_1m 是链路口径，
 // metrics_1m 是 span 口径，tool_1m 只有工具维度），覆盖不到的尾部用 traces/spans
-// 明细补齐；聚合表表达不了的过滤条件（team/app/user/session/trace/text/数值阈值）
+// 明细补齐；聚合表表达不了的过滤条件（team/user/session/trace/text/数值阈值）
 // 一律回退明细或明确报错，绝不把过滤条件静默丢掉——按智能体筛完还是全站数字，
 // 比慢一点糟得多。
 const (
@@ -114,7 +114,7 @@ func (d *DB) overviewRollup(ctx context.Context, f store.Filter) (*model.Overvie
 	if !ok {
 		return nil, errRollupInapplicable
 	}
-	// trace_1m 没有 agent/model/kind/app/team：按这些维度收窄时整窗走明细，
+	// trace_1m 没有 agent/model/kind/team：按这些维度收窄时整窗走明细，
 	// 否则概览会返回全量（按智能体筛完仍是全站数字）。
 	traceW, traceArgs, ok := rollupWhere(f, rollupTraceDims, from, to)
 	if !ok {
@@ -213,7 +213,7 @@ func (d *DB) appendOverviewTail(ctx context.Context, o *model.Overview, f store.
 }
 
 // overviewDetail 是整窗明细回退：traces 出请求级指标，spans 出 span 级错误数。
-// 聚合表没有 agent/app/model/team 等维度，或窗口未被 rollup 覆盖时走这里。
+// 聚合表没有 agent/model/team 等维度，或窗口未被 rollup 覆盖时走这里。
 func (d *DB) overviewDetail(ctx context.Context, f store.Filter) (*model.Overview, error) {
 	o := &model.Overview{FromMs: f.FromMs, ToMs: f.ToMs}
 	w, args := d.whereTraces(f)
@@ -539,7 +539,7 @@ func (d *DB) SpanSeries(ctx context.Context, f store.Filter, groupBy []string, s
 	w, args, ok := rollupWhere(f, rollupSpanDims, from, to)
 	if !ok {
 		return nil, errors.New("doris: SpanSeries 只支持 tenant/env/namespace/service/agent/kind/model/provider/prompt/status 过滤；" +
-			"当前条件含 team/app/user/session/trace/text 或数值阈值（这类过滤需要扫明细，span 曲线不支持）")
+			"当前条件含 team/user/session/trace/text 或数值阈值（这类过滤需要扫明细，span 曲线不支持）")
 	}
 	// model/prompt/provider 只统计真正承载该属性的 span：agent 根 span 也带 model，
 	// 不排除会把同一次调用数两遍（8 → 16），且会冒出一堆 model=(unknown) 的行。
@@ -737,7 +737,7 @@ func rollupWhere(f store.Filter, dims map[string]string, from, to int64) (string
 		args = append(args, v)
 		return true
 	}
-	if f.Team != "" || f.App != "" || f.UserID != "" || f.Session != "" ||
+	if f.Team != "" || f.UserID != "" || f.Session != "" ||
 		f.TraceID != "" || f.SpanID != "" || len(f.TraceIDs) > 0 ||
 		f.Text != "" || len(f.ExcludeText) > 0 ||
 		f.MinDurationMs > 0 || f.MaxDurationMs > 0 || f.MinCost > 0 || f.MinTokens > 0 ||
@@ -857,7 +857,7 @@ func clampDetailWindow(f store.Filter, maxMs int64) store.Filter {
 // locally, but going through traces keeps one source of truth for all filters).
 func sessionScopeViaTraces(f store.Filter) bool {
 	return f.Env != "" || f.Namespace != "" || f.Team != "" || f.Service != "" || f.Agent != "" ||
-		f.App != "" || f.Kind != "" || f.Model != "" || f.Tool != "" || f.Status != "" ||
+		f.Kind != "" || f.Model != "" || f.Tool != "" || f.Status != "" ||
 		f.UserID != "" || f.Session != "" || f.TraceID != "" || f.SpanID != "" ||
 		len(f.TraceIDs) > 0 || f.Text != "" || len(f.ExcludeText) > 0 || len(f.Exclude) > 0 ||
 		f.MinDurationMs > 0 || f.MaxDurationMs > 0 || f.MinCost > 0 || f.MinTokens > 0 ||
