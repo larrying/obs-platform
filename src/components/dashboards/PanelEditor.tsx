@@ -29,6 +29,27 @@ import {
   valueMappings,
 } from './fieldConfig';
 
+const PE_STORAGE_KEYS = {
+  sidebar: 'obs:panel-editor:sidebar-width',
+  options: 'obs:panel-editor:options-width',
+  ratio: 'obs:panel-editor:viz-ratio',
+  stacked: 'obs:panel-editor:stacked',
+} as const;
+
+function readStoredNumber(key: string, fallback: number): number {
+  try {
+    const value = Number(localStorage.getItem(key));
+    return Number.isFinite(value) && value > 0 ? value : fallback;
+  } catch { return fallback; }
+}
+
+function readStoredBool(key: string, fallback: boolean): boolean {
+  try {
+    const value = localStorage.getItem(key);
+    return value == null ? fallback : value === '1';
+  } catch { return fallback; }
+}
+
 const ALLOWED_TRANSFORMATIONS = [
   'organize', 'renameByRegex', 'filterFieldsByName', 'merge', 'calculateField',
 ] as const;
@@ -70,12 +91,44 @@ export function PanelEditor({
   onDiscard: () => void;
   onInspect: () => void;
 }) {
-  const [sidebarWidth, setSidebarWidth] = useState(306);
-  const [optionsWidth, setOptionsWidth] = useState(316);
-  const [vizRatio, setVizRatio] = useState(0.45);
-  const [stacked, setStacked] = useState(true);
+  const [sidebarWidth, setSidebarWidth] = useState(() => readStoredNumber(PE_STORAGE_KEYS.sidebar, 350));
+  const [optionsWidth, setOptionsWidth] = useState(() => readStoredNumber(PE_STORAGE_KEYS.options, 320));
+  const [vizRatio, setVizRatio] = useState(() => Math.min(0.78, Math.max(0.22, readStoredNumber(PE_STORAGE_KEYS.ratio, 0.45))));
+  const [stacked, setStacked] = useState(() => readStoredBool(PE_STORAGE_KEYS.stacked, true));
   const [optionsTab, setOptionsTab] = useState<'defaults' | 'overrides'>('defaults');
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const [optionsDraft, setOptionsDraft] = useState({
+    maxDataPoints: asNumber(panel.raw.maxDataPoints, 500),
+    interval: asString(panel.raw.interval),
+    timeFrom: asString(panel.raw.timeFrom),
+    timeShift: asString(panel.raw.timeShift),
+  });
   const centerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    try {
+      localStorage.setItem(PE_STORAGE_KEYS.sidebar, String(sidebarWidth));
+      localStorage.setItem(PE_STORAGE_KEYS.options, String(optionsWidth));
+      localStorage.setItem(PE_STORAGE_KEYS.ratio, String(vizRatio));
+      localStorage.setItem(PE_STORAGE_KEYS.stacked, stacked ? '1' : '0');
+    } catch { /* ignore */ }
+  }, [sidebarWidth, optionsWidth, vizRatio, stacked]);
+  useEffect(() => {
+    if (!optionsOpen) return;
+    setOptionsDraft({
+      maxDataPoints: asNumber(panel.raw.maxDataPoints, 500),
+      interval: asString(panel.raw.interval),
+      timeFrom: asString(panel.raw.timeFrom),
+      timeShift: asString(panel.raw.timeShift),
+    });
+  }, [optionsOpen, panel.raw.maxDataPoints, panel.raw.interval, panel.raw.timeFrom, panel.raw.timeShift]);
+  const commitOptionsDraft = () => {
+    onChange({
+      maxDataPoints: clamp(Number(optionsDraft.maxDataPoints) || 500, 50, 2000),
+      interval: optionsDraft.interval.trim() || undefined,
+      timeFrom: optionsDraft.timeFrom.trim() || undefined,
+      timeShift: optionsDraft.timeShift.trim() || undefined,
+    });
+  };
 
   const targets = asArray(panel.raw.targets).map(asRecord);
   const transformations = asArray(panel.raw.transformations).map(asRecord);
@@ -164,9 +217,12 @@ export function PanelEditor({
   const dataRows = useMemo(() => asArray(result?.series).map(asRecord), [result]);
 
   return (
-    <div className="panel-editor-shell" data-testid="panel-editor">
+    <div className={`panel-editor-shell ${stacked ? 'is-stacked' : 'is-compact'}`} data-testid="panel-editor">
       <style>{`
         .panel-editor-shell { --pe-left:${sidebarWidth}px; --pe-right:${optionsWidth}px; --pe-viz:${vizRatio}; }
+        .panel-editor-shell.is-compact .panel-editor-side-scroll { gap: 4px; }
+        .panel-editor-shell.is-stacked .panel-editor-side-scroll { gap: 8px; }
+        .panel-editor-center { min-width: 400px; }
       `}</style>
       <header className="panel-editor-topbar">
         <button type="button" className="btn btn-ghost" onClick={onClose} data-testid="panel-editor-back">
@@ -207,6 +263,7 @@ export function PanelEditor({
                 key={`${asString(target.refId)}-${index}`}
                 target={target}
                 index={index}
+                compact={!stacked}
                 onChange={(next) => {
                   const copy = [...targets];
                   copy[index] = next;
@@ -220,7 +277,10 @@ export function PanelEditor({
                   });
                   setTargets(copy);
                 }}
-                onDelete={() => setTargets(targets.filter((_, i) => i !== index))}
+                onDelete={() => {
+                  if (!window.confirm(`删除查询 ${asString(target.refId) || index + 1}？此操作可撤销。`)) return;
+                  setTargets(targets.filter((_, i) => i !== index));
+                }}
               />
             ))}
             <div className="panel-editor-add-row">
@@ -237,12 +297,23 @@ export function PanelEditor({
                   copy[index] = next;
                   setTransformations(copy);
                 }}
-                onDelete={() => setTransformations(transformations.filter((_, i) => i !== index))}
+                onDelete={() => {
+                  if (!window.confirm(`删除 transformation ${asString(transformation.id)}？后续 transformation 可能受影响。`)) return;
+                  setTransformations(transformations.filter((_, i) => i !== index));
+                }}
               />
             ))}
             <button type="button" className="panel-editor-add-transformation" onClick={addTransformation}>
               <Plus size={12} /> Add transformation
             </button>
+            <article className="pe-alert-card" data-testid="pe-alert-card">
+              <header>
+                <strong>Alert</strong>
+                <span>只读</span>
+              </header>
+              <p>Grafana Alert 规则不在本平台编辑；本平台只提供告警入口跳转/预填。</p>
+              <a className="btn btn-ghost btn-sm" href="#/alerts">打开告警</a>
+            </article>
           </div>
         </aside>
         <button
@@ -253,40 +324,80 @@ export function PanelEditor({
         />
 
         <main className="panel-editor-center" ref={centerRef}>
-          <div className="panel-query-options">
-            <span>Max data points</span>
-            <input
-              type="number"
-              min={50}
-              max={2000}
-              value={asNumber(panel.raw.maxDataPoints, 500)}
-              onChange={e => onChange({ maxDataPoints: clamp(Number(e.target.value), 50, 2000) })}
-              aria-label="Max data points"
-            />
-            <span>Min interval</span>
-            <input
-              value={asString(panel.raw.interval)}
-              onChange={e => onChange({ interval: e.target.value })}
-              placeholder="15s"
-              aria-label="Min interval"
-            />
-            <span>Interval</span>
-            <code>{effectiveStep ? `${Math.round(effectiveStep / 1000)}s` : '—'}</code>
-            <span>Relative time</span>
-            <input
-              value={asString(asRecord(panel.raw.timeFrom))}
-              onChange={e => onChange({ timeFrom: e.target.value || undefined })}
-              placeholder="1h"
-              aria-label="Relative time"
-            />
-            <span>Time shift</span>
-            <input
-              value={asString(panel.raw.timeShift)}
-              onChange={e => onChange({ timeShift: e.target.value || undefined })}
-              placeholder="-1d"
-              aria-label="Time shift"
-            />
-          </div>
+          <button
+            type="button"
+            className="panel-query-options pe-options-bar"
+            onClick={() => setOptionsOpen(true)}
+            data-testid="pe-query-options-open"
+            title="点击打开 Query Options 详情"
+          >
+            <span>Max data points <b>{asNumber(panel.raw.maxDataPoints, 500)}</b></span>
+            <span>Min interval <b>{asString(panel.raw.interval) || 'auto'}</b></span>
+            <span>Interval <b>{effectiveStep ? `${Math.round(effectiveStep / 1000)}s` : '—'}</b></span>
+            <span>Relative time <b>{asString(panel.raw.timeFrom) || 'dashboard'}</b></span>
+            <span>Time shift <b>{asString(panel.raw.timeShift) || 'off'}</b></span>
+            <span className="spacer" />
+            <span>详情 →</span>
+          </button>
+          {optionsOpen ? (
+            <>
+              <button type="button" className="pe-options-mask" aria-label="关闭 Query Options" onClick={() => { commitOptionsDraft(); setOptionsOpen(false); }} />
+              <aside className="pe-options-sidebar" data-testid="pe-options-sidebar" aria-label="Query Options">
+                <header>
+                  <strong>Query Options</strong>
+                  <button type="button" className="explore-icon-btn" onClick={() => { commitOptionsDraft(); setOptionsOpen(false); }} aria-label="关闭 Query Options">✕</button>
+                </header>
+                <div className="pe-options-body">
+                  <label>
+                    <span>Max data points</span>
+                    <input
+                      type="number"
+                      min={50}
+                      max={2000}
+                      value={optionsDraft.maxDataPoints}
+                      onChange={e => setOptionsDraft(d => ({ ...d, maxDataPoints: Number(e.target.value) || 500 }))}
+                      onBlur={commitOptionsDraft}
+                      onKeyDown={e => { if (e.key === 'Enter') commitOptionsDraft(); }}
+                    />
+                  </label>
+                  <label>
+                    <span>Min interval</span>
+                    <input
+                      value={optionsDraft.interval}
+                      onChange={e => setOptionsDraft(d => ({ ...d, interval: e.target.value }))}
+                      onBlur={commitOptionsDraft}
+                      onKeyDown={e => { if (e.key === 'Enter') commitOptionsDraft(); }}
+                      placeholder="15s"
+                    />
+                  </label>
+                  <label>
+                    <span>Interval（只读计算值）</span>
+                    <code>{effectiveStep ? `${Math.round(effectiveStep / 1000)}s` : '—'}</code>
+                  </label>
+                  <label>
+                    <span>Relative time</span>
+                    <input
+                      value={optionsDraft.timeFrom}
+                      onChange={e => setOptionsDraft(d => ({ ...d, timeFrom: e.target.value }))}
+                      onBlur={commitOptionsDraft}
+                      onKeyDown={e => { if (e.key === 'Enter') commitOptionsDraft(); }}
+                      placeholder="1h"
+                    />
+                  </label>
+                  <label>
+                    <span>Time shift</span>
+                    <input
+                      value={optionsDraft.timeShift}
+                      onChange={e => setOptionsDraft(d => ({ ...d, timeShift: e.target.value }))}
+                      onBlur={commitOptionsDraft}
+                      onKeyDown={e => { if (e.key === 'Enter') commitOptionsDraft(); }}
+                      placeholder="-1d"
+                    />
+                  </label>
+                </div>
+              </aside>
+            </>
+          ) : null}
           <div
             className="panel-editor-viz"
             style={{ height: `${vizRatio * 100}%` }}
@@ -438,17 +549,20 @@ export function PanelEditor({
 function QueryCard({
   target,
   index,
+  compact,
   onChange,
   onCopy,
   onDelete,
 }: {
   target: Raw;
   index: number;
+  compact?: boolean;
   onChange: (next: Raw) => void;
   onCopy: () => void;
   onDelete: () => void;
 }) {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(!compact);
+  useEffect(() => { setOpen(!compact); }, [compact]);
   const ds = asRecord(target.datasource);
   const expression = asString(ds.type) === '__expr__' || asString(target.type) === 'math';
   return (

@@ -347,7 +347,7 @@ func TestLangfuseUsageDetails(t *testing.T) {
 	}
 }
 
-// Dify Phoenix：服务固定取 resource.instance_id，智能体固定取 dify_project_name。
+// Dify Phoenix：服务固定取 resource.instance_id，智能体固定取 metadata.app_id。
 func TestDifyPhoenixInstanceAndProjectMapping(t *testing.T) {
 	meta := `{"app_id":"54bf212a","app_name":"5G_企微话术推荐（20260918_1）","workspace_name":"支付平台",` +
 		`"tenant_id":"t1","conversation_id":"conv-9","from_end_user_id":"ht_user_kzx",` +
@@ -361,19 +361,19 @@ func TestDifyPhoenixInstanceAndProjectMapping(t *testing.T) {
 		"output.value":            `{"answer":"您好"}`,
 	}
 	res := map[string]any{
-		"service.name":             "should-not-win",
-		"instance_id":              "dify-instance-1",
+		"service.name":               "should-not-win",
+		"instance_id":                "dify-instance-1",
 		"openinference.project.name": "dify-project",
 	}
 	sp := parseOneRes(t, attrs, res, 1, nil)
 	if sp.Service != "dify-instance-1" {
 		t.Fatalf("service = %q, want resource.instance_id", sp.Service)
 	}
-	if sp.Agent != "Sales Workflow" {
-		t.Fatalf("agent = %q, want dify_project_name", sp.Agent)
+	if sp.Agent != "54bf212a" {
+		t.Fatalf("agent = %q, want metadata.app_id", sp.Agent)
 	}
-	if sp.AgentID != "" {
-		t.Fatalf("dify agent id = %q, want empty", sp.AgentID)
+	if sp.AgentID != "54bf212a" {
+		t.Fatalf("dify agent id = %q, want metadata.app_id", sp.AgentID)
 	}
 	if sp.SessionID != "sess-from-attr" { // 属性优先，metadata 只做兜底
 		t.Fatalf("session = %q", sp.SessionID)
@@ -392,7 +392,7 @@ func TestDifyPhoenixInstanceAndProjectMapping(t *testing.T) {
 	}
 }
 
-func TestDifyNodeMetadataDoesNotLeakIntoServiceOrAgent(t *testing.T) {
+func TestDifyNodeMetadataUsesAppIDNotNodeTitle(t *testing.T) {
 	meta := `{"node_id":"node-1","app_id":"old-app-id","app_name":"LLM 节点","app_mode":"agent"}`
 	sp := parseOneRes(t, map[string]any{"metadata": meta}, map[string]any{
 		"service.name": "should-not-win",
@@ -401,33 +401,39 @@ func TestDifyNodeMetadataDoesNotLeakIntoServiceOrAgent(t *testing.T) {
 	if sp.Service != "dify-instance-2" {
 		t.Fatalf("service = %q, want instance_id", sp.Service)
 	}
-	if sp.Agent != "" || sp.AgentID != "" {
-		t.Fatalf("node metadata leaked into agent: name=%q id=%q", sp.Agent, sp.AgentID)
+	if sp.Agent != "old-app-id" || sp.AgentID != "old-app-id" {
+		t.Fatalf("node metadata agent = name %q id %q, want app_id", sp.Agent, sp.AgentID)
+	}
+	if sp.Agent == "LLM 节点" {
+		t.Fatalf("node title leaked into agent: %q", sp.Agent)
 	}
 	if sp.Attrs["metadata"] != meta {
 		t.Fatalf("raw metadata must be preserved, got %v", sp.Attrs["metadata"])
 	}
 }
 
-func TestDifyNodeUsesProjectNameOnly(t *testing.T) {
+func TestDifyNodeIgnoresProjectNameAndAgentFields(t *testing.T) {
 	meta := `{"node_id":"node-1","app_name":"LLM 节点","app_mode":"agent",` +
 		`"agent_name":"SupportAgent","agent_id":"agent-1","agent_type":"custom"}`
 	sp := parseOneRes(t, map[string]any{
 		"metadata":          meta,
 		"dify_project_name": "Support Project",
 	}, map[string]any{"instance_id": "dify-instance-3"}, 1, nil)
-	if sp.Service != "dify-instance-3" || sp.Agent != "Support Project" || sp.AgentID != "" {
+	if sp.Service != "dify-instance-3" || sp.Agent != "" || sp.AgentID != "" {
 		t.Fatalf("dify mapping = service %q agent %q id %q", sp.Service, sp.Agent, sp.AgentID)
 	}
 }
 
 func TestDifyMissingInstanceIDDoesNotFallbackToServiceName(t *testing.T) {
-	sp := parseOne(t, map[string]any{"dify_project_name": "Support Project"}, 1, nil)
+	sp := parseOne(t, map[string]any{
+		"dify_project_name": "Support Project",
+		"metadata":          `{"app_id":"app-123"}`,
+	}, 1, nil)
 	if sp.Service != "unknown" {
 		t.Fatalf("service = %q, want unknown (no fallback to service.name)", sp.Service)
 	}
-	if sp.Agent != "Support Project" {
-		t.Fatalf("agent = %q, want dify_project_name", sp.Agent)
+	if sp.Agent != "app-123" || sp.AgentID != "app-123" {
+		t.Fatalf("agent = %q id = %q, want metadata.app_id", sp.Agent, sp.AgentID)
 	}
 }
 
@@ -436,7 +442,7 @@ func TestOTelDoesNotReadDifyFields(t *testing.T) {
 		"gen_ai.agent.name": "SupportAgent",
 		"dify.app_id":       "must-not-be-used",
 		"app_id":            "must-not-be-used",
-		"metadata":          `{"app_name":"Dify App","agent_name":"Should Not Win"}`,
+		"metadata":          `{"app_id":"must-not-be-used","app_name":"Dify App","agent_name":"Should Not Win"}`,
 	}, 1, nil)
 	if sp.Service != "svc" || sp.Agent != "SupportAgent" {
 		t.Fatalf("OTel mapping polluted by Dify fields: service=%q agent=%q", sp.Service, sp.Agent)

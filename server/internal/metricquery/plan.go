@@ -76,6 +76,18 @@ func Plan(q PromQuery, ctx PlanContext) (PlannedQuery, error) {
 	if dsType != "" && dsType != DataSourcePrometheus {
 		return PlannedQuery{}, &Error{Status: http.StatusBadRequest, Message: "当前只支持 Prometheus 数据源：" + dsType}
 	}
+	if q.RangeAndInstant {
+		return PlannedQuery{}, &Error{Status: http.StatusBadRequest, Message: "rangeAndInstant 暂不支持，请拆成 range 与 instant 两个 target"}
+	}
+	if q.Exemplar {
+		return PlannedQuery{}, &Error{Status: http.StatusBadRequest, Message: "exemplar 暂不支持"}
+	}
+	if q.Hinting {
+		return PlannedQuery{}, &Error{Status: http.StatusBadRequest, Message: "hinting 暂不支持"}
+	}
+	if format := strings.ToLower(stringsTrim(q.Format)); format != "" && format != "time_series" && format != "series" {
+		return PlannedQuery{}, &Error{Status: http.StatusBadRequest, Message: "format 只支持 time_series/series：" + q.Format}
+	}
 	expr := stringsTrim(q.Expr)
 	if expr == "" {
 		return PlannedQuery{}, &Error{Status: http.StatusBadRequest, Message: "target " + q.RefID + " 缺少 PromQL expr"}

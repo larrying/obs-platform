@@ -5,6 +5,7 @@ import {
   Link2,
   LayoutDashboard,
   Play,
+  Save,
   Search,
   Star,
   Trash2,
@@ -20,8 +21,10 @@ export function HistoryPanel({
   onDelete,
   onCopyLink,
   onAddToDashboard,
+  onSaveAsView,
   onComment,
   canAddToDashboard = true,
+  canSaveAsView = true,
 }: {
   entries: HistoryRun[];
   onRerun: (entry: HistoryRun) => void;
@@ -29,8 +32,10 @@ export function HistoryPanel({
   onDelete: (id: string) => void;
   onCopyLink: (entry: HistoryRun) => void;
   onAddToDashboard: (entry: HistoryRun) => void;
+  onSaveAsView?: (entry: HistoryRun, name: string, visibility: 'private' | 'shared') => Promise<void> | void;
   onComment: (id: string, comment: string) => void;
   canAddToDashboard?: boolean;
+  canSaveAsView?: boolean;
 }) {
   const remembered = useMemo(readFilters, []);
   const [q, setQ] = useState(remembered.q);
@@ -39,6 +44,10 @@ export function HistoryPanel({
   const [sort, setSort] = useState(remembered.sort);
   const [remember, setRemember] = useState(true);
   const [limit, setLimit] = useState(20);
+  const [savingId, setSavingId] = useState('');
+  const [viewName, setViewName] = useState('');
+  const [viewVisibility, setViewVisibility] = useState<'private' | 'shared'>('private');
+  const [savingView, setSavingView] = useState(false);
 
   useEffect(() => {
     if (!remember) return;
@@ -166,6 +175,18 @@ export function HistoryPanel({
               </button>
               <button
                 type="button"
+                title={canSaveAsView && onSaveAsView ? '保存为 Saved View' : '缺少 saved_view:write 权限'}
+                disabled={!canSaveAsView || !onSaveAsView}
+                onClick={() => {
+                  setSavingId(entry.id);
+                  setViewName(`历史查询 ${new Date(entry.ranAt).toLocaleString('zh-CN', { hour12: false })}`);
+                  setViewVisibility('private');
+                }}
+              >
+                <Save size={12} />
+              </button>
+              <button
+                type="button"
                 title={entry.starred ? '删除收藏记录' : '删除历史'}
                 onClick={() => {
                   if (entry.starred && !window.confirm('删除收藏的查询历史？')) return;
@@ -175,6 +196,38 @@ export function HistoryPanel({
                 <Trash2 size={12} />
               </button>
             </footer>
+            {savingId === entry.id ? (
+              <div className="history-view-form" data-testid={`history-save-view-${entry.id}`}>
+                <input
+                  value={viewName}
+                  onChange={e => setViewName(e.target.value)}
+                  placeholder="Saved View 名称"
+                  aria-label="Saved View 名称"
+                />
+                <select value={viewVisibility} onChange={e => setViewVisibility(e.target.value as 'private' | 'shared')} aria-label="Saved View 可见性">
+                  <option value="private">私有</option>
+                  <option value="shared">共享</option>
+                </select>
+                <button
+                  type="button"
+                  className="explore-mini-btn"
+                  disabled={savingView || !viewName.trim()}
+                  onClick={async () => {
+                    if (!onSaveAsView || !viewName.trim()) return;
+                    setSavingView(true);
+                    try {
+                      await onSaveAsView(entry, viewName.trim(), viewVisibility);
+                      setSavingId('');
+                    } finally {
+                      setSavingView(false);
+                    }
+                  }}
+                >
+                  {savingView ? '保存中…' : '保存'}
+                </button>
+                <button type="button" className="explore-mini-btn" onClick={() => setSavingId('')}>取消</button>
+              </div>
+            ) : null}
           </article>
         ))}
         {!filtered.length ? <div className="explore-side-empty">没有符合条件的查询历史。</div> : null}

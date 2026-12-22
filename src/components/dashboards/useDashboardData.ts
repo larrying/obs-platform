@@ -134,10 +134,12 @@ export function useDashboardVariables(
         const resolved = backendVars[name];
         return `${name}:${(resolved?.values ?? []).join(',')}:${resolved?.multi ? 1 : 0}`;
       }).join(';');
+      const cycle = cycleNames.has(variable.name);
+      const refresh = variable.refresh;
       const signature = JSON.stringify({
         query: variable.query,
-        dependencyValues,
-        range: variable.refresh === 2 && !cycleNames.has(variable.name) ? rangeKey : '',
+        dependencyValues: cycle || refresh === 0 ? '' : dependencyValues,
+        range: refresh === 2 && !cycle ? rangeKey : '',
       });
       return { variable, refs, signature };
     }).filter((item) => completedSignatures.current[item.variable.name] !== item.signature);
@@ -287,7 +289,8 @@ export function useDashboardResults(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestKey, tick, variablesLoading]);
 
-  return { results, loading, slow, error, retry: () => setTick((v) => v + 1) };
+  const retry = useCallback(() => setTick((v) => v + 1), []);
+  return { results, loading, slow, error, retry };
 }
 
 export function panelCanQuery(panel: DashboardPanel): boolean {

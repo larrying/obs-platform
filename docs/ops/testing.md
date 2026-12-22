@@ -9,7 +9,7 @@
 |---|---|---|---|
 | **L0 静态门 + 数据口径** | `./scripts/check.sh --fast` | `tsc --noEmit`、`go build ./server/...`、`go test ./server/...`、`gt-check`（46 条可手算断言） | 约 1 分钟 |
 | **L1 受影响套件** | `./scripts/check.sh --changed [--fresh]` | L0 + 按 `git diff` 自动选出的 UI 套件 | 1–3 分钟 |
-| **L2 全量** | `./scripts/check.sh --full --fresh` | 17 个 UI 套件 + gt-check，干净实例 + 确定性数据 | 约 13 分钟 |
+| **L2 全量** | `./scripts/check.sh --full --fresh` | 31 个 UI 套件 + ui-contrast + namespace-check + gt-check，干净实例 + 确定性数据；另有 9 个 manual-only 套件见文末 | 约 13–20 分钟 |
 
 L2 只在三种情况跑：
 
@@ -29,6 +29,7 @@ L2 只在三种情况跑：
 | `pages/{quality,annotations,cost}.tsx` | ui-llm + ui-annotations |
 | `pages/{topology,problems,trace}.tsx` | ui-apm + ui-flows |
 | `pages/{datasources,storage,access,alerts}.tsx` | ui-infra + ui-nav |
+| `pages/dashboard.tsx`、`pages/dashboards.tsx`、`components/dashboards/*` | ui-dashboards + ui-metrics-dashboard-studio |
 | `server/internal/{store,query,ingest,eval}/*` | gt-check（L0 已含）+ ui-llm |
 | `server/internal/api/*` | ui-llm + ui-apm |
 
@@ -78,6 +79,9 @@ L2 只在三种情况跑：
 node scripts/test/ui-llm.mjs                      # 默认 127.0.0.1:18700
 node scripts/test/ui-apm.mjs http://127.0.0.1:18790
 python3 scripts/test/gt-check.py                  # 数据可手算验收
+node scripts/test/fieldconfig-selftest.mjs        # 仪表盘 DataFrame/Field + 5 类 transformation 单测
+node scripts/test/frontend-selftests.mjs           # Dashboard/Explore 纯逻辑单测（B1/B2/C4/C5/C9/D13 共 7 套）
+python3 scripts/test/openapi-lint.py              # OpenAPI 同步 / $ref / response description lint
 需要看截图时直接写 node 脚本用 scripts/pwlib.mjs 起浏览器
 ```
 
@@ -292,7 +296,7 @@ exit 0
 
 ### AI 可观测四格式数据准确性（独立实例）
 
-`scripts/test/ai-4format-accuracy.py` 用 OTel GenAI、原生 Phoenix、Dify Phoenix（`instance_id` → service、`dify_project_name` → agent）、Langfuse v4 四种真实上报形态各发同一份可手算数据，逐项核对 AI 可观测全部读接口，并断言四格式服务/链路/评估/智能体数字一致。平台只保留 service 与 agent 两维：不再有 `app` / `app_mode` / `agent_type`，`metadata.app_name` / `app_id` / `app_mode` 只保留在原始 metadata 中，节点 span 不污染两维。**不要只在主实例上跑**（会多出 16 条链路，影响依赖“20 条链路”的确定性套件）；用独立端口 + 临时库：
+`scripts/test/ai-4format-accuracy.py` 用 OTel GenAI、原生 Phoenix、Dify Phoenix（`instance_id` → service、`metadata.app_id` → agent）、Langfuse v4 四种真实上报形态各发同一份可手算数据，逐项核对 AI 可观测全部读接口，并断言四格式服务/链路/评估/智能体数字一致。平台只保留 service 与 agent 两维：不再有 `app` / `app_mode` / `agent_type`，`metadata.app_name` / `app_mode` 只保留在原始 metadata 中，节点 span 不污染两维。**不要只在主实例上跑**（会多出 16 条链路，影响依赖“20 条链路”的确定性套件）；用独立端口 + 临时库：
 
 ```bash
 go build -o bin/obs ./server/cmd/obs
@@ -314,3 +318,22 @@ OTLP=http://127.0.0.1:14330 OBS=http://127.0.0.1:18710 \
    `/debug/pprof/heap` 与 goroutine 到 `/tmp/obs-mem/` 再重启。见 `known-issues.md`。
 3. **演示数据滑出窗口**：超过 6h 后 `1h` 窗口会空。断言依赖"窗口内有数据"的套件
    （如 `ui-entity`）用 6h 窗口；需要精确数字时用 `--fresh`。
+
+
+## Manual-only UI 套件（2026-12-22 复核）
+
+以下 9 个套件未接入 `run-all.sh` 的 L2 自动清单（也不在默认全量门禁里），需要按前置条件手动执行，或在相关改动时单独运行：
+
+| 套件 | 前置条件 | 说明 |
+|---|---|---|
+| `ui-ai-extras` | 主实例有 LLM 链路与 Prompt 数据 | 临时对象自动清理，可重复跑 |
+| `ui-ai-sweep` | 主实例有 AI 可观测数据 | 人工/本地巡检脚本 |
+| `ui-dashboards` | 主实例可访问控制面 | Browse/列表/导入相关，无外部 mock 前提 |
+| `ui-eval` | 需主实例有评估数据 | 评估流程回归 |
+| `ui-metrics-dashboard-studio` | **mock Prometheus（:19090）+ 独立隔离实例**（脚本参数传入 base，例如 `:18704`） | 指标中心/Explore/Dashboard Studio 全量回归；会导入并清理临时 Dashboard/Saved View |
+| `ui-plan3` | 主实例有 AI 观测数据 | 人工评分相关，会写评分 |
+| `ui-plan4` | 主实例有 AI 观测数据 | 判定回写与数据集跑模型 |
+| `ui-plan5` | 主实例有 AI 观测数据 | 计划/自动化相关巡检 |
+| `ui-sources-swap` | 主实例可访问控制面 | 数据源切换/配置巡检 |
+
+说明：`scripts/check.sh --changed` 对 `src/pages/dashboard*.tsx` / `src/components/dashboards/*` 会映射到 `ui-dashboards` 与 `ui-metrics-dashboard-studio`，但后者仍需 mock Prometheus；在无 mock 的环境请手动启动 `./scripts/mock/up.sh prom` 并按独立实例运行。

@@ -132,6 +132,11 @@ func (g *GuardedSource) wait(
 		flight.waiters--
 		if flight.waiters == 0 && !flight.finished {
 			flight.cancel()
+			// Prevent a new caller from joining an already-cancelled flight
+			// before the goroutine finishes and removes it.
+			if g.flights[key] == flight {
+				delete(g.flights, key)
+			}
 		}
 		g.mu.Unlock()
 		return nil, ctx.Err()
@@ -196,7 +201,7 @@ func (g *GuardedSource) CatalogPage(
 	if !ok {
 		return CatalogPageResult{}, errors.New("当前指标后端不支持分页目录")
 	}
-	key := req.Query + "\x00" + req.Type + "\x00" + req.Sort + "\x00" +
+	key := req.Query + "\x00" + req.Type + "\x00" + req.Unit + "\x00" + req.Sort + "\x00" +
 		req.Order + "\x00" + strconv.Itoa(req.Limit) + "\x00" + strconv.Itoa(req.Offset)
 	now := time.Now()
 	g.cacheMu.Lock()
@@ -234,6 +239,16 @@ func (g *GuardedSource) Capabilities(ctx context.Context) CatalogCapabilities {
 	return pager.Capabilities(ctx)
 }
 
+// MetricStats forwards the optional per-metric statistics capability.
+func (g *GuardedSource) MetricStats(ctx context.Context, metric string) (MetricStats, bool, error) {
+	provider, ok := g.src.(StatsProvider)
+	if !ok {
+		return MetricStats{}, false, nil
+	}
+	return provider.MetricStats(ctx, metric)
+}
+
 var _ Source = (*GuardedSource)(nil)
 var _ Cataloger = (*GuardedSource)(nil)
 var _ CatalogPager = (*GuardedSource)(nil)
+var _ StatsProvider = (*GuardedSource)(nil)

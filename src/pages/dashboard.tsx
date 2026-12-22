@@ -32,6 +32,7 @@ import {
 import { isApiError } from '@obs/data';
 import { Badge } from '@obs/ui';
 import {
+  createDashboard,
   deleteDashboard,
   getDashboard,
   saveDashboard,
@@ -63,9 +64,11 @@ import {
 } from '../components/dashboards/layout';
 import {
   asArray,
+  asBool,
   asNumber,
   asRecord,
   asString,
+  interpolateDashboardText,
   panelQueryTarget,
   readPanels,
   type DashboardPanel,
@@ -73,12 +76,14 @@ import {
   type Raw,
 } from '../components/dashboards/model';
 import { diffDashboardDocs } from '../components/dashboards/docDiff';
+import { isSafeLink } from '../components/dashboards/fieldConfig';
 import {
   useDashboardResults,
   useDashboardVariables,
 } from '../components/dashboards/useDashboardData';
 
 const PANEL_CLIPBOARD_KEY = 'obs:dashboard:panel-clipboard';
+const PANEL_STYLE_KEY = 'obs:dashboard:panel-style';
 const MAX_HISTORY = 50;
 const DRAFT_LIMIT_BYTES = 200 * 1024;
 
@@ -119,6 +124,13 @@ export default function DashboardPage() {
   const [draftCandidate, setDraftCandidate] = useState<DraftCandidate | null>(null);
   const [saveOpen, setSaveOpen] = useState(false);
   const [saveError, setSaveError] = useState('');
+  const [saveErrorMeta, setSaveErrorMeta] = useState<{ code: string; causes: string[]; currentVersion?: number } | null>(null);
+  const [styleClipboard, setStyleClipboard] = useState<Raw | null>(() => {
+    try {
+      const raw = localStorage.getItem(PANEL_STYLE_KEY);
+      return raw ? JSON.parse(raw) as Raw : null;
+    } catch { return null; }
+  });
   const [saving, setSaving] = useState(false);
   const [versionOpen, setVersionOpen] = useState(false);
   const [exitConfirmOpen, setExitConfirmOpen] = useState(false);
@@ -233,6 +245,60 @@ export default function DashboardPage() {
     () => Object.fromEntries(Object.entries(variables.values).map(([key, values]) => [key, values])),
     [variables.values],
   );
+
+  const refreshMs = parseRefreshMs(asString(doc.refresh));
+  useEffect(() => {
+    if (!refreshMs || refreshMs <= 0) return;
+    let timer: number | undefined;
+    const schedule = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        if (!document.hidden) results.retry();
+        schedule();
+      }, refreshMs);
+    };
+    const onVisibility = () => {
+      if (document.hidden) {
+        window.clearTimeout(timer);
+      } else {
+        results.retry();
+        schedule();
+      }
+    };
+    if (!document.hidden) schedule();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [refreshMs, results.retry]);
+
+  const dashboardLinks = useMemo(() => {
+    return asArray(doc.links).map(asRecord).map((link) => {
+      const type = asString(link.type) || 'link';
+      const title = interpolateDashboardText(asString(link.title) || 'Link', variableMap, range);
+      if (type === 'dashboards') {
+        const tags = asArray(link.tags).map(asString).filter(Boolean);
+        const query = tags.length ? `?tag=${encodeURIComponent(tags[0])}` : '';
+        return { title, href: `#/platform/dashboards${query}`, targetBlank: false, tooltip: '' };
+      }
+      let href = interpolateDashboardText(asString(link.url), variableMap, range);
+      if (asBool(link.keepTime)) {
+        href += `${href.includes('?') ? '&' : '?'}from=${range.from}&to=${range.to}`;
+      }
+      if (asBool(link.includeVars) && Object.keys(variableMap).length) {
+        const params = Object.entries(variableMap).map(([k, v]) => `var-${encodeURIComponent(k)}=${encodeURIComponent(Array.isArray(v) ? v.join(',') : v)}`).join('&');
+        href += `${href.includes('?') ? '&' : '?'}${params}`;
+      }
+      if (!href || !isSafeLink(href)) return null;
+      return {
+        title,
+        href,
+        targetBlank: asBool(link.targetBlank),
+        tooltip: interpolateDashboardText(asString(link.tooltip), variableMap, range),
+      };
+    }).filter((item): item is { title: string; href: string; targetBlank: boolean; tooltip: string } => Boolean(item));
+  }, [doc.links, variableMap, range]);
 
   const commitDoc = useCallback((next: Raw, description: string) => {
     if (!record || !next || sameDoc(doc, next)) return;
@@ -473,6 +539,30 @@ export default function DashboardPage() {
     toast('面板已复制');
   };
 
+  const copyPanelStyle = (panel: DashboardPanel) => {
+    const style = {
+      fieldConfig: cloneRaw(asRecord(panel.raw.fieldConfig)),
+      options: cloneRaw(asRecord(panel.raw.options)),
+    };
+    setStyleClipboard(style);
+    try { localStorage.setItem(PANEL_STYLE_KEY, JSON.stringify(style)); } catch { /* ignore */ }
+    toast('面板样式已复制');
+  };
+
+  const pastePanelStyle = (panel: DashboardPanel) => {
+    if (!styleClipboard) {
+      toast('剪贴板中没有面板样式');
+      return;
+    }
+    const next = replacePanelById(doc, panel.id, {
+      ...panel.raw,
+      fieldConfig: cloneRaw(asRecord(styleClipboard.fieldConfig)),
+      options: cloneRaw(asRecord(styleClipboard.options)),
+    });
+    commitDoc(next, 'Paste panel style');
+    toast('已粘贴面板样式');
+  };
+
   const duplicatePanel = (panel: DashboardPanel) => {
     if (!editMode || mobileViewport || !canWrite) {
       toast('请在桌面端编辑布局');
@@ -585,6 +675,10 @@ export default function DashboardPage() {
     onSelect: panel => selectPanel(panel.pathId),
     legendVisible: panel => !legendHidden.has(panel.pathId),
     onToggleLegend: panel => toggleLegend(panel.pathId),
+    onCopyStyle: panel => copyPanelStyle(panel),
+    onPasteStyle: panel => pastePanelStyle(panel),
+    hasCopiedStyle: Boolean(styleClipboard),
+    onPastePanel: pastePanel,
   };
 
   const addPanel = (type: string) => {
@@ -625,6 +719,7 @@ export default function DashboardPage() {
       return;
     }
     setSaveError('');
+    setSaveErrorMeta(null);
     setSaveOpen(true);
   };
 
@@ -669,6 +764,7 @@ export default function DashboardPage() {
       setSaveOpen(false);
       setSaving(false);
       setSaveError('');
+      setSaveErrorMeta(null);
       try { localStorage.removeItem(draftKey(uid)); } catch { /* ignore */ }
       toast('仪表盘已保存');
       if (exitAfterSave) {
@@ -678,13 +774,96 @@ export default function DashboardPage() {
       if (blocker.state === 'blocked') blocker.proceed();
     } catch (err) {
       setSaving(false);
-      if (isApiError(err) && err.status === 409) {
-        setSaveError('保存冲突：仪表盘已被其他会话修改。请重新加载最新版本，或复制后再保存。');
-      } else if (isApiError(err) && err.status === 403) {
-        setSaveError('当前角色没有 dashboard:write 权限。');
+      const detail = isApiError(err) && typeof err.detail === 'object' && err.detail !== null
+        ? err.detail as Record<string, unknown>
+        : {};
+      const code = typeof detail.code === 'string'
+        ? detail.code
+        : isApiError(err) && err.status === 409 ? 'version-mismatch'
+          : isApiError(err) && err.status === 403 ? 'forbidden'
+            : isApiError(err) && err.status === 400 ? 'invalid' : 'unknown';
+      const causes = Array.isArray(detail.causes) ? detail.causes.map(String) : [];
+      const currentVersion = typeof detail.current_version === 'number' ? detail.current_version : undefined;
+      setSaveErrorMeta({ code, causes, currentVersion });
+      if (code === 'version-mismatch') {
+        setSaveError(`保存冲突（version-mismatch）：仪表盘已被其他会话修改${currentVersion ? `（当前 v${currentVersion}）` : ''}。请重新加载最新版本、覆盖保存或另存副本。`);
+      } else if (code === 'already-exists') {
+        setSaveError('保存失败（already-exists）：仪表盘 UID 已存在，请另存副本。');
+      } else if (code === 'forbidden') {
+        setSaveError('当前角色没有 dashboard:write 权限（forbidden）。');
+      } else if (code === 'invalid') {
+        setSaveError(`保存失败（invalid）：${causes.length ? causes.join('；') : errText(err)}`);
       } else {
         setSaveError(errText(err));
       }
+    }
+  };
+
+  const reloadLatestDashboard = async () => {
+    try {
+      const latest = await getDashboard(uid);
+      const loaded = cloneRaw(latest.dashboard.doc);
+      setRecord(latest.dashboard);
+      setBaselineDoc(loaded);
+      setDoc(cloneRaw(loaded));
+      setUndoStack([]);
+      setRedoStack([]);
+      setSaveOpen(false);
+      setSaveError('');
+      setSaveErrorMeta(null);
+      try { localStorage.removeItem(draftKey(uid)); } catch { /* ignore */ }
+      toast(`已重新加载最新版本 v${latest.dashboard.version}`);
+    } catch (err) {
+      toast('重新加载失败：' + errText(err));
+    }
+  };
+
+  const overwriteLatestDashboard = async () => {
+    if (!record) return;
+    setSaving(true);
+    try {
+      const latest = await getDashboard(uid);
+      const res = await saveDashboard(uid, cloneRaw(liveSaveDoc), latest.dashboard.version, '覆盖保存最新版本');
+      setRecord(res.dashboard);
+      const savedDoc = cloneRaw(res.dashboard.doc);
+      setBaselineDoc(savedDoc);
+      setDoc(cloneRaw(savedDoc));
+      setUndoStack([]);
+      setRedoStack([]);
+      setSaveOpen(false);
+      setSaveError('');
+      setSaveErrorMeta(null);
+      try { localStorage.removeItem(draftKey(uid)); } catch { /* ignore */ }
+      toast('已覆盖保存为最新版本');
+    } catch (err) {
+      setSaveError(errText(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveAsCopy = async () => {
+    if (!record) return;
+    setSaving(true);
+    try {
+      const nextDoc = cloneRaw(liveSaveDoc);
+      const nextUid = `dash_${Date.now().toString(36)}`;
+      nextDoc.uid = nextUid;
+      const res = await createDashboard({
+        title: `${asString(doc.title) || record.title}（副本）`,
+        description: asString(doc.description),
+        tags: asArray(doc.tags).map(asString),
+        doc: nextDoc,
+      });
+      setSaveOpen(false);
+      setSaveError('');
+      setSaveErrorMeta(null);
+      toast('已另存为新仪表盘');
+      nav(`/platform/dashboards/${encodeURIComponent(res.dashboard.uid)}`);
+    } catch (err) {
+      setSaveError('另存副本失败：' + errText(err));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -796,6 +975,7 @@ export default function DashboardPage() {
           if (key === 'd' && selectedPanel) { event.preventDefault(); duplicatePanel(selectedPanel); return; }
           if (key === 'r' && selectedPanel) { event.preventDefault(); requestDeletePanel(selectedPanel); return; }
           if (key === 'l' && selectedPanel) { event.preventDefault(); toggleLegend(selectedPanel.pathId); return; }
+          if (key === 'v') { event.preventDefault(); pastePanel(); return; }
         }
         if (prefix === 'd') {
           if (key === 'r') { event.preventDefault(); refresh(); return; }
@@ -903,10 +1083,16 @@ export default function DashboardPage() {
             initialTags={asArray(doc.tags).map(asString)}
             saving={saving}
             error={saveError}
+            errorCode={saveErrorMeta?.code}
+            errorCauses={saveErrorMeta?.causes}
+            onReload={() => void reloadLatestDashboard()}
+            onOverwrite={() => void overwriteLatestDashboard()}
+            onSaveCopy={() => void saveAsCopy()}
             onClose={() => {
               setSaveOpen(false);
               setExitAfterSave(false);
               setSaveError('');
+              setSaveErrorMeta(null);
             }}
             onSave={submitSave}
           />
@@ -1050,6 +1236,23 @@ export default function DashboardPage() {
         </button>
         <button type="button" className="btn btn-ghost btn-sm" onClick={() => shiftRange(-1)} title="时间窗左移 (t left)">←</button>
         <button type="button" className="btn btn-ghost btn-sm" onClick={() => shiftRange(1)} title="时间窗右移 (t right)">→</button>
+        {dashboardLinks.length ? (
+          <span className="dash-links" data-testid="dashboard-links">
+            {dashboardLinks.map((link, index) => (
+              <a
+                key={`${link.title}-${index}`}
+                className="btn btn-ghost btn-sm dash-link"
+                href={link.href}
+                target={link.targetBlank ? '_blank' : undefined}
+                rel={link.targetBlank ? 'noopener noreferrer' : undefined}
+                title={link.tooltip || link.title}
+                data-testid={`dash-link-${index}`}
+              >
+                {link.title}
+              </a>
+            ))}
+          </span>
+        ) : null}
         <span className="dash-studio-spacer" />
         {editMode ? (
           <>
@@ -1059,6 +1262,7 @@ export default function DashboardPage() {
             </button>
           </>
         ) : null}
+        {refreshMs ? <span className="dash-studio-status" data-testid="dash-auto-refresh" title={`自动刷新 ${asString(doc.refresh)}`}>自动刷新 {asString(doc.refresh)}</span> : null}
         {variables.loading ? <span className="dash-studio-status">变量加载中…</span> : null}
         {results.loading ? <span className="dash-studio-status">查询中…</span> : null}
         {record ? <span className="dash-studio-status" title={formatTime(record.updated_ms)}>更新于 {formatTime(record.updated_ms)}</span> : null}
@@ -1185,10 +1389,16 @@ export default function DashboardPage() {
           initialTags={asArray(doc.tags).map(asString)}
           saving={saving}
           error={saveError}
+          errorCode={saveErrorMeta?.code}
+          errorCauses={saveErrorMeta?.causes}
+          onReload={() => void reloadLatestDashboard()}
+          onOverwrite={() => void overwriteLatestDashboard()}
+          onSaveCopy={() => void saveAsCopy()}
           onClose={() => {
             setSaveOpen(false);
             setExitAfterSave(false);
             setSaveError('');
+            setSaveErrorMeta(null);
           }}
           onSave={submitSave}
         />
@@ -1292,11 +1502,22 @@ function sameDoc(a: Raw, b: Raw): boolean {
   return JSON.stringify(normalizeDoc(a)) === JSON.stringify(normalizeDoc(b));
 }
 
+function parseRefreshMs(raw: string): number {
+  const value = raw.trim().toLowerCase();
+  if (!value) return 0;
+  const match = /^(\d+(?:\.\d+)?)(ms|s|m|h)$/.exec(value);
+  if (!match) return 0;
+  const amount = Number(match[1]);
+  if (!Number.isFinite(amount) || amount <= 0) return 0;
+  const unit = { ms: 1, s: 1000, m: 60_000, h: 3_600_000 }[match[2]];
+  return unit ? Math.round(amount * unit) : 0;
+}
+
 function isCanonicalDashboardParam(key: string): boolean {
   if (key.startsWith('var-')) return true;
   return new Set([
     'win', 'from', 'to', 'edit', 'editview', 'editPanel', 'viewPanel',
-    'autofitpanels', 'drow', 'shareView', 'inspect', 'inspectTab',
+    'autofitpanels', 'inspect', 'inspectTab',
   ]).has(key);
 }
 

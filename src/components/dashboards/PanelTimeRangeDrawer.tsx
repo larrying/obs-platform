@@ -27,7 +27,6 @@ export function PanelTimeRangeDrawer({
     asString(panel.raw.compareWith) || asString(comparison.compareWith),
   );
   const [colorMode, setColorMode] = useState(asString(comparison.colorMode) || 'standard');
-  const [zoomBehavior, setZoomBehavior] = useState(asString(panel.raw.zoomBehavior) || 'panel_and_dashboard');
   const [hideTimeOverride, setHideTimeOverride] = useState(panel.raw.hideTimeOverride === true);
 
   const draft = useMemo(() => ({
@@ -35,10 +34,9 @@ export function PanelTimeRangeDrawer({
     timeFrom,
     timeShift,
     compareWith,
-    zoomBehavior,
     hideTimeOverride,
     timeCompare: { compareWith, colorMode },
-  }), [panel.raw, timeFrom, timeShift, compareWith, colorMode, zoomBehavior, hideTimeOverride]);
+  }), [panel.raw, timeFrom, timeShift, compareWith, colorMode, hideTimeOverride]);
   const timing = useMemo(
     () => resolvePanelTime(draft, parentRange, parentRelative),
     [draft, parentRange, parentRelative],
@@ -57,7 +55,6 @@ export function PanelTimeRangeDrawer({
       timeFrom: timeFrom.trim() || undefined,
       timeShift: timeShift.trim() || undefined,
       compareWith: compareWith.trim() || undefined,
-      zoomBehavior,
       hideTimeOverride,
       timeCompare: {
         ...comparison,
@@ -155,15 +152,6 @@ export function PanelTimeRangeDrawer({
                 </select>
               </label>
             </div>
-          </section>
-
-          <section>
-            <h3>Zoom behavior</h3>
-            <select value={zoomBehavior} onChange={e => setZoomBehavior(e.target.value)}>
-              <option value="panel_and_dashboard">Panel and Dashboard</option>
-              <option value="dashboard">Dashboard only</option>
-              <option value="panel">Panel only</option>
-            </select>
           </section>
 
           <section className="dash-time-preview">

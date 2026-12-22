@@ -8,7 +8,6 @@ export interface ResolvedPanelTime {
   overridden: boolean;
   compare: boolean;
   warnings: string[];
-  zoomBehavior: string;
   hideTimeOverride: boolean;
   colorMode: string;
 }
@@ -28,7 +27,7 @@ export function resolvePanelTime(
     if (parentRelative) {
       const span = Math.abs(timeFrom);
       if (span > 0) {
-        from = Math.max(parent.from, parent.to - span);
+        from = parent.to - span;
         to = parent.to;
         overridden = true;
       }
@@ -75,7 +74,6 @@ export function resolvePanelTime(
     overridden,
     compare: compareFrom != null && compareTo != null && compareTo > compareFrom,
     warnings,
-    zoomBehavior: asString(raw.zoomBehavior) || 'panel_and_dashboard',
     hideTimeOverride: raw.hideTimeOverride === true,
     colorMode: asString(comparison.colorMode) || 'standard',
   };

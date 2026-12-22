@@ -133,6 +133,13 @@ export function DashboardSettingsDrawer({
 
 function GeneralSettings({ doc, onPatch }: { doc: Raw; onPatch: (patch: Raw) => void }) {
   const timepicker = asRecord(doc.timepicker);
+  const links = asArray(doc.links).map(asRecord);
+  const patchLinks = (next: Raw[]) => onPatch({ links: next });
+  const updateLink = (index: number, patch: Raw) => {
+    const next = [...links];
+    next[index] = { ...next[index], ...patch };
+    patchLinks(next);
+  };
   return (
     <div className="dash-settings-general">
       <label>
@@ -201,6 +208,79 @@ function GeneralSettings({ doc, onPatch }: { doc: Raw; onPatch: (patch: Raw) => 
             title="使用平台标准刷新选项"
           />
         </label>
+      </fieldset>
+
+      <fieldset className="dash-settings-links" data-testid="dashboard-links-editor">
+        <legend>Dashboard links</legend>
+        {links.map((link, index) => (
+          <div className="dash-link-editor" key={index}>
+            <input
+              value={asString(link.title)}
+              onChange={e => updateLink(index, { title: e.target.value })}
+              placeholder="Link title"
+              aria-label={`Link ${index + 1} title`}
+            />
+            <select
+              value={asString(link.type) || 'link'}
+              onChange={e => updateLink(index, { type: e.target.value })}
+              aria-label={`Link ${index + 1} type`}
+            >
+              <option value="link">Link</option>
+              <option value="dashboards">Dashboards</option>
+            </select>
+            <input
+              value={asString(link.url)}
+              onChange={e => updateLink(index, { url: e.target.value })}
+              placeholder="https://example.com?var=${cluster}"
+              aria-label={`Link ${index + 1} url`}
+              disabled={(asString(link.type) || 'link') === 'dashboards'}
+            />
+            <input
+              value={asString(link.tooltip)}
+              onChange={e => updateLink(index, { tooltip: e.target.value })}
+              placeholder="Tooltip"
+              aria-label={`Link ${index + 1} tooltip`}
+            />
+            <label className="dash-save-check">
+              <input
+                type="checkbox"
+                checked={asBool(link.targetBlank, false)}
+                onChange={e => updateLink(index, { targetBlank: e.target.checked })}
+              />
+              targetBlank
+            </label>
+            <label className="dash-save-check">
+              <input
+                type="checkbox"
+                checked={asBool(link.includeVars, false)}
+                onChange={e => updateLink(index, { includeVars: e.target.checked })}
+              />
+              includeVars
+            </label>
+            <label className="dash-save-check">
+              <input
+                type="checkbox"
+                checked={asBool(link.keepTime, false)}
+                onChange={e => updateLink(index, { keepTime: e.target.checked })}
+              />
+              keepTime
+            </label>
+            <button type="button" disabled={index === 0} onClick={() => {
+              const next = [...links];
+              [next[index - 1], next[index]] = [next[index], next[index - 1]];
+              patchLinks(next);
+            }} title="上移">↑</button>
+            <button type="button" disabled={index === links.length - 1} onClick={() => {
+              const next = [...links];
+              [next[index + 1], next[index]] = [next[index], next[index + 1]];
+              patchLinks(next);
+            }} title="下移">↓</button>
+            <button type="button" onClick={() => patchLinks(links.filter((_, i) => i !== index))} title="删除链接"><Trash2 size={12} /></button>
+          </div>
+        ))}
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => patchLinks([...links, { type: 'link', title: 'Link', url: '', targetBlank: false, tooltip: '' }])}>
+          <Plus size={12} /> 添加 Dashboard link
+        </button>
       </fieldset>
     </div>
   );

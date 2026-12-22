@@ -221,13 +221,13 @@ def build_dialect(d):
                 spans = [root, llm]
                 scope = "ai4-phoenix"
             else:
-                # 公司 Dify Phoenix 口径：instance_id=service，dify_project_name=agent。
+                # 公司 Dify Phoenix 口径：instance_id=service，metadata.app_id=agent。
                 # metadata 里故意混入 app_name / agent_name / app_mode，验证不会污染两维。
                 res = {"instance_id": m["svc"], "service.name": "should-not-win",
                        "openinference.project.name": "should-not-win",
                        "deployment.environment.name": "test"}
                 root_meta = {
-                    "app_id": f"app-{RUN}", "app_name": "should-not-win", "workspace_name": WS,
+                    "app_id": m["agent"], "app_name": "should-not-win", "workspace_name": WS,
                     "tenant_id": "t-ai4", "conversation_id": sess, "from_end_user_id": USER[k],
                     "from_account_id": "acc-1", "trace_entity_type": "workflow", "app_mode": "workflow",
                     "agent_id": f"agent-{RUN}", "agent_name": "should-not-win", "agent_type": "agent",
@@ -237,7 +237,7 @@ def build_dialect(d):
                     "openinference.span.kind": "CHAIN", "input.value": user_in,
                     "output.value": answer, "session.id": sess, "user.id": USER[k],
                     "metadata": json.dumps(root_meta, ensure_ascii=False),
-                    "dify_project_name": m["agent"],
+                    "dify_project_name": "should-not-win",
                 })
                 llm_meta = {"node_id": "llm", "app_name": "LLM 节点", "app_mode": "agent", "node_type": "llm",
                             "level": "ERROR" if is_err else "DEFAULT",
@@ -688,13 +688,13 @@ def send_multi(d):
     elif d == "dify_phoenix":
         res = {"instance_id": svc, "openinference.project.name": "should-not-win",
                "deployment.environment.name": "test"}
-        meta = json.dumps({"app_name": "should-not-win", "conversation_id": sess, "from_end_user_id": "u-multi",
+        meta = json.dumps({"app_id": f"多轮智能体-{RUN}", "app_name": "should-not-win", "conversation_id": sess, "from_end_user_id": "u-multi",
                            "trace_entity_type": "workflow", "app_mode": "workflow", "level": "DEFAULT"}, ensure_ascii=False)
         spans = [
             {"traceId": tid, "spanId": root, "name": "workflow_multi", "kind": 1,
              "startTimeUnixNano": str(t0 * 10**6), "endTimeUnixNano": str((t0 + 500) * 10**6),
              "attributes": kv({"openinference.span.kind": "CHAIN", "metadata": meta,
-                               "dify_project_name": f"多轮智能体-{RUN}",
+                               "dify_project_name": "should-not-win",
                                "input.value": q, "output.value": a}), "status": {"code": 1}},
             {"traceId": tid, "spanId": uuid.uuid4().hex[:16], "parentSpanId": root, "name": "llm.first", "kind": 1,
              "startTimeUnixNano": str((t0 + 10) * 10**6), "endTimeUnixNano": str((t0 + 200) * 10**6),

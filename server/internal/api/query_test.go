@@ -126,3 +126,24 @@ func TestQueryMetricsRejectsLegacyFilterOnlyRequest(t *testing.T) {
 		t.Errorf("upstream calls = %d, want 0（参数校验不该先打后端）", got)
 	}
 }
+
+func TestParseStepUsesMillisecondNumericAndDurationUnits(t *testing.T) {
+	cases := map[string]int64{
+		"":      0,
+		"30000": 30_000,
+		"30s":   30_000,
+		"5m":    300_000,
+		"1h":    3_600_000,
+		"500ms": 500,
+		"1d":    86_400_000,
+	}
+	for raw, want := range cases {
+		got, err := parseStep(raw)
+		if err != nil || got != want {
+			t.Fatalf("parseStep(%q) = %d, %v; want %d", raw, got, err, want)
+		}
+	}
+	if _, err := parseStep("not-a-step"); err == nil {
+		t.Fatal("invalid step must error")
+	}
+}

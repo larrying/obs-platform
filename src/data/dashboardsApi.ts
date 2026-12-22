@@ -134,6 +134,13 @@ export interface DashboardQueryResponse {
   tookMs: number;
 }
 
+export interface DashboardListFacets {
+  tags?: string[];
+  datasources?: string[];
+  panel_types?: string[];
+  creators?: string[];
+}
+
 export interface DashboardListQuery {
   q?: string;
   tag?: string;
@@ -148,7 +155,7 @@ export interface DashboardListQuery {
 }
 
 export function listDashboards(p: DashboardListQuery = {}, signal?: AbortSignal) {
-  return apiFetch<{ items: DashboardSummary[]; total: number; limit: number; offset: number }>(
+  return apiFetch<{ items: DashboardSummary[]; total: number; limit: number; offset: number; facets?: DashboardListFacets }>(
     '/api/v1/platform/dashboards',
     {
       query: {

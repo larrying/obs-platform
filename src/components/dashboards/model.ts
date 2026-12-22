@@ -509,3 +509,39 @@ export function pathFromParam(from: string | null): { kind: DashboardComponentLi
 function clamp(n: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, n));
 }
+
+
+export function interpolateDashboardText(
+  text: string,
+  variables?: Record<string, string | string[]>,
+  range?: { from: number; to: number },
+): string {
+  if (!text) return '';
+  const allVars = Object.entries(variables ?? {})
+    .map(([key, value]) => `var-${encodeURIComponent(key)}=${encodeURIComponent(Array.isArray(value) ? value.join(',') : value)}`)
+    .join('&');
+  let out = text;
+  const replacements: Record<string, string> = {
+    __from: range ? String(range.from) : '',
+    __to: range ? String(range.to) : '',
+    __url_time_range: range ? `from=${range.from}&to=${range.to}` : '',
+    __all_variables: allVars,
+  };
+  for (const [key, value] of Object.entries(replacements)) {
+    out = out.replaceAll(`\${${key}}`, value);
+    out = out.replaceAll(`\${${key}:raw}`, value);
+  }
+  out = out.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)(?::raw)?\}|\[\[([A-Za-z_][A-Za-z0-9_]*)(?::raw)?\]\]/g, (all, a: string, b: string) => {
+    const name = a || b;
+    const value = variables?.[name];
+    if (value === undefined) return all;
+    return Array.isArray(value) ? value.join(',') : value;
+  });
+  out = out.replace(/\$([A-Za-z_][A-Za-z0-9_]*)/g, (all, name: string) => {
+    if (name.startsWith('__')) return all;
+    const value = variables?.[name];
+    if (value === undefined) return all;
+    return Array.isArray(value) ? value.join(',') : value;
+  });
+  return out;
+}

@@ -1493,7 +1493,7 @@ paths:
       tags:
       - AI 可观测
       summary: 智能体清单（按命名空间+服务+智能体聚合）
-      description: '一行 = (命名空间, 服务, 智能体)。只包含带 agent 标识的链路：OTel/Phoenix/Langfuse 取 gen_ai.agent.name / agent.name / lc_agent_name；Dify Phoenix 固定取 dify_project_name。智能体不再区分类型。\n\n口径与链路页一致：requests = 链路数，errors = 含错误 span 的链路数，success_rate = (requests-errors)/requests×100。'
+      description: '一行 = (命名空间, 服务, 智能体)。只包含带 agent 标识的链路：OTel/Phoenix/Langfuse 取 gen_ai.agent.name / agent.name / lc_agent_name；Dify Phoenix 固定取 metadata.app_id。智能体不再区分类型。\n\n口径与链路页一致：requests = 链路数，errors = 含错误 span 的链路数，success_rate = (requests-errors)/requests×100。'
       operationId: GET_api_v1_agents
       parameters:
       - name: from
@@ -9408,6 +9408,44 @@ components:
     DashboardDoc:
       type: object
       description: Grafana 经典 Dashboard JSON（schemaVersion 42）；未知插件字段会保留用于往返导出。
+      properties:
+        uid:
+          type: string
+          description: 仪表盘唯一标识
+        title:
+          type: string
+          description: 标题
+        description:
+          type: string
+          description: 说明
+        tags:
+          type: array
+          items:
+            type: string
+        schemaVersion:
+          type: integer
+          example: 42
+        editable:
+          type: boolean
+        refresh:
+          type: string
+          description: 自动刷新周期，如 10s/1m
+        time:
+          type: object
+          additionalProperties: true
+        links:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        templating:
+          type: object
+          additionalProperties: true
+        panels:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
       additionalProperties: true
       title: DashboardDoc
     DashboardComponentLink:
@@ -9993,29 +10031,33 @@ components:
                       type: number
       description: 分面计数（scope=trace 时按链路去重）
       title: FacetList
+    BreakdownRow:
+      type: object
+      properties:
+        key:
+          type: string
+        count:
+          type: integer
+        errors:
+          type: integer
+        p95:
+          type: number
+          description: 最近秩 ceil(0.95n)
+        tokens:
+          type: integer
+        cost_usd:
+          type: number
+        share:
+          type: number
+      description: 维度聚合单行；p95 为最近秩 ceil(0.95n)
+      title: BreakdownRow
     BreakdownRows:
       type: object
       properties:
         rows:
           type: array
           items:
-            type: object
-            properties:
-              key:
-                type: string
-              count:
-                type: integer
-              errors:
-                type: integer
-              p95:
-                type: number
-                description: 最近秩 ceil(0.95n)
-              tokens:
-                type: integer
-              cost_usd:
-                type: number
-              share:
-                type: number
+            $ref: '#/components/schemas/BreakdownRow'
       description: 维度聚合行；p95 为最近秩 ceil(0.95n)
       title: BreakdownRows
     Service:
@@ -10105,15 +10147,15 @@ components:
         by_model:
           type: array
           items:
-            $ref: '#/components/schemas/BreakdownRows/properties/rows/items'
+            $ref: '#/components/schemas/BreakdownRow'
         by_service:
           type: array
           items:
-            $ref: '#/components/schemas/BreakdownRows/properties/rows/items'
+            $ref: '#/components/schemas/BreakdownRow'
         by_namespace:
           type: array
           items:
-            $ref: '#/components/schemas/BreakdownRows/properties/rows/items'
+            $ref: '#/components/schemas/BreakdownRow'
       description: 成本与用量（模型/服务/命名空间维度）
       title: CostBreakdown
     EvalScore:

@@ -198,3 +198,48 @@ func TestGuardedSourceCachesCatalogAndMetadata(t *testing.T) {
 		t.Fatalf("label calls = %d, want 1 within 60s TTL", got)
 	}
 }
+
+func TestGuardedSourceDoesNotJoinCancelledFlight(t *testing.T) {
+	fake := &guardedFake{started: make(chan struct{}), release: make(chan struct{})}
+	guarded := NewGuardedSource(fake, 4)
+	q := Query{Expr: "sum(up)", FromMs: 1, ToMs: 2, StepMs: 1000}
+
+	firstCtx, cancelFirst := context.WithCancel(context.Background())
+	firstDone := make(chan error, 1)
+	go func() {
+		_, err := guarded.Range(firstCtx, q)
+		firstDone <- err
+	}()
+	<-fake.started
+	cancelFirst()
+	<-firstDone
+
+	// The cancelled flight must be detached immediately so a new request does
+	// not join a dead operation and receive context.Canceled.
+	deadline := time.Now().Add(time.Second)
+	for {
+		guarded.mu.Lock()
+		_, still := guarded.flights[flightKey{expr: q.Expr, fromMs: q.FromMs, toMs: q.ToMs, stepMs: q.StepMs}]
+		guarded.mu.Unlock()
+		if !still {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("cancelled flight still present in map")
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	secondDone := make(chan error, 1)
+	go func() {
+		series, err := guarded.Range(context.Background(), q)
+		if err == nil && (len(series) != 1 || len(series[0].Points) != 1) {
+			err = context.Canceled
+		}
+		secondDone <- err
+	}()
+	close(fake.release)
+	if err := <-secondDone; err != nil {
+		t.Fatalf("new caller joined cancelled flight: %v", err)
+	}
+}

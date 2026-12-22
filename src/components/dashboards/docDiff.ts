@@ -78,10 +78,19 @@ function walkDiff(before: unknown, after: unknown, path: string, out: DocChange[
 }
 
 function stripTransient(doc: Raw): Raw {
-  const out = clone(doc);
-  delete out.version;
-  delete out._dirty;
-  delete out._draft;
+  return stripTransientValue(clone(doc)) as Raw;
+}
+
+function stripTransientValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stripTransientValue);
+  if (!isObject(value)) return value;
+  const out: Raw = {};
+  for (const [key, item] of Object.entries(value)) {
+    // Rendering-only fields that Grafana never treats as persisted changes.
+    if (key === 'pluginVersion' || key === '__inputs' || key === '__elements' || key === '__requires') continue;
+    if (key === 'version' || key === '_dirty' || key === '_draft') continue;
+    out[key] = stripTransientValue(item);
+  }
   return out;
 }
 

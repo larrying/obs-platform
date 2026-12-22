@@ -42,11 +42,65 @@ type DashboardVersionRecord struct {
 	Doc map[string]any `json:"doc"`
 }
 
+type DashboardFacets struct {
+	Tags        []string `json:"tags"`
+	Datasources []string `json:"datasources"`
+	PanelTypes  []string `json:"panel_types"`
+	Creators    []string `json:"creators"`
+}
+
 type DashboardReference struct {
 	UID       string `json:"uid"`
 	Title     string `json:"title"`
 	Version   int    `json:"version"`
 	UpdatedMs int64  `json:"updated_ms"`
+}
+
+// ListDashboardFacets aggregates filter facets over all dashboards, independent
+// of list pagination or current filters.
+func (s *Store) ListDashboardFacets(ctx context.Context) (DashboardFacets, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT tags_json,doc_json,created_by FROM dashboard_docs`)
+	if err != nil {
+		return DashboardFacets{}, err
+	}
+	defer rows.Close()
+	tagSet := map[string]bool{}
+	dsSet := map[string]bool{}
+	panelSet := map[string]bool{}
+	creatorSet := map[string]bool{}
+	for rows.Next() {
+		var tagsJSON, docJSON, createdBy string
+		if err := rows.Scan(&tagsJSON, &docJSON, &createdBy); err != nil {
+			return DashboardFacets{}, err
+		}
+		for _, tag := range decodeStringSlice(tagsJSON) {
+			if strings.TrimSpace(tag) != "" {
+				tagSet[tag] = true
+			}
+		}
+		if strings.TrimSpace(createdBy) != "" {
+			creatorSet[createdBy] = true
+		}
+		var doc map[string]any
+		if json.Unmarshal([]byte(docJSON), &doc) == nil {
+			ds, panels := dashboardFacets(doc)
+			for _, value := range ds {
+				dsSet[value] = true
+			}
+			for _, value := range panels {
+				panelSet[value] = true
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return DashboardFacets{}, err
+	}
+	return DashboardFacets{
+		Tags:        sortedKeys(tagSet),
+		Datasources: sortedKeys(dsSet),
+		PanelTypes:  sortedKeys(panelSet),
+		Creators:    sortedKeys(creatorSet),
+	}, nil
 }
 
 func (s *Store) ListDashboardsFiltered(ctx context.Context, f DashboardListFilter) ([]DashboardSummary, int, error) {

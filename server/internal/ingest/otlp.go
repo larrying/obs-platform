@@ -51,8 +51,9 @@ func otelSpanKind(k int) string {
 	}
 	return ""
 }
+
 // agentName 读取各 OTel 方言的统一智能体名。Dify Phoenix 走独立分支，
-// 只认 dify_project_name，不走这里。
+// 只认 metadata.app_id，不走这里。
 func agentName(spanAttrs, res map[string]any) string {
 	for _, k := range []string{
 		"gen_ai.agent.name", "agent.name",
@@ -71,7 +72,8 @@ func agentName(spanAttrs, res map[string]any) string {
 }
 
 // isDifyPhoenix 识别公司内部的 Dify Phoenix 方言。
-// 该方言的应用/服务来自 resource.instance_id，智能体来自 dify_project_name。
+// 该方言的应用/服务来自 resource.instance_id，智能体 ID 来自 metadata.app_id。
+// dify_project_name 仅作为旧版方言识别标记，不参与 agent 映射。
 func isDifyPhoenix(sp rawSpan, res map[string]any) bool {
 	if attrStr(sp.Attrs, "dify_project_name") != "" || str(res, "dify_project_name", "") != "" {
 		return true
@@ -94,15 +96,19 @@ func isDifyPhoenix(sp rawSpan, res map[string]any) bool {
 	return str(res, "service.name", "") == ""
 }
 
-func difyAgentName(spanAttrs, res map[string]any) string {
-	return firstNonEmpty(attrStr(spanAttrs, "dify_project_name"), str(res, "dify_project_name", ""))
+func difyAgentID(spanAttrs map[string]any) string {
+	meta := phoenixMeta(spanAttrs)
+	if meta == nil {
+		return ""
+	}
+	return metaStr(meta, "app_id", "dify.app_id")
 }
 
 // phoenixMeta 解析 OpenInference/Phoenix 的 `metadata` 属性（JSON 字符串）。
 //
 // Dify 的 Phoenix exporter（api/providers/trace/trace-arize-phoenix）把业务上下文全部塞在
-// 这个 JSON 里：conversation_id / from_end_user_id / level / status_message。
-// app_name、app_id、app_mode 不再进入平台的应用/智能体维度，只在原始 metadata 中保留。
+// 这个 JSON 里：app_id / conversation_id / from_end_user_id / level / status_message。
+// app_id 用于智能体；app_name、app_mode 不进入平台维度，只在原始 metadata 中保留。
 func phoenixMeta(spanAttrs map[string]any) map[string]any {
 	for _, k := range []string{"metadata", "llm.metadata"} {
 		switch v := spanAttrs[k].(type) {
@@ -192,11 +198,11 @@ func buildSpan(sp rawSpan, res map[string]any, tenant, env string, now time.Time
 		s.AgentID = firstNonEmpty(attrStr(s.Attrs, "gen_ai.agent.id"), attrStr(s.Attrs, "agent.id"))
 	}
 	if isDifyPhoenix(sp, res) {
-		// Dify Phoenix：实例 ID 是服务，项目名是智能体；不使用 service.name、
-		// metadata.app_name、app_id、app_mode 做任何兜底或推导。
+		// Dify Phoenix：实例 ID 是服务，metadata.app_id 是智能体 ID；
+		// 不使用 service.name、dify_project_name、metadata.app_name / agent_name / app_mode。
 		s.Service = str(res, "instance_id", "")
-		s.Agent = difyAgentName(sp.Attrs, res)
-		s.AgentID = ""
+		s.Agent = difyAgentID(sp.Attrs)
+		s.AgentID = s.Agent
 	}
 	if s.Service == "" {
 		s.Service = "unknown"
@@ -474,26 +480,26 @@ const (
 	aLLMTokenCompletion    = attribute.Key("llm.token_count.completion")
 	aOpenInferenceSpanKind = attribute.Key("openinference.span.kind")
 	// Langfuse v4 OTLP 私有属性：会话/用户/观测类型/级别/输入输出/环境/prompt
-	aLangfuseSession    = attribute.Key("langfuse.session.id")
-	aLangfuseUser       = attribute.Key("langfuse.user.id")
-	aLangfuseType       = attribute.Key("langfuse.observation.type")
-	aLangfuseLevel      = attribute.Key("langfuse.observation.level")
-	aLangfuseInput      = attribute.Key("langfuse.observation.input")
-	aLangfuseOutput     = attribute.Key("langfuse.observation.output")
-	aLangfuseEnv        = attribute.Key("langfuse.environment")
-	aLangfusePrompt     = attribute.Key("langfuse.observation.prompt.name")
-	aLangfusePromptVer  = attribute.Key("langfuse.observation.prompt.version")
+	aLangfuseSession   = attribute.Key("langfuse.session.id")
+	aLangfuseUser      = attribute.Key("langfuse.user.id")
+	aLangfuseType      = attribute.Key("langfuse.observation.type")
+	aLangfuseLevel     = attribute.Key("langfuse.observation.level")
+	aLangfuseInput     = attribute.Key("langfuse.observation.input")
+	aLangfuseOutput    = attribute.Key("langfuse.observation.output")
+	aLangfuseEnv       = attribute.Key("langfuse.environment")
+	aLangfusePrompt    = attribute.Key("langfuse.observation.prompt.name")
+	aLangfusePromptVer = attribute.Key("langfuse.observation.prompt.version")
 	// 旧版 Langfuse exporter 仍可能发送这两个键；只做同语义别名，不做应用维度兼容。
-	aLangfusePromptLegacy     = attribute.Key("langfuse.prompt.name")
-	aLangfusePromptVerLegacy  = attribute.Key("langfuse.prompt.version")
-	aLangfuseModel      = attribute.Key("langfuse.observation.model.name")
-	aLangfuseVersion    = attribute.Key("langfuse.version")
-	aAIModelID          = attribute.Key("ai.model.id")
-	aAIUsageInput       = attribute.Key("ai.usage.inputTokens")
-	aAIUsageOutput      = attribute.Key("ai.usage.outputTokens")
-	aAIOperationID      = attribute.Key("ai.operationId")
-	aAIToolName         = attribute.Key("ai.toolCall.name")
-	aSystemInstructions = attribute.Key("gen_ai.system_instructions")
+	aLangfusePromptLegacy    = attribute.Key("langfuse.prompt.name")
+	aLangfusePromptVerLegacy = attribute.Key("langfuse.prompt.version")
+	aLangfuseModel           = attribute.Key("langfuse.observation.model.name")
+	aLangfuseVersion         = attribute.Key("langfuse.version")
+	aAIModelID               = attribute.Key("ai.model.id")
+	aAIUsageInput            = attribute.Key("ai.usage.inputTokens")
+	aAIUsageOutput           = attribute.Key("ai.usage.outputTokens")
+	aAIOperationID           = attribute.Key("ai.operationId")
+	aAIToolName              = attribute.Key("ai.toolCall.name")
+	aSystemInstructions      = attribute.Key("gen_ai.system_instructions")
 	// Vercel AI SDK v4 的键名（与 v5 的 ai.usage.inputTokens 不同）
 	aAIUsagePromptTokens     = attribute.Key("ai.usage.promptTokens")
 	aAIUsageCompletionTokens = attribute.Key("ai.usage.completionTokens")

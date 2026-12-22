@@ -101,7 +101,7 @@ export default function Agents({ embedded = false }: { embedded?: boolean } = {}
             : loading ? <SkeletonRows n={6} />
               : rows.length === 0 ? (
                 <Empty main={u.q ? '没有匹配的智能体' : '当前窗口没有智能体'}
-                  why={u.q ? '换一个关键词，或清除筛选' : 'OTel / Langfuse 需上报 gen_ai.agent.name / agent.name / lc_agent_name；Dify Phoenix 使用 dify_project_name'}
+                  why={u.q ? '换一个关键词，或清除筛选' : 'OTel / Langfuse 需上报 gen_ai.agent.name / agent.name / lc_agent_name；Dify Phoenix 使用 metadata.app_id'}
                   action={u.q ? <button className="btn" onClick={() => { setQDraft(''); setU({ q: '', page: '1' }); }}>清除筛选</button> : undefined} />
               ) : (
                 <>

@@ -325,29 +325,18 @@ func sortedKeys(m map[string]string) []string {
 	return keys
 }
 
-// parseStep 接受 "60s"/"5m"/"1h" 或纯数字（秒）。
+// parseStep 与 metricquery.ParseDurationMs 共用同一口径：支持 ms/s/m/h/d，
+// 纯数字按毫秒解析。
 func parseStep(v string) (int64, error) {
 	v = strings.TrimSpace(v)
 	if v == "" {
 		return 0, nil
 	}
-	if n, ok := atoi64(v); ok {
-		return n * 1000, nil
-	}
-	unit := v[len(v)-1]
-	num, ok := atoi64(v[:len(v)-1])
-	if !ok || num <= 0 {
+	ms, err := metricquery.ParseDurationMs(v)
+	if err != nil {
 		return 0, errStep(v)
 	}
-	switch unit {
-	case 's':
-		return num * 1000, nil
-	case 'm':
-		return num * 60_000, nil
-	case 'h':
-		return num * 3_600_000, nil
-	}
-	return 0, errStep(v)
+	return ms, nil
 }
 
 type stepError string

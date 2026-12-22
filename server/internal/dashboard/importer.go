@@ -234,7 +234,9 @@ func normalizePanels(raw []any, path string, usedIDs map[int]bool, nextID *int, 
 				*nextY = maxInt(*nextY, int(asFloat(g["y"]))+int(asFloat(g["h"])))
 			}
 		} else {
-			return out, len(out), append(blocked, ImportWarning{Path: panelPath + ".gridPos", Code: "invalid_grid_pos", Message: "gridPos 必须是对象"})
+			blocked = append(blocked, ImportWarning{Path: panelPath + ".gridPos", Code: "invalid_grid_pos", Message: "gridPos 必须是对象，已使用默认位置保留该面板"})
+			p["gridPos"] = map[string]any{"x": 0, "y": *nextY, "w": 12, "h": 8}
+			*nextY += 8
 		}
 
 		normalizeDatasourceRef(p, "datasource", panelPath+".datasource", report)
@@ -485,23 +487,13 @@ func identifyMetric(name string) []ComponentRef {
 		return []ComponentRef{{Kind: "db", Component: "postgres"}}
 	case has("mysql_"):
 		return []ComponentRef{{Kind: "db", Component: "mysql"}}
-	case has("mongodb_", "mongo_"):
-		return []ComponentRef{{Kind: "db", Component: "mongodb"}}
-	case has("clickhouse_"):
-		return []ComponentRef{{Kind: "db", Component: "clickhouse"}}
-	case has("doris_"):
-		return []ComponentRef{{Kind: "db", Component: "doris"}}
 	case has("node_"):
 		return []ComponentRef{{Kind: "host", Component: "linux"}}
 	case has("container_", "kube_pod_container_"):
 		return []ComponentRef{{Kind: "container", Component: "kubernetes"}}
-	case has("nginx_"):
-		return []ComponentRef{{Kind: "middleware", Component: "nginx"}}
-	case has("elasticsearch_", "elasticsearch_cluster_"):
-		return []ComponentRef{{Kind: "middleware", Component: "elasticsearch"}}
-	case has("rabbitmq_"):
-		return []ComponentRef{{Kind: "middleware", Component: "rabbitmq"}}
 	}
+	// Only components registered in infra/components can be linked; metrics
+	// from other exporters stay unlinked rather than creating dead links.
 	return nil
 }
 
@@ -518,11 +510,12 @@ func ExportJSON(doc map[string]any) map[string]any {
 }
 
 func IsValidComponent(kind, component string) bool {
+	// Keep in sync with server/internal/infra/components/registry.go.
 	known := map[string]map[string]bool{
 		"host":       {"linux": true},
 		"container":  {"kubernetes": true},
-		"db":         {"postgres": true, "mysql": true, "mongodb": true, "clickhouse": true, "doris": true, "sqlserver": true, "oracle": true},
-		"middleware": {"redis": true, "kafka": true, "nginx": true, "elasticsearch": true, "rabbitmq": true, "zookeeper": true, "etcd": true},
+		"db":         {"postgres": true, "mysql": true},
+		"middleware": {"redis": true, "kafka": true},
 	}
 	return known[kind][component]
 }

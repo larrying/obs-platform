@@ -88,6 +88,8 @@ while IFS= read -r f; do
       add ui-copilot-entry ui-copilot-pro ;;
     src/pages/quality.tsx|src/pages/annotations.tsx|src/pages/cost.tsx)
       add ui-llm ui-annotations ;;
+    src/pages/dashboard.tsx|src/pages/dashboards.tsx|src/components/dashboards/*)
+      add ui-dashboards ui-metrics-dashboard-studio ;;
     src/pages/topology.tsx|src/pages/problems.tsx|src/pages/trace.tsx)
       add ui-apm ui-flows ;;
     src/pages/datasources.tsx|src/pages/storage.tsx|src/pages/access.tsx|src/pages/alerts.tsx)

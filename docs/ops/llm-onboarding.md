@@ -10,9 +10,9 @@
 | 属性 | OTel GenAI | Phoenix 原生 | Dify Phoenix | Langfuse v4 | → 平台字段 |
 |---|---|---|---|---|---|
 | 服务（resource） | `service.name` | `service.name`；缺失时可兜底 `openinference.project.name` | **`resource.instance_id`** | `service.name` | `service` |
-| 应用 / 应用模式 | 不单独解析 | 不单独解析 | `metadata.app_name` / `app_id` / `app_mode` 只保留原始值，不进入维度 | 不单独解析 | 无 |
-| 智能体 | `gen_ai.agent.name` · `agent.name`（span 或 resource） | `agent.name` · `gen_ai.agent.name`（Span） | **`dify_project_name`**（Span 或 resource） | `agent.name` · `gen_ai.agent.name` · `lc_agent_name`（含 `attributes.*` 形式） | `agent` |
-| 智能体 ID | `gen_ai.agent.id` · `agent.id` | `agent.id` · `gen_ai.agent.id` | 不另造 | `gen_ai.agent.id` · `agent.id`（可选） | `agent_id` |
+| 应用 / 应用模式 | 不单独解析 | 不单独解析 | `metadata.app_name` / `app_mode` 只保留原始值，不进入维度 | 不单独解析 | 无 |
+| 智能体 | `gen_ai.agent.name` · `agent.name`（span 或 resource） | `agent.name` · `gen_ai.agent.name`（Span） | **`metadata.app_id`**（Span） | `agent.name` · `gen_ai.agent.name` · `lc_agent_name`（含 `attributes.*` 形式） | `agent` |
+| 智能体 ID | `gen_ai.agent.id` · `agent.id` | `agent.id` · `gen_ai.agent.id` | **`metadata.app_id`** | `gen_ai.agent.id` · `agent.id`（可选） | `agent_id` |
 | 命名空间（resource） | `service.namespace` · `obs.namespace` · `sys` | `service.namespace` | `service.namespace` · `obs.namespace` | `service.namespace` | `namespace` |
 | 环境（resource） | `deployment.environment.name` · `deployment.environment` | 同左 | 同左 | `langfuse.environment` | `env` |
 | span 类型 | `gen_ai.operation.name`（chat→llm / execute_tool→tool / invoke_agent→agent / retrieve→retriever）；`obs.span_kind` 可显式覆盖 | `openinference.span.kind`（LLM/TOOL/AGENT/CHAIN/RETRIEVER/EMBEDDING；RERANKER→retriever） | 同 Phoenix | `langfuse.observation.type`（generation→llm、tool、agent、chain；span/event→chain，evaluator/guardrail→chain） | `kind` |
@@ -38,8 +38,8 @@
 
 ### 映射边界
 
-- **Dify Phoenix 是特例**：服务固定取 `resource.instance_id`，不再读 `service.name`、`openinference.project.name` 或 `metadata.app_name`；智能体固定取 `dify_project_name`，不再用 `metadata.agent_name` / `agent_type`。
-- **Dify 节点 span**：`metadata.node_id` 非空只表示节点，`metadata.app_name` 是节点标题，不进入服务或智能体。`metadata` 原样保留。
+- **Dify Phoenix 是特例**：服务固定取 `resource.instance_id`，不再读 `service.name`、`openinference.project.name` 或 `metadata.app_name`；智能体固定取 `metadata.app_id`，不再用 `dify_project_name` / `metadata.agent_name` / `agent_type`。
+- **Dify 节点 span**：`metadata.node_id` 非空只表示节点，`metadata.app_name` 是节点标题，不进入服务或智能体；`metadata.app_id` 仍作为智能体 ID。`metadata` 原样保留。
 - **`app_mode` 不参与任何平台字段**：Dify 原始 metadata 里有就原样保留，没有不补、不规范化、不展示。
 - **智能体不分类型**：`openinference.span.kind=AGENT` 和 `langfuse.observation.type=AGENT` 只影响 `kind`（span 类型），不生成 `agent_type`。
 - **Langfuse v4**：Prompt 的 canonical 键是 `langfuse.observation.prompt.name/version`；会话/用户 canonical 键是 `session.id` / `user.id`。平台同步读取这些键，旧 Langfuse Prompt 键仅作为同语义兼容。
@@ -70,8 +70,8 @@ curl -X POST http://<obs-host>:18700/api/v1/service-namespaces \
 ### 3) 明确不采纳 / 不支持
 
 - **不采纳 Langfuse 自带 cost**：`langfuse.observation.cost_details` 一律不用，成本用平台价目表按 model × tokens 计算；属性仍保留在 `attributes` 中可查。
-- **不把 project 当命名空间或应用**：`namespace` 只来自 `service.namespace` / `obs.namespace` / `sys` 或 service → namespace 映射；Dify Phoenix 的 `dify_project_name` 只作为智能体。
-- **不采纳 Dify `metadata.app_name` / `app_id` / `app_mode` 作为平台维度**。
+- **不把 project 当命名空间或应用**：`namespace` 只来自 `service.namespace` / `obs.namespace` / `sys` 或 service → namespace 映射；Dify Phoenix 的 `dify_project_name` 仅作为旧版方言识别标记，不作为智能体。
+- **不采纳 Dify `metadata.app_name` / `app_mode` 作为平台维度**；`metadata.app_id` 作为智能体 ID。
 - **不新增方言列**：`gen_ai.request.max_tokens` / `temperature` / `top_p`、Phoenix 的 `llm.invocation_parameters` / `llm.prompt_template.template` / `tool.parameters`、`input.mime_type` / `output.mime_type` 原样留在 `attributes`。
 - **不支持 logs / metrics 信号**：HTTP 返回 501，gRPC 返回 Unimplemented。
 

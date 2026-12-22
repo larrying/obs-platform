@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, Database, RefreshCw, Search } from 'lucide-react';
+import { ChevronDown, ChevronRight, Database, RefreshCw, Search, Star } from 'lucide-react';
 import type { CatalogMetric, MetricMetadata, PromQuery } from '../../data/metricPromApi';
-import { fetchCatalog, fetchMetricMetadata } from '../../data/metricPromApi';
+import { fetchCatalog, fetchMetricMetadata, queryPrometheusBatch } from '../../data/metricPromApi';
 import {
   addByLabel,
   addExactMatcher,
@@ -11,21 +11,74 @@ import {
 import { metricCatalogCache, metricMetadataCache } from '../../lib/resourceCache';
 import { errText } from '../../hooks';
 
+
+function escapePromRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+async function fetchRemoteMetricNames(term: string): Promise<CatalogMetric[]> {
+  const regex = escapePromRegex(term.trim());
+  if (!regex) return [];
+  const now = Date.now();
+  const response = await queryPrometheusBatch({
+    from: now - 5 * 60_000,
+    to: now,
+    maxDataPoints: 50,
+    targets: [{
+      refId: 'A',
+      datasource: { type: 'prometheus', uid: 'prometheus' },
+      expr: `count by (__name__) ({__name__=~".*${regex}.*"})`,
+      range: true,
+    }],
+  });
+  const result = response.results?.A;
+  if (!result || result.state === 'error') return [];
+  const names = new Map<string, CatalogMetric>();
+  for (const series of result.series ?? []) {
+    const name = series.labels?.__name__ || '';
+    if (!name || names.has(name)) continue;
+    names.set(name, { name, type: 'unknown', help: '来自 __name__ 远端搜索', unit: '' });
+  }
+  return [...names.values()];
+}
+
 const PAGE_SIZE = 50;
+
+const RECENT_KEY = 'obs:explore:recent-metrics';
+const FAVORITE_KEY = 'obs:explore:favorite-metrics';
+
+function readMetricList(key: string): CatalogMetric[] {
+  try {
+    const raw = localStorage.getItem(key);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter(item => item && typeof item.name === 'string').slice(0, 8) : [];
+  } catch { return []; }
+}
+
+function writeMetricList(key: string, value: CatalogMetric[]) {
+  try { localStorage.setItem(key, JSON.stringify(value.slice(0, 8))); } catch { /* ignore */ }
+}
 
 export function SignalExplorer({
   query,
   generation,
+  search,
+  onSearchChange,
   onSelectMetric,
   onChangeExpr,
 }: {
   query: PromQuery;
   generation: number;
+  search?: string;
+  onSearchChange?: (value: string) => void;
   onSelectMetric: (metric: CatalogMetric) => void;
   onChangeExpr: (expr: string) => void;
 }) {
-  const [q, setQ] = useState('');
-  const [debouncedQ, setDebouncedQ] = useState('');
+  const [q, setQ] = useState(search ?? '');
+  const [debouncedQ, setDebouncedQ] = useState((search ?? '').trim());
+  const [recent, setRecent] = useState<CatalogMetric[]>(() => readMetricList(RECENT_KEY));
+  const [favorites, setFavorites] = useState<CatalogMetric[]>(() => readMetricList(FAVORITE_KEY));
+  const [truncated, setTruncated] = useState(false);
   const [metrics, setMetrics] = useState<CatalogMetric[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -36,10 +89,19 @@ export function SignalExplorer({
   const [metaLoading, setMetaLoading] = useState(false);
   const [tick, setTick] = useState(0);
   const requestToken = useRef(0);
+  const loadMoreRef = useRef<() => Promise<void>>(async () => {});
+  const pendingFocusIndex = useRef<number | null>(null);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (search !== undefined && search !== q) setQ(search);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setDebouncedQ(q.trim());
+      onSearchChange?.(q);
       setExpanded('');
       setExpandedLabel('');
     }, 300);
@@ -57,7 +119,19 @@ export function SignalExplorer({
         if (!alive || token !== requestToken.current) return;
         setMetrics(page.metrics ?? []);
         setTotal(page.total ?? page.metrics?.length ?? 0);
+        setTruncated(Boolean(page.truncated));
         setLoading(false);
+        if (page.truncated && debouncedQ) {
+          void fetchRemoteMetricNames(debouncedQ).then((extra) => {
+            if (!alive || token !== requestToken.current || !extra.length) return;
+            setMetrics(prev => {
+              const seen = new Set(prev.map(m => m.name));
+              const merged = [...prev, ...extra.filter(m => !seen.has(m.name))];
+              setTotal(totalPrev => Math.max(totalPrev, merged.length));
+              return merged;
+            });
+          }).catch(() => { /* best-effort fallback; catalog page remains usable */ });
+        }
       })
       .catch((err: unknown) => {
         if (!alive || isAbort(err) || token !== requestToken.current) return;
@@ -71,6 +145,7 @@ export function SignalExplorer({
     if (loading || metrics.length >= total) return;
     const token = ++requestToken.current;
     const offset = metrics.length;
+    pendingFocusIndex.current = offset;
     setLoading(true);
     setError('');
     try {
@@ -91,7 +166,39 @@ export function SignalExplorer({
     }
   };
 
+  loadMoreRef.current = loadMore;
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el || metrics.length >= total) return;
+    if (typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some(entry => entry.isIntersecting)) void loadMoreRef.current();
+    }, { rootMargin: '120px' });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [metrics.length, total, loading, debouncedQ, generation]);
+
+  useEffect(() => {
+    if (pendingFocusIndex.current == null || metrics.length <= pendingFocusIndex.current) return;
+    const row = document.querySelector(`[data-testid="explore-metric-list"] [data-index="${pendingFocusIndex.current}"] .explore-metric-main`);
+    (row as HTMLElement | null)?.focus();
+    pendingFocusIndex.current = null;
+  }, [metrics.length]);
+
   const activeMetric = metricFromExpr(query.expr);
+  const rememberMetric = (metric: CatalogMetric, favorite = false) => {
+    if (favorite) {
+      const exists = favorites.some(item => item.name === metric.name);
+      const next = exists ? favorites.filter(item => item.name !== metric.name) : [metric, ...favorites].slice(0, 8);
+      setFavorites(next);
+      writeMetricList(FAVORITE_KEY, next);
+      return;
+    }
+    if (recent[0]?.name === metric.name) return;
+    const next = [metric, ...recent.filter(item => item.name !== metric.name)].slice(0, 8);
+    setRecent(next);
+    writeMetricList(RECENT_KEY, next);
+  };
   const openMetric = (metric: CatalogMetric) => {
     const same = expanded === metric.name;
     setExpanded(same ? '' : metric.name);
@@ -115,6 +222,7 @@ export function SignalExplorer({
 
   const useMetric = (metric: CatalogMetric) => {
     const expr = defaultPromExpr(metric);
+    rememberMetric(metric);
     onSelectMetric(metric);
     onChangeExpr(expr);
     setExpanded(metric.name);
@@ -141,7 +249,7 @@ export function SignalExplorer({
       <div className="explore-side-head">
         <span>数据源浏览器</span>
         <span className="explore-live" role="status" aria-live="polite">
-          {loading ? '加载中…' : `已显示 ${metrics.length} / 共 ${total}`}
+          {loading ? '加载中…' : `已显示 ${metrics.length} / ${truncated ? '至少 ' : '共 '}${total}`}
         </span>
       </div>
       <label className="explore-search">
@@ -155,6 +263,30 @@ export function SignalExplorer({
         />
         {loading ? <RefreshCw size={13} className="is-spinning" aria-hidden /> : null}
       </label>
+      {recent.length || favorites.length ? (
+        <div className="explore-quick-metrics" data-testid="signal-quick-metrics">
+          {favorites.length ? (
+            <div>
+              <span>收藏</span>
+              {favorites.map(metric => (
+                <button type="button" key={`fav-${metric.name}`} onClick={() => useMetric(metric)} title={metric.help || metric.name}>
+                  <Star size={10} fill="currentColor" /> {metric.name}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {recent.length ? (
+            <div>
+              <span>最近</span>
+              {recent.map(metric => (
+                <button type="button" key={`recent-${metric.name}`} onClick={() => useMetric(metric)} title={metric.help || metric.name}>
+                  {metric.name}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       {error ? (
         <div className="explore-side-error" role="alert">
           <span>{error}</span>
@@ -162,10 +294,11 @@ export function SignalExplorer({
         </div>
       ) : null}
       <div className="explore-metrics" role="list" data-testid="explore-metric-list">
-        {metrics.map((metric) => {
+        {metrics.map((metric, index) => {
           const open = expanded === metric.name;
+          const favorite = favorites.some(item => item.name === metric.name);
           return (
-            <div className={'explore-metric' + (open ? ' open' : '')} key={metric.name} role="listitem">
+            <div className={'explore-metric' + (open ? ' open' : '')} key={metric.name} role="listitem" data-index={index}>
               <div className="explore-metric-row">
                 <button
                   type="button"
@@ -187,6 +320,16 @@ export function SignalExplorer({
                   <span className="explore-metric-type">{metric.type || 'unknown'}</span>
                   {metric.unit ? <span className="explore-metric-unit">{metric.unit}</span> : null}
                 </button>
+                <button
+                  type="button"
+                  className={'explore-metric-fav' + (favorite ? ' on' : '')}
+                  title={favorite ? '取消收藏' : '收藏指标'}
+                  aria-label={favorite ? `取消收藏 ${metric.name}` : `收藏 ${metric.name}`}
+                  data-testid={`explore-fav-${metric.name}`}
+                  onClick={() => rememberMetric(metric, true)}
+                >
+                  <Star size={12} fill={favorite ? 'currentColor' : 'none'} />
+                </button>
               </div>
               {open ? (
                 <div className="explore-metric-detail">
@@ -205,7 +348,7 @@ export function SignalExplorer({
                         >
                           {label.name}
                         </button>
-                        <span>{label.values.length >= 50 ? '50+ 值' : `${label.values.length} 值`}</span>
+                        <span>{label.value_count && label.value_count > label.values.length ? `${label.values.length}/${label.value_count} 值` : `${label.values.length} 值`}</span>
                         <button
                           type="button"
                           className="explore-label-toggle"
@@ -216,7 +359,7 @@ export function SignalExplorer({
                       </div>
                       {expandedLabel === label.name ? (
                         <div className="explore-label-values">
-                          {label.values.slice(0, 50).map(value => (
+                          {label.values.slice(0, 100).map(value => (
                             <button
                               type="button"
                               key={value}
@@ -226,9 +369,9 @@ export function SignalExplorer({
                               {value}
                             </button>
                           ))}
-                          {label.values.length >= 50 ? (
-                            <span title="目录响应只返回前 50 个值；继续输入标签 matcher 可精确筛选">
-                              还有更多值
+                          {(label.value_count ?? label.values.length) > label.values.length ? (
+                            <span title="目录响应最多返回前 100 个值；继续输入标签 matcher 可精确筛选">
+                              显示前 {label.values.length} / 共 {label.value_count}
                             </span>
                           ) : null}
                         </div>
@@ -250,9 +393,12 @@ export function SignalExplorer({
         ) : null}
       </div>
       {metrics.length < total ? (
-        <button type="button" className="explore-load-more" onClick={loadMore} disabled={loading}>
-          {loading ? '加载中…' : `加载更多（${metrics.length}/${total}）`}
-        </button>
+        <>
+          <div ref={sentinelRef} data-testid="signal-load-sentinel" aria-hidden />
+          <button type="button" className="explore-load-more" onClick={loadMore} disabled={loading}>
+            {loading ? '加载中…' : `加载更多（${metrics.length}/${total}）`}
+          </button>
+        </>
       ) : null}
     </section>
   );

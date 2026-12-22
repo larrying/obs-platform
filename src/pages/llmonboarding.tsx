@@ -46,7 +46,7 @@ const DIALECTS: DialectRow[] = [
   { attr: '输出预览', otel: 'gen_ai.output.messages · gen_ai.completion.0.content · 旧 gen_ai.completion', phoenix: 'output.value · llm.output', langfuse: 'langfuse.observation.output', target: 'output_preview' },
   { attr: '会话', otel: 'gen_ai.conversation.id（旧 session.id · conversation.id）', phoenix: 'session.id', langfuse: 'session.id（兼容 langfuse.session.id）', target: 'session_id' },
   { attr: '用户', otel: 'gen_ai.user.id（旧 user.id · enduser.id）', phoenix: 'user.id', langfuse: 'user.id（兼容 langfuse.user.id）', target: 'user_id' },
-  { attr: '智能体', otel: 'gen_ai.agent.name · agent.name', phoenix: 'agent.name · gen_ai.agent.name · Dify Phoenix: dify_project_name', langfuse: 'agent.name · gen_ai.agent.name · lc_agent_name', target: 'agent / agent_id' },
+  { attr: '智能体', otel: 'gen_ai.agent.name · agent.name', phoenix: 'agent.name · gen_ai.agent.name · Dify Phoenix: metadata.app_id', langfuse: 'agent.name · gen_ai.agent.name · lc_agent_name', target: 'agent / agent_id' },
   { attr: '失败标记', otel: 'OTLP status.code=2 · error.type · exception 事件', phoenix: 'OTLP status · exception · Dify metadata level=ERROR/status_message', langfuse: 'langfuse.observation.level=ERROR', target: 'status=error' },
   { attr: 'Prompt 归因', otel: 'gen_ai.prompt.name · gen_ai.prompt.version', phoenix: 'llm.prompt_template.version', langfuse: 'langfuse.observation.prompt.name · langfuse.observation.prompt.version（兼容旧 langfuse.prompt.*）', target: 'prompt_name / prompt_version' },
   { attr: '成本', otel: 'obs.cost_usd · llm.cost', phoenix: '—', langfuse: 'langfuse.observation.cost_details（不采纳，见下）', target: 'cost_usd（按价目表算）' },
@@ -60,7 +60,7 @@ interface NotAdopted { item: string; why: string }
 
 const NOT_ADOPTED: NotAdopted[] = [
   { item: 'langfuse.observation.cost_details', why: '成本一律按平台价目表（model × tokens）算；SDK 自算值带自己的价目版本，采纳会让同一模型在不同接入方算出不同单价。属性仍原样留在 attributes 里可查。' },
-  { item: 'Dify metadata.app_name / app_id / app_mode', why: '不进入平台应用或智能体维度，只在原始 metadata 中保留；Dify Phoenix 固定 service=resource.instance_id、agent=dify_project_name。' },
+  { item: 'Dify metadata.app_name / app_mode', why: '不进入平台应用或智能体维度，只在原始 metadata 中保留；Dify Phoenix 固定 service=resource.instance_id、agent=metadata.app_id。' },
   { item: 'Langfuse project / Phoenix project_name', why: '不作为 namespace：namespace 只来自 resource 的 service.namespace / obs.namespace / sys，或 service→namespace 映射表。' },
   { item: 'gen_ai.request.max_tokens / temperature / top_p · gen_ai.response.id', why: '不加列（加列等于把方言固化成 schema），原样留在 attributes，属性 tab 可查。' },
   { item: 'Phoenix llm.invocation_parameters · llm.prompt_template.template · tool.parameters · input/output.mime_type', why: '同上：留在 attributes，不参与任何指标计算。' },
@@ -368,9 +368,9 @@ export default function LLMOnboarding() {
               ]}
               rows={DIALECTS} />
             <ul className="notelist">
-              <li>四格式统一只保留服务与智能体两维：OTel / 原生 Phoenix / Langfuse 的 service 取 <code className="mono">resource.service.name</code>；Dify Phoenix 特例取 <code className="mono">resource.instance_id</code>，智能体取 <code className="mono">dify_project_name</code>。</li>
+              <li>四格式统一只保留服务与智能体两维：OTel / 原生 Phoenix / Langfuse 的 service 取 <code className="mono">resource.service.name</code>；Dify Phoenix 特例取 <code className="mono">resource.instance_id</code>，智能体取 <code className="mono">metadata.app_id</code>。</li>
               <li>除上表外还认这些别名：<code className="mono">llm.model_name · llm.token_count.* · llm.provider · llm.finish_reason</code>、<code className="mono">usage.prompt_tokens/completion_tokens</code>、<code className="mono">ai.model.id · ai.usage.inputTokens · ai.operationId</code>（Vercel AI SDK）、<code className="mono">tool_name · prompt_name</code>。</li>
-              <li>Dify → Phoenix：业务上下文里的 <code className="mono">metadata</code> 原样保留，其中 <code className="mono">app_id / app_name / app_mode</code> 不再进入平台维度；<code className="mono">conversation_id / from_end_user_id / level / status_message</code> 继续解析为会话、用户与失败标记。</li>
+              <li>Dify → Phoenix：业务上下文里的 <code className="mono">metadata</code> 原样保留，其中 <code className="mono">app_name / app_mode</code> 不再进入平台维度，<code className="mono">app_id</code> 作为智能体 ID；<code className="mono">conversation_id / from_end_user_id / level / status_message</code> 继续解析为会话、用户与失败标记。</li>
             </ul>
             <div style={{ marginTop: 10 }}>
               <div className="field-label">明确不支持 / 不采纳</div>

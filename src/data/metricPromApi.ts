@@ -113,6 +113,7 @@ export interface CatalogPage {
   total: number;
   limit: number;
   offset: number;
+  units?: string[];
   capabilities: CatalogCapabilities;
 }
 
@@ -120,6 +121,7 @@ export function fetchCatalog(
   p: {
     q?: string;
     type?: string;
+    unit?: string;
     sort?: string;
     order?: 'asc' | 'desc';
     limit?: number;
@@ -129,7 +131,7 @@ export function fetchCatalog(
 ) {
   return apiFetch<CatalogPage>('/api/v1/metrics/catalog', {
     query: {
-      q: p.q, type: p.type, sort: p.sort, order: p.order,
+      q: p.q, type: p.type, unit: p.unit, sort: p.sort, order: p.order,
       limit: p.limit ?? 50, offset: p.offset ?? 0,
     },
     signal,
@@ -140,6 +142,7 @@ export function fetchCatalog(
 export interface MetricLabel {
   name: string;
   values: string[];
+  value_count?: number;
 }
 
 export interface MetricOverlay {
@@ -206,6 +209,9 @@ export function fetchMetricStats(name: string, signal?: AbortSignal) {
     metric: string;
     supported: boolean;
     reason: string;
+    samples?: number;
+    series?: number;
+    last_received_ms?: number;
     capabilities: CatalogCapabilities;
   }>(`/api/v1/metrics/${encodeURIComponent(name)}/stats`, { signal });
 }
@@ -288,6 +294,10 @@ export function createSavedView(body: {
   tags?: string[];
 }) {
   return apiFetch<{ view: SavedView }>('/api/v1/saved-views', { method: 'POST', body });
+}
+
+export function fetchSavedView(id: string, signal?: AbortSignal) {
+  return apiFetch<{ view: SavedView }>(`/api/v1/saved-views/${encodeURIComponent(id)}`, { signal });
 }
 
 export function updateSavedView(id: string, body: Partial<SavedView> & { version: number }) {

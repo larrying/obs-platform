@@ -272,3 +272,49 @@ func TestImportReferenceFixtureReportsCleanAndRoundTrips(t *testing.T) {
 		t.Fatalf("export round trip drifted:\n%s\n---\n%s", encoded, secondEncoded)
 	}
 }
+
+func TestImportInvalidGridPosKeepsSubsequentPanels(t *testing.T) {
+	raw := map[string]any{
+		"title": "gridpos", "uid": "gridpos-test", "schemaVersion": 42,
+		"panels": []any{
+			map[string]any{"id": 1, "type": "stat", "title": "bad", "gridPos": "not-an-object"},
+			map[string]any{"id": 2, "type": "stat", "title": "good", "gridPos": map[string]any{"x": 0, "y": 0, "w": 12, "h": 6}},
+		},
+	}
+	body, err := json.Marshal(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ImportJSON(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	panels, _ := got.Doc["panels"].([]any)
+	if len(panels) != 2 {
+		t.Fatalf("panels = %d, want 2 (invalid gridPos must not drop later panels)", len(panels))
+	}
+	if len(got.Report.Blocked) == 0 || got.Report.Blocked[0].Code != "invalid_grid_pos" {
+		t.Fatalf("blocked = %+v, want invalid_grid_pos", got.Report.Blocked)
+	}
+}
+
+func TestIdentifyMetricAndValidComponentMatchRegistry(t *testing.T) {
+	cases := map[string]string{
+		"kafka_brokers": "kafka", "redis_up": "redis", "pg_up": "postgres",
+		"mysql_up": "mysql", "node_load1": "linux", "container_cpu": "kubernetes",
+	}
+	for metric, want := range cases {
+		refs := identifyMetric(metric)
+		if len(refs) != 1 || refs[0].Component != want {
+			t.Fatalf("identifyMetric(%q) = %+v, want %s", metric, refs, want)
+		}
+	}
+	if refs := identifyMetric("mongodb_up"); len(refs) != 0 {
+		t.Fatalf("unregistered mongodb component inferred: %+v", refs)
+	}
+	for _, bad := range [][2]string{{"db", "mongodb"}, {"db", "doris"}, {"middleware", "nginx"}, {"middleware", "rabbitmq"}} {
+		if IsValidComponent(bad[0], bad[1]) {
+			t.Fatalf("IsValidComponent(%q,%q) should be false (not in registry)", bad[0], bad[1])
+		}
+	}
+}

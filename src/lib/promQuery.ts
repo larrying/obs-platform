@@ -107,19 +107,24 @@ export function buildBuilderExpr(o: {
   const type = (o.type ?? '').toLowerCase();
   const by = unique((o.by ?? []).map(v => v.trim()).filter(Boolean));
   const matcherText = matcherSet(o.matchers ?? []);
-  if (type === 'histogram' || o.spaceFn === 'p90') {
+  const quantile = /^p(\d{1,2})$/.exec(o.spaceFn || '');
+  if (type === 'histogram' || quantile) {
+    const q = quantile ? Math.min(0.99, Math.max(0.01, Number(quantile[1]) / 100)) : 0.9;
     const group = unique(['le', ...by]);
-    return `histogram_quantile(0.9, sum by (${group.join(', ')}) (rate(${metric}_bucket${matcherText}[${o.timeWindow || '5m'}])))`;
+    return `histogram_quantile(${q}, sum by (${group.join(', ')}) (rate(${metric}_bucket${matcherText}[${o.timeWindow || '5m'}])))`;
   }
-  const timeFn = o.timeFn || (type === 'counter' ? 'rate' : type === 'summary' ? '' : '');
+  const defaultTime = type === 'counter' ? 'rate' : '';
+  const timeFn = o.timeFn !== undefined ? o.timeFn : defaultTime;
   const window = o.timeWindow || '5m';
   const selector = metric + matcherText;
   const inner = timeFn && ['rate', 'increase', 'irate'].includes(timeFn)
     ? `${timeFn}(${selector}[${window}])`
-    : selector;
+    : timeFn && timeFn.endsWith('_over_time')
+      ? `${timeFn}(${selector}[${window}])`
+      : selector;
   const space = o.spaceFn || (type === 'counter' || type === 'summary' ? 'sum' : 'avg');
   const byClause = by.length ? ` by (${by.join(', ')})` : '';
-  return `${space}${byClause} (${inner})`;
+  return byClause ? `${space}${byClause} (${inner})` : `${space}(${inner})`;
 }
 
 export function matcherSet(matchers: ParsedMatcher[]): string {
@@ -129,6 +134,37 @@ export function matcherSet(matchers: ParsedMatcher[]): string {
 
 export function serializeMatcher(m: ParsedMatcher): string {
   return `${m.label}${m.op}"${escapePromString(m.value)}"`;
+}
+
+export interface BuilderTypeOptions {
+  timeFns: string[];
+  spaceFns: string[];
+  defaultTimeFn: string;
+  defaultSpaceFn: string;
+}
+
+export function builderOptionsForType(type?: string): BuilderTypeOptions {
+  switch ((type ?? '').toLowerCase()) {
+    case 'counter':
+      return { timeFns: ['rate', 'increase', 'irate'], spaceFns: ['sum'], defaultTimeFn: 'rate', defaultSpaceFn: 'sum' };
+    case 'gauge':
+      return {
+        timeFns: ['', 'avg_over_time', 'max_over_time', 'min_over_time', 'sum_over_time', 'count_over_time'],
+        spaceFns: ['avg', 'sum', 'min', 'max', 'count'], defaultTimeFn: '', defaultSpaceFn: 'avg',
+      };
+    case 'histogram':
+      return { timeFns: ['rate', 'increase'], spaceFns: ['p90', 'p95', 'p99', 'sum'], defaultTimeFn: 'rate', defaultSpaceFn: 'p90' };
+    case 'summary':
+      return {
+        timeFns: ['rate', 'increase', 'avg_over_time', 'max_over_time'],
+        spaceFns: ['sum', 'avg', 'min', 'max'], defaultTimeFn: 'rate', defaultSpaceFn: 'sum',
+      };
+    default:
+      return {
+        timeFns: ['', 'rate', 'increase', 'avg_over_time', 'max_over_time', 'min_over_time', 'count_over_time'],
+        spaceFns: ['avg', 'sum', 'min', 'max', 'count'], defaultTimeFn: '', defaultSpaceFn: 'avg',
+      };
+  }
 }
 
 export function newExploreQuery(index: number): PromQuery {

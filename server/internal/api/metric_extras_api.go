@@ -110,14 +110,43 @@ func (s *Server) handleMetricStats(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "非法指标名："+name)
 		return
 	}
-	// Standard Prometheus endpoints do not expose samples/timeseries inventory.
-	// Do not issue an expensive count query to manufacture a plausible number.
-	writeJSON(w, http.StatusOK, map[string]any{
+	stats, supported, reason := metrics.MetricStats{}, false, "当前 Prometheus 数据源不提供 samples / timeseries / last received 统计"
+	if src, err := newMetricsSourceFromEnv(s.cfg); err == nil {
+		stats, supported, reason = metricStatsForSource(r.Context(), src, name)
+	} else {
+		reason = err.Error()
+	}
+	writeJSON(w, http.StatusOK, metricStatsPayload(name, stats, supported, reason))
+}
+
+func metricStatsPayload(name string, stats metrics.MetricStats, supported bool, reason string) map[string]any {
+	resp := map[string]any{
 		"metric":       name,
-		"supported":    false,
-		"reason":       "当前 Prometheus 数据源不提供 samples / timeseries / last received 统计",
-		"capabilities": metrics.CatalogCapabilities{Search: true, Stats: false, Temporality: false},
-	})
+		"supported":    supported,
+		"reason":       reason,
+		"capabilities": metrics.CatalogCapabilities{Search: true, Stats: supported, Temporality: false},
+	}
+	if supported {
+		resp["samples"] = stats.Samples
+		resp["series"] = stats.Series
+		resp["last_received_ms"] = stats.LastReceivedMs
+	}
+	return resp
+}
+
+func metricStatsForSource(ctx context.Context, src metrics.Source, name string) (metrics.MetricStats, bool, string) {
+	provider, ok := src.(metrics.StatsProvider)
+	if !ok {
+		return metrics.MetricStats{}, false, "当前 Prometheus 数据源不提供 samples / timeseries / last received 统计"
+	}
+	stats, supported, err := provider.MetricStats(ctx, name)
+	if err != nil {
+		return metrics.MetricStats{}, false, "读取指标统计失败：" + err.Error()
+	}
+	if !supported {
+		return metrics.MetricStats{}, false, "当前 Prometheus 数据源不提供 samples / timeseries / last received 统计"
+	}
+	return stats, true, ""
 }
 
 func (s *Server) handleMetricReferences(w http.ResponseWriter, r *http.Request) {

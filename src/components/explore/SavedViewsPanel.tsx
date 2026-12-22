@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Copy, Plus, RefreshCw, Save, Search, Star, Trash2 } from 'lucide-react';
+import { Copy, Link2, Plus, RefreshCw, Save, Search, Star, Trash2 } from 'lucide-react';
 import {
   cloneSavedView,
   createSavedView,
@@ -16,10 +16,12 @@ import { toast } from '../../ui';
 export function SavedViewsPanel({
   currentQueries,
   currentTime,
+  activeViewId = '',
   onOpen,
 }: {
   currentQueries: PromQuery[];
   currentTime: Record<string, unknown>;
+  activeViewId?: string;
   onOpen: (view: SavedView) => void;
 }) {
   const permissions = useControlPermissions();
@@ -36,7 +38,11 @@ export function SavedViewsPanel({
   const [tags, setTags] = useState('');
   const [visibility, setVisibility] = useState<'private' | 'shared'>('private');
   const [saving, setSaving] = useState(false);
-  const [openedId, setOpenedId] = useState('');
+  const [openedId, setOpenedId] = useState(activeViewId);
+
+  useEffect(() => {
+    if (activeViewId) setOpenedId(activeViewId);
+  }, [activeViewId]);
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -112,6 +118,21 @@ export function SavedViewsPanel({
     }
   };
 
+  const copyLink = (view: SavedView) => {
+    const params = new URLSearchParams();
+    params.set('view', view.id);
+    const time = currentTime as { win?: unknown; from?: unknown; to?: unknown };
+    if (typeof time.win === 'string' && time.win) params.set('win', time.win);
+    if (typeof time.from === 'number' && typeof time.to === 'number' && time.to > time.from) {
+      params.delete('win');
+      params.set('from', String(time.from));
+      params.set('to', String(time.to));
+    }
+    const url = `${window.location.origin}${window.location.pathname}#/explore?${params.toString()}`;
+    void navigator.clipboard?.writeText(url);
+    toast('已复制 Saved View 链接');
+  };
+
   return (
     <section className="explore-saved" data-testid="saved-views-panel">
       <div className="explore-side-head">
@@ -177,6 +198,14 @@ export function SavedViewsPanel({
                 ) : null}
             </button>
             <div className="saved-card-actions">
+              <button
+                type="button"
+                title="复制链接"
+                data-testid={`saved-view-copy-${view.id}`}
+                onClick={() => copyLink(view)}
+              >
+                <Link2 size={12} />
+              </button>
               <button
                 type="button"
                 className={view.starred ? 'on' : ''}

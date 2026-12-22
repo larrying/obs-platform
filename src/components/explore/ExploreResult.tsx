@@ -76,8 +76,8 @@ function ResultCard({
   const [solo, setSolo] = useState<string | null>(null);
   const [visibleSeries, setVisibleSeries] = useState(50);
   const result = cell?.last ?? cell?.current;
-  const current = cell?.current ?? cell?.last;
-  const series = current?.series ?? [];
+  const series = result?.series ?? [];
+  const usingLastSuccess = Boolean(cell?.error && cell?.last);
   const graphSeries = useMemo<MetricSeries[]>(() => {
     return (result?.series ?? []).map((s, index) => ({
       name: s.name || seriesName(s, index),
@@ -101,6 +101,9 @@ function ResultCard({
         <code title={query.expression || query.expr}>{query.expression || query.expr || '未填写表达式'}</code>
         <span className="explore-result-spacer" />
         {cell?.cancelled ? <span className="explore-state warn">已取消</span> : null}
+        {usingLastSuccess ? (
+          <span className="explore-state warn" title="本次刷新失败，图表保留上一次成功结果">结果来自上次成功运行</span>
+        ) : null}
         {cell?.loading || cell?.refreshing ? (
           <span className="explore-state live">{cell.refreshing ? '刷新中' : '查询中'}</span>
         ) : null}

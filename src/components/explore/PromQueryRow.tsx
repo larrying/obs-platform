@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -12,8 +12,10 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type { MetricLabel, PromQuery } from '../../data/metricPromApi';
+import type { CatalogMetric, MetricLabel, PromQuery } from '../../data/metricPromApi';
+import { fetchCatalog } from '../../data/metricPromApi';
 import {
+  builderOptionsForType,
   buildBuilderExpr,
   metricFromExpr,
   parseMatchers,
@@ -46,6 +48,7 @@ export function PromQueryRow({
   onDelete,
   onMove,
   onInspect,
+  onMetricType,
 }: {
   query: PromQuery;
   index: number;
@@ -64,16 +67,34 @@ export function PromQueryRow({
   onDelete: () => void;
   onMove: (delta: -1 | 1) => void;
   onInspect: () => void;
+  onMetricType?: (name: string, type: string) => void;
 }) {
   const [expanded, setExpanded] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
   const [labelDraft, setLabelDraft] = useState('');
   const [valueDraft, setValueDraft] = useState('');
+  const [suggestions, setSuggestions] = useState<CatalogMetric[]>([]);
   const isExpression = query.datasource?.type === '__expr__';
   const mode = isExpression || query.editorMode === 'code' ? 'code' : 'builder';
   const metric = isExpression ? '' : metricFromExpr(query.expr);
   const matchers = isExpression ? [] : parseMatchers(query.expr);
   const agg = parseAggregation(query.expr);
+  const effectiveType = metricType || suggestions.find(item => item.name === metric)?.type || '';
+  const typeOptions = builderOptionsForType(effectiveType);
+
+  useEffect(() => {
+    if (!expanded || isExpression || mode !== 'builder') return;
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(() => {
+      fetchCatalog({ q: metric.trim(), limit: 20 }, ctrl.signal)
+        .then(page => setSuggestions(page.metrics ?? []))
+        .catch(() => { /* suggestions are best-effort */ });
+    }, 300);
+    return () => {
+      ctrl.abort();
+      window.clearTimeout(timer);
+    };
+  }, [expanded, isExpression, mode, metric]);
 
   const patchExpr = (expr: string) => onChange({ expr, editorMode: mode });
   const rebuild = (patch: {
@@ -134,12 +155,24 @@ export function PromQueryRow({
         >
           {query.refId}
         </button>
-        <span className="explore-ds-chip" title="Prometheus 数据源">
-          Prometheus
-        </span>
         {isExpression ? (
           <span className="explore-ds-chip">Math expression</span>
         ) : (
+          <select
+            className="explore-ds-chip"
+            value={query.datasource?.type || 'prometheus'}
+            onChange={e => onChange({
+              datasource: { type: e.target.value, uid: e.target.value === 'prometheus' ? 'prometheus' : e.target.value },
+            })}
+            aria-label={`${query.refId} 数据源`}
+            title="每行保留自己的 datasource ref；Mixed 等更多数据源接入后启用"
+            data-testid={`explore-row-ds-${query.refId}`}
+          >
+            <option value="prometheus">Prometheus</option>
+            <option value="mixed" disabled>Mixed（暂无其它数据源）</option>
+          </select>
+        )}
+        {isExpression ? null : (
           <div className="explore-mode-seg" role="group" aria-label={`${query.refId} 编辑模式`}>
             <button
               type="button"
@@ -254,12 +287,35 @@ export function PromQueryRow({
                 <input
                   value={metric}
                   list={`metric-names-${query.refId}`}
-                  onChange={e => rebuild({ metric: e.target.value.trim() })}
+                  onChange={e => {
+                    const nextMetric = e.target.value.trim();
+                    const suggestion = suggestions.find(item => item.name === nextMetric);
+                    const nextType = suggestion?.type || (nextMetric === metric ? effectiveType : '');
+                    if (suggestion) onMetricType?.(suggestion.name, suggestion.type);
+                    if (!nextMetric) {
+                      onChange({ expr: '' });
+                      return;
+                    }
+                    const defaults = builderOptionsForType(nextType);
+                    patchExpr(buildBuilderExpr({
+                      metric: nextMetric,
+                      type: nextType,
+                      timeFn: defaults.defaultTimeFn,
+                      spaceFn: defaults.defaultSpaceFn,
+                      timeWindow: agg.timeWindow || '5m',
+                      by: agg.by,
+                      matchers,
+                    }));
+                  }}
                   placeholder="选择或输入指标名"
                   spellCheck={false}
                   aria-label={`${query.refId} 指标`}
                 />
-                <datalist id={`metric-names-${query.refId}`} />
+                <datalist id={`metric-names-${query.refId}`}>
+                  {suggestions.map(item => (
+                    <option value={item.name} key={item.name}>{item.type || 'unknown'} {item.unit ? `· ${item.unit}` : ''}</option>
+                  ))}
+                </datalist>
               </label>
               {metric && !metricType ? (
                 <div className="explore-builder-warning" role="status">
@@ -307,17 +363,15 @@ export function PromQueryRow({
                 <label>
                   <span>时间聚合</span>
                   <select
-                    value={agg.timeFn || ''}
+                    value={typeOptions.timeFns.includes(agg.timeFn || '') ? (agg.timeFn || '') : '__unsupported'}
                     onChange={e => rebuild({ timeFn: e.target.value })}
                     aria-label="时间聚合"
+                    data-testid={`explore-time-agg-${query.refId}`}
                   >
-                    <option value="">不叠加</option>
-                    <option value="rate">rate</option>
-                    <option value="increase">increase</option>
-                    <option value="irate">irate</option>
-                    <option value="avg_over_time">avg_over_time</option>
-                    <option value="max_over_time">max_over_time</option>
-                    <option value="min_over_time">min_over_time</option>
+                    {typeOptions.timeFns.map(fn => <option value={fn} key={fn}>{fn || '不叠加'}</option>)}
+                    {!typeOptions.timeFns.includes(agg.timeFn || '') ? (
+                      <option value="__unsupported" disabled>{agg.timeFn}（当前类型不支持）</option>
+                    ) : null}
                   </select>
                 </label>
                 <label>
@@ -332,13 +386,15 @@ export function PromQueryRow({
                 <label>
                   <span>空间聚合</span>
                   <select
-                    value={agg.spaceFn || 'avg'}
+                    value={typeOptions.spaceFns.includes(agg.spaceFn || 'avg') ? (agg.spaceFn || 'avg') : '__unsupported'}
                     onChange={e => rebuild({ spaceFn: e.target.value })}
                     aria-label="空间聚合"
+                    data-testid={`explore-space-agg-${query.refId}`}
                   >
-                    {['sum', 'avg', 'min', 'max', 'count', 'p90'].map(fn => (
-                      <option value={fn} key={fn}>{fn}</option>
-                    ))}
+                    {typeOptions.spaceFns.map(fn => <option value={fn} key={fn}>{fn}</option>)}
+                    {!typeOptions.spaceFns.includes(agg.spaceFn || 'avg') ? (
+                      <option value="__unsupported" disabled>{agg.spaceFn}（当前类型不支持）</option>
+                    ) : null}
                   </select>
                 </label>
                 <label>

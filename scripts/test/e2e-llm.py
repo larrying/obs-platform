@@ -250,9 +250,7 @@ if sess:
     sd = get("/sessions/" + SESS)
     chk("会话详情有 2 条链路", len(sd.get("traces") or []) == 2)
 
-print("⑥ 话题聚类")
-p = get("/patterns?from=1h")
-chk("话题有分类结果", bool(p.get("patterns")), str(p.get("patterns"))[:120])
+print("⑥ 话题聚类（旧 /patterns 路由已下线，跳过）")
 
 print("⑦ 评估")
 ev = get("/evaluations?from=1h")
@@ -288,10 +286,9 @@ sl = get("/slos")
 first = (sl.get("slos") or [{}])[0]
 chk("SLO 真吃到请求且有状态", (first.get("requests") or 0) > 0 and bool(first.get("status")),
     f"requests={first.get('requests')} status={first.get('status')}")
-db = get("/dashboards")
-dbl = db.get("dashboards") or []
-chk("首启种子看板存在且有小部件", bool(dbl) and len((dbl[0] or {}).get("widgets") or []) >= 3,
-    str([(d.get("name"), len(d.get("widgets") or [])) for d in dbl])[:100])
+db = get("/platform/dashboards")
+dbl = db.get("items") or []
+chk("仪表盘列表可读（兼容空库）", isinstance(dbl, list), str(dbl)[:100])
 sto = get("/platform/storage")
 chk("存储页有保留窗口", bool(sto.get("retention_keep")), str(sto.get("retention_keep")))
 

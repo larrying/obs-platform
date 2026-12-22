@@ -26,6 +26,11 @@ export function SaveDashboardDrawer({
   initialTags,
   saving,
   error,
+  errorCode,
+  errorCauses,
+  onReload,
+  onOverwrite,
+  onSaveCopy,
   onClose,
   onSave,
 }: {
@@ -36,6 +41,11 @@ export function SaveDashboardDrawer({
   initialTags: string[];
   saving: boolean;
   error: string;
+  errorCode?: string;
+  errorCauses?: string[];
+  onReload?: () => void;
+  onOverwrite?: () => void;
+  onSaveCopy?: () => void;
   onClose: () => void;
   onSave: (payload: SavePayload) => void;
 }) {
@@ -149,7 +159,29 @@ export function SaveDashboardDrawer({
                 </label>
                 <p>未勾选的运行时状态会恢复为上次已保存的 Dashboard 默认值。</p>
               </fieldset>
-              {error ? <div className="dash-save-error" role="alert">{error}</div> : null}
+              {error ? (
+                <div className="dash-save-error" role="alert" data-testid="save-dashboard-error">
+                  <strong>{error}</strong>
+                  {errorCode ? <code data-testid="save-error-code">{errorCode}</code> : null}
+                  {errorCauses?.length ? (
+                    <ul>
+                      {errorCauses.map(cause => <li key={cause}>{cause}</li>)}
+                    </ul>
+                  ) : null}
+                  {errorCode === 'version-mismatch' ? (
+                    <div className="dash-save-error-actions">
+                      {onReload ? <button type="button" className="btn" onClick={onReload}>重新加载最新版本</button> : null}
+                      {onOverwrite ? <button type="button" className="btn btn-primary" onClick={onOverwrite}>覆盖保存最新版本</button> : null}
+                      {onSaveCopy ? <button type="button" className="btn" onClick={onSaveCopy}>另存副本</button> : null}
+                    </div>
+                  ) : null}
+                  {errorCode === 'already-exists' && onSaveCopy ? (
+                    <div className="dash-save-error-actions">
+                      <button type="button" className="btn" onClick={onSaveCopy}>另存副本</button>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           ) : (
             <div className="dash-save-changes">

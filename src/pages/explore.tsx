@@ -17,7 +17,9 @@ import {
 } from 'lucide-react';
 import { isApiError } from '@obs/data';
 import {
+  createSavedView,
   fetchMetricMetadata,
+  fetchSavedView,
   queryPrometheusBatch,
   type MetricLabel,
   type PromQuery,
@@ -31,7 +33,7 @@ import {
 } from '../lib/promQuery';
 import { metricMetadataCache } from '../lib/resourceCache';
 import { errText, useControlPermissions, useGlobalWin } from '../hooks';
-import { toast, winLabel, winToRange } from '../ui';
+import { toast, winToRange, absRange, makeAbsWin } from '../ui';
 import { createDashboard } from '../data/dashboardsApi';
 import { SignalExplorer } from '../components/explore/SignalExplorer';
 import { PromQueryRow } from '../components/explore/PromQueryRow';
@@ -40,9 +42,11 @@ import { ExploreResults } from '../components/explore/ExploreResult';
 import { QueryInspector } from '../components/explore/QueryInspector';
 import { HistoryPanel } from '../components/explore/HistoryPanel';
 import { SavedViewsPanel } from '../components/explore/SavedViewsPanel';
+import { TimeRangePicker } from '../components/TimeRangePicker';
 import type { HistoryRun, ResultCell } from '../components/explore/types';
 
 type PaneId = 'left' | 'right';
+interface QueryTab { id: string; name: string; queries: PromQuery[]; }
 type SideTab = 'metrics' | 'history' | 'views';
 
 const HISTORY_KEY = 'obs:explore:history:v1';
@@ -56,18 +60,36 @@ export default function ExplorePage() {
   const nav = useNavigate();
   const permissions = useControlPermissions();
   const canCreateDashboard = permissions.can('dashboard:write');
-  const [win, setWin] = useGlobalWin('6h');
+  const [win] = useGlobalWin('6h');
   const [restoreTick, setRestoreTick] = useState(0);
   const [cacheGeneration, setCacheGeneration] = useState(0);
   const initial = useMemo(() => readInitialState(sp), []); // eslint-disable-line react-hooks/exhaustive-deps
-  const [leftQueries, setLeftQueries] = useState<PromQuery[]>(initial.left);
-  const [rightQueries, setRightQueries] = useState<PromQuery[]>(initial.right);
-  const [split, setSplit] = useState(initial.right.length > 0);
+  const [leftTabs, setLeftTabs] = useState<QueryTab[]>(initial.leftTabs);
+  const [rightTabs, setRightTabs] = useState<QueryTab[]>(initial.rightTabs);
+  const [activeLeftTab, setActiveLeftTab] = useState(initial.activeLeftTab);
+  const [activeRightTab, setActiveRightTab] = useState(initial.activeRightTab);
+  const initialLeftQueries = initial.leftTabs.find(tab => tab.id === initial.activeLeftTab)?.queries ?? [];
+  const initialRightQueries = initial.rightTabs.find(tab => tab.id === initial.activeRightTab)?.queries ?? [];
+  const leftQueries = useMemo(
+    () => leftTabs.find(tab => tab.id === activeLeftTab)?.queries ?? [],
+    [leftTabs, activeLeftTab],
+  );
+  const rightQueries = useMemo(
+    () => rightTabs.find(tab => tab.id === activeRightTab)?.queries ?? [],
+    [rightTabs, activeRightTab],
+  );
+  const [split, setSplit] = useState(initialRightQueries.length > 0);
   const [activePane, setActivePane] = useState<PaneId>(initial.activePane);
   const [activeRefs, setActiveRefs] = useState<Record<PaneId, string>>({
-    left: initial.left[0]?.refId ?? 'A',
-    right: initial.right[0]?.refId ?? 'A',
+    left: initialLeftQueries[0]?.refId ?? 'A',
+    right: initialRightQueries[0]?.refId ?? 'A',
   });
+  const activeTabIdsRef = useRef<Record<PaneId, string>>({
+    left: initial.activeLeftTab,
+    right: initial.activeRightTab,
+  });
+  activeTabIdsRef.current = { left: activeLeftTab, right: activeRightTab };
+  const [activeViewId, setActiveViewId] = useState('');
   const [sideTab, setSideTab] = useState<SideTab>(initial.sideTab);
   const [showOutline, setShowOutline] = useState(readBool(OUTLINE_KEY, true));
   const [paneNames, setPaneNames] = useState<Record<PaneId, string>>(readPaneNames);
@@ -80,7 +102,6 @@ export default function ExplorePage() {
   const [renameDraft, setRenameDraft] = useState('');
   const controllers = useRef<Record<string, AbortController>>({});
   const generations = useRef<Record<string, number>>({});
-  const urlCleaned = useRef(false);
   const cellsRef = useRef(cells);
   useEffect(() => { cellsRef.current = cells; }, [cells]);
 
@@ -93,8 +114,6 @@ export default function ExplorePage() {
   );
 
   useEffect(() => {
-    if (urlCleaned.current) return;
-    urlCleaned.current = true;
     const next = new URLSearchParams(sp);
     let removed = false;
     for (const key of [...next.keys()]) {
@@ -111,20 +130,30 @@ export default function ExplorePage() {
 
   const paneQueries = useCallback((pane: PaneId) => pane === 'left' ? leftQueries : rightQueries,
     [leftQueries, rightQueries]);
+  const setLeftQueries = useCallback((updater: PromQuery[] | ((prev: PromQuery[]) => PromQuery[])) => {
+    setLeftTabs(tabs => tabs.map(tab => tab.id === activeLeftTab
+      ? { ...tab, queries: typeof updater === 'function' ? updater(tab.queries) : updater }
+      : tab));
+  }, [activeLeftTab]);
+  const setRightQueries = useCallback((updater: PromQuery[] | ((prev: PromQuery[]) => PromQuery[])) => {
+    setRightTabs(tabs => tabs.map(tab => tab.id === activeRightTab
+      ? { ...tab, queries: typeof updater === 'function' ? updater(tab.queries) : updater }
+      : tab));
+  }, [activeRightTab]);
   const updatePaneQueries = useCallback((
     pane: PaneId,
     updater: (queries: PromQuery[]) => PromQuery[],
   ) => {
     if (pane === 'left') setLeftQueries(updater);
     else setRightQueries(updater);
-  }, []);
+  }, [setLeftQueries, setRightQueries]);
 
   const activeQueries = paneQueries(activePane);
   const activeRef = activeQueries.some(q => q.refId === activeRefs[activePane])
     ? activeRefs[activePane]
     : activeQueries[0]?.refId ?? '';
   const activeQuery = activeQueries.find(q => q.refId === activeRef);
-  const activeCell = activeQuery ? cells[cellKey(activePane, activeQuery.refId)] : undefined;
+  const activeCell = activeQuery ? cells[cellKey(activePane, activeQuery.refId, activeTabIdsRef.current[activePane])] : undefined;
   const activeMetric = activeQuery ? metricFromExpr(activeQuery.expr) : '';
 
   const recordHistory = useCallback((
@@ -179,7 +208,7 @@ export default function ExplorePage() {
   ): Promise<void> => {
     if (query.disabled) return;
     if (!query.expr.trim() && !query.expression?.trim()) return;
-    const key = cellKey(pane, query.refId);
+    const key = cellKey(pane, query.refId, activeTabIdsRef.current[pane]);
     controllers.current[key]?.abort();
     const ctrl = new AbortController();
     controllers.current[key] = ctrl;
@@ -249,7 +278,7 @@ export default function ExplorePage() {
   }, [range, recordHistory, setCell, paneQueries]);
 
   const cancelTarget = useCallback((pane: PaneId, query: PromQuery) => {
-    const key = cellKey(pane, query.refId);
+    const key = cellKey(pane, query.refId, activeTabIdsRef.current[pane]);
     controllers.current[key]?.abort();
     setCell(key, prev => ({
       ...prev, loading: false, refreshing: false, cancelled: true,
@@ -265,43 +294,60 @@ export default function ExplorePage() {
     }
   }, [setCell]);
 
-  const runBatch = useCallback((
-    pane: PaneId,
-    queries = paneQueries(pane),
-    rangeSnapshot: { from: number; to: number } = range,
-  ) => {
-    cancelPane(pane);
-    const runnable = queries.filter(query => !query.disabled && hasQueryInput(query));
-    if (!runnable.length) return;
+  type RunGroup = { pane: PaneId; tabId: string; queries: PromQuery[] };
+  const runBatch = useCallback((groups: RunGroup[], rangeSnapshot: { from: number; to: number } = range) => {
+    for (const group of groups) cancelPane(group.pane);
     const ctrl = new AbortController();
     const startedAt = Date.now();
-    const entries = runnable.map((query) => {
-      const key = cellKey(pane, query.refId);
-      controllers.current[key] = ctrl;
-      const generation = (generations.current[key] = (generations.current[key] ?? 0) + 1);
-      setCell(key, prev => ({
-        ...prev,
-        loading: true,
-        refreshing: Boolean(prev.last),
-        cancelled: false,
-        error: null,
-        startedAt,
-        request: { query: { ...query }, ...rangeSnapshot },
-      }));
-      return { query, key, generation };
-    });
-
+    const entries: Array<{ query: PromQuery; key: string; generation: number; batchRefId: string }> = [];
     const targetMap = new Map<string, PromQuery>();
-    for (const query of runnable) {
-      for (const target of expressionBatch(query, queries)) {
-        if (!targetMap.has(target.refId)) targetMap.set(target.refId, target);
+    const usedRefIds = new Set<string>();
+    let maxDataPoints = 50;
+
+    for (const group of groups) {
+      const runnable = group.queries.filter(query => !query.disabled && hasQueryInput(query));
+      if (!runnable.length) continue;
+      const refMap = new Map<string, string>();
+      for (const query of group.queries) {
+        let mapped = query.refId;
+        if (usedRefIds.has(mapped)) {
+          const prefix = group.pane === 'right' ? 'R' : 'L';
+          let n = 1;
+          do {
+            mapped = `${prefix}${query.refId}${n === 1 ? '' : n}`;
+            n++;
+          } while (usedRefIds.has(mapped));
+        }
+        usedRefIds.add(mapped);
+        if (!refMap.has(query.refId)) refMap.set(query.refId, mapped);
+      }
+      for (const query of runnable) {
+        const batchRefId = refMap.get(query.refId) ?? query.refId;
+        const key = cellKey(group.pane, query.refId, group.tabId);
+        controllers.current[key] = ctrl;
+        const generation = (generations.current[key] = (generations.current[key] ?? 0) + 1);
+        setCell(key, prev => ({
+          ...prev,
+          loading: true,
+          refreshing: Boolean(prev.last),
+          cancelled: false,
+          error: null,
+          startedAt,
+          request: { query: { ...query }, ...rangeSnapshot },
+        }));
+        entries.push({ query, key, generation, batchRefId });
+        maxDataPoints = Math.max(maxDataPoints, query.maxDataPoints ?? 500);
+        for (const target of expressionBatch(query, group.queries)) {
+          const mapped = remapPromQuery(target, refMap);
+          if (!targetMap.has(mapped.refId)) targetMap.set(mapped.refId, mapped);
+        }
       }
     }
+    if (!entries.length) return;
     const targets = [...targetMap.values()];
-    const maxDataPoints = Math.max(50, ...runnable.map(query => query.maxDataPoints ?? 500));
 
     queryPrometheusBatch({
-      requestId: `${pane}-batch-${startedAt}`,
+      requestId: `batch-${startedAt}`,
       from: rangeSnapshot.from,
       to: rangeSnapshot.to,
       maxDataPoints,
@@ -310,7 +356,7 @@ export default function ExplorePage() {
       .then((response) => {
         for (const entry of entries) {
           if (generations.current[entry.key] !== entry.generation) continue;
-          const result = response.results[entry.query.refId];
+          const result = response.results[entry.batchRefId];
           if (!result) {
             const error = { status: 502, message: '查询响应缺少该 refId 的结果' };
             setCell(entry.key, prev => ({
@@ -321,7 +367,7 @@ export default function ExplorePage() {
           if (result.state === 'error') {
             const error = result.error ?? { status: 500, message: '查询失败' };
             setCell(entry.key, prev => ({
-              ...prev, current: result, error, loading: false, refreshing: false,
+              ...prev, error, loading: false, refreshing: false,
               cancelled: false, durationMs: result.meta?.durationMs || Date.now() - startedAt,
             }));
             continue;
@@ -366,20 +412,22 @@ export default function ExplorePage() {
           if (controllers.current[entry.key] === ctrl) delete controllers.current[entry.key];
         }
       });
-  }, [cancelPane, paneQueries, range, recordHistory, setCell]);
+  }, [cancelPane, range, recordHistory, setCell]);
 
   const runPane = useCallback((
     pane: PaneId,
     queries = paneQueries(pane),
     rangeSnapshot: { from: number; to: number } = range,
   ) => {
-    runBatch(pane, queries, rangeSnapshot);
+    runBatch([{ pane, tabId: activeTabIdsRef.current[pane], queries }], rangeSnapshot);
   }, [paneQueries, range, runBatch]);
 
   const runAll = useCallback((rangeSnapshot: { from: number; to: number } = range) => {
-    runPane('left', leftQueries, rangeSnapshot);
-    if (split) runPane('right', rightQueries, rangeSnapshot);
-  }, [leftQueries, range, rightQueries, runPane, split]);
+    runBatch([
+      { pane: 'left', tabId: activeTabIdsRef.current.left, queries: leftQueries },
+      ...(split ? [{ pane: 'right' as PaneId, tabId: activeTabIdsRef.current.right, queries: rightQueries }] : []),
+    ], rangeSnapshot);
+  }, [leftQueries, range, rightQueries, runBatch, split]);
 
   const cancelAll = useCallback(() => {
     cancelPane('left');
@@ -400,9 +448,12 @@ export default function ExplorePage() {
   useEffect(() => {
     const onPop = () => {
       const parsed = readInitialState(new URLSearchParams(window.location.hash.split('?')[1] ?? ''));
-      setLeftQueries(parsed.left);
-      setRightQueries(parsed.right);
-      setSplit(parsed.right.length > 0);
+      setLeftTabs(parsed.leftTabs);
+      setRightTabs(parsed.rightTabs);
+      setActiveLeftTab(parsed.activeLeftTab);
+      setActiveRightTab(parsed.activeRightTab);
+      const rightQueriesNow = parsed.rightTabs.find(tab => tab.id === parsed.activeRightTab)?.queries ?? [];
+      setSplit(rightQueriesNow.length > 0);
       setActivePane(parsed.activePane);
       setSideTab(parsed.sideTab);
       setRestoreTick(v => v + 1);
@@ -454,7 +505,25 @@ export default function ExplorePage() {
         next.set('queries', JSON.stringify(compactQueries(leftQueries)));
         if (split && rightQueries.length) next.set('split', JSON.stringify(compactQueries(rightQueries)));
         else next.delete('split');
+        next.set('ltabs', JSON.stringify(leftTabs.map(tab => ({ id: tab.id, name: tab.name, queries: compactQueries(tab.queries) }))));
+        next.set('ltab', activeLeftTab);
+        if (rightTabs.some(tab => tab.queries.length)) {
+          next.set('rtabs', JSON.stringify(rightTabs.map(tab => ({ id: tab.id, name: tab.name, queries: compactQueries(tab.queries) }))));
+          next.set('rtab', activeRightTab);
+        } else {
+          next.delete('rtabs');
+          next.delete('rtab');
+        }
         if (activePane === 'right') next.set('pane', 'right'); else next.delete('pane');
+        if (absolute) {
+          next.delete('win');
+          next.set('from', String(range.from));
+          next.set('to', String(range.to));
+        } else {
+          next.delete('from');
+          next.delete('to');
+          if (win) next.set('win', win);
+        }
         if (sideTab === 'metrics') next.delete('side');
         else next.set('side', sideTab);
         if (sideTab === 'history') next.set('history', '1'); else next.delete('history');
@@ -463,7 +532,7 @@ export default function ExplorePage() {
       }, { replace: true });
     }, 200);
     return () => window.clearTimeout(timer);
-  }, [leftQueries, rightQueries, split, activePane, sideTab, inspectKey, setSp]);
+  }, [leftQueries, rightQueries, leftTabs, rightTabs, activeLeftTab, activeRightTab, split, activePane, sideTab, inspectKey, setSp, win, absolute, range.from, range.to]);
 
   useEffect(() => {
     if (sp.get('inspect') && !inspectKey) {
@@ -539,7 +608,7 @@ export default function ExplorePage() {
   };
 
   const deleteQuery = (pane: PaneId, query: PromQuery) => {
-    const key = cellKey(pane, query.refId);
+    const key = cellKey(pane, query.refId, activeTabIdsRef.current[pane]);
     controllers.current[key]?.abort();
     const current = paneQueries(pane);
     const remaining = current.filter(q => q.refId !== query.refId);
@@ -568,6 +637,61 @@ export default function ExplorePage() {
     });
   };
 
+  const switchTab = (pane: PaneId, tabId: string) => {
+    const tabs = pane === 'left' ? leftTabs : rightTabs;
+    const target = tabs.find(tab => tab.id === tabId);
+    if (!target) return;
+    if (pane === 'left') setActiveLeftTab(tabId); else setActiveRightTab(tabId);
+    setActivePane(pane);
+    setActiveRefs(prev => ({ ...prev, [pane]: target.queries[0]?.refId ?? 'A' }));
+  };
+
+  const addTab = (pane: PaneId) => {
+    const tabs = pane === 'left' ? leftTabs : rightTabs;
+    if (tabs.length >= 8) {
+      toast('每个面板最多 8 个查询页签');
+      return;
+    }
+    const id = `${pane}-tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const tab: QueryTab = { id, name: `Tab ${tabs.length + 1}`, queries: [newExploreQuery(0)] };
+    if (pane === 'left') setLeftTabs(prev => [...prev, tab]); else setRightTabs(prev => [...prev, tab]);
+    setActivePane(pane);
+    if (pane === 'left') setActiveLeftTab(id); else setActiveRightTab(id);
+    setActiveRefs(prev => ({ ...prev, [pane]: 'A' }));
+  };
+
+  const closeTab = (pane: PaneId, tabId: string) => {
+    const tabs = pane === 'left' ? leftTabs : rightTabs;
+    if (tabs.length <= 1) return;
+    const prefix = `${pane}:${tabId}:`;
+    for (const [key, ctrl] of Object.entries(controllers.current)) {
+      if (key.startsWith(prefix)) {
+        ctrl.abort();
+        delete controllers.current[key];
+      }
+    }
+    setCells(prev => {
+      const next = { ...prev };
+      for (const key of Object.keys(next)) if (key.startsWith(prefix)) delete next[key];
+      return next;
+    });
+    const index = tabs.findIndex(tab => tab.id === tabId);
+    const remaining = tabs.filter(tab => tab.id !== tabId);
+    if (pane === 'left') setLeftTabs(remaining); else setRightTabs(remaining);
+    if ((pane === 'left' ? activeLeftTab : activeRightTab) === tabId) {
+      const nextTab = remaining[Math.min(index, remaining.length - 1)] ?? remaining[0];
+      if (pane === 'left') setActiveLeftTab(nextTab.id); else setActiveRightTab(nextTab.id);
+      setActiveRefs(prev => ({ ...prev, [pane]: nextTab.queries[0]?.refId ?? 'A' }));
+    }
+  };
+
+  const renameTab = (pane: PaneId, tabId: string, name: string) => {
+    const nextName = name.trim();
+    if (!nextName) return;
+    const update = (tabs: QueryTab[]) => tabs.map(tab => tab.id === tabId ? { ...tab, name: nextName } : tab);
+    if (pane === 'left') setLeftTabs(update); else setRightTabs(update);
+  };
+
   const changeExpr = useCallback((pane: PaneId, refId: string, expr: string) => {
     patchQuery(pane, refId, { expr });
   }, [patchQuery]);
@@ -593,26 +717,83 @@ export default function ExplorePage() {
     setMetricTypes(prev => ({ ...prev, [metric.name]: metric.type }));
   }, []);
 
-  const openSavedView = (view: SavedView) => {
+  const applySavedView = (view: SavedView, markUrl: boolean) => {
     const rawQueries = view.query_payload?.queries;
     const queries = normalizeQueries(rawQueries);
     if (!queries.length) {
       toast('这个 Saved View 没有查询');
-      return;
+      return false;
     }
     updatePaneQueries(activePane, () => queries);
     setActiveRefs(prev => ({ ...prev, [activePane]: queries[0].refId }));
     const time = view.time_settings ?? {};
     const next = new URLSearchParams(sp);
+    next.delete('win');
     next.delete('from');
     next.delete('to');
-    if (typeof time.win === 'string' && time.win) setWin(time.win);
+    if (typeof time.win === 'string' && time.win) next.set('win', time.win);
     if (typeof time.from === 'number' && typeof time.to === 'number' && time.to > time.from) {
+      next.delete('win');
       next.set('from', String(time.from));
       next.set('to', String(time.to));
     }
+    if (markUrl) {
+      next.set('view', view.id);
+      setActiveViewId(view.id);
+    }
     setSp(next, { replace: true });
     window.setTimeout(() => runPane(activePane, queries), 0);
+    return true;
+  };
+
+  const openSavedView = (view: SavedView) => {
+    applySavedView(view, true);
+  };
+
+  const viewParam = sp.get('view') ?? '';
+  useEffect(() => {
+    if (!viewParam) {
+      setActiveViewId('');
+      return;
+    }
+    if (viewParam === activeViewId) return;
+    const ctrl = new AbortController();
+    let alive = true;
+    fetchSavedView(viewParam, ctrl.signal)
+      .then(({ view }) => {
+        if (!alive) return;
+        setActiveViewId(view.id);
+        applySavedView(view, false);
+      })
+      .catch((err: unknown) => {
+        if (!alive || isAbort(err)) return;
+        toast('打开 Saved View 失败：' + errText(err));
+        const next = new URLSearchParams(sp);
+        next.delete('view');
+        setSp(next, { replace: true });
+      });
+    return () => { alive = false; ctrl.abort(); };
+  }, [viewParam]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const saveHistoryAsView = async (entry: HistoryRun, name: string, visibility: 'private' | 'shared') => {
+    if (!permissions.can('saved_view:write')) {
+      toast('当前角色没有 saved_view:write 权限');
+      return;
+    }
+    try {
+      const time = entry.win ? { win: entry.win } : { from: entry.from, to: entry.to };
+      const view = await createSavedView({
+        name,
+        source: 'metrics',
+        visibility: visibility === 'shared' && permissions.can('saved_view:share') ? 'shared' : 'private',
+        query_payload: { queries: entry.queries },
+        time_settings: time,
+        tags: ['history'],
+      }).then(res => res.view);
+      toast(`已保存为 Saved View「${view.name}」`);
+    } catch (err) {
+      toast('保存为 Saved View 失败：' + errText(err));
+    }
   };
 
   const rerunHistory = (entry: HistoryRun) => {
@@ -680,11 +861,18 @@ export default function ExplorePage() {
     setSp(next, { replace: true });
   };
 
-  const resetRange = () => {
+  const handleTimeChange = (value: string) => {
     const next = new URLSearchParams(sp);
-    next.delete('from');
-    next.delete('to');
-    next.set('win', win || '6h');
+    const abs = absRange(value);
+    if (abs) {
+      next.delete('win');
+      next.set('from', String(abs.from));
+      next.set('to', String(abs.to));
+    } else {
+      next.delete('from');
+      next.delete('to');
+      next.set('win', value);
+    }
     setSp(next, { replace: true });
   };
 
@@ -803,11 +991,20 @@ export default function ExplorePage() {
           ) : null}
         </div>
         <span className="explore-toolbar-spacer" />
+        <select
+          className="explore-datasource-select"
+          value="prometheus"
+          onChange={() => { /* 目前只有 Prometheus；结构保留给未来 Mixed */ }}
+          aria-label="数据源"
+          data-testid="explore-datasource"
+          title="数据源（当前只有 Prometheus；Mixed 等更多数据源接入后启用）"
+        >
+          <option value="prometheus">Prometheus</option>
+          <option value="mixed" disabled>Mixed（暂无其它数据源）</option>
+        </select>
         <div className="explore-timebox">
           <button type="button" title="缩小时间窗（t +）" onClick={() => zoomRange(0.5)}><ZoomIn size={14} /></button>
-          <button type="button" className="explore-time-label" title={rangeTitle(range)} onClick={resetRange}>
-            {absolute ? formatRange(range) : winLabel(win)}
-          </button>
+          <TimeRangePicker value={absolute ? makeAbsWin(range.from, range.to) : win} onChange={handleTimeChange} />
           <button type="button" title="扩大时间窗（t -）" onClick={() => zoomRange(2)}><ZoomOut size={14} /></button>
         </div>
         <button
@@ -860,6 +1057,8 @@ export default function ExplorePage() {
         {showOutline ? (
           <ContentOutline
             activePane={activePane}
+            leftTab={activeLeftTab}
+            rightTab={activeRightTab}
             setActivePane={setActivePane}
             leftQueries={leftQueries}
             rightQueries={rightQueries}
@@ -890,12 +1089,19 @@ export default function ExplorePage() {
                 <SignalExplorer
                   query={activeQuery ?? newExploreQuery(0)}
                   generation={cacheGeneration}
+                  search={sp.get('sxq') ?? ''}
+                  onSearchChange={value => {
+                    const next = new URLSearchParams(sp);
+                    if (value.trim()) next.set('sxq', value.trim()); else next.delete('sxq');
+                    setSp(next, { replace: true });
+                  }}
                   onSelectMetric={selectMetric}
                   onChangeExpr={expr => activeQuery && changeExpr(activePane, activeQuery.refId, expr)}
                 />
                 <QuickFilters
                   query={activeQuery ?? newExploreQuery(0)}
                   result={activeCell?.current ?? activeCell?.last}
+                  refreshing={Boolean(activeCell?.loading || activeCell?.refreshing)}
                   onExprChange={expr => activeQuery && changeExpr(activePane, activeQuery.refId, expr)}
                 />
               </>
@@ -920,7 +1126,9 @@ export default function ExplorePage() {
                 }}
                 onCopyLink={copyHistoryLink}
                 onAddToDashboard={entry => void addHistoryToDashboard(entry)}
+                onSaveAsView={saveHistoryAsView}
                 canAddToDashboard={canCreateDashboard}
+                canSaveAsView={permissions.can('saved_view:write')}
                 onComment={(id, comment) => {
                   setHistory((prev) => {
                     const next = prev.map(entry => entry.id === id ? { ...entry, comment } : entry);
@@ -934,6 +1142,7 @@ export default function ExplorePage() {
               <SavedViewsPanel
                 currentQueries={compactQueries(activePane === 'left' ? leftQueries : rightQueries)}
                 currentTime={currentTime}
+                activeViewId={activeViewId}
                 onOpen={openSavedView}
               />
             ) : null}
@@ -944,6 +1153,12 @@ export default function ExplorePage() {
           <ExplorePane
             pane="left"
             name={paneNames.left}
+            tabs={leftTabs}
+            activeTab={activeLeftTab}
+            onSelectTab={tabId => switchTab('left', tabId)}
+            onAddTab={() => addTab('left')}
+            onRenameTab={(tabId, name) => renameTab('left', tabId, name)}
+            onCloseTab={tabId => closeTab('left', tabId)}
             queries={leftQueries}
             cells={cells}
             activeRef={activeRefs.left}
@@ -967,11 +1182,18 @@ export default function ExplorePage() {
             onDelete={(query) => deleteQuery('left', query)}
             onMove={(refId, delta) => moveQuery('left', refId, delta)}
             onInspect={(query) => openInspector('left', query.refId)}
+            onMetricType={selectMetric}
           />
           {split ? (
             <ExplorePane
               pane="right"
               name={paneNames.right}
+              tabs={rightTabs}
+              activeTab={activeRightTab}
+              onSelectTab={tabId => switchTab('right', tabId)}
+              onAddTab={() => addTab('right')}
+              onRenameTab={(tabId, name) => renameTab('right', tabId, name)}
+              onCloseTab={tabId => closeTab('right', tabId)}
               queries={rightQueries}
               cells={cells}
               activeRef={activeRefs.right}
@@ -995,6 +1217,7 @@ export default function ExplorePage() {
               onDelete={(query) => deleteQuery('right', query)}
               onMove={(refId, delta) => moveQuery('right', refId, delta)}
               onInspect={(query) => openInspector('right', query.refId)}
+              onMetricType={selectMetric}
             />
           ) : null}
         </main>
@@ -1002,7 +1225,7 @@ export default function ExplorePage() {
         {inspector && inspectorQuery ? (
           <QueryInspector
             query={inspectorQuery}
-            cell={cells[cellKey(inspector.pane, inspector.refId)]}
+            cell={cells[cellKey(inspector.pane, inspector.refId, activeTabIdsRef.current[inspector.pane])]}
             from={range.from}
             to={range.to}
             onClose={closeInspector}
@@ -1016,6 +1239,12 @@ export default function ExplorePage() {
 function ExplorePane({
   pane,
   name,
+  tabs,
+  activeTab,
+  onSelectTab,
+  onAddTab,
+  onRenameTab,
+  onCloseTab,
   queries,
   cells,
   activeRef,
@@ -1039,9 +1268,16 @@ function ExplorePane({
   onDelete,
   onMove,
   onInspect,
+  onMetricType,
 }: {
   pane: PaneId;
   name: string;
+  tabs: QueryTab[];
+  activeTab: string;
+  onSelectTab: (tabId: string) => void;
+  onAddTab: () => void;
+  onRenameTab: (tabId: string, name: string) => void;
+  onCloseTab: (tabId: string) => void;
   queries: PromQuery[];
   cells: Record<string, ResultCell>;
   activeRef: string;
@@ -1065,9 +1301,10 @@ function ExplorePane({
   onDelete: (query: PromQuery) => void;
   onMove: (refId: string, delta: -1 | 1) => void;
   onInspect: (query: PromQuery) => void;
+  onMetricType: (metric: { name: string; type: string }) => void;
 }) {
   const visibleCells = Object.fromEntries(
-    queries.map(q => [q.refId, cells[cellKey(pane, q.refId)] ?? {
+    queries.map(q => [q.refId, cells[cellKey(pane, q.refId, activeTab)] ?? {
       loading: false, refreshing: false, cancelled: false, startedAt: 0,
     }]),
   );
@@ -1087,9 +1324,18 @@ function ExplorePane({
           <button type="button" onClick={onCancelPane} disabled={!paneLoading}><Square size={11} /> 取消</button>
         </div>
       ) : null}
+      <QueryTabBar
+        pane={pane}
+        tabs={tabs}
+        activeTab={activeTab}
+        onSelect={onSelectTab}
+        onAdd={onAddTab}
+        onRename={onRenameTab}
+        onClose={onCloseTab}
+      />
       <div className="explore-query-list">
         {queries.map((query, index) => {
-          const cell = cells[cellKey(pane, query.refId)];
+          const cell = cells[cellKey(pane, query.refId, activeTab)];
           const metric = metricFromExpr(query.expr);
           return (
             <PromQueryRow
@@ -1111,6 +1357,7 @@ function ExplorePane({
               onDelete={() => onDelete(query)}
               onMove={delta => onMove(query.refId, delta)}
               onInspect={() => onInspect(query)}
+              onMetricType={(name, type) => onMetricType({ name, type })}
             />
           );
         })}
@@ -1159,6 +1406,8 @@ function ExplorePane({
 
 function ContentOutline({
   activePane,
+  leftTab,
+  rightTab,
   setActivePane,
   leftQueries,
   rightQueries,
@@ -1167,6 +1416,8 @@ function ContentOutline({
   onJump,
 }: {
   activePane: PaneId;
+  leftTab: string;
+  rightTab: string;
   setActivePane: (pane: PaneId) => void;
   leftQueries: PromQuery[];
   rightQueries: PromQuery[];
@@ -1189,7 +1440,7 @@ function ContentOutline({
               {pane === 'left' ? '查询 1' : '查询 2'}
             </button>
             {(pane === 'left' ? leftQueries : rightQueries).map(query => {
-              const cell = cells[cellKey(pane, query.refId)];
+              const cell = cells[cellKey(pane, query.refId, pane === 'left' ? leftTab : rightTab)];
               const result = cell?.current ?? cell?.last;
               return (
                 <button
@@ -1213,6 +1464,76 @@ function ContentOutline({
         ))}
       </section>
     </aside>
+  );
+}
+
+function QueryTabBar({
+  pane,
+  tabs,
+  activeTab,
+  onSelect,
+  onAdd,
+  onRename,
+  onClose,
+}: {
+  pane: PaneId;
+  tabs: QueryTab[];
+  activeTab: string;
+  onSelect: (tabId: string) => void;
+  onAdd: () => void;
+  onRename: (tabId: string, name: string) => void;
+  onClose: (tabId: string) => void;
+}) {
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draft, setDraft] = useState('');
+  const submit = () => {
+    if (editingId) onRename(editingId, draft);
+    setEditingId(null);
+  };
+  return (
+    <div className="explore-query-tabs" role="tablist" aria-label={`${pane} 查询页签`} data-testid={`explore-query-tabs-${pane}`}>
+      {tabs.map(tab => (
+        <div className={'explore-query-tab' + (activeTab === tab.id ? ' on' : '')} key={tab.id}>
+          {editingId === tab.id ? (
+            <input
+              autoFocus
+              value={draft}
+              onChange={e => setDraft(e.target.value)}
+              onBlur={submit}
+              onKeyDown={e => {
+                if (e.key === 'Enter') submit();
+                if (e.key === 'Escape') setEditingId(null);
+              }}
+              aria-label="查询页签名称"
+            />
+          ) : (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tab.id}
+              onClick={() => onSelect(tab.id)}
+              onDoubleClick={() => { setEditingId(tab.id); setDraft(tab.name); }}
+              title="双击重命名"
+            >
+              {tab.name}
+            </button>
+          )}
+          {tabs.length > 1 ? (
+            <button
+              type="button"
+              className="query-tab-close"
+              aria-label={`关闭 ${tab.name}`}
+              onClick={() => onClose(tab.id)}
+            >
+              <X size={10} />
+            </button>
+          ) : null}
+        </div>
+      ))}
+      <button type="button" className="explore-add-query-tab" onClick={onAdd} title="新建查询页签" data-testid={`explore-add-query-tab-${pane}`}>
+        <Plus size={12} />
+      </button>
+    </div>
   );
 }
 
@@ -1270,14 +1591,20 @@ function PaneTab({
 }
 
 function readInitialState(sp: URLSearchParams): {
-  left: PromQuery[];
-  right: PromQuery[];
+  leftTabs: QueryTab[];
+  rightTabs: QueryTab[];
+  activeLeftTab: string;
+  activeRightTab: string;
   activePane: PaneId;
   sideTab: SideTab;
 } {
   const parsedLeft = normalizeQueries(safeJSON(sp.get('queries')));
   const parsedRight = normalizeQueries(safeJSON(sp.get('split')));
-  const left = parsedLeft.length ? parsedLeft : [newExploreQuery(0)];
+  const leftFallback = parsedLeft.length ? parsedLeft : [newExploreQuery(0)];
+  const leftTabs = normalizeTabs(safeJSON(sp.get('ltabs')), leftFallback, 'left');
+  const rightTabs = normalizeTabs(safeJSON(sp.get('rtabs')), parsedRight, 'right');
+  const activeLeftTab = leftTabs.some(tab => tab.id === sp.get('ltab')) ? sp.get('ltab')! : leftTabs[0].id;
+  const activeRightTab = rightTabs.some(tab => tab.id === sp.get('rtab')) ? sp.get('rtab')! : rightTabs[0].id;
   const side = sp.get('side');
   const sideTab: SideTab = side === 'history' || sp.get('history') === '1'
     ? 'history'
@@ -1285,11 +1612,31 @@ function readInitialState(sp: URLSearchParams): {
       ? 'views'
       : 'metrics';
   return {
-    left,
-    right: parsedRight,
+    leftTabs,
+    rightTabs,
+    activeLeftTab,
+    activeRightTab,
     activePane: sp.get('pane') === 'right' ? 'right' : 'left',
     sideTab,
   };
+}
+
+function normalizeTabs(raw: unknown, fallbackQueries: PromQuery[], prefix: PaneId): QueryTab[] {
+  if (Array.isArray(raw)) {
+    const tabs: QueryTab[] = [];
+    const seen = new Set<string>();
+    raw.slice(0, 8).forEach((item, index) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return;
+      const record = item as Record<string, unknown>;
+      let id = typeof record.id === 'string' && record.id ? record.id : `${prefix}-tab-${index + 1}`;
+      while (seen.has(id)) id = `${id}-${index + 1}`;
+      seen.add(id);
+      const name = typeof record.name === 'string' && record.name.trim() ? record.name.trim() : `Tab ${index + 1}`;
+      tabs.push({ id, name, queries: normalizeQueries(record.queries) });
+    });
+    if (tabs.length) return tabs;
+  }
+  return [{ id: `${prefix}-1`, name: 'Tab 1', queries: fallbackQueries }];
 }
 
 function normalizeQueries(raw: unknown): PromQuery[] {
@@ -1353,8 +1700,8 @@ function safeJSON(raw: string | null): unknown {
   try { return JSON.parse(raw); } catch { return null; }
 }
 
-function cellKey(pane: PaneId, refId: string): string {
-  return `${pane}:${refId}`;
+function cellKey(pane: PaneId, refId: string, tabId?: string): string {
+  return tabId ? `${pane}:${tabId}:${refId}` : `${pane}:${refId}`;
 }
 
 function hasQueryInput(query: PromQuery): boolean {
@@ -1377,6 +1724,18 @@ function nextFormulaRefId(queries: PromQuery[]): string {
     if (!used.has(ref)) return ref;
   }
   return `F${queries.length + 1}`;
+}
+
+function remapPromQuery(query: PromQuery, refMap: Map<string, string>): PromQuery {
+  const mappedRef = refMap.get(query.refId) ?? query.refId;
+  const mapped: PromQuery = { ...query, refId: mappedRef };
+  if (mapped.expression) {
+    mapped.expression = mapped.expression.replace(/\$([A-Za-z][A-Za-z0-9]*)/g, (all, ref: string) => {
+      const next = refMap.get(ref);
+      return next ? `$${next}` : all;
+    });
+  }
+  return mapped;
 }
 
 function expressionBatch(query: PromQuery, queries: PromQuery[]): PromQuery[] {
@@ -1406,7 +1765,7 @@ function parseInspect(raw: string | null): { pane: PaneId; refId: string } | nul
 function isCanonicalExploreParam(key: string): boolean {
   return new Set([
     'queries', 'split', 'pane', 'side', 'history', 'inspect',
-    'from', 'to', 'win',
+    'from', 'to', 'win', 'sxq', 'view', 'ltabs', 'rtabs', 'ltab', 'rtab',
   ]).has(key);
 }
 
@@ -1465,16 +1824,7 @@ function parseTimestamp(value: string | null): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-function formatRange(range: { from: number; to: number }): string {
-  const fmt = (ts: number) => new Date(ts).toLocaleString('zh-CN', {
-    month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
-  });
-  return `${fmt(range.from)} → ${fmt(range.to)}`;
-}
 
-function rangeTitle(range: { from: number; to: number }): string {
-  return `${new Date(range.from).toLocaleString('zh-CN', { hour12: false })} → ${new Date(range.to).toLocaleString('zh-CN', { hour12: false })}`;
-}
 
 function isAbort(err: unknown): boolean {
   return typeof err === 'object' && err !== null && (err as { name?: unknown }).name === 'AbortError';

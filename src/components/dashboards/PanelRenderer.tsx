@@ -25,19 +25,20 @@ import {
   formatUnit,
   isSafeLink,
   numericRange,
-  resolveFieldConfig,
-  valueMappings,
   type FieldDisplay,
 } from './fieldConfig';
 import {
   asArray,
+  asBool,
   asNumber,
   asRecord,
   asString,
+  interpolateDashboardText,
   panelUnsupportedReason,
   type DashboardPanel,
 } from './model';
 import { panelTimeSummary, resolvePanelTime } from './timeRange';
+import { heatmapMatrix, histogramBuckets, panelReduceCalc, reduceSeriesValue } from './panelData';
 
 export interface PanelActionHandlers {
   editable?: boolean;
@@ -56,6 +57,10 @@ export interface PanelActionHandlers {
   legendVisible?: boolean | ((panel: DashboardPanel) => boolean);
   onToggleLegend?: (panel: DashboardPanel) => void;
   parentIsRelative?: boolean;
+  onCopyStyle?: (panel: DashboardPanel) => void;
+  onPasteStyle?: (panel: DashboardPanel) => void;
+  hasCopiedStyle?: boolean;
+  onPastePanel?: () => void;
 }
 
 export function DashboardPanelCard({
@@ -94,6 +99,12 @@ export function DashboardPanelCard({
     [result, panel.transformations],
   );
   const warnings = [...(result?.warnings ?? []), ...prepared.warnings, ...timing.warnings];
+  const panelLinks = asArray(panel.raw.links).map(asRecord).map((link) => {
+    let href = interpolateDashboardText(asString(link.url), variables, range);
+    if (!href || !isSafeLink(href)) return null;
+    const title = interpolateDashboardText(asString(link.title) || href, variables, range);
+    return { title, href, targetBlank: asBool(link.targetBlank) };
+  }).filter((link): link is { title: string; href: string; targetBlank: boolean } => Boolean(link));
 
   if (panel.type === 'row') {
     const collapsed = Boolean(actions.collapsed);
@@ -163,6 +174,23 @@ export function DashboardPanelCard({
           {warnings.length > 0 ? (
             <span className="dash-panel-desc" title={warnings.join('\n')} aria-label="面板警告">
               <TriangleAlert size={13} />
+            </span>
+          ) : null}
+          {panelLinks.length ? (
+            <span className="dash-panel-links">
+              {panelLinks.map((link, index) => (
+                <a
+                  key={`${link.title}-${index}`}
+                  href={link.href}
+                  target={link.targetBlank ? '_blank' : undefined}
+                  rel={link.targetBlank ? 'noopener noreferrer' : undefined}
+                  title={link.title}
+                  data-testid={`panel-link-${panel.id}-${index}`}
+                  onClick={event => event.stopPropagation()}
+                >
+                  {link.title}
+                </a>
+              ))}
             </span>
           ) : null}
           <span className="dash-panel-spacer" />
@@ -280,6 +308,25 @@ function PanelMenu({
       run: () => actions.onDuplicate?.(panel),
     },
     {
+      id: 'paste', label: '粘贴面板', shortcut: 'p v',
+      disabled: !editable || !actions.onPastePanel, reason: '需要在桌面端布局编辑模式',
+      run: () => actions.onPastePanel?.(),
+    },
+    {
+      id: 'copy-style', label: '复制样式', icon: <Copy size={13} />,
+      disabled: !actions.onCopyStyle, run: () => actions.onCopyStyle?.(panel),
+    },
+    {
+      id: 'paste-style', label: '粘贴样式',
+      disabled: !editable || !actions.onPasteStyle || !actions.hasCopiedStyle,
+      reason: !actions.hasCopiedStyle ? '还没有复制面板样式' : '需要在桌面端布局编辑模式',
+      run: () => actions.onPasteStyle?.(panel),
+    },
+    {
+      id: 'help', label: 'Help', icon: <Info size={13} />,
+      run: () => actions.onInspect?.(panel, 'help'),
+    },
+    {
       id: 'legend', label: showLegend ? '隐藏图例' : '显示图例', shortcut: 'p l',
       run: onToggleLegend,
     },
@@ -308,7 +355,31 @@ function PanelMenu({
   return (
     <details className="dash-menu" ref={menuRef} open={open} onToggle={e => setOpen(e.currentTarget.open)}>
       <summary aria-label="面板菜单"><MoreHorizontal size={15} /></summary>
-      <div className="dash-menu-popover" role="menu">
+      <div
+        className="dash-menu-popover"
+        role="menu"
+        onKeyDown={(event) => {
+          const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
+          if (!buttons.length) return;
+          const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            setOpen(false);
+          } else if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            buttons[(current + 1) % buttons.length]?.focus();
+          } else if (event.key === 'ArrowUp') {
+            event.preventDefault();
+            buttons[(current - 1 + buttons.length) % buttons.length]?.focus();
+          } else if (event.key === 'Home') {
+            event.preventDefault();
+            buttons[0]?.focus();
+          } else if (event.key === 'End') {
+            event.preventDefault();
+            buttons[buttons.length - 1]?.focus();
+          }
+        }}
+      >
         {items.map(item => (
           <button
             type="button"
@@ -577,7 +648,7 @@ function StatPanel({
   const allValues = series.flatMap(item => item.points.map(([, value]) => Number(value))).filter(Number.isFinite);
   const nr = numericRange(allValues);
   const first = series[0];
-  const value = first ? lastNumericValue(first) : null;
+  const value = first ? reduceSeriesValue(first, panelReduceCalc(panel)) : null;
   const display = computeFieldDisplay({
     value,
     fieldConfig: asRecord(panel.fieldConfig),
@@ -626,6 +697,9 @@ function TablePanel({
   range: { from: number; to: number };
   variables?: Record<string, string | string[]>;
 }) {
+  const [sort, setSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(null);
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(10);
   const allValues = series.flatMap(item => item.points.map(([, value]) => Number(value))).filter(Number.isFinite);
   const nr = numericRange(allValues);
   const rows = series.map((item, index) => {
@@ -635,59 +709,151 @@ function TablePanel({
     const min = values.length ? Math.min(...values) : null;
     const max = values.length ? Math.max(...values) : null;
     const name = item.name || seriesName(item, index);
+    return { item, index, name, last, avg, min, max };
+  });
+  const labels = [...new Set(rows.flatMap(row => Object.keys(row.item.labels ?? {})))].sort();
+  const columns: Array<{ key: string; label: string; numeric?: boolean; value: (row: typeof rows[number]) => string | number | null }> = [
+    { key: 'Series', label: 'Series', value: row => row.name },
+    ...labels.map(label => ({
+      key: `label:${label}`, label, value: (row: typeof rows[number]) => row.item.labels?.[label] ?? '—',
+    })),
+    { key: 'Last', label: 'Last', numeric: true, value: row => row.last },
+    { key: 'Avg', label: 'Avg', numeric: true, value: row => row.avg },
+    { key: 'Min', label: 'Min', numeric: true, value: row => row.min },
+    { key: 'Max', label: 'Max', numeric: true, value: row => row.max },
+  ];
+  const sortedRows = useMemo(() => {
+    if (!sort) return rows;
+    const col = columns.find(column => column.key === sort.key);
+    if (!col) return rows;
+    return [...rows].sort((a, b) => {
+      const av = col.value(a);
+      const bv = col.value(b);
+      let cmp = 0;
+      if (typeof av === 'number' && typeof bv === 'number') cmp = av - bv;
+      else if (av == null && bv == null) cmp = 0;
+      else if (av == null) cmp = 1;
+      else if (bv == null) cmp = -1;
+      else cmp = String(av).localeCompare(String(bv), 'zh-CN');
+      return sort.dir === 'asc' ? cmp : -cmp;
+    });
+  }, [rows, columns, sort]);
+  useEffect(() => { setPage(0); }, [series, sort, pageSize]);
+  const totalPages = Math.max(1, Math.ceil(sortedRows.length / pageSize));
+  const currentPage = Math.min(page, totalPages - 1);
+  const pagedRows = sortedRows.slice(currentPage * pageSize, currentPage * pageSize + pageSize);
+  const toggleSort = (key: string) => {
+    setSort(prev => {
+      if (!prev || prev.key !== key) return { key, dir: 'asc' };
+      if (prev.dir === 'asc') return { key, dir: 'desc' };
+      return null;
+    });
+  };
+  const cellDisplay = (row: typeof rows[number], columnKey: string, value: number | null) => {
     const display = computeFieldDisplay({
-      value: last,
+      value,
       fieldConfig: asRecord(panel.fieldConfig),
       ctx: {
-        name, labels: item.labels ?? {}, refId: item.refId,
-        frameIndex: 0, seriesIndex: index, panelType: panel.type,
-        allValues, fieldMin: nr.min, fieldMax: nr.max,
+        name: columnKey,
+        labels: row.item.labels ?? {},
+        refId: row.item.refId,
+        frameIndex: 0,
+        seriesIndex: row.index,
+        panelType: panel.type,
+        allValues,
+        fieldMin: nr.min,
+        fieldMax: nr.max,
       },
       timeRange: range,
       variables,
     });
-    return { item, index, name, last, avg, min, max, display };
-  });
-  const labels = [...new Set(rows.flatMap(row => Object.keys(row.item.labels ?? {})))].sort();
+    return display;
+  };
   const config = asRecord(asRecord(panel.fieldConfig.defaults).custom);
   const footer = Array.isArray(config.footer) ? config.footer.map(asRecord) : [];
   const totals = footer.filter(item => item.show !== false).length > 0;
   return (
-    <div className="dash-table-wrap">
+    <div className="dash-table-wrap" data-testid={`dash-table-${panel.id}`}>
       <table className="dash-table dash-field-table">
         <thead>
           <tr>
-            <th>Series</th>
-            {labels.map(label => <th key={label}>{label}</th>)}
-            <th className="num">Last</th>
-            <th className="num">Avg</th>
-            <th className="num">Min</th>
-            <th className="num">Max</th>
+            {columns.map(column => (
+              <th key={column.key} className={column.numeric ? 'num' : undefined}>
+                <button
+                  type="button"
+                  className="dash-table-sort"
+                  onClick={() => toggleSort(column.key)}
+                  title={`排序 ${column.label}`}
+                  data-testid={`table-sort-${panel.id}-${column.key}`}
+                >
+                  {column.label}
+                  {sort?.key === column.key ? (sort.dir === 'asc' ? ' ↑' : ' ↓') : ''}
+                </button>
+              </th>
+            ))}
           </tr>
         </thead>
         <tbody>
-          {rows.map(row => (
+          {pagedRows.map(row => (
             <tr key={`${row.name}-${row.index}`}>
-              <td title={row.name}>{row.name}</td>
-              {labels.map(label => <td className="mono" key={label}>{row.item.labels?.[label] ?? '—'}</td>)}
-              <td className="num" style={row.display.color ? { color: cssColor(row.display.color, undefined) } : undefined}>{row.display.text || '—'}</td>
-              <td className="num">{formatCell(panel, row.avg)}</td>
-              <td className="num">{formatCell(panel, row.min)}</td>
-              <td className="num">{formatCell(panel, row.max)}</td>
+              {columns.map(column => {
+                const value = column.value(row);
+                if (!column.numeric) {
+                  return (
+                    <td key={column.key} className={column.key.startsWith('label:') ? 'mono' : undefined} title={String(value ?? '')}>
+                      {value ?? '—'}
+                    </td>
+                  );
+                }
+                const numeric = typeof value === 'number' ? value : null;
+                const display = cellDisplay(row, column.key, numeric);
+                const firstLink = display.links[0];
+                return (
+                  <td
+                    key={column.key}
+                    className="num"
+                    style={display.color ? { color: cssColor(display.color, undefined) } : undefined}
+                    title={display.warnings.join('；') || display.text}
+                  >
+                    {firstLink && isSafeLink(firstLink.href) ? (
+                      <a
+                        href={firstLink.href}
+                        target={firstLink.targetBlank ? '_blank' : undefined}
+                        rel={firstLink.targetBlank ? 'noopener noreferrer' : undefined}
+                        onClick={event => event.stopPropagation()}
+                      >
+                        {display.text || '—'}
+                      </a>
+                    ) : (display.text || '—')}
+                  </td>
+                );
+              })}
             </tr>
           ))}
           {totals ? (
             <tr className="dash-table-total">
               <td>Total</td>
-              {labels.map(label => <td key={label} />)}
-              <td className="num">{formatCell(panel, rows.reduce((sum, row) => sum + (row.last ?? 0), 0))}</td>
-              <td />
-              <td />
-              <td />
+              {columns.slice(1).map(column => {
+                if (!column.numeric) return <td key={column.key} />;
+                const sum = sortedRows.reduce((acc, row) => {
+                  const value = column.value(row);
+                  return acc + (typeof value === 'number' ? value : 0);
+                }, 0);
+                const display = cellDisplay(rows[0] ?? { item: { refId: '', labels: {} } as QuerySeries, index: 0, name: '', last: null, avg: null, min: null, max: null }, column.key, sum);
+                return <td key={column.key} className="num">{display.text || '—'}</td>;
+              })}
             </tr>
           ) : null}
         </tbody>
       </table>
+      <div className="dash-table-pager" data-testid={`table-pager-${panel.id}`}>
+        <span>{sortedRows.length ? `${currentPage * pageSize + 1}–${Math.min(sortedRows.length, (currentPage + 1) * pageSize)} / ${sortedRows.length}` : '0 rows'}</span>
+        <button type="button" disabled={currentPage <= 0} onClick={() => setPage(p => Math.max(0, p - 1))}>上一页</button>
+        <button type="button" disabled={currentPage >= totalPages - 1} onClick={() => setPage(p => Math.min(totalPages - 1, p + 1))}>下一页</button>
+        <select value={pageSize} onChange={e => setPageSize(Number(e.target.value))} aria-label="每页行数">
+          {[10, 25, 50].map(size => <option value={size} key={size}>{size} / 页</option>)}
+        </select>
+      </div>
     </div>
   );
 }
@@ -709,7 +875,7 @@ function GaugePanel({
   const ref = useRef<HTMLDivElement>(null);
   const chart = useRef<echarts.ECharts | null>(null);
   const first = series[0];
-  const value = first ? lastNumericValue(first) : null;
+  const value = first ? reduceSeriesValue(first, panelReduceCalc(panel)) : null;
   const display = computeFieldDisplay({
     value,
     fieldConfig: asRecord(panel.fieldConfig),
@@ -780,7 +946,7 @@ function BarGaugePanel({
   return (
     <div className="dash-bargauge">
       {series.slice(0, 12).map((item, index) => {
-        const value = lastNumericValue(item);
+        const value = reduceSeriesValue(item, panelReduceCalc(panel));
         const display = computeFieldDisplay({
           value,
           fieldConfig: asRecord(panel.fieldConfig),
@@ -836,7 +1002,7 @@ function PiePanel({
     const colors = palette();
     const data = series.map((item, index) => {
       const name = item.name || seriesName(item, index);
-      const value = lastNumericValue(item);
+      const value = reduceSeriesValue(item, panelReduceCalc(panel));
       const display = computeFieldDisplay({
         value,
         fieldConfig: asRecord(panel.fieldConfig),
@@ -893,9 +1059,10 @@ function CategoricalPanel({
   useEffect(() => {
     if (!chart.current) return;
     const colors = palette();
-    const names = series.map((item, index) => item.name || seriesName(item, index));
-    const values = series.map((item, index) => {
-      const value = lastNumericValue(item);
+    const calc = panelReduceCalc(panel);
+    let names = series.map((item, index) => item.name || seriesName(item, index));
+    let values = series.map((item, index) => {
+      const value = reduceSeriesValue(item, calc);
       const display = computeFieldDisplay({
         value,
         fieldConfig: asRecord(panel.fieldConfig),
@@ -908,20 +1075,23 @@ function CategoricalPanel({
       });
       return { value: value == null ? 0 : value, color: cssColor(display.color, colors[index % colors.length]) };
     });
+    if (panel.type === 'histogram') {
+      const buckets = histogramBuckets(series, calc);
+      if (buckets.length) {
+        names = buckets.map(item => `≤ ${item.le}`);
+        values = buckets.map(item => ({ value: item.value, color: cssColor(undefined, colors[item.index % colors.length]) }));
+      }
+    }
     if (panel.type === 'heatmap') {
-      const labels = [...new Set(series.flatMap(item => Object.entries(item.labels ?? {}).map(([k, v]) => `${k}=${v}`)))];
-      const yLabels = labels.length ? labels.slice(0, 10) : names;
-      const data: [number, number, number][] = [];
-      series.forEach((item, y) => {
-        const value = lastNumericValue(item);
-        data.push([0, y % Math.max(1, yLabels.length), value ?? 0]);
-      });
+      const { xLabels, yLabels: heatRows, data } = heatmapMatrix(series, range);
+      const flatValues = data.map(item => item[2]);
       chart.current.setOption({
         animation: false,
-        grid: { left: 90, right: 18, top: 12, bottom: showLegend ? 42 : 28 },
-        xAxis: { type: 'category', data: [names[0] || 'Value'], axisLabel: { color: css('--t3', '#6b7785'), fontSize: 10 } },
-        yAxis: { type: 'category', data: yLabels, axisLabel: { color: css('--t3', '#6b7785'), fontSize: 9 } },
-        visualMap: { show: false, min: Math.min(...values.map(v => v.value), 0), max: Math.max(...values.map(v => v.value), 1), inRange: { color: ['#1f60c4', '#5794f2', '#73bf69', '#f2cc0c', '#f2495c'] } },
+        grid: { left: 100, right: 18, top: 12, bottom: showLegend ? 42 : 28 },
+        tooltip: { position: 'top' },
+        xAxis: { type: 'category', data: xLabels, axisLabel: { color: css('--t3', '#6b7785'), fontSize: 9 } },
+        yAxis: { type: 'category', data: heatRows, axisLabel: { color: css('--t3', '#6b7785'), fontSize: 9 } },
+        visualMap: { show: false, min: Math.min(...flatValues, 0), max: Math.max(...flatValues, 1), inRange: { color: ['#1f60c4', '#5794f2', '#73bf69', '#f2cc0c', '#f2495c'] } },
         series: [{ type: 'heatmap', data }],
       }, true);
       return;
@@ -956,7 +1126,7 @@ function DataLinks({ display }: { display: FieldDisplay }) {
   if (!display.links.length) return null;
   return (
     <div className="dash-data-links">
-      {display.links.slice(0, 3).map((link, index) => (
+      {display.links.map((link, index) => (
         <a
           key={`${link.href}-${index}`}
           href={isSafeLink(link.href) ? link.href : undefined}
@@ -1001,13 +1171,6 @@ function lastNumericValue(item: QuerySeries): number | null {
   return null;
 }
 
-function formatCell(panel: DashboardPanel, value: number | null): string {
-  if (value == null) return '—';
-  const config = resolveFieldConfig(asRecord(panel.fieldConfig), {
-    name: panel.title, labels: {}, frameIndex: 0, seriesIndex: 0, panelType: panel.type,
-  }).config;
-  return formatFieldValue(value, config, valueMappings(config, value));
-}
 
 function queryVisualState(result: DashboardPanelResult | undefined, loading: boolean): string {
   if (loading && !result) return 'loading';

@@ -107,6 +107,14 @@ export default function Dashboards() {
         if (!alive) return;
         setItems(res.items ?? []);
         setTotal(res.total ?? 0);
+        if (res.facets) {
+          setFacets({
+            tags: [...(res.facets.tags ?? [])].sort(),
+            datasources: [...(res.facets.datasources ?? [])].sort(),
+            panelTypes: [...(res.facets.panel_types ?? [])].sort(),
+            creators: [...(res.facets.creators ?? [])].sort(),
+          });
+        }
         setSelected(prev => new Set([...prev].filter(uid => res.items.some(item => item.uid === uid))));
         setLoading(false);
       })
@@ -134,31 +142,6 @@ export default function Dashboards() {
     const timer = window.setTimeout(() => setSlow(true), 800);
     return () => window.clearTimeout(timer);
   }, [loading]);
-
-  useEffect(() => {
-    const ctrl = new AbortController();
-    listDashboards({ limit: 100 }, ctrl.signal)
-      .then((res) => {
-        const tags = new Set<string>();
-        const ds = new Set<string>();
-        const panels = new Set<string>();
-        const creators = new Set<string>();
-        for (const item of res.items ?? []) {
-          for (const tag of item.tags ?? []) tags.add(tag);
-          for (const value of item.datasources ?? []) ds.add(value);
-          for (const value of item.panel_types ?? []) panels.add(value);
-          if (item.created_by) creators.add(item.created_by);
-        }
-        setFacets({
-          tags: [...tags].sort(),
-          datasources: [...ds].sort(),
-          panelTypes: [...panels].sort(),
-          creators: [...creators].sort(),
-        });
-      })
-      .catch(() => { /* Filters still work with manually typed/current values. */ });
-    return () => ctrl.abort();
-  }, [tick]);
 
   const rows = items ?? [];
   const rowVirtualizer = useVirtualizer({

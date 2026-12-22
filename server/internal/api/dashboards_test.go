@@ -299,3 +299,69 @@ func TestDashboardEffectiveStepHonorsMinIntervalAndMaxPoints(t *testing.T) {
 		t.Fatalf("step = %d, want millisecond-rounded second", step)
 	}
 }
+
+func TestDashboardEffectiveStepStepOverridesAndDurationUnits(t *testing.T) {
+	from, to := int64(1700000000000), int64(1700003600000)
+	auto := dashboardEffectiveStep(from, to, dashboardQueryPanel{MinInterval: "90s", MaxDataPoints: 50})
+	if auto != 90_000 {
+		t.Fatalf("auto step = %d, want 90s", auto)
+	}
+	if got := dashboardEffectiveStep(from, to, dashboardQueryPanel{MinInterval: "90s", MaxDataPoints: 50, Step: "auto"}); got != auto {
+		t.Fatalf("step=auto = %d, want %d", got, auto)
+	}
+	if got := dashboardEffectiveStep(from, to, dashboardQueryPanel{Step: "30000"}); got != 30_000 {
+		t.Fatalf("numeric step 30000 = %d, want 30s in ms", got)
+	}
+	if got := dashboardEffectiveStep(from, to, dashboardQueryPanel{Step: "2m"}); got != 120_000 {
+		t.Fatalf("step 2m = %d, want 120000", got)
+	}
+}
+
+func TestDashboardSaveConflictAndDuplicateStructuredCodes(t *testing.T) {
+	s := newDashboardTestServer(t)
+	req := requestAs(httptest.NewRequest(http.MethodPost, "/api/v1/platform/dashboards",
+		strings.NewReader(`{"title":"Structured","uid":"structured","doc":{"uid":"structured","title":"Structured","schemaVersion":42,"panels":[]}}`)), "alice", "admin")
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	// Duplicate create -> already-exists
+	rec = httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, requestAs(httptest.NewRequest(http.MethodPost, "/api/v1/platform/dashboards",
+		strings.NewReader(`{"title":"Structured","uid":"structured","doc":{"uid":"structured","title":"Structured"}}`)), "alice", "admin"))
+	var dup struct {
+		Code string `json:"code"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &dup)
+	if rec.Code != http.StatusConflict || dup.Code != "already-exists" {
+		t.Fatalf("duplicate status=%d code=%q body=%s", rec.Code, dup.Code, rec.Body.String())
+	}
+	// Update with stale version -> version-mismatch + causes + current_version
+	body := `{"version":99,"dashboard":{"uid":"structured","title":"Structured 2","schemaVersion":42,"panels":[]}}`
+	rec = httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, requestAs(httptest.NewRequest(http.MethodPut, "/api/v1/platform/dashboards/structured",
+		strings.NewReader(body)), "alice", "admin"))
+	var conflict struct {
+		Code           string   `json:"code"`
+		Status         string   `json:"status"`
+		CurrentVersion int      `json:"current_version"`
+		Causes         []string `json:"causes"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &conflict)
+	if rec.Code != http.StatusConflict || conflict.Code != "version-mismatch" || conflict.Status != "version-mismatch" || conflict.CurrentVersion != 1 || len(conflict.Causes) == 0 {
+		t.Fatalf("conflict status=%d body=%s parsed=%+v", rec.Code, rec.Body.String(), conflict)
+	}
+	// List includes server-side facets
+	rec = httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, requestAs(httptest.NewRequest(http.MethodGet, "/api/v1/platform/dashboards?limit=1", nil), "alice", "admin"))
+	var list struct {
+		Facets control.DashboardFacets `json:"facets"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Facets.Creators) == 0 {
+		t.Fatalf("list facets missing: %s", rec.Body.String())
+	}
+}

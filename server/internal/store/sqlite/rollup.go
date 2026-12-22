@@ -1371,9 +1371,9 @@ func (d *DB) TraceDistribution(ctx context.Context, f store.Filter) ([]store.His
 			caseSQL.WriteString(",")
 		}
 		caseSQL.WriteString(fmt.Sprintf(
-			"SUM(CASE WHEN duration_ms >= %.0f AND duration_ms < %.0f THEN 1 ELSE 0 END),", bucketFrom(i), bucketTo(i)))
+			"COALESCE(SUM(CASE WHEN duration_ms >= %.0f AND duration_ms < %.0f THEN 1 ELSE 0 END),0),", bucketFrom(i), bucketTo(i)))
 		caseSQL.WriteString(fmt.Sprintf(
-			"SUM(CASE WHEN duration_ms >= %.0f AND duration_ms < %.0f AND status='error' THEN 1 ELSE 0 END)", bucketFrom(i), bucketTo(i)))
+			"COALESCE(SUM(CASE WHEN duration_ms >= %.0f AND duration_ms < %.0f AND status='error' THEN 1 ELSE 0 END),0)", bucketFrom(i), bucketTo(i)))
 	}
 	caseSQL.WriteString(" FROM traces WHERE " + w)
 	vals := make([]int64, 32)

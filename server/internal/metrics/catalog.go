@@ -22,7 +22,7 @@ const (
 	CatalogLimit = 5000
 	// LabelValuesLimit 是单个 label 最多返回的取值数：进程 id、trace id 这类高基数
 	// 标签的取值可能上万，目录里只需要看几个代表值。
-	LabelValuesLimit = 50
+	LabelValuesLimit = 100
 )
 
 // 指标名规则与 Prometheus 表达式一致。名字会被拼进 /api/v1/label/<name>/values 的
@@ -59,9 +59,23 @@ type CatalogCapabilities struct {
 	Temporality bool `json:"temporality"`
 }
 
+// MetricStats 是单个指标的统计值。只有实现 StatsProvider 的数据源才返回。
+type MetricStats struct {
+	Samples        int64 `json:"samples"`
+	Series         int64 `json:"series"`
+	LastReceivedMs int64 `json:"last_received_ms"`
+}
+
+// StatsProvider 是可选能力：标准 Prometheus 不提供按指标的
+// samples / timeseries / last received 统计，接入支持的后端时实现该接口。
+type StatsProvider interface {
+	MetricStats(ctx context.Context, metric string) (MetricStats, bool, error)
+}
+
 type CatalogPageRequest struct {
 	Query  string
 	Type   string
+	Unit   string
 	Sort   string
 	Order  string
 	Limit  int
@@ -72,13 +86,15 @@ type CatalogPageResult struct {
 	Metrics      []MetricMeta        `json:"metrics"`
 	Total        int                 `json:"total"`
 	Truncated    bool                `json:"truncated"`
+	Units        []string            `json:"units,omitempty"`
 	Capabilities CatalogCapabilities `json:"capabilities"`
 }
 
 // MetricLabel 是一个 label 及其取值（最多 LabelValuesLimit 个）。
 type MetricLabel struct {
-	Name   string   `json:"name"`
-	Values []string `json:"values"`
+	Name       string   `json:"name"`
+	Values     []string `json:"values"`
+	ValueCount int      `json:"value_count"`
 }
 
 // MetricDetail 是单个指标的元数据 + label 取值。
@@ -166,6 +182,18 @@ func (p *prometheus) CatalogPage(ctx context.Context, req CatalogPageRequest) (C
 	}
 	q := strings.ToLower(strings.TrimSpace(req.Query))
 	typ := strings.ToLower(strings.TrimSpace(req.Type))
+	unit := strings.ToLower(strings.TrimSpace(req.Unit))
+	unitSet := map[string]bool{}
+	for _, m := range all {
+		if u := strings.TrimSpace(m.Unit); u != "" {
+			unitSet[u] = true
+		}
+	}
+	units := make([]string, 0, len(unitSet))
+	for u := range unitSet {
+		units = append(units, u)
+	}
+	sort.Strings(units)
 	filtered := make([]MetricMeta, 0, len(all))
 	for _, m := range all {
 		if q != "" && !strings.Contains(strings.ToLower(m.Name), q) &&
@@ -173,6 +201,9 @@ func (p *prometheus) CatalogPage(ctx context.Context, req CatalogPageRequest) (C
 			continue
 		}
 		if typ != "" && strings.ToLower(m.Type) != typ {
+			continue
+		}
+		if unit != "" && strings.ToLower(strings.TrimSpace(m.Unit)) != unit {
 			continue
 		}
 		filtered = append(filtered, m)
@@ -225,6 +256,7 @@ func (p *prometheus) CatalogPage(ctx context.Context, req CatalogPageRequest) (C
 		Metrics:      filtered[offset:end],
 		Total:        total,
 		Truncated:    end < total,
+		Units:        units,
 		Capabilities: CatalogCapabilities{Search: true, Stats: false, Temporality: false},
 	}, nil
 }
@@ -277,13 +309,14 @@ func (p *prometheus) LabelDetail(ctx context.Context, metric string) (MetricDeta
 			return MetricDetail{}, err
 		}
 		sort.Strings(values)
+		count := len(values)
 		if len(values) > LabelValuesLimit {
 			values = values[:LabelValuesLimit]
 		}
 		if values == nil {
 			values = []string{}
 		}
-		detail.Labels = append(detail.Labels, MetricLabel{Name: name, Values: values})
+		detail.Labels = append(detail.Labels, MetricLabel{Name: name, Values: values, ValueCount: count})
 	}
 	return detail, nil
 }

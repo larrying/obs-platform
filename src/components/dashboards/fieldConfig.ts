@@ -1,5 +1,73 @@
 import type { QuerySeries } from '../../data/metricPromApi';
 
+export type FieldType = 'time' | 'number' | 'string';
+
+/** Grafana-style DataFrame/Field model used by panel transformations. */
+export interface DataFrameField {
+  name: string;
+  type: FieldType;
+  values: unknown[];
+  labels?: Record<string, string>;
+  config?: Raw;
+}
+
+export interface DataFrame {
+  name: string;
+  refId?: string;
+  length: number;
+  fields: DataFrameField[];
+}
+
+export function seriesToDataFrames(series: QuerySeries[]): DataFrame[] {
+  return series.map((item) => {
+    const points = item.points ?? [];
+    const timeValues = points.map(([ts]) => Number(ts));
+    const valueValues = points.map(([, value]) => Number(value));
+    const fields: DataFrameField[] = [
+      { name: 'Time', type: 'time', values: timeValues },
+      { name: 'Value', type: 'number', values: valueValues },
+    ];
+    for (const [key, value] of Object.entries(item.labels ?? {})) {
+      fields.push({
+        name: key,
+        type: 'string',
+        values: points.map(() => value),
+      });
+    }
+    return {
+      name: item.name || '',
+      refId: item.refId,
+      length: points.length,
+      fields,
+    };
+  });
+}
+
+export function dataFramesToSeries(frames: DataFrame[]): QuerySeries[] {
+  return frames.map((frame) => {
+    const timeField = frame.fields.find(field => field.type === 'time');
+    const valueField = frame.fields.find(field => field.type === 'number');
+    const times = timeField?.values ?? [];
+    const values = valueField?.values ?? [];
+    const length = Math.min(times.length, values.length);
+    const points: [number, number][] = [];
+    for (let i = 0; i < length; i++) {
+      points.push([Number(times[i]), Number(values[i])]);
+    }
+    const labels: Record<string, string> = {};
+    for (const field of frame.fields) {
+      if (field.type !== 'string') continue;
+      labels[field.name] = String(field.values[0] ?? '');
+    }
+    return {
+      refId: frame.refId,
+      name: frame.name,
+      labels,
+      points,
+    };
+  });
+}
+
 export type Raw = Record<string, unknown>;
 
 export interface FieldOverrideContext {
@@ -382,6 +450,28 @@ function renderDataLink(link: Raw, ctx: {
     href = href.replaceAll(`\${__field.labels.${key}}`, encodeURIComponent(value));
     href = href.replaceAll(`\${__field.labels["${key}"]}`, encodeURIComponent(value));
   }
+  const dataFields: Record<string, { raw: string; numeric: string; text: string }> = {};
+  for (const [key, value] of Object.entries(ctx.labels)) {
+    dataFields[key] = { raw: String(value), numeric: '', text: String(value) };
+  }
+  dataFields.Value = {
+    raw: String(ctx.value ?? ''),
+    numeric: ctx.numericValue == null ? '' : String(ctx.numericValue),
+    text: ctx.displayText,
+  };
+  dataFields.value = dataFields.Value;
+  if (ctx.fieldName) {
+    dataFields[ctx.fieldName] = dataFields.Value;
+    dataFields[`${ctx.fieldName}.value`] = dataFields.Value;
+  }
+  for (const [name, field] of Object.entries(dataFields)) {
+    for (const key of [name, `"${name}"`]) {
+      href = href.replaceAll(`\${__data.fields.${key}}`, encodeURIComponent(field.raw));
+      href = href.replaceAll(`\${__data.fields.${key}.raw}`, encodeURIComponent(field.raw));
+      href = href.replaceAll(`\${__data.fields.${key}.numeric}`, encodeURIComponent(field.numeric));
+      href = href.replaceAll(`\${__data.fields.${key}.text}`, encodeURIComponent(field.text));
+    }
+  }
   if (!isSafeLink(href)) return null;
   const title = asString(link.title) || href;
   return {
@@ -407,7 +497,7 @@ export function applyPanelTransformations(
   series: QuerySeries[],
   transformations: Raw[],
 ): { series: QuerySeries[]; warnings: string[] } {
-  let out = series.map(cloneSeries);
+  let frames = seriesToDataFrames(series);
   const warnings: string[] = [];
   for (let i = 0; i < transformations.length; i++) {
     const tr = transformations[i];
@@ -415,7 +505,7 @@ export function applyPanelTransformations(
     const options = asRecord(tr.options);
     switch (id) {
       case 'organize':
-        out = out.map(item => ({ ...item, labels: organizeLabels(item.labels, options) }));
+        frames = frames.map(frame => organizeFrame(frame, options));
         break;
       case 'renameByRegex': {
         const regex = asString(options.regex);
@@ -423,12 +513,15 @@ export function applyPanelTransformations(
         if (regex && renamePattern) {
           try {
             const re = new RegExp(regex);
-            out = out.map(item => ({
-              ...item,
-              labels: Object.fromEntries(Object.entries(item.labels ?? {}).map(([key, value]) => [
-                re.test(key) ? key.replace(re, renamePattern) : key,
-                value,
-              ])),
+            frames = frames.map(frame => ({
+              ...frame,
+              name: frame.name && re.test(frame.name) ? frame.name.replace(re, renamePattern) : frame.name,
+              fields: frame.fields.map(field => {
+                if (field.type === 'time' || field.type === 'number') return field;
+                return re.test(field.name)
+                  ? { ...field, name: field.name.replace(re, renamePattern) }
+                  : field;
+              }),
             }));
           } catch {
             warnings.push(`transformations[${i}].renameByRegex 正则非法`);
@@ -437,37 +530,194 @@ export function applyPanelTransformations(
         break;
       }
       case 'filterFieldsByName': {
-        const include = stringList(options.include);
-        const exclude = stringList(options.exclude);
-        out = out.map(item => ({
-          ...item,
-          labels: Object.fromEntries(Object.entries(item.labels ?? {}).filter(([key]) => {
-            if (include.length && !include.some(pattern => matchByName(pattern, key))) return false;
-            if (exclude.length && exclude.some(pattern => matchByName(pattern, key))) return false;
+        const include = filterPatterns(options.include);
+        const exclude = filterPatterns(options.exclude);
+        const matches = (pattern: string, value: string) =>
+          matchByName(pattern, value) || matchByName(`/${escapeRegex(pattern)}/`, value);
+        frames = frames
+          .filter(frame => {
+            if (exclude.some(pattern => matches(pattern, frame.name))) return false;
+            if (!include.length && !exclude.length) return true;
+            if (include.length) {
+              const hitName = include.some(pattern => matches(pattern, frame.name));
+              const hitField = frameLabelFields(frame).some(field =>
+                include.some(pattern => matches(pattern, field.name) || matches(pattern, String(field.values[0] ?? ''))));
+              if (!hitName && !hitField) return false;
+            }
             return true;
-          })),
-        }));
+          })
+          .map(frame => {
+            const includesFrameName = include.some(pattern => matches(pattern, frame.name));
+            const fields = frame.fields.filter(field => {
+              if (field.type === 'time' || field.type === 'number') return true;
+              const value = String(field.values[0] ?? '');
+              if (exclude.some(pattern => matches(pattern, field.name) || matches(pattern, value))) return false;
+              if (!include.length || includesFrameName) return true;
+              return include.some(pattern => matches(pattern, field.name) || matches(pattern, value));
+            });
+            return { ...frame, fields };
+          });
         break;
       }
-      case 'merge':
-        // Prometheus series are already normalized into frames. Merge keeps one
-        // frame per input label set while applying a deterministic name.
-        out = out.map((item, index) => ({
-          ...item,
-          name: asString(options.name) || item.name || `Series ${index + 1}`,
-        }));
+      case 'merge': {
+        if (frames.length < 2) break;
+        const commonKeys = frameLabelFields(frames[0])
+          .map(field => field.name)
+          .filter(name => frames.every(frame => frameLabelFields(frame).some(field => field.name === name)));
+        if (!commonKeys.length) {
+          warnings.push(`transformations[${i}].merge 没有共同 key 字段，已保持原样`);
+          break;
+        }
+        const groups = new Map<string, {
+          labels: Record<string, string>;
+          points: Map<number, number>;
+          refId?: string;
+        }>();
+        for (const frame of frames) {
+          const labels = Object.fromEntries(commonKeys.map(name => [
+            name,
+            String(frameLabelField(frame, name)?.values[0] ?? ''),
+          ]));
+          const key = commonKeys.map(name => `${name}=${labels[name]}`).join('\x00');
+          const group = groups.get(key) ?? { labels, points: new Map<number, number>(), refId: frame.refId };
+          const series = dataFramesToSeries([frame])[0];
+          for (const [rawTs, rawVal] of series.points) {
+            const ts = Number(rawTs);
+            const val = Number(rawVal);
+            if (Number.isFinite(ts) && Number.isFinite(val)) group.points.set(ts, val);
+          }
+          groups.set(key, group);
+        }
+        frames = [...groups.entries()].map(([key, group]) => {
+          const sorted = [...group.points.entries()].sort((a, b) => a[0] - b[0]);
+          return {
+            name: `${asString(options.name) || 'merged'} ${key.replace(/\x00/g, ',')}`,
+            refId: group.refId,
+            length: sorted.length,
+            fields: [
+              { name: 'Time', type: 'time', values: sorted.map(([ts]) => ts) },
+              { name: 'Value', type: 'number', values: sorted.map(([, value]) => value) },
+              ...Object.entries(group.labels).map(([name, value]) => ({
+                name,
+                type: 'string' as const,
+                values: sorted.map(() => value),
+              })),
+            ],
+          };
+        });
         break;
-      case 'calculateField':
-        warnings.push(`transformations[${i}].calculateField 需在查询表达式中计算；当前保留原序列`);
+      }
+      case 'calculateField': {
+        const mode = asString(options.mode) || 'reduceRow';
+        const alias = asString(options.alias) || asString(options.name) || 'calculated';
+        if (mode === 'cumulative' || mode === 'index' || mode === 'unary' || mode === 'binary') {
+          frames = frames.map(frame => {
+            const valueField = frameValueField(frame);
+            if (!valueField) return frame;
+            const nextValues: unknown[] = [];
+            let total = 0;
+            const operation = asString(options.operation) || asString(options.operator) || 'abs';
+            const scalar = Number(options.value ?? options.right ?? 0);
+            for (let index = 0; index < valueField.values.length; index++) {
+              const numeric = Number(valueField.values[index]);
+              if (mode === 'cumulative') {
+                if (Number.isFinite(numeric)) total += numeric;
+                if (Number.isFinite(numeric)) nextValues.push(total);
+              } else if (mode === 'index') {
+                nextValues.push(index);
+              } else if (mode === 'unary') {
+                let result = numeric;
+                if (operation === 'abs') result = Math.abs(numeric);
+                else if (operation === 'round') result = Math.round(numeric);
+                else if (operation === 'ceil') result = Math.ceil(numeric);
+                else if (operation === 'floor') result = Math.floor(numeric);
+                else if (operation === 'negate') result = -numeric;
+                nextValues.push(result);
+              } else {
+                let result = numeric;
+                if (operation === '+') result = numeric + scalar;
+                else if (operation === '-') result = numeric - scalar;
+                else if (operation === '*') result = numeric * scalar;
+                else if (operation === '/') result = scalar === 0 ? Number.NaN : numeric / scalar;
+                if (Number.isFinite(result)) nextValues.push(result);
+              }
+            }
+            const timeField = frameTimeField(frame);
+            const nextFields = frame.fields.map(field => {
+              if (field === valueField) return { ...field, values: nextValues };
+              if (field === timeField) {
+                const times = field.values.slice(0, nextValues.length);
+                return { ...field, values: times };
+              }
+              if (field.type === 'string') {
+                return { ...field, values: field.values.slice(0, nextValues.length) };
+              }
+              return field;
+            });
+            return { ...frame, length: nextValues.length, fields: nextFields };
+          });
+        } else if (mode === 'reduceRow') {
+          const reducer = asString(asRecord(options.reduce).reducer) || asString(options.reducer) || 'mean';
+          const byTs = new Map<number, number[]>();
+          for (const frame of frames) {
+            const series = dataFramesToSeries([frame])[0];
+            for (const [rawTs, rawVal] of series.points) {
+              const ts = Number(rawTs);
+              const val = Number(rawVal);
+              if (!Number.isFinite(ts) || !Number.isFinite(val)) continue;
+              const list = byTs.get(ts) ?? [];
+              list.push(val);
+              byTs.set(ts, list);
+            }
+          }
+          const points: [number, number][] = [];
+          for (const [ts, list] of [...byTs.entries()].sort((a, b) => a[0] - b[0])) {
+            const reduced = reducer === 'sum' ? list.reduce((a, b) => a + b, 0)
+              : reducer === 'min' ? Math.min(...list)
+                : reducer === 'max' ? Math.max(...list)
+                  : reducer === 'count' ? list.length
+                    : reducer === 'last' ? list[list.length - 1]
+                      : reducer === 'first' ? list[0]
+                        : list.reduce((a, b) => a + b, 0) / list.length;
+            if (Number.isFinite(reduced)) points.push([ts, reduced]);
+          }
+          frames = [{
+            name: alias,
+            length: points.length,
+            fields: [
+              { name: 'Time', type: 'time', values: points.map(([ts]) => ts) },
+              { name: 'Value', type: 'number', values: points.map(([, value]) => value) },
+            ],
+          }];
+        } else {
+          warnings.push(`transformations[${i}].calculateField mode=${mode} 暂不支持，已保留原序列`);
+        }
         break;
+      }
       default:
         warnings.push(`未知 transformation「${id || '?'}」已跳过`);
     }
   }
-  return { series: out, warnings };
+  return { series: dataFramesToSeries(frames), warnings };
 }
 
-function organizeLabels(labels: Record<string, string>, options: Raw): Record<string, string> {
+function frameLabelFields(frame: DataFrame): DataFrameField[] {
+  return frame.fields.filter(field => field.type === 'string');
+}
+
+function frameLabelField(frame: DataFrame, name: string): DataFrameField | undefined {
+  return frame.fields.find(field => field.type === 'string' && field.name === name);
+}
+
+function frameTimeField(frame: DataFrame): DataFrameField | undefined {
+  return frame.fields.find(field => field.type === 'time');
+}
+
+function frameValueField(frame: DataFrame): DataFrameField | undefined {
+  return frame.fields.find(field => field.type === 'number');
+}
+
+function organizeFrame(frame: DataFrame, options: Raw): DataFrame {
   const indexByName = asRecord(options.indexByName);
   const renameByName = asRecord(options.renameByName);
   const excludeByName = asRecord(options.excludeByName);
@@ -475,31 +725,41 @@ function organizeLabels(labels: Record<string, string>, options: Raw): Record<st
     .filter(([, value]) => Number.isFinite(Number(value)))
     .sort((a, b) => Number(a[1]) - Number(b[1]))
     .map(([key]) => key);
-  const out: Record<string, string> = {};
-  for (const key of order) {
-    if (hasOwn(labels, key) && excludeByName[key] !== true) {
-      out[asString(renameByName[key]) || key] = labels[key];
+  const reserved = frame.fields.filter(field => field.type !== 'string');
+  const labelMap = new Map(frameLabelFields(frame).map(field => [field.name, field]));
+  const ordered: DataFrameField[] = [];
+  const pushLabel = (key: string) => {
+    const field = labelMap.get(key);
+    if (!field || excludeByName[key] === true) return;
+    const nextName = asString(renameByName[key]) || key;
+    ordered.push({ ...field, name: nextName });
+    labelMap.delete(key);
+  };
+  for (const key of order) pushLabel(key);
+  for (const key of [...labelMap.keys()]) pushLabel(key);
+  return { ...frame, fields: [...reserved.slice(0, 2), ...ordered, ...reserved.slice(2)] };
+}
+
+function filterPatterns(value: unknown): string[] {
+  const out: string[] = [];
+  const visit = (item: unknown) => {
+    if (typeof item === 'string') {
+      const trimmed = item.trim();
+      if (trimmed) out.push(trimmed);
+    } else if (Array.isArray(item)) {
+      item.forEach(visit);
+    } else if (item && typeof item === 'object') {
+      const record = item as Raw;
+      visit(record.names);
+      visit(record.pattern);
     }
-  }
-  for (const [key, value] of Object.entries(labels)) {
-    if (excludeByName[key] === true || hasOwn(out, key)) continue;
-    out[asString(renameByName[key]) || key] = value;
-  }
+  };
+  visit(value);
   return out;
 }
 
-function stringList(value: unknown): string[] {
-  if (Array.isArray(value)) return value.map(asString).filter(Boolean);
-  if (typeof value === 'string') return value.split(',').map(v => v.trim()).filter(Boolean);
-  return [];
-}
-
-function cloneSeries(s: QuerySeries): QuerySeries {
-  return {
-    ...s,
-    labels: { ...(s.labels ?? {}) },
-    points: s.points.map(([ts, v]) => [ts, v]),
-  };
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 export function numericRange(values: number[]): { min?: number; max?: number } {

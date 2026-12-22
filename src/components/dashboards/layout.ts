@@ -5,6 +5,7 @@ export const GRID_ROW_HEIGHT = 30;
 export const GRID_GAP = 8;
 export const NEW_PANEL_WIDTH = 12;
 export const NEW_PANEL_HEIGHT = 8;
+export const NEW_PANEL_MAX_EXTEND_HEIGHT = 20;
 
 export interface LayoutPanel {
   pathId: string;
@@ -29,7 +30,7 @@ export function findSpaceForNewPanel(
   width = 8,
   height = 6,
   maxWidth = NEW_PANEL_WIDTH,
-  maxHeight = NEW_PANEL_HEIGHT,
+  maxHeight = NEW_PANEL_MAX_EXTEND_HEIGHT,
   excludePathId = '',
 ): GridPos {
   const occupied = layoutPanels(doc)
@@ -37,7 +38,9 @@ export function findSpaceForNewPanel(
     .map(panel => panel.gridPos);
   const maxY = occupied.reduce((max, p) => Math.max(max, p.y + p.h), 0);
 
-  for (let y = 0; y <= maxY; y++) {
+  // Scan only existing rows for an empty slot; Grafana expands an existing
+  // slot's height up to 20 rows, but a brand new row is always 12x8.
+  for (let y = 0; y < maxY; y++) {
     for (let x = 0; x + width <= DASHBOARD_COLUMNS; x++) {
       const base = { x, y, w: width, h: height };
       if (!occupied.some(p => overlaps(base, p))) {
@@ -47,8 +50,9 @@ export function findSpaceForNewPanel(
           if (occupied.some(p => overlaps(expanded, p))) break;
           w++;
         }
+        const heightCap = Math.max(height, maxHeight);
         let h = height;
-        while (h < maxHeight) {
+        while (h < heightCap) {
           const expanded = { ...base, w, h: h + 1 };
           if (occupied.some(p => overlaps(expanded, p))) break;
           h++;
@@ -61,7 +65,7 @@ export function findSpaceForNewPanel(
     x: 0,
     y: maxY,
     w: Math.min(maxWidth, DASHBOARD_COLUMNS),
-    h: maxHeight,
+    h: maxHeight === NEW_PANEL_MAX_EXTEND_HEIGHT ? NEW_PANEL_HEIGHT : Math.min(height, maxHeight),
   };
 }
 

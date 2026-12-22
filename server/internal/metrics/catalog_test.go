@@ -223,6 +223,9 @@ func TestLabelDetailLabelsAndValues(t *testing.T) {
 	if got := len(detail.Labels[1].Values); got != LabelValuesLimit {
 		t.Errorf("path values = %d, want capped at %d", got, LabelValuesLimit)
 	}
+	if detail.Labels[1].ValueCount != LabelValuesLimit+10 {
+		t.Errorf("path value_count = %d, want %d", detail.Labels[1].ValueCount, LabelValuesLimit+10)
+	}
 }
 
 // 指标名会被拼进路径和 {__name__="…"} 表达式，非法名字必须在校验处就被拒，
@@ -296,5 +299,35 @@ func TestCatalogUnavailableSource(t *testing.T) {
 	_, err := NewPrometheus(PrometheusConfig{})
 	if err == nil || !IsUnavailable(err) {
 		t.Fatalf("err = %v, want ErrUnavailable", err)
+	}
+}
+
+func TestCatalogPageUnitFilterAndUnits(t *testing.T) {
+	cat := mustCataloger(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/label/__name__/values":
+			w.Write([]byte(`{"status":"success","data":["http_requests_total","process_cpu_seconds_total","up"]}`))
+		case "/api/v1/metadata":
+			w.Write([]byte(`{"status":"success","data":{
+				"http_requests_total":[{"type":"counter","help":"requests","unit":""}],
+				"process_cpu_seconds_total":[{"type":"counter","help":"cpu","unit":"seconds"}],
+				"up":[{"type":"gauge","help":"up","unit":""}]}}`))
+		default:
+			t.Errorf("unexpected path %q", r.URL.Path)
+		}
+	})
+	pager, ok := cat.(CatalogPager)
+	if !ok {
+		t.Fatal("Cataloger does not implement CatalogPager")
+	}
+	page, err := pager.CatalogPage(context.Background(), CatalogPageRequest{Unit: "seconds", Limit: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Total != 1 || len(page.Metrics) != 1 || page.Metrics[0].Name != "process_cpu_seconds_total" {
+		t.Fatalf("unit filter = %+v", page)
+	}
+	if got := strings.Join(page.Units, ","); got != "seconds" {
+		t.Fatalf("units = %q, want seconds", got)
 	}
 }

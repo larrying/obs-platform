@@ -134,11 +134,6 @@ CREATE TABLE IF NOT EXISTS settings (
 CREATE TABLE IF NOT EXISTS evaluator_configs (
   name TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 1, threshold REAL NOT NULL DEFAULT 0.7
 );
-CREATE TABLE IF NOT EXISTS dashboards (
-  id TEXT PRIMARY KEY, tenant TEXT NOT NULL DEFAULT 'default',
-  name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
-  widgets TEXT NOT NULL DEFAULT '[]', created_ms INTEGER NOT NULL, updated_ms INTEGER NOT NULL
-);
 CREATE TABLE IF NOT EXISTS dashboard_docs (
   uid TEXT PRIMARY KEY,
   title TEXT NOT NULL,
@@ -897,12 +892,6 @@ func (s *Store) DeleteSLO(ctx context.Context, id string) error {
 	_, err := s.db.ExecContext(ctx, "DELETE FROM slos WHERE id = ?", id)
 	return err
 }
-
-// ---------- dashboards ----------
-
-// Dashboard is a saved grid of widgets. Widget data is resolved on the client
-// from the same /series and /analytics endpoints the explorers use, so a
-// dashboard can never show numbers that differ from the rest of the product.
 
 // ---------- evaluator config ----------
 

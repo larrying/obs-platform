@@ -73,6 +73,7 @@ function MetricSummaryPage({ detailName }: { detailName: string }) {
   const [sp, setSp] = useSearchParams();
   const [draftQ, setDraftQ] = useState(sp.get('q') ?? '');
   const [draftType, setDraftType] = useState(sp.get('type') ?? '');
+  const [draftUnit, setDraftUnit] = useState(sp.get('unit') ?? '');
   const [data, setData] = useState<CatalogWithStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [slow, setSlow] = useState(false);
@@ -84,6 +85,7 @@ function MetricSummaryPage({ detailName }: { detailName: string }) {
 
   const appliedQ = sp.get('q') ?? '';
   const appliedType = sp.get('type') ?? '';
+  const appliedUnit = sp.get('unit') ?? '';
   const sort = sp.get('sort') ?? 'name';
   const order = sp.get('order') === 'desc' ? 'desc' : 'asc';
   const limit = clamp(Number(sp.get('limit') ?? 50), 1, 100);
@@ -93,7 +95,7 @@ function MetricSummaryPage({ detailName }: { detailName: string }) {
     const next = new URLSearchParams(sp);
     let changed = false;
     for (const key of [...next.keys()]) {
-      if (!new Set(['q', 'type', 'sort', 'order', 'limit', 'offset', 'win', 'from', 'to']).has(key)) {
+      if (!new Set(['q', 'type', 'unit', 'sort', 'order', 'limit', 'offset', 'win', 'from', 'to']).has(key)) {
         next.delete(key);
         changed = true;
       }
@@ -107,7 +109,8 @@ function MetricSummaryPage({ detailName }: { detailName: string }) {
   useEffect(() => {
     setDraftQ(appliedQ);
     setDraftType(appliedType);
-  }, [appliedQ, appliedType]);
+    setDraftUnit(appliedUnit);
+  }, [appliedQ, appliedType, appliedUnit]);
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -117,7 +120,7 @@ function MetricSummaryPage({ detailName }: { detailName: string }) {
     setLoading(true);
     setCancelled(false);
     setError(null);
-    fetchCatalog({ q: appliedQ, type: appliedType, sort, order, limit, offset }, ctrl.signal)
+    fetchCatalog({ q: appliedQ, type: appliedType, unit: appliedUnit, sort, order, limit, offset }, ctrl.signal)
       .then((page) => {
         if (!alive) return;
         setData(page as CatalogWithStats);
@@ -134,7 +137,7 @@ function MetricSummaryPage({ detailName }: { detailName: string }) {
       alive = false;
       ctrl.abort();
     };
-  }, [appliedQ, appliedType, sort, order, limit, offset, tick]);
+  }, [appliedQ, appliedType, appliedUnit, sort, order, limit, offset, tick]);
 
   useEffect(() => {
     if (!loading) {
@@ -155,6 +158,7 @@ function MetricSummaryPage({ detailName }: { detailName: string }) {
     const next = new URLSearchParams(sp);
     setOrDelete(next, 'q', draftQ.trim());
     setOrDelete(next, 'type', draftType);
+    setOrDelete(next, 'unit', draftUnit);
     next.delete('offset');
     setSp(next, { replace: true });
     setTick(v => v + 1);
@@ -249,6 +253,16 @@ function MetricSummaryPage({ detailName }: { detailName: string }) {
           <option value="histogram">Histogram</option>
           <option value="summary">Summary</option>
         </select>
+        <select
+          value={draftUnit}
+          onChange={e => setDraftUnit(e.target.value)}
+          aria-label="指标单位"
+          data-testid="metrics-unit"
+        >
+          <option value="">全部单位</option>
+          {(data?.units ?? []).map(unit => <option value={unit} key={unit}>{unit}</option>)}
+          {draftUnit && !(data?.units ?? []).includes(draftUnit) ? <option value={draftUnit}>{draftUnit}</option> : null}
+        </select>
         <button
           type="button"
           className={'metric-run-btn' + (loading ? ' is-cancel' : '')}
@@ -258,16 +272,18 @@ function MetricSummaryPage({ detailName }: { detailName: string }) {
           {loading ? <Square size={12} fill="currentColor" /> : <Play size={13} fill="currentColor" />}
           {loading ? 'Cancel' : 'Run'}
         </button>
-        {appliedQ || appliedType ? (
+        {appliedQ || appliedType || appliedUnit ? (
           <button
             type="button"
             className="btn btn-ghost btn-sm"
             onClick={() => {
               setDraftQ('');
               setDraftType('');
+              setDraftUnit('');
               const next = new URLSearchParams(sp);
               next.delete('q');
               next.delete('type');
+              next.delete('unit');
               next.delete('offset');
               setSp(next, { replace: true });
               setTick(v => v + 1);
@@ -277,7 +293,7 @@ function MetricSummaryPage({ detailName }: { detailName: string }) {
           </button>
         ) : null}
         <span className="spacer" />
-        {draftQ.trim() !== appliedQ || draftType !== appliedType ? (
+        {draftQ.trim() !== appliedQ || draftType !== appliedType || draftUnit !== appliedUnit ? (
           <span className="metric-draft-flag">草稿未运行</span>
         ) : null}
         <span className="metric-paging-label">
@@ -317,8 +333,9 @@ function MetricSummaryPage({ detailName }: { detailName: string }) {
             ) : null}
             <span className="spacer" />
             {loading && data ? <RefreshCw size={13} className="is-spinning" aria-label="刷新中" /> : null}
-            <span className="metric-sort-note" title="点击表头排序；排序和分页均由服务端执行">
-              服务端分页 · 排序
+            <span className="metric-sort-note" data-testid="metrics-sort-note"
+              title={caps.stats ? '点击表头排序；排序和分页均由服务端执行' : 'Prometheus 不提供 samples / series 统计，排序自动回退为名称'}>
+              {caps.stats ? '服务端分页 · 排序' : 'Prometheus 无 stats 统计，当前按名称排序'}
             </span>
           </div>
 
@@ -517,6 +534,18 @@ function MetricTreemap({ rows, onOpen }: { rows: MetricRow[]; onOpen: (name: str
   );
 }
 
+function formatCount(value?: number): string {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+  if (value >= 1_000) return `${(value / 1_000).toFixed(1).replace(/\.0$/, '')}k`;
+  return value.toLocaleString('zh-CN');
+}
+
+function formatTimestamp(value?: number): string {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return '—';
+  return new Date(value).toLocaleString('zh-CN', { hour12: false });
+}
+
 function MetricDetailDrawer({
   name,
   listParams,
@@ -530,7 +559,14 @@ function MetricDetailDrawer({
   const permissions = useControlPermissions();
   const canOverlay = permissions.can('metric_overlay:write');
   const [meta, setMeta] = useState<MetricMetadata | null>(null);
-  const [stats, setStats] = useState<{ supported: boolean; reason: string; capabilities: CatalogCapabilities } | null>(null);
+  const [stats, setStats] = useState<{
+    supported: boolean;
+    reason: string;
+    samples?: number;
+    series?: number;
+    last_received_ms?: number;
+    capabilities: CatalogCapabilities;
+  } | null>(null);
   const [refs, setRefs] = useState<{ dashboards: MetricReference[]; alerts: Array<{ id: string; name: string; kind: string; enabled: boolean }>; truncated: boolean } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -540,6 +576,7 @@ function MetricDetailDrawer({
   const [alias, setAlias] = useState('');
   const [viz, setViz] = useState('');
   const [saving, setSaving] = useState(false);
+  const [expandedLabels, setExpandedLabels] = useState<Set<string>>(() => new Set());
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -642,21 +679,27 @@ function MetricDetailDrawer({
 
         {meta ? (
           <div className="metric-drawer-body">
-            <section className="metric-highlights">
+            <section className="metric-highlights" data-testid="metric-highlights">
               <div>
                 <span>Samples</span>
-                <strong title={stats?.supported ? undefined : stats?.reason}>{stats?.supported ? '—' : '—'}</strong>
-                <small>{stats?.supported ? 'source provided' : '数据源不支持'}</small>
+                <strong data-testid="metric-highlight-samples" title={stats?.supported ? undefined : stats?.reason}>
+                  {stats?.supported ? formatCount(stats.samples) : '—'}
+                </strong>
+                <small title={stats?.supported ? undefined : stats?.reason}>{stats?.supported ? 'source provided' : '数据源不支持'}</small>
               </div>
               <div>
                 <span>Active series</span>
-                <strong>—</strong>
-                <small>{stats?.supported ? 'source provided' : '数据源不支持'}</small>
+                <strong data-testid="metric-highlight-series" title={stats?.supported ? undefined : stats?.reason}>
+                  {stats?.supported ? formatCount(stats.series) : '—'}
+                </strong>
+                <small title={stats?.supported ? undefined : stats?.reason}>{stats?.supported ? 'source provided' : '数据源不支持'}</small>
               </div>
               <div>
                 <span>Last received</span>
-                <strong>—</strong>
-                <small>{stats?.supported ? 'source provided' : '数据源不支持'}</small>
+                <strong data-testid="metric-highlight-last-received" title={stats?.supported ? undefined : stats?.reason}>
+                  {stats?.supported ? formatTimestamp(stats.last_received_ms) : '—'}
+                </strong>
+                <small title={stats?.supported ? undefined : stats?.reason}>{stats?.supported ? 'source provided' : '数据源不支持'}</small>
               </div>
             </section>
 
@@ -755,38 +798,70 @@ function MetricDetailDrawer({
               ) : <div className="metric-muted">没有 Dashboard 或指标监控引用。</div>}
             </section>
 
+            <section className="metric-detail-section" data-testid="metric-cardinality">
+              <h3>基数观察（只读）</h3>
+              <div className="metric-readonly-grid">
+                <span>Label key 数</span><code>{meta.labels.length}</code>
+                <span>属性值合计</span><code>{formatCount(meta.labels.reduce((sum, label) => sum + (label.value_count ?? label.values.length), 0))}</code>
+                <span>高基数标签</span><code>{meta.labels.filter(label => (label.value_count ?? label.values.length) > 50).length}</code>
+                <span>Series / Samples</span>
+                <code>{stats?.supported ? `${formatCount(stats.series)} / ${formatCount(stats.samples)}` : '—（数据源不支持）'}</code>
+              </div>
+              <small className="metric-muted">只读观察：不提供 Volume Control 写入式缩减规则，高基数 label 最多展示前 100 个值。</small>
+            </section>
+
             <section className="metric-detail-section">
               <h3>属性</h3>
               {meta.labels.length ? (
                 <div className="metric-attributes">
-                  {meta.labels.map(label => (
-                    <div className="metric-attribute" key={label.name}>
-                      <div className="metric-attribute-head">
-                        <button
-                          type="button"
-                          onClick={() => nav(exploreHref(addByLabel(defaultPromExpr(meta), label.name)))}
-                          title={`在 Explore 按 ${label.name} 分组`}
-                        >
-                          {label.name}
-                        </button>
-                        <span>{label.values.length >= 50 ? '50+ 值' : `${label.values.length} 值`}</span>
-                        <small title="Value count 超过 250 时最多读取 100 个值；当前目录端点限制 50 个">高基数观察</small>
-                      </div>
-                      <div className="metric-attribute-values">
-                        {label.values.slice(0, 8).map(value => (
+                  {meta.labels.map(label => {
+                    const total = label.value_count ?? label.values.length;
+                    const expanded = expandedLabels.has(label.name);
+                    const shown = expanded ? label.values : label.values.slice(0, 8);
+                    return (
+                      <div className="metric-attribute" key={label.name}>
+                        <div className="metric-attribute-head">
                           <button
                             type="button"
-                            key={value}
-                            onClick={() => nav(exploreHref(addExactMatcher(defaultPromExpr(meta), label.name, value)))}
-                            title={`${label.name}="${value}"`}
+                            onClick={() => nav(exploreHref(addByLabel(defaultPromExpr(meta), label.name)))}
+                            title={`在 Explore 按 ${label.name} 分组`}
                           >
-                            {value}
+                            {label.name}
                           </button>
-                        ))}
-                        {label.values.length > 8 ? <span>+{label.values.length - 8}</span> : null}
+                          <span data-testid={`metric-label-count-${label.name}`}>
+                            {total > label.values.length ? `显示前 ${label.values.length} / 共 ${total}` : `${total} 值`}
+                          </span>
+                          <small title="高基数标签默认最多读取 100 个值">只读基数观察</small>
+                        </div>
+                        <div className="metric-attribute-values">
+                          {shown.map(value => (
+                            <button
+                              type="button"
+                              key={value}
+                              onClick={() => nav(exploreHref(addExactMatcher(defaultPromExpr(meta), label.name, value)))}
+                              title={`${label.name}="${value}"`}
+                            >
+                              {value}
+                            </button>
+                          ))}
+                          {label.values.length > 8 ? (
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              onClick={() => setExpandedLabels(prev => {
+                                const next = new Set(prev);
+                                if (next.has(label.name)) next.delete(label.name);
+                                else next.add(label.name);
+                                return next;
+                              })}
+                            >
+                              {expanded ? '收起' : `显示全部 ${label.values.length} 个`}
+                            </button>
+                          ) : null}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               ) : <div className="metric-muted">没有可列出的标签。</div>}
             </section>
@@ -804,28 +879,20 @@ function MetricInspectPage({ name }: { name: string }) {
   const [sp, setSp] = useSearchParams();
   const [meta, setMeta] = useState<MetricMetadata | null>(null);
   const [metaError, setMetaError] = useState('');
-  const [matchers, setMatchers] = useState<ParsedMatcher[]>(() => {
-    try {
-      const raw = sp.get('matchers');
-      const parsed = raw ? JSON.parse(raw) : [];
-      return Array.isArray(parsed) ? parsed.filter(isMatcher) : [];
-    } catch { return []; }
-  });
+  const [initialInspect] = useState(() => readInspectState(sp));
+  const [matchers, setMatchers] = useState<ParsedMatcher[]>(initialInspect.matchers);
   const [matcherLabel, setMatcherLabel] = useState('');
   const [matcherOp, setMatcherOp] = useState<ParsedMatcher['op']>('=');
   const [matcherValue, setMatcherValue] = useState('');
-  const [draft, setDraft] = useState<InspectOptions>({
-    timeFn: 'avg', bucket: '1m', spaceFn: 'avg', by: '',
-  });
-  const [applied, setApplied] = useState<InspectOptions>({
-    timeFn: 'avg', bucket: '1m', spaceFn: 'avg', by: '',
-  });
+  const [draft, setDraft] = useState<InspectOptions>(initialInspect.options);
+  const [applied, setApplied] = useState<InspectOptions>(initialInspect.options);
   const [raw, setRaw] = useState<QueryResult | null>(null);
   const [last, setLast] = useState<QueryResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [cancelled, setCancelled] = useState(false);
   const [error, setError] = useState('');
-  const [range, setRange] = useState(() => inspectRange());
+  const [range, setRange] = useState(initialInspect.range);
+  const [urlWarning, setUrlWarning] = useState(initialInspect.warning);
   const ctrlRef = useRef<AbortController | null>(null);
   const generation = useRef(0);
 
@@ -844,7 +911,11 @@ function MetricInspectPage({ name }: { name: string }) {
     [name, matchers],
   );
 
-  const runInspect = useCallback((timeRange = inspectRange()) => {
+  const runInspect = useCallback((
+    timeRange = range,
+    opts: InspectOptions = draft,
+    activeMatchers: ParsedMatcher[] = matchers,
+  ) => {
     ctrlRef.current?.abort();
     const ctrl = new AbortController();
     ctrlRef.current = ctrl;
@@ -853,11 +924,12 @@ function MetricInspectPage({ name }: { name: string }) {
     setLoading(true);
     setCancelled(false);
     setError('');
-    setApplied({ ...draft });
+    setApplied({ ...opts });
+    const expr = `${name}${matcherSet(activeMatchers)}`;
     const target: PromQuery = {
       refId: 'I',
       datasource: { type: 'prometheus', uid: 'prometheus' },
-      expr: selector,
+      expr,
       editorMode: 'builder',
       range: true,
     };
@@ -870,11 +942,11 @@ function MetricInspectPage({ name }: { name: string }) {
         const next = new URLSearchParams(sp);
         next.set('from', String(timeRange.from));
         next.set('to', String(timeRange.to));
-        next.set('matchers', JSON.stringify(matchers));
-        next.set('it', draft.timeFn);
-        next.set('ib', draft.bucket);
-        next.set('is', draft.spaceFn);
-        setOrDelete(next, 'iby', draft.by);
+        next.set('matchers', JSON.stringify(activeMatchers));
+        next.set('it', opts.timeFn);
+        next.set('ib', opts.bucket);
+        next.set('is', opts.spaceFn);
+        setOrDelete(next, 'iby', opts.by.join(','));
         setSp(next, { replace: true });
       })
       .catch((err: unknown) => {
@@ -882,7 +954,7 @@ function MetricInspectPage({ name }: { name: string }) {
         setError(errText(err));
         setLoading(false);
       });
-  }, [draft, matchers, selector, setSp, sp]);
+  }, [draft, matchers, name, range, setSp, sp]);
 
   const cancelInspect = () => {
     generation.current++;
@@ -891,12 +963,31 @@ function MetricInspectPage({ name }: { name: string }) {
     setCancelled(true);
   };
 
+  useEffect(() => () => {
+    generation.current++;
+    ctrlRef.current?.abort();
+  }, []);
+
   const initialRan = useRef(false);
   useEffect(() => {
     if (initialRan.current || !meta) return;
     initialRan.current = true;
-    runInspect();
+    runInspect(initialInspect.range, initialInspect.options, initialInspect.matchers);
   }, [meta]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const onPop = () => {
+      const hash = window.location.hash;
+      const query = hash.includes('?') ? hash.slice(hash.indexOf('?') + 1) : '';
+      const next = readInspectState(new URLSearchParams(query));
+      setMatchers(next.matchers);
+      setDraft(next.options);
+      setUrlWarning(next.warning);
+      runInspect(next.range, next.options, next.matchers);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [runInspect]);
 
   const computed = useMemo(() => {
     const source = raw ?? last;
@@ -973,10 +1064,11 @@ function MetricInspectPage({ name }: { name: string }) {
         {meta ? <TypeBadge type={meta.type} /> : null}
         <span className="metric-source-chip">固定 30 分钟 · 最多 50 series</span>
         <span className="spacer" />
-        <code className="metric-inspect-range">{formatRange(range)}</code>
+        <code className="metric-inspect-range" data-testid="metric-inspect-range">{formatRange(range)}</code>
       </header>
 
       {metaError ? <div className="metric-error-line"><Info size={14} /><span>{metaError}</span></div> : null}
+      {urlWarning ? <div className="metric-cancelled-line" data-testid="metric-inspect-url-warning"><Info size={14} /><span>{urlWarning}</span></div> : null}
 
       <div className="metric-inspect-layout">
         <aside className="metric-inspect-options">
@@ -1013,14 +1105,14 @@ function MetricInspectPage({ name }: { name: string }) {
             <h3>时间桶聚合</h3>
             <label>
               <span>函数</span>
-              <select value={draft.timeFn} onChange={e => setDraft(d => ({ ...d, timeFn: e.target.value as InspectOptions['timeFn'] }))}>
-                {['latest', 'sum', 'avg', 'min', 'max', 'count', 'rate'].map(fn => <option value={fn} key={fn}>{fn}</option>)}
+              <select data-testid="metric-inspect-time-fn" value={draft.timeFn} onChange={e => setDraft(d => ({ ...d, timeFn: e.target.value as InspectOptions['timeFn'] }))}>
+                {INSPECT_TIME_FNS.map(fn => <option value={fn} key={fn}>{fn}</option>)}
               </select>
             </label>
             <label>
               <span>桶大小</span>
-              <select value={draft.bucket} onChange={e => setDraft(d => ({ ...d, bucket: e.target.value }))}>
-                {['30s', '1m', '5m'].map(v => <option value={v} key={v}>{v}</option>)}
+              <select data-testid="metric-inspect-bucket" value={draft.bucket} onChange={e => setDraft(d => ({ ...d, bucket: e.target.value }))}>
+                {INSPECT_BUCKETS.map(v => <option value={v} key={v}>{v}</option>)}
               </select>
             </label>
           </section>
@@ -1029,14 +1121,19 @@ function MetricInspectPage({ name }: { name: string }) {
             <h3>空间聚合</h3>
             <label>
               <span>函数</span>
-              <select value={draft.spaceFn} onChange={e => setDraft(d => ({ ...d, spaceFn: e.target.value as InspectOptions['spaceFn'] }))}>
-                {['avg', 'sum', 'min', 'max'].map(fn => <option value={fn} key={fn}>{fn}</option>)}
+              <select data-testid="metric-inspect-space-fn" value={draft.spaceFn} onChange={e => setDraft(d => ({ ...d, spaceFn: e.target.value as InspectOptions['spaceFn'] }))}>
+                {INSPECT_SPACE_FNS.map(fn => <option value={fn} key={fn}>{fn}</option>)}
               </select>
             </label>
             <label>
               <span>按标签</span>
-              <select value={draft.by} onChange={e => setDraft(d => ({ ...d, by: e.target.value }))}>
-                <option value="">不按标签分组</option>
+              <select
+                data-testid="metric-inspect-by"
+                multiple
+                size={Math.min(5, Math.max(2, meta?.labels.length ?? 2))}
+                value={draft.by}
+                onChange={e => setDraft(d => ({ ...d, by: Array.from(e.target.selectedOptions).map(o => o.value) }))}
+              >
                 {(meta?.labels ?? []).map(label => <option value={label.name} key={label.name}>{label.name}</option>)}
               </select>
             </label>
@@ -1053,7 +1150,7 @@ function MetricInspectPage({ name }: { name: string }) {
           </button>
           <div className="metric-inspect-applied">
             <span>Applied</span>
-            <code>{applied.timeFn} · {applied.bucket} · {applied.spaceFn}{applied.by ? ` by ${applied.by}` : ''}</code>
+            <code data-testid="metric-inspect-applied">{applied.timeFn} · {applied.bucket} · {applied.spaceFn}{applied.by.length ? ` by ${applied.by.join(', ')}` : ''}</code>
           </div>
         </aside>
 
@@ -1112,7 +1209,7 @@ function MetricInspectPage({ name }: { name: string }) {
               <span>当前语义</span>
               <strong>
                 {draft.timeFn} over {draft.bucket} buckets · {draft.spaceFn}
-                {draft.by ? ` by ${draft.by}` : ''}
+                {draft.by.length ? ` by ${draft.by.join(', ')}` : ''}
               </strong>
             </div>
             <div className="metric-inspect-promql">
@@ -1135,11 +1232,63 @@ function MetricInspectPage({ name }: { name: string }) {
   );
 }
 
+const INSPECT_TIME_FNS = ['latest', 'sum', 'avg', 'min', 'max', 'count', 'rate'] as const;
+const INSPECT_BUCKETS = ['30s', '1m', '5m'] as const;
+const INSPECT_SPACE_FNS = ['avg', 'sum', 'min', 'max'] as const;
+
 interface InspectOptions {
-  timeFn: 'latest' | 'sum' | 'avg' | 'min' | 'max' | 'count' | 'rate';
+  timeFn: typeof INSPECT_TIME_FNS[number];
   bucket: string;
-  spaceFn: 'avg' | 'sum' | 'min' | 'max';
-  by: string;
+  spaceFn: typeof INSPECT_SPACE_FNS[number];
+  by: string[];
+}
+
+function readInspectState(sp: URLSearchParams): {
+  matchers: ParsedMatcher[];
+  options: InspectOptions;
+  range: { from: number; to: number };
+  warning: string;
+} {
+  let warning = '';
+  let matchers: ParsedMatcher[] = [];
+  const rawMatchers = sp.get('matchers');
+  if (rawMatchers) {
+    try {
+      const parsed: unknown = JSON.parse(rawMatchers);
+      if (Array.isArray(parsed)) matchers = parsed.filter(isMatcher);
+      else warning = 'Inspect 链接中的 matchers 无效，已忽略。';
+    } catch {
+      warning = 'Inspect 链接中的 matchers 无效，已忽略。';
+    }
+  }
+
+  const fallbackRange = inspectRange();
+  let range = fallbackRange;
+  const rawFrom = sp.get('from');
+  const rawTo = sp.get('to');
+  if (rawFrom || rawTo) {
+    const from = Number(rawFrom);
+    const to = Number(rawTo);
+    if (Number.isFinite(from) && Number.isFinite(to) && to > from && to - from <= 30 * 60_000) {
+      range = { from, to };
+    } else {
+      warning = warning || 'Inspect 链接中的时间窗无效或超过 30 分钟，已回退默认 30 分钟。';
+    }
+  }
+
+  const rawTime = sp.get('it');
+  const rawBucket = sp.get('ib');
+  const rawSpace = sp.get('is');
+  const timeFn = rawTime && (INSPECT_TIME_FNS as readonly string[]).includes(rawTime)
+    ? rawTime as InspectOptions['timeFn'] : 'avg';
+  const bucket = rawBucket && (INSPECT_BUCKETS as readonly string[]).includes(rawBucket) ? rawBucket : '1m';
+  const spaceFn = rawSpace && (INSPECT_SPACE_FNS as readonly string[]).includes(rawSpace)
+    ? rawSpace as InspectOptions['spaceFn'] : 'avg';
+  const by = (sp.get('iby') ?? '').split(',').map(v => v.trim()).filter(v => /^[A-Za-z_][A-Za-z0-9_]*$/.test(v));
+  if ((rawTime && timeFn !== rawTime) || (rawBucket && bucket !== rawBucket) || (rawSpace && spaceFn !== rawSpace)) {
+    warning = warning || 'Inspect 链接中的聚合选项无效，已回退默认值。';
+  }
+  return { matchers, options: { timeFn, bucket, spaceFn, by }, range, warning };
 }
 
 const INSPECT_PALETTE = ['#5794f2', '#73bf69', '#f2cc0c', '#ff9830', '#f2495c', '#b877d9', '#8ab8ff', '#6edff6'];
@@ -1165,7 +1314,7 @@ function computeInspectResult(result: QueryResult, opts: InspectOptions): { seri
     return { ...series, points };
   });
 
-  if (!opts.by) {
+  if (!opts.by.length) {
     return {
       series: bucketed
         .filter(series => series.points.length)
@@ -1180,9 +1329,10 @@ function computeInspectResult(result: QueryResult, opts: InspectOptions): { seri
   const groups = new Map<string, Map<number, number[]>>();
   const groupLabels = new Map<string, Record<string, string>>();
   for (const series of bucketed) {
-    const key = series.labels[opts.by] || '（未设置）';
+    const labels: Record<string, string> = {};
+    for (const label of opts.by) labels[label] = series.labels[label] || '';
+    const key = JSON.stringify(opts.by.map(label => labels[label]));
     const map = groups.get(key) ?? new Map<number, number[]>();
-    const labels = { ...(groupLabels.get(key) ?? {}), [opts.by]: key };
     groupLabels.set(key, labels);
     for (const [ts, value] of series.points) {
       const list = map.get(ts) ?? [];
@@ -1199,11 +1349,9 @@ function computeInspectResult(result: QueryResult, opts: InspectOptions): { seri
       if (v != null && Number.isFinite(v)) points.push([ts, v]);
     }
     if (points.length) {
-      out.push({
-        name: `${opts.by}=${key}`,
-        labels: groupLabels.get(key) ?? {},
-        points,
-      });
+      const labels = groupLabels.get(key) ?? {};
+      const suffix = opts.by.map(label => `${label}=${labels[label] || '（未设置）'}`).join(', ');
+      out.push({ name: suffix, labels, points });
     }
   }
   return { series: out, points: out.reduce((sum, series) => sum + series.points.length, 0) };
@@ -1251,9 +1399,10 @@ function compileInspectEquivalent(meta: MetricMetadata, matchers: ParsedMatcher[
     : opts.timeFn === 'latest'
       ? selector
       : `${opts.timeFn}_over_time(${selector}[${opts.bucket}])`;
-  const byClause = opts.by ? ` by (${opts.by})` : '';
+  const byClause = opts.by.length ? ` by (${opts.by.join(', ')})` : '';
   if (meta.type === 'histogram' && opts.spaceFn !== 'sum') {
-    return `histogram_quantile(0.9, sum by (le${opts.by ? `, ${opts.by}` : ''}) (rate(${meta.name}_bucket${matcherSet(matchers)}[${opts.bucket}])))`;
+    const group = ['le', ...opts.by].join(', ');
+    return `histogram_quantile(0.9, sum by (${group}) (rate(${meta.name}_bucket${matcherSet(matchers)}[${opts.bucket}])))`;
   }
   return `${opts.spaceFn}${byClause} (${inner})`;
 }

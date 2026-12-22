@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -60,8 +61,14 @@ func (s *Server) handleDashboards(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusInternalServerError, "读取仪表盘列表失败："+err.Error())
 			return
 		}
+		facets, facetErr := s.ctl.ListDashboardFacets(r.Context())
+		if facetErr != nil {
+			writeErr(w, http.StatusInternalServerError, "读取仪表盘筛选项失败："+facetErr.Error())
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"items": items, "total": total, "limit": clampInt(limit, 1, 100), "offset": maxInt(offset, 0),
+			"facets": facets,
 		})
 	case http.MethodPost:
 		if !requireControl(w, r, dashboardWrite) {
@@ -86,7 +93,10 @@ func (s *Server) handleDashboards(w http.ResponseWriter, r *http.Request) {
 		rec, err := s.ctl.CreateDashboard(r.Context(), doc, title, desc, tags, userOf(r).User)
 		if err != nil {
 			if errors.Is(err, control.ErrDashboardExists) {
-				writeErr(w, http.StatusConflict, "仪表盘 UID 已存在："+asStringValue(doc["uid"]))
+				writeJSON(w, http.StatusConflict, map[string]any{
+					"error": "仪表盘 UID 已存在：" + asStringValue(doc["uid"]),
+					"code":  "already-exists",
+				})
 				return
 			}
 			writeErr(w, http.StatusInternalServerError, "创建仪表盘失败："+err.Error())
@@ -133,11 +143,16 @@ func (s *Server) handleDashboardByID(w http.ResponseWriter, r *http.Request) {
 		}
 		doc, version := extractDashboardPayload(body)
 		if doc == nil {
-			writeErr(w, http.StatusBadRequest, "缺少 dashboard 文档")
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error": "缺少 dashboard 文档", "code": "invalid", "causes": []string{"dashboard 文档缺失"},
+			})
 			return
 		}
 		if version <= 0 {
-			writeErr(w, http.StatusBadRequest, "缺少 dashboard version（请先 GET 当前版本）")
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error": "缺少 dashboard version（请先 GET 当前版本）", "code": "invalid",
+				"causes": []string{"version 必须大于 0"},
+			})
 			return
 		}
 		doc["uid"] = uid
@@ -147,18 +162,26 @@ func (s *Server) handleDashboardByID(w http.ResponseWriter, r *http.Request) {
 		message := asStringValue(body["message"])
 		rec, err := s.ctl.UpdateDashboardWithMessage(r.Context(), uid, version, doc, title, desc, tags, userOf(r).User, message)
 		if errors.Is(err, control.ErrDashboardNotFound) {
-			writeErr(w, http.StatusNotFound, "仪表盘不存在："+uid)
+			writeJSON(w, http.StatusNotFound, map[string]any{
+				"error": "仪表盘不存在：" + uid, "code": "not-found",
+			})
 			return
 		}
 		var conflict *control.DashboardVersionConflict
 		if errors.As(err, &conflict) {
+			causes := []string{fmt.Sprintf("当前服务端版本为 v%d", conflict.CurrentVersion)}
 			writeJSON(w, http.StatusConflict, map[string]any{
-				"error": "仪表盘已被其他会话修改", "current_version": conflict.CurrentVersion,
+				"error": "仪表盘已被其他会话修改", "code": "version-mismatch",
+				"status": "version-mismatch", "current_version": conflict.CurrentVersion,
+				"causes": causes,
 			})
 			return
 		}
 		if err != nil {
-			writeErr(w, http.StatusBadRequest, "保存仪表盘失败："+err.Error())
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error": "保存仪表盘失败：" + err.Error(), "code": "invalid",
+				"causes": []string{err.Error()},
+			})
 			return
 		}
 		s.auditDashboard(r, "dashboard.update", uid, "version="+strconv.Itoa(rec.Version))
@@ -250,6 +273,7 @@ func (s *Server) handleImportDashboard(w http.ResponseWriter, r *http.Request) {
 	if exists && onConflict == "error" {
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"error": "仪表盘 UID 已存在，请选择 overwrite 或 clone",
+			"code":  "already-exists",
 			"uid":   imported.Report.UID, "current_version": existing.Version,
 		})
 		return

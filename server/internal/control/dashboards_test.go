@@ -3,6 +3,7 @@ package control
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
 )
@@ -169,4 +170,132 @@ func TestDashboardVersionHistoryStarCloneAndRestore(t *testing.T) {
 	if clone.UID == rec.UID || clone.Version != 1 || clone.Title != "Original（副本）" {
 		t.Fatalf("clone = %+v", clone)
 	}
+}
+
+func TestInitSchemaDoesNotCreateLegacyDashboardsTable(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "control.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	var legacy, docs int
+	if err := s.db.QueryRowContext(context.Background(),
+		`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='dashboards'`).Scan(&legacy); err != nil {
+		t.Fatal(err)
+	}
+	if legacy != 0 {
+		t.Fatalf("legacy dashboards table still exists (count=%d)", legacy)
+	}
+	if err := s.db.QueryRowContext(context.Background(),
+		`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='dashboard_docs'`).Scan(&docs); err != nil {
+		t.Fatal(err)
+	}
+	if docs != 1 {
+		t.Fatalf("dashboard_docs table missing (count=%d)", docs)
+	}
+}
+
+func TestListDashboardsFilteredAndFacets(t *testing.T) {
+	ctx := context.Background()
+	s := openDashboardTestStore(t)
+	seed := []struct {
+		uid, title, by string
+		tags           []string
+		doc            map[string]any
+	}{
+		{"d1", "Alpha", "alice", []string{"kafka", "prod"}, map[string]any{
+			"uid": "d1", "title": "Alpha", "panels": []any{map[string]any{"type": "stat"}},
+		}},
+		{"d2", "Beta", "bob", []string{"redis"}, map[string]any{
+			"uid": "d2", "title": "Beta", "panels": []any{
+				map[string]any{"type": "timeseries", "datasource": map[string]any{"type": "prometheus"}},
+			},
+		}},
+		{"d3", "Gamma", "alice", []string{"kafka"}, map[string]any{
+			"uid": "d3", "title": "Gamma", "panels": []any{map[string]any{"type": "table"}},
+		}},
+	}
+	for _, item := range seed {
+		if _, err := s.CreateDashboard(ctx, item.doc, item.title, "", item.tags, item.by); err != nil {
+			t.Fatal(err)
+		}
+	}
+	items, total, err := s.ListDashboardsFiltered(ctx, DashboardListFilter{Query: "a", Sort: "title", Order: "asc", Limit: 1, Offset: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 3 || len(items) != 1 || items[0].Title != "Alpha" {
+		t.Fatalf("filtered total=%d items=%+v", total, items)
+	}
+	items, total, err = s.ListDashboardsFiltered(ctx, DashboardListFilter{Tag: "kafka", CreatedBy: "alice", Sort: "updated", Order: "desc"})
+	if err != nil || total != 2 || len(items) != 2 {
+		t.Fatalf("tag/creator total=%d items=%+v err=%v", total, items, err)
+	}
+	items, total, err = s.ListDashboardsFiltered(ctx, DashboardListFilter{Datasource: "prometheus"})
+	if err != nil || total != 1 || items[0].UID != "d2" {
+		t.Fatalf("datasource total=%d items=%+v err=%v", total, items, err)
+	}
+	items, total, err = s.ListDashboardsFiltered(ctx, DashboardListFilter{PanelType: "table"})
+	if err != nil || total != 1 || items[0].UID != "d3" {
+		t.Fatalf("panelType total=%d items=%+v err=%v", total, items, err)
+	}
+	facets, err := s.ListDashboardFacets(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(facets.Tags) != 3 || len(facets.Datasources) != 1 || len(facets.PanelTypes) != 3 || len(facets.Creators) != 2 {
+		t.Fatalf("facets = %+v", facets)
+	}
+}
+
+func TestListDashboardFacetsCompleteBeyondFirstHundred(t *testing.T) {
+	ctx := context.Background()
+	s := openDashboardTestStore(t)
+	// 120 dashboards: the unique late facet values only appear after item 100.
+	for i := 0; i < 120; i++ {
+		uid := fmt.Sprintf("bulk-%03d", i)
+		by := "creator-bulk"
+		tags := []string{fmt.Sprintf("bulk-tag-%03d", i)}
+		doc := map[string]any{
+			"uid": uid, "title": fmt.Sprintf("Bulk %03d", i),
+			"panels": []any{map[string]any{"type": "stat"}},
+		}
+		if i == 119 {
+			by = "creator-late"
+			tags = []string{"late-tag"}
+			doc["panels"] = []any{map[string]any{
+				"type": "heatmap",
+				"datasource": map[string]any{"type": "doris-late"},
+			}}
+		}
+		if _, err := s.CreateDashboard(ctx, doc, fmt.Sprintf("Bulk %03d", i), "", tags, by); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// List pagination itself is capped at 100, but facets must aggregate all rows.
+	items, total, err := s.ListDashboardsFiltered(ctx, DashboardListFilter{Limit: 100, Offset: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 120 || len(items) != 100 {
+		t.Fatalf("pagination total=%d items=%d", total, len(items))
+	}
+	facets, err := s.ListDashboardFacets(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(name string, values []string, want string) {
+		t.Helper()
+		for _, value := range values {
+			if value == want {
+				return
+			}
+		}
+		t.Fatalf("facets.%s missing %q: %v", name, want, values)
+	}
+	check("tags", facets.Tags, "late-tag")
+	check("tags", facets.Tags, "bulk-tag-000")
+	check("datasources", facets.Datasources, "doris-late")
+	check("panel_types", facets.PanelTypes, "heatmap")
+	check("creators", facets.Creators, "creator-late")
 }

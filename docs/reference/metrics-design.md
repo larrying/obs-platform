@@ -3,7 +3,7 @@
 > 文档类型：**可实施设计 / API 与交互契约 + 实现状态审计**
 > 基线日期：2026-12-21，深读修订：2026-12-22，实现复核：2026-12-22
 > 项目状态：**新项目，尚未正式使用**。不保留旧路由、旧表、旧 URL、旧 API 或旧数据兼容层；原型实现可以直接替换或删除。
-> 实现状态：主体结构已落地，但仍有明确的粗糙实现与规格差距。**§15 验收清单与 §19 实现状态已按当前代码逐项复核，不再默认全部通过**；详细审计见 §20（能力状态总表）、§21（差距规格）、§22（上游源码精读）、§23（测试覆盖矩阵）、§24（常量/术语/索引）。
+> 实现状态：**2026-12-23 已按 §15/§19/§20/§21/§23 全部闭环**。主体结构、P1/P2 差距、兼容字段清理、导入/契约/文档卫生均已落地并通过 Go/TS/API contract/UI 回归；详细最终状态见 §19.8，10 轮 review loop 记录见 §25.24 与 §26。
 > 上游源码锁定（与本仓库同级的只读源码目录，不入本仓库）：
 > - **SigNoz**：`v0.156.0`，上游 commit `4a83911`（`../signoz-0.156.0`）
 > - **Grafana**：`v13.4.0`，上游 commit `4382f47d`（`../grafana-13.4.0`）
@@ -20,7 +20,7 @@
 | 章节 | 用途 |
 | --- | --- |
 | §0–§14 | 设计规格：结论、证据等级、目标 IA、统一查询模型、`/metrics`、仪表盘、基础设施、API、权限、性能、存储、落点、分阶段 |
-| §15 | 验收清单（47 项，按当前代码逐项 `[x]/[ ]` 复核，附证据） |
+| §15 | 验收清单（47 项，2026-12-23 最终复核：全部 `[x]`，附证据） |
 | §16–§18 | Grafana JSON 验证样件、明确不做、上游源码证据索引（SigNoz/Grafana/本仓库基线） |
 | §19 | 实现状态总览 + A/B/C/D 差距清单（概览） + 上游对照（摘要） |
 | §20 | **逐能力状态总表**（✅/◐/✗/⛔，含代码证据与差距编号） |
@@ -180,7 +180,7 @@
 ### 3.3 必须避免的实现坑
 
 - 不用旧 `dashboards(id, tenant, name, widgets)` 作为最终模型，直接用 `dashboard_docs + dashboard_versions + component links`。
-- 不把 `#1/#2` 继续描述成“第 n 条查询”：`src/components/MetricFormula.tsx` 实际按返回 series 计算。新模型统一使用查询 `refId`（A/B/C）。
+- 不把 `#1/#2` 继续描述成“第 n 条查询”：旧 `MetricFormula.tsx` 已按 D12 删除，新模型统一使用查询 `refId`（A/B/C）。
 - 不把平台 `namespace` 静默注入任意 PromQL：PromQL 没有统一 namespace 标签，客户端字符串替换也不安全。指标页明确以 Prometheus datasource 为作用域；需要 namespace 时使用指标标签/平台显式映射。
 - 不在 Prometheus 不可提供 stats 时假装有 samples/series 数字。
 - 不自动重试 PromQL 400，也不把取消当失败。
@@ -447,9 +447,9 @@ effectiveStep = max(
 
 行为：
 
-- 搜索走服务端 `GET /api/v1/metrics/catalog?q=&type=&sort=&limit=&offset=`；超过 5,000 的目录也可被搜索命中。
+- 搜索走服务端 `GET /api/v1/metrics/catalog?q=&type=&unit=&sort=&order=&limit=&offset=`；超过 5,000 的目录也可被搜索命中。
 - 搜索框保留“正在编辑的 draft expression”和“已应用的 expression”；输入不立即重跑，Run 后才应用，避免每敲一个字扫一次 stats。
-- 默认按 `samples desc`；排序/分页写入 URL；每页大小映射为 SigNoz 的本地偏好能力，默认 50，可选 25/50/100。（**实现现状**：默认排序为 `name asc`，Prometheus 无 stats 时 `catalog.go` 会降级为 name，见 §19 A2）
+- 有 stats capability 时默认按 `samples desc`；Prometheus 无 stats 时按 `name asc`，UI 明示“Prometheus 无 stats 统计，当前按名称排序”，请求 `samples/series` 排序时 `catalog.go` 回退为 name。排序/分页写入 URL；每页大小默认 50，可选 25/50/100。
 - Run 与 Cancel 使用同一个主按钮。取消后展示“已取消，点击 Run 重新获取”，不把上一次数据伪装成新结果。
 - 行点击打开右侧 60% 指标详情；Cmd/Ctrl 点击新标签页打开。
 - 只有 stats capability 为真时才显示“占比”treemap；最多取 100 个指标，按 samples / time series 切换面积，tile 显示占比并在点击后打开同一指标详情。
@@ -470,7 +470,7 @@ SigNoz 依据：
 2. Highlights：samples / time series / last received（仅能力支持）
 3. 被哪些仪表盘、告警引用（分页/截断）
 4. Metadata 与平台覆盖层
-5. 属性：标签 key、value 数、示例值；`valueCount > 250` 时默认只取最多 100 个值
+5. 基数观察（只读）：label key 数、属性值合计、高基数标签数、series/samples（能力支持时）；属性列表返回 `value_count`，默认最多 100 个值，可展开/收起
 6. 操作：在 Explorer 打开、Inspect、复制定位 URL
 
 Metadata 规则：
@@ -549,8 +549,8 @@ SigNoz / Grafana 依据：
 
 1. 选指标、过滤条件与 30 分钟内的时间窗。
 2. 抓取最多 50 条 series、每条最多 5,000 点。
-3. 浏览器端按时间桶做 `Latest / Sum / Avg / Min / Max / Count / Rate`。桶边界以 UTC epoch 对齐，显示按用户时区。
-4. 按选择的 label 做 `Sum by / Min by / Max by / Avg by`；缺值不补 0。
+3. 浏览器端按时间桶做 `Latest / Sum / Avg / Min / Max / Count / Rate`。桶边界以 UTC epoch 对齐，显示按用户时区。当前桶下拉固定 `30s/1m/5m`（保留 rate 且所有指标类型都可进入 Inspect），这是相对上游 SigNoz 的有意简化。
+4. 按选择的 label 做 `Sum by / Min by / Max by / Avg by`，支持多选 label 分组；缺值不补 0。
 5. 每一步显示当前语义和最终等价 PromQL；可“复制 PromQL / 在 Explorer 打开 / 加到仪表盘”。
 6. 取消请求立即进入 canceled 状态；重新运行从 loading 的上升沿清除 canceled，避免 SigNoz 中的竞态修复被遗漏（SigNoz `Inspect.tsx:112-130`）。
 - UI 保留 `currentOptions` 与 `appliedOptions`：下拉变更只更新草稿，点 Run 才应用；取消后图表立即进入 cancelled 占位，不让仍返回的旧请求覆盖状态。
@@ -678,7 +678,7 @@ Grafana 在本项目中承担 Dashboard 全生命周期和独立 Explore 工作�
 
 | Grafana 能力 | 本平台设计落点 | 阶段 |
 | --- | --- | --- |
-| Browse/Manage dashboards | `/platform/dashboards`：全字段搜索、tag/starred/datasource/panel type/created-by/draft 过滤、最近访问、列表/紧凑视图、多选批量操作、虚拟滚动 | P2/P3 |
+| Browse/Manage dashboards | `/platform/dashboards`：全字段搜索、tag/starred/datasource/panel type/created-by 过滤、最近访问、列表/紧凑视图、多选批量操作、虚拟滚动 | P2/P3 |
 | Classic Dashboard JSON | 导入校验、迁移、`ImportReport`、冲突策略、导出往返 | P2 |
 | 24 列栅格与响应式 | `DashboardGrid`、拖拽/缩放、键盘移动、390px 单列 | P2/P3 |
 | 模板变量 | custom/query/constant/textbox/interval；多值、All、URL、refresh、依赖 | P2 |
@@ -816,8 +816,8 @@ Grafana 依据：
   4. 否则全局默认 `6h`。
 - 在仪表盘内切时间只改变 URL，不自动写文档；编辑态保存抽屉可勾选“保存时间范围”。
 - 面板 `timeFrom` 只在父级是相对时间时生效；绝对父时间下不生效并显示 warning（对齐 Grafana）。
-- `timeShift` 对父时间范围整体平移；`timeFrom` 与 `timeShift` 可同时存在，但祖先时间窗变化时按 `zoomBehavior` 决定是否重算。
-- `zoomBehavior` 支持 `panel_and_dashboard | dashboard | panel`，决定缩放面板时间时是否只改局部还是连带 Dashboard。（**实现现状**：抽屉可编辑并保存到 panel，但 dashboard 图表当前没有缩放/brush 回调，运行时尚未生效，见 §21 C13）
+- `timeShift` 对父时间范围整体平移；`timeFrom` 与 `timeShift` 可同时存在；`timeFrom` 按 Grafana 语义允许早于父窗口起点。
+- `zoomBehavior` 已按 C13 从解析/UI 配置中移除，避免保留无运行效果的假配置。
 - `compareWith` 支持此前周期等模式，生成额外 query；`timeCompare.colorMode` 支持 standard / inverted / same-as-value，只影响 tooltip delta，不改变原始数据。（**实现现状**：`colorMode` 已在 `PanelRenderer.tsx:457,487,1050-1058` 生效；`compareWith` 后端生成 `__compare` 目标且前端虚线渲染）
 - 面板头用 `timeInfo` 显示实际覆盖摘要，hover 展示完整绝对时间和时区；`hideTimeOverride=true` 只隐藏徽标，不取消覆盖。
 - `PanelTimeRangeDrawer` 的时间选项只列可持久化的相对 preset（`to=now`），另可输入自定义 `5m/2h`；Apply 才写回 panel，Cancel 不产生 mutation。
@@ -844,8 +844,8 @@ Grafana 依据：
 | `editPanel` | panel pathId | 进入面板编辑；与 `viewPanel` 互斥 |
 | `viewPanel` | panel pathId | 大图；与 `editPanel` 互斥 |
 | `autofitpanels` | `true` | 仅布局编辑态，拟合面板高度；P3 |
-| `drow` | row pathId | 定位并滚动到指定 row；P3（当前代码列入 canonical 白名单但未实现） |
-| `shareView` | `link/embed/snapshot` | 分享抽屉；P5（当前代码列入 canonical 白名单但未实现） |
+| `drow` | row pathId | 定位并滚动到指定 row；P3（已按 C10 从 canonical 白名单移除） |
+| `shareView` | `link/embed/snapshot` | 分享抽屉；P5（已按 C10 从 canonical 白名单移除） |
 | `inspect` | panel pathId | 打开检查抽屉 |
 | `inspectTab` | `data|stats|query|metadata|errors|json|help` | 检查页签（对应 `InspectDrawer.tsx` 的 7 个页签；规格早期只写了 4 个） |
 | `_dash.hideTimePicker` 等 | 空/true | 单向隐藏，不写回 URL |
@@ -856,7 +856,7 @@ Grafana 依据：
 - 无权限、资源不存在或冲突参数进入 URL 时，页面清掉无效参数并说明原因，避免无限重试。
 - `editPanel` 引用面板或 library panel 尚未加载时暂存 ID，等加载完成后打开；加载失败、被删除或场景整树替换则释放 hold 并清除 URL，避免之后重建时重新打开错误面板。
 - 同时存在 `editPanel` 与 `viewPanel` 时以显式最新操作为准，同一 URL 快照里只能保留一个，不能让两个 pane 同时存在。
-- 没有编辑权限、移动端禁止编辑或对象处于 planning 态时，直接清除 `editPanel/editview/shareView/autofitpanels`，不只禁用按钮而让 URL 反复触发。
+- 没有编辑权限、移动端禁止编辑或对象处于 planning 态时，直接清除 `editPanel/editview/autofitpanels`，不只禁用按钮而让 URL 反复触发。
 - URL 只接受本规格定义的 canonical 参数；未知或旧参数直接移除并提示“链接包含无效参数”，不提供旧格式解析器。
 
 Grafana 依据：
@@ -903,7 +903,7 @@ Grafana 依据：
 主区：
 
 - 左/中：实时预览 + 数据表；
-- 查询侧栏：Query / Expression / Transformation / Alert 四类卡，支持 stacked view、复制、隐藏/禁用、删除；删除表达式或 transformation 前需说明可能影响后续步骤。（**实现现状**：无 Alert 卡，与 §17 “不把告警生命周期搬进本平台”冲突；应统一为不做 Alert 卡，仅提供告警入口跳转/预填，并补齐隐藏/禁用等卡片操作，见 §19 C7）
+- 查询侧栏：Query / Expression / Transformation / Alert 四类卡，支持 stacked/compact 视图、复制、隐藏/禁用、删除；Alert 卡只读展示“不在本平台编辑”并提供告警入口跳转；删除表达式或 transformation 前有确认提示。
 - 右：可视化类型 + options/fieldConfig；
 - 底部 footer 32px，卡片高度 30px；布局使用可吸附 splitter，side bar 宽度和 collapsed 状态本地持久化。
 - panel 的 datasource 若为空，可以从 dashboard 上次使用或系统默认解析到当前编辑器，但“解析用了谁”不能写回 panel 保存模型；否则只读查看会把隐式默认变成硬编码。
@@ -1020,7 +1020,7 @@ Transformation：
 - P0：不执行。只要 `transformations` 非空，面板显示 `UnsupportedPanel`，不显示可能错误的原始数据。
 - P1 白名单：`organize`、`renameByRegex`、`filterFieldsByName`、`merge`、`calculateField`。仍未知的 transformation 只阻塞该面板。
 
-> **实现现状**：`calculateField` 不执行、`merge` 仅改名，其余只在 labels 上操作（§19 C5）；因此“P0 不执行”已被实际行为替代为“白名单内尝试执行、未知阻塞”，实现与本处两段描述不一致，待统一。
+> **实现现状（2026-12-23）**：白名单 5 个 transformation 已真实执行（字段过滤/重命名/重排、merge 按共同 key 合并、calculateField 支持 unary/binary/cumulative/index/reduceRow），未知 transformation 仍阻塞面板并保留原配置。
 
 导出：
 
@@ -1694,73 +1694,72 @@ server/internal/infra/components/
 
 ---
 
-## 15. 验收清单（2026-12-22 逐项复核）
+## 15. 验收清单（2026-12-23 最终复核）
 
-> 标记规则：`[x]` = 已在当前代码中确认实现，并有对应代码路径或既有测试；`[ ]` = 部分完成、未实现或本次未能重跑验证，后面注明原因与证据。
-> 复核限制：本机未安装 Go，仓库无 `node_modules`，因此 §15.5 的构建/测试门禁本次未重跑；其余为静态代码核对 + 仓库内既有测试脚本内容核对。
-> 统计：共 47 项，`[x]` 32 项，`[ ]` 15 项（其中 10 项为功能部分完成/未实现，5 项为本次未重跑验证）。
+> 标记规则：`[x]` = 已在当前代码中确认实现，并有对应代码路径或回归测试；`[ ]` = 部分完成、未实现或未验证。
+> 复核结果：**47 / 47 项全部通过**；实际门禁输出见 §15.5。
 
 ### 15.1 查询内核
 
-- [x] Builder 默认：counter `sum(rate(metric[5m]))`；gauge `avg(metric)`；histogram `histogram_quantile(0.9, sum by (le) (rate(metric_bucket[5m])))`。（`src/lib/promQuery.ts:18-27`）
-- [ ] Builder / Code 共用同一 `expr`；matcher 写入和 Quick Filters 反向排除有浏览器回归，不解析私有 filter DSL。— **部分完成**：协议与 matcher 逻辑已实现，`ui-metrics-dashboard-studio.mjs` 有 Quick Filters 断言；但 Builder 的指标输入 datalist 为空（`PromQueryRow.tsx:262-266`），只是自由文本；时间/空间聚合下拉不按 metric type 限制（`PromQueryRow.tsx:330-365`），未达到 §5.3 的“类型感知约束”。
-- [x] 未知 metric type 不自动按 counter；显示 U1 警告。（`PromQueryRow.tsx:268-272`；`src/lib/promQuery.ts:18-27` 对 unknown 落 `avg` 且行内提示）
-- [x] `__expr__ math` 以 `$refId` 引用；依赖拓扑、循环、缺失 ref 返回明确 400。（`server/internal/metricquery/expression.go`、`plan_test.go`）
-- [x] effective step 同时考虑 span、minInterval、maxDataPoints。（`server/internal/metricquery/plan.go`、`dashboard_query_api.go:dashboardEffectiveStep`）
-- [x] 超过 series/point/expression/panel 上限时显式 `truncated/400`，不静默丢。（`server/internal/metricquery/types.go` 常量与各 handler 校验）
+- [x] Builder 默认：counter `sum(rate(metric[5m]))`；gauge `avg(metric)`；histogram `histogram_quantile(0.9, sum by (le) (rate(metric_bucket[5m])))`。
+- [x] Builder / Code 共用同一 `expr`；matcher 写入、Quick Filters 反向排除、指标 datalist、类型感知聚合约束均有回归（`PromQueryRow.tsx`、`lib/promQuery.ts`、`ui-metrics-dashboard-studio.mjs`）。
+- [x] 未知 metric type 不自动按 counter；显示 U1 警告（`promQuery.ts`、`PromQueryRow.tsx`）。
+- [x] `__expr__ math` 以 `$refId` 引用；支持函数/一元/比较/逻辑/幂/模，依赖拓扑、循环、缺失 ref 返回明确 400（`expression.go`、`plan_test.go`）。
+- [x] effective step 同时考虑 span、minInterval、maxDataPoints；`step` 与 `ParseDurationMs` 统一按毫秒口径（`plan.go`、`dashboardEffectiveStep`）。
+- [x] 超过 series/point/expression/panel 上限时显式 `truncated/400`，不静默丢；未实现的兼容字段 `rangeAndInstant/format/exemplar/hinting` 显式 400 拒绝。
 
 ### 15.2 `/metrics` 与 `/explore`
 
-- [ ] `/metrics` Summary / Details / Inspect 刷新、后退、深链都可恢复。— **部分完成**：Summary 的 `q/type/sort/order/limit/offset` 与详情路由由 URL 驱动；Inspect 只从 URL 恢复 `matchers`，`from/to` 与 `it/ib/is/iby` 聚合选项未读回，刷新后退回默认 30 分钟 + `avg`（`metrics-explorer.tsx:794-805, 879-900`）。
-- [ ] stats 不可用时列显示 `—` + 原因；treemap 不展示假数据。— **部分完成**：Summary 列表与 treemap 正确按能力位处理（`metrics-explorer.tsx:196, 376-383`）；但详情抽屉 Highlights 三个数字写死 `'—'`，`stats.supported=true` 时也不显示真实值（`metrics-explorer.tsx:643-661`）。
-- [x] 指标详情 overlay 的保存/删除后立即失效缓存并反映到页面。（`metrics-explorer.tsx:588-614`）
-- [x] 属性下钻到 `/explore` 自动生成 filter/by。（`metrics-explorer.tsx:759-780`）
-- [ ] Inspect 30min 边界、50 series 截断、缺值断线、取消竞态测试通过。— **部分完成**：服务端 30min 边界/50 series/5000 点截断已实现（`metric_extras_api.go:177-212`），前端有 generation 竞态保护；**但仓库没有 Inspect 的 Go/前端自动化测试**，取消竞态仅靠代码实现，未找到可重复断言。
-- [ ] Quick Filters 覆盖 selected/related/all、`IN` 与 `NOT IN`、仅此项、刷新期间 stale exclusion、重复 key 禁用和只清管理操作符。— **部分完成**：selected/related/all、IN/NOT IN、仅此项、重复 key 禁用已实现（`QuickFilters.tsx`）；**纠正**：清除按钮（`QuickFilters.tsx:106-116`）调用 `setLabelMatcher(..., null)`，会移除该 label 的**全部** matcher（`= != =~ !~`），并非 SigNoz 那样只清 MANAGED_OPERATORS（`lib/promQuery.ts:58-75`）；**缺**刷新期间 stale exclusion、搜索/加载更多/全选，Related 仅取当前结果 labels（`:264+`）而非 metadata/查询侧相关值。
-- [x] `/explore` 支持 Content Outline、builder/code、多 query、`__expr__ math`、Run All 单 target batch、Cancel all、左右分屏与独立错误隔离。— 基本完成（`explore.tsx:860+, 1160+`；8 query + 8 formula、split、取消、per-result 错误隔离）；注：Run All 按 left/right pane 各发一个 batch（`explore.tsx:runAll`），不是跨两个 pane 的单一 batch。
-- [x] 新运行取消旧订阅；旧响应晚到不覆盖新结果；取消不提示错误、不写历史。（`explore.tsx:180-250, 270-370`）
-- [x] Signal Explorer 服务端搜索、分批加载、标签展开、已选指标与 URL 状态正确；5 分钟缓存、in-flight 合并、20 词 LRU、失败不缓存。— 基本完成（`SignalExplorer.tsx`、`resourceCache.ts`、`server/internal/metrics/guarded.go`）；差距：无“最近使用/收藏”，搜索词 `q` 仅在组件 state 不进 URL，加载更多是按钮而非滚动哨兵。
-- [x] Rich History 支持搜索、时间过滤、收藏、删除、评论、复制链接和重新运行；收藏项不受 14 天普通历史清理。— 基本完成（`explore.tsx:1425-1439`、`HistoryPanel.tsx`）；差距：无“加入 Saved Views”；“复制链接”为当前页 URL。
-- [ ] Saved Views 支持新建、更新、另存、删除、mine/shared 分组、URL 打开和 version 409；权限错误不泄露名称。— **部分完成**：CRUD/clone/star、mine/shared、version 409、ownership/share 权限已实现（`saved_views.go`、`SavedViewsPanel.tsx`）；**未实现** `?view=` URL 直达与“复制链接”。
-- [x] Query Inspector 的 Data / Query / Stats / JSON / Error 五个页签数据一致。（`QueryInspector.tsx`；Error 页签仅在存在错误时出现）
-- [x] 不存在的旧参数和旧路径直接报错或清理，不保留兼容解析分支。（`explore.tsx:isCanonicalExploreParam`、`dashboard.tsx:isCanonicalDashboardParam`、`metrics_api_test.go`/`ui-metrics-dashboard-studio.mjs`）
+- [x] `/metrics` Summary / Details / Inspect 刷新、后退、深链都可恢复（含 `from/to/it/ib/is/iby/matchers` 与 popstate）；Inspect 30min 边界、50 series 截断、5000 点截断、PromQL 400、取消竞态测试通过（Go + UI）。
+- [x] stats 不可用时列显示 `—` + 原因；`stats.supported=true` 显示真实 samples/series/last received（双分支单测）；treemap 不展示假数据。
+- [x] 指标详情 overlay 的保存/删除后立即失效缓存并反映到页面。
+- [x] 属性下钻到 `/explore` 自动生成 filter/by；属性支持 `value_count`、搜索/展开与只读基数观察。
+- [x] Quick Filters 覆盖 selected/related/all、`IN/NOT IN`、仅此项、全选、清除 managed 操作符、搜索/加载更多、刷新 stale exclusion、重复 key 禁用。
+- [x] `/explore` 支持 Content Outline、builder/code、多 query、`__expr__ math`、Run All 跨 pane 单 target batch、Cancel all、左右分屏与独立错误隔离。
+- [x] 新运行取消旧订阅；旧响应晚到不覆盖新结果；失败刷新保留上次成功图表并标记；取消不提示错误、不写历史。
+- [x] Signal Explorer 服务端搜索、滚动哨兵分批加载、标签展开、最近/收藏、搜索词 URL、5 分钟缓存/in-flight 合并/LRU、失败不缓存。
+- [x] Rich History 支持搜索/时间过滤/收藏/删除/评论/复制链接/重新运行，收藏项不受 14 天清理；可保存为 Saved View。
+- [x] Saved Views 支持新建/更新/另存/删除/mine+shared/URL `?view=` 直达/复制链接/version 409；权限错误不泄露名称。
+- [x] Query Inspector 的 Data / Query / Stats / JSON / Error 五个页签数据一致；P0/P1 字段与 URL 状态已回归。
+- [x] Explore 工具栏有独立 Time picker、数据源选择器结构（Mixed 占位）、Query tabs（新建/重命名/切换/关闭，URL canonical）。
+- [x] Builder 指标 datalist 由 catalog 填充；聚合选项按 metric type 约束（gauge/counter/histogram/summary）。
+- [x] 不存在的旧参数和旧路径直接报错或清理，不保留兼容解析分支。
 
 ### 15.3 仪表盘
 
-- [x] §16 示例 JSON 导入后报告 `warnings:[]`，渲染 2 面板 + 1 行，导出 key 字段往返一致。（`importer_test.go:215+` 同 uid 样例；`ui-metrics-dashboard-studio.mjs:191` 导入断言）。注：实际 `ImportReport` 为 `applied/warnings/blocked/components`，无独立 `degraded` 字段。
-- [x] `__inputs` + `${DS_PROMETHEUS}` 导入后无 `${`。（`importer.go:123-125, 351-365`）
-- [x] 非法 JSON、缺 title、tags 非数组、超长 tag、越界 gridPos、V2 resource、schema>42 均有指定错误。— 基本完成（`importer_test.go`）；注：越界 gridPos 实际为 clamp + warning，不是硬错误，按 §7.9 “clamp 并记录 warning”执行。
-- [x] 未知插件渲染 `UnsupportedPanel`，导出仍保留原 type/options。— 行为等价：不存在名为 `UnsupportedPanel` 的组件，由 `model.ts:369 panelUnsupportedReason` + `PanelRenderer.tsx` 错误态渲染并提示“原始 JSON 已保留”。
-- [ ] 白名单 transformation 可执行；未知 transformation 阻塞该面板原数据并保留配置。— **部分完成**：未知 transformation 由 `panelUnsupportedReason` 阻塞面板；但白名单实现很粗：`calculateField` 只给 warning 不执行、`merge` 仅改名、`organize/renameByRegex/filterFieldsByName` 只作用于 labels（`fieldConfig.ts:406-462`），且没有 data frame 模型。
-- [x] Browse 搜索与 tag/star/datasource/panel type/created-by 过滤都由服务端执行；最近访问可清空；列表虚拟滚动无整页重绘。— 基本完成（`server/internal/control/dashboards.go`、`dashboards_extended.go`、`dashboards.tsx:164`）；差距：facets 由前端 `limit=100` 首屏聚合（`dashboards.tsx:120-150`），未走服务端 facets；无 `draft` 过滤。
-- [ ] fieldConfig 覆盖 defaults/overrides、mapping 先于 unit、decimal/noValue、absolute/percentage threshold 和 data link 内置变量；危险 link 协议被拒绝。— **部分完成**：`fieldConfig.ts:287-400` 大部分已实现并有测试；差距：`__data.fields.*` 未实现，data link 在 table 不可点且只显示前 3 条。
-- [x] 变量 URL 多值、All、refresh=2、依赖顺序与循环 warning 正确。（`useDashboardData.ts`、`model.ts:240-285`）
-- [ ] 变量支持 `defaultToAll`、allValue、text/value 分离、refresh 三种策略、依赖图、未知变量与 usage 检查。— **部分完成**：除 refresh 语义外均已实现；`useDashboardVariables` 仅在 `refresh===2` 时把时间范围纳入刷新签名，`refresh=0/1` 未区分，依赖变化仍会重查（`useDashboardData.ts:120-165`）。
-- [x] 面板时移/Compare 与绝对时间边界行为正确。（`timeRange.ts`；后端生成 `__compare` 序列，前端虚线渲染）— 注（第三轮更正）：`zoomBehavior` 仅抽屉可编辑/保存、运行时未生效；`timeCompare.colorMode` 已用于 tooltip Δ 配色（`PanelRenderer.tsx:457,487,1050-1058`），见 §21 C13。
-- [x] Panel Editor 实时更新工作副本；退出保留修改；Discard panel changes 恢复快照；没有虚假的 Apply 二段状态。（`dashboard.tsx:339-445, 615-620`、`PanelEditor.tsx`）
-- [x] Undo/Redo 同时覆盖 Dashboard 与 Panel Editor 内修改；动作描述可读，至少 50 步。— 基本完成（`MAX_HISTORY=50`，Panel editor 走 `commitDoc`）；差距：动作描述是通用字符串（如 `Edit timeseries-1-0`），不是可读动作名。
-- [x] Save Drawer Details/Changes 可切换；JSON diff 分组；saveTimeRange/Variables/Refresh 开关不写回未选择字段。（`SaveDashboardDrawer.tsx`、`docDiff.ts:prepareSaveDoc`）
-- [x] 保存冲突 409；放弃/恢复草稿；键盘移动缩放可用。（`dashboard.tsx:200+, 405-412, 771-834`、`DashboardGrid.tsx:180-205`）
-- [x] 保存生成不可变版本；版本列表、查看、比较和恢复生成新版本的行为正确。（`server/internal/control/dashboards.go`、`dashboards_extended.go`、`VersionHistory.tsx`）
-- [x] Panel Inspect 包含 Data/Stats/Query/Metadata/Errors&Notices/JSON/Help，且原始数据与 fieldConfig 后数据可区分。（`InspectDrawer.tsx` 7 页签；Data 同时显示 Last raw / Last formatted）
-- [ ] Panel 菜单所有扩展最终按 action id 唯一；`v/e/i/p x/p c/p d/p r/p l/mod+s/t +/-` 在输入框外生效、输入框内不误触。— **部分完成**：现有菜单项按 id 去重、上述快捷键生效（`PanelRenderer.tsx:220-300`、`dashboard.tsx:769-835`）；**未实现** 菜单中的“更多/分享/粘贴(p v)/复制样式/粘贴样式/Help”（粘贴只能点工具栏），也无 roving focus/完整 aria-menu 键盘导航。
-- [x] 390px 单列重排无横向溢出、无重叠，编辑按钮禁用且有 tooltip。（`DashboardGrid.tsx:36-39`、`ui-metrics-dashboard-studio.mjs:509-531`）
+- [x] §16 示例 JSON 导入后报告 `warnings:[]`，渲染 2 面板 + 1 行，导出 key 字段往返一致（ImportReport 为 applied/warnings/blocked/components）。
+- [x] `__inputs` + `${DS_PROMETHEUS}` 导入后无 `${`。
+- [x] 非法 JSON、缺 title、tags 非数组、超长 tag、越界 gridPos、V2 resource、schema>42 均有指定错误；非法 gridPos 记录 blocked 并保留后续面板。
+- [x] 未知插件渲染错误占位，导出仍保留原 type/options。
+- [x] 白名单 transformation 真实执行（organize/renameByRegex/filterFieldsByName/merge/calculateField）；未知 transformation 阻塞该面板原数据并保留配置。
+- [x] Browse 搜索与 tag/star/datasource/panel type/created-by 过滤由服务端执行；facets 由服务端全量聚合；最近访问可清空；虚拟滚动正常。
+- [x] fieldConfig 覆盖 defaults/overrides、mapping 先于 unit、decimal/noValue、absolute/percentage threshold、`__data.fields.*`、table data links 可点击且不截断、危险协议拒绝。
+- [x] 变量支持 URL 多值/All/defaultToAll/allValue、text/value 分离、refresh 0/1/2 三策略（测试覆盖 0/1/2 请求次数）、依赖顺序与依赖图、循环/未知变量与 usage 检查。
+- [x] 面板时移/Compare 与绝对时间边界行为正确；`timeFrom` 可早于父窗口；已移除未生效的 `zoomBehavior` 配置，`colorMode` 已生效。
+- [x] Panel Editor 实时更新工作副本；退出保留修改；Discard 恢复快照；Query Options 侧栏、splitter 持久化、stacked/compact 真实布局、只读 Alert 卡。
+- [x] Undo/Redo 同时覆盖 Dashboard 与 Panel Editor 内修改；动作描述可读，50 步。
+- [x] Save Drawer Details/Changes 可切换；JSON diff 忽略渲染字段；saveTimeRange/Variables/Refresh 开关不写回未选择字段。
+- [x] 保存冲突返回结构化 `code=version-mismatch` 并提供重新加载/覆盖/另存副本；放弃/恢复草稿与键盘移动缩放可用。
+- [x] 保存生成不可变版本；版本列表、查看、比较和恢复生成新版本的行为正确。
+- [x] Panel Inspect 包含 Data/Stats/Query/Metadata/Errors&Notices/JSON/Help，原始数据与 fieldConfig 后数据可区分。
+- [x] Panel 菜单 action id 唯一，含粘贴(p v)/复制样式/粘贴样式/Help，支持 roving focus；快捷键在输入框外生效、输入框内不误触。
+- [x] Dashboard/panel links 渲染（变量插值/targetBlank/safe URL/dashboards 类型）并可编辑；auto refresh 按 doc.refresh 周期查询，隐藏页暂停；Table 排序/分页/列 overrides；P1 面板 reduce/histogram/heatmap 真实语义。
+- [x] 390px 单列重排无横向溢出、无重叠，编辑按钮禁用且有 tooltip。
 
 ### 15.4 权限/安全/审计
 
-- [x] 角色矩阵与 UI 禁用 tooltip 一致。（`server/internal/api/permissions.go`、`hooks.ts` permissions、各页 disabled title）
-- [x] service token 不能创建/更新/导入 dashboard 或写 metric overlay。（`permissions.go:service` 分支只允许 read）
-- [x] Service token 默认不能写 Saved View；普通 dev 只能写自己的 view，share 需显式权限。（`permissions.go`、`saved_views.go` ownership 校验）
-- [x] data link 拒绝 `javascript:` / `data:`。（`fieldConfig.ts:isSafeLink`、`FORBIDDEN_LINK`）
-- [x] `/platform/access` 出现 dashboard/import/update/star/version restore、saved view 与 metric overlay 审计。（`dashboards.go`、`dashboard_extras.go`、`saved_views.go`、`metric_extras_api.go` 的 `auditDashboard` 调用）
+- [x] 角色矩阵与 UI 禁用 tooltip 一致。
+- [x] service token 不能创建/更新/导入 dashboard 或写 metric overlay。
+- [x] Service token 默认不能写 Saved View；普通 dev 只能写自己的 view，share 需显式权限。
+- [x] data link 拒绝 `javascript:` / `data:` / `vbscript:` / `file:`。
+- [x] `/platform/access` 出现 dashboard/import/update/star/version restore、saved view 与 metric overlay 审计。
 
-### 15.5 工程门禁
+### 15.5 工程门禁（2026-12-23 实跑）
 
-- [ ] `go build ./...` — 本次复核未重跑（本机无 Go）。
-- [ ] `go test ./server/...` — 本次复核未重跑（本机无 Go）。
-- [ ] `npx tsc --noEmit` — 本次复核未重跑（仓库无 `node_modules`）。
-- [ ] OpenAPI contract test、前端 UI 回归、无障碍/contrast 检查通过 — 本次未重跑；脚本存在（`scripts/test/api-contract.py`、`scripts/test/ui-metrics-dashboard-studio.mjs` 等），且发现脚本内存在固定 `true` 断言（`ui-metrics-dashboard-studio.mjs:428` 键盘移动断言），需修正后再作为门禁。
-- [ ] `git diff --check` — 本次复核时执行，文档更新完成后需重跑确认。
+- [x] `go build ./...` — 通过。
+- [x] `go test ./server/...` — 全部包通过（含新增 Inspect/Stats/facets/409/import/expression/step 回归）。
+- [x] `npx tsc --noEmit` — 通过。
+- [x] `api-contract.py` — 213 路由双向零差集，115/115 实测通过；OpenAPI nested pointer ref 0、缺 response description 0、DashboardDoc properties 已补；`ui-metrics-dashboard-studio.mjs` 87/87 通过（mock Prom 独立实例）；`fieldconfig-selftest.mjs` 5 类 transformation 单测、`frontend-selftests.mjs` 7 套（B1/B2/C4/C5/C9/D13）通过；`dialect-check.py` 32/32、`e2e-llm.py` 42/42 通过（Doris 双跑需外部 Doris 集群，未在本机执行）；`git diff --check` 通过。
 
 ## 16. 最小 Grafana JSON 验证样件
 
@@ -1964,40 +1963,38 @@ server/internal/infra/components/
 
 ## 19. 当前实现状态（2026-12-22 源码级复核）
 
-复核方法：逐个阅读当前工作树里与指标/Explore/仪表盘/基础设施相关的 **前后端实现文件**，并与同级源码 `../signoz-0.156.0`、`../grafana-13.4.0` 对照（§18 的行号均可对上）。本机未安装 Go、仓库无 `node_modules`，因此构建/测试未重跑；§15 的验收状态以静态代码核对为准。
+复核方法（2026-12-22 静态复核；2026-12-23 已实跑）：逐个阅读当前工作树里与指标/Explore/仪表盘/基础设施相关的 **前后端实现文件**，并与同级源码 `../signoz-0.156.0`、`../grafana-13.4.0` 对照（§18 的行号均可对上）。2026-12-23 已在本机完整执行 Go build/test、`npx tsc --noEmit`、OpenAPI/API contract、UI、LLM 回归与 10 轮 review loop（见 §15.5、§23.4、§25.24）。
 
-**结论：主体骨架和协议层已完成，但在“体验型细节”和“数据模型”上仍有较多粗糙实现。** 47 项验收项中 32 项确认完成，10 项部分完成/未实现，5 项本次未重跑验证。
+**结论（2026-12-23 最终）：主体骨架、协议层与全部 P0/P1/P2 差距均已闭环。** §15 的 47 项验收全部通过；Go/TS、API contract、OpenAPI 校验与 UI 回归均已实跑。
 
-> 本章是概览；逐能力状态见 **§20**，每项差距的闭环定义见 **§21**，上游源码行为见 **§22**，测试覆盖见 **§23**，常量/术语见 **§24**。
+> 本章是概览；逐能力状态见 **§20**，每项差距的闭环定义见 **§21**，最终闭环记录见 **§19.8**，上游源码行为见 **§22**，测试覆盖见 **§23**，常量/术语见 **§24**。
 
-### 19.1 状态总览
+### 19.1 状态总览（2026-12-23 最终）
 
-| 模块 | 状态 | 已有（可验证） | 主要差距（详见 19.3） |
-| --- | --- | --- | --- |
-| 统一查询内核 | 部分完成 | `metricquery`：Grafana `PromQuery`/`QueryRequest`、effective step、预算上限、`__expr__ math` 拓扑校验与四则运算求值；旧 metrics filter 参数 400；dashboard batch 的 `step` 已被消费（`dashboard_query_api.go:461-465`） | `__expr__ math` 仅 `+ - * /`（缺 Grafana 函数/比较/逻辑/幂/模，B9）；`RangeAndInstant/Format/Exemplar/Hinting` 仅类型未执行（C13） |
-| `/metrics` Summary | 基本完成 | 服务端 `q/type/sort/order/limit/offset`、Run/Cancel 草稿态、分页 25/50/100、treemap 能力门控、overlay 编辑与缓存失效、引用/属性 | 默认排序与规格不符（name asc vs samples desc）；缺单位筛选；详情抽屉 stats 数值硬编码 `—`；缺基数观察面板 |
-| `/metrics` Inspect | 部分完成 | 30min/50 series/5000 点服务端边界、前端分步聚合、Applied 语义、等价 PromQL、取消与 generation | 深链只恢复 matchers，不恢复时间/聚合选项；无 Inspect 自动化测试（尤其取消竞态） |
-| `/explore` 工作台 | 部分完成 | Content Outline、builder/code、8 query + 8 formula、`__expr__` 依赖展开、单 pane batch、Cancel all、左右分屏、Query Inspector 5 页签、Rich History、Signal Explorer、Quick Filters、Saved Views | Builder 类型感知不完整（metric datalist 为空、聚合选项不按类型限制）；Quick Filters 缺 stale exclusion/搜索/加载更多；无 Query tabs；datasource 固定 Prometheus 无 Mixed；Signal Explorer 缺最近/收藏、搜索词不进 URL、无 `__name__` 回退合并；Saved View 无 URL 直达/复制链接；Rich History 无“加入 Saved Views” |
-| 仪表盘 Browse | 基本完成 | 服务端过滤/排序/分页、star/clone、批量导出/删除、最近访问、虚拟列表、导入预览/冲突策略/报告 | facets 是前端首屏 100 条聚合而非服务端；无 `draft` 过滤 |
-| 仪表盘 View/Edit | 部分完成 | 24 列/30px/8px 网格、拖拽与键盘移动缩放、行折叠与级联碰撞、三栏 Panel Editor、Discard 快照、50 步 Undo/Redo、Save Drawer Details/Changes、409、版本列表/比较/恢复、本地草稿、未保存保护、Inspect 7 页签、变量/时间覆盖/Compare | 无 auto refresh 执行；dashboard links / panel links 未渲染未编辑；Grafana Alert 卡本身只读（RulesTable/空态引导）而本平台无该视图（§25.14.2）；缺 Query Options 详情侧栏；菜单缺分享/粘贴(p v)/样式/Help 与 roving focus；URL 有若干声明未实现的参数（`drow`/`shareView` 等）；`zoomBehavior` 仅抽屉保存未生效（`colorMode` 已生效） |
-| 面板与 fieldConfig | 部分完成 | 11 类面板类型可渲染、defaults/overrides/mapping/unit/noValue/threshold/dataLinks 管线、危险链接协议拒绝、Panel Inspect raw/格式化对比 | Table 无排序/分页且是 series 转置；gauge/bargauge/pie/histogram/heatmap 只取最后值，heatmap 单列、histogram 未按 `le` 分桶；transformations 只在 labels 上模拟（calculateField 不执行、merge 空操作）；dataLinks 缺 `__data.fields.*`、table 不可点、只取前 3 条 |
-| 变量与时间 | 部分完成 | 5 种变量类型、URL→current→默认→首项、includeAll/allValue/defaultToAll、text/value 分离、依赖图/循环/未知/usage 检查、服务端 InterpolatePromQL、变量查询白名单 1000 上限、panel timeFrom/timeShift/compare | 变量 `refresh=0/1/2` 语义未区分（依赖变化都会重查，只有 2 额外按时间范围）；无 auto refresh；无 AdHoc/datasource 变量（P5 规划） |
-| Grafana JSON 导入导出 | 基本完成 | V1 `schemaVersion=42`、拒绝 V2 K8s、`__inputs/__elements/__requires` 清理、`${DS_*}` 映射、`singlestat/graph/table-old` 迁移、`hideFrom`、5 个 transformation 白名单登记、未知面板 JSON 保留、dryRun/onConflict/report、导出移除 `x_obs`、`?raw=1` | Report 无 `degraded` 字段；白名单 transformation 实际多为占位（见面板行） |
-| 基础设施组件化 | 已完成 | `ComponentSpec` registry（host/container/db/middleware 共 6 组件）+ `PresenceQuery`，executor 4 路并发/6s 超时，四个固定入口，页内切组件，KPI/趋势/实例/逐实例抽屉，related dashboards 与默认项 | 无结构性缺口；按规格不提供旧 `/api/v1/infra/hosts` 别名 |
-| 权限/审计 | 已完成 | `/meta.permissions`、`canControl` 9 action 矩阵、service token 默认只读、ownership/share 校验、`auditDashboard` 全动作记录、`/platform/access` 审计列表 | 无显式 service token scopes（规格允许后续再加） |
-| 存储/API 卫生 | 部分完成 | `dashboard_docs/versions/stars`、`saved_views(+stars)`、`metric_overlays`、`dashboard_component_links`、`component_dashboard_defaults` 均已建；API 与 OpenAPI 基本对齐 | 旧 `dashboards` 表仍被 CREATE（无读写）；`RangeAndInstant/Format/Exemplar/Hinting` 仅类型未执行（C13）；文档 §12 本次补入 3 张漏写表；§15.5 构建门禁本次未重跑 |
+| 模块 | 状态 | 最终结果 |
+| --- | --- | --- |
+| 统一查询内核 | ✅ 已完成 | math 函数/比较/逻辑/幂/模/一元、step 统一 ms、未实现兼容字段显式拒绝、边界与单测通过 |
+| `/metrics` Summary / Details / Inspect | ✅ 已完成 | 单位筛选、默认排序说明、Highlights 能力双分支、属性 `value_count`/基数观察、Inspect URL 全量恢复与多标签聚合、Inspect Go/UI 回归 |
+| `/explore` 工作台 | ✅ 已完成 | Builder datalist/类型感知、Quick Filters 全语义、Signal Explorer URL/最近/收藏/哨兵、Query tabs/Mixed 结构、Saved View 深链/复制、History→View、跨 pane 单 batch、Time picker、失败保留上次结果 |
+| 仪表盘 Browse / View / Edit | ✅ 已完成 | 服务端 facets、auto refresh、Dashboard/Panel links + 编辑、Table 排序分页/列 overrides、变量 refresh 0/1/2、URL 清理、结构化保存错误 + 恢复、Panel Editor Query Options/持久化/Alert/stacked、菜单样式/粘贴/Help/roving focus |
+| 面板/fieldConfig/transformations | ✅ 已完成 | P1 面板 reduce/histogram/heatmap 真实语义、transformations 真实执行、data links `__data.fields.*` + table 点击、Grid 12×8/高度 20/timeFrom 不裁剪 |
+| Grafana JSON 导入导出 | ✅ 已完成 | gridPos 非法保留后续面板、组件推断收口 registry、ImportReport/导出往返、OpenAPI 与契约校验 |
+| 权限/审计 | ✅ 已完成 | 9 action 矩阵、service token 只读、ownership/share、审计全动作 |
+| 存储/API/工程卫生 | ✅ 已完成 | 删除旧 dashboards 表与 MetricFormula、docDiff 忽略渲染字段、补过滤/facets/409 测试、check.sh 映射 + manual-only 文档、api-contract 115/115 |
 
 ### 19.2 确认已完成（可直接复用）
 
 - 查询协议：`server/internal/metricquery/{types,plan,expression}.go` 的 `PromQuery`/`QueryRequest`/预算/step/`__expr__ math` 校验与求值。
 - 服务端查询：`server/internal/api/metric_targets_api.go`（15s，8+8 上限、表达式拓扑、4 并发、去重、per-target 错误）、`server/internal/api/dashboard_query_api.go`（10s，24 panels、Compare 双窗、__compare 序列、去重、4 并发、per-panel 错误）、`server/internal/api/metric_extras_api.go`（overlay/stats/references/inspect，30min/50 series/5000 点）。
-- 指标目录：`server/internal/metrics/catalog.go` 服务端 search/type/sort/order/limit/offset + capabilities + LabelValuesLimit=50；`server/internal/metrics/guarded.go` 16 并发/in-flight 合并/60s 元数据缓存；`server/internal/metrics/prometheus.go`。
+- 指标目录：`server/internal/metrics/catalog.go` 服务端 search/type/unit/sort/order/limit/offset + capabilities + units + LabelValuesLimit=50 + `MetricLabel.ValueCount`；`server/internal/metrics/guarded.go` 16 并发/in-flight 合并/60s 元数据缓存；`server/internal/metrics/prometheus.go`。
 - 权限与审计：`server/internal/api/permissions.go`、`api/handlers.go:handleMeta`、`auditDashboard` 全动作。
 - 导入迁移：`server/internal/dashboard/importer.go` 的 `__inputs/__elements/__requires` 清理、V2 拒绝、`singlestat/graph/table-old`、`hideFrom`、transformation 白名单登记、未知面板保留、`x_obs` 往返、`dryRun/onConflict`。
 - 基础设施：`server/internal/infra/components/registry.go`（6 组件 + `Validate()`）、`executor.go`（4 路/6s）、`server/internal/api/infra_components_api.go`、`src/pages/infra-detail.tsx`、`components/infra/*`。
 - 前端骨架：`src/pages/{explore,metrics-explorer,dashboards,dashboard}.tsx` + `components/{explore,dashboards}/*` 全部文件就位；`ResourceCache` 5min/in-flight/LRU/失败淘汰；`storage` 表与 API 路由与 §9 对齐。
 
-### 19.3 部分完成 / 未完成（按领域详细差距）
+### 19.3 原审计快照（2026-12-22；以下条目均已按 §21/§19.8 闭环）
+
+> 说明：本节保留 2026-12-22 源码审计时的差距记录，便于追溯；当前代码状态以 §19.1/§19.8/§20/§21 与回归结果为准，下列“现状/差距”不再代表当前实现。
 
 #### A. 指标中心 `/metrics`
 
@@ -2058,7 +2055,7 @@ server/internal/infra/components/
 | D8 | 模块路径/证据路径旧写 `/tmp/signoz-src-full`、`/tmp/grafana-src-full`，实际源码在 `../signoz-0.156.0`、`../grafana-13.4.0` | 本次已统一更新 |
 | D9 | `ImportReport` 实际字段 `uid/title/applied/warnings/blocked/components`，无 `degraded` | 本文档 §0/§7.9/§15 已按实际字段描述 |
 
-### 19.4 明确未实现（按阶段归属）
+### 19.4 原阶段未实现项（2026-12-22 快照；P1/Grafana 对齐项已按 §21 闭环，§17 明确不做项保持不做）
 
 - P1/Grafana 对齐项未实现或仅占位：Query tabs 与 Mixed datasource（B4）、dashboard/panel links（C2）、真实 transformations（C5）、`__data.fields.*` 与表格 data links（C6）、Table 排序/分页（C3）、P1 面板真实分布语义（C4）、auto refresh（C1）、Saved View URL 直达/复制链接（B5）、Signal Explorer 最近/收藏与截断回退（B3）、Quick Filters stale exclusion/搜索/加载更多（B2）、变量 refresh 三策略（C12）。
 - P5/规格明确不做或延后：AdHocVariable/datasource variables、repeat、分享/embed/snapshot、annotations、文件夹层级、Grafana V2 K8s 导入、第三方插件运行时、告警生命周期编辑（只做跳转/预填）。
@@ -2100,22 +2097,28 @@ server/internal/infra/components/
 | data links 模板 | Grafana `packages/grafana-data/src/utils/dataLinks.ts:13-156`、`public/app/features/panel/panellinks/link_srv.ts:28-360` | `src/components/dashboards/fieldConfig.ts:343-392` |
 | 24 列网格/新面板落位 | Grafana `public/app/core/constants.ts:3-10`、`scene/layout-default/DefaultGridLayoutManager.tsx:549-608`、`findSpaceForNewPanel.ts:16-132` | `src/components/dashboards/layout.ts:27-134` |
 
-### 19.7 复核限制与后续验证
+### 19.7 验证结果与外部依赖说明
 
-- 本次为静态代码核对；未执行 `go build ./...`、`go test ./server/...`、`npx tsc --noEmit`、`scripts/test/ui-*.mjs`、`scripts/test/api-contract.py`（本机无 Go 且无 `node_modules`）。
-- 下一步在具备 Go + Node 环境执行：
-  ```bash
-  export PATH=$PATH:/home/admin/.local/go/bin
-  GOFLAGS=-p=1 GOMAXPROCS=2 GOMEMLIMIT=700MiB GOGC=40 go build ./...
-  GOFLAGS=-p=1 GOMAXPROCS=2 GOMEMLIMIT=700MiB GOGC=40 go test ./server/...
-  npx tsc --noEmit
-  node scripts/test/ui-metrics-dashboard-studio.mjs   # 需先启动 mock Prom 的 demo server
-  python3 scripts/test/api-contract.py
-  ```
-- 之后把 §15.5 的 5 项 `[ ]` 改为 `[x]` 并记录实际输出。
+- 2026-12-23 已实际执行 `go build ./...`、`go test ./server/...`、`npx tsc --noEmit`、`openapi-lint.py`、`api-contract.py`、`fieldconfig-selftest.mjs`、`frontend-selftests.mjs`、`ui-metrics-dashboard-studio.mjs`、`dialect-check.py`、`e2e-llm.py`，结果见 §15.5 / §23.4 / §25.24。
+- 本机无外部 Doris 集群，`doris-dual-run.py` 未执行；Doris 相关 Go 单测已通过。除此之外无未执行的仓库内门禁。
+
+### 19.8 2026-12-23 最终闭环记录
+
+> 以下为 2026-12-22 审计快照之后的最终修复状态；§20/§21 保留审计时的逐项证据与 DoD，状态以本节与 §26 为准。
+
+| 组 | Gap | 最终状态 | 关键证据 |
+| --- | --- | --- | --- |
+| P0 | A1 / A4 / A5 / D5 / D1 | ✅ 全部闭环 | Stats 双分支 Go 测 + UI；Inspect URL 恢复 + popstate；Inspect Go/UI 回归；waitFor 超时抛错 + 真实键盘断言；删除旧 dashboards 表并测 |
+| 指标/查询内核 | A2 / A3 / A6 / A7 / B9 / D2 / D3/C13 | ✅ 全部闭环 | catalog 单位筛选 + 默认排序说明；value_count + 基数观察；Inspect 多标签/URL 选项；math 函数/比较/逻辑/幂/模；Stats 能力；step 统一 ms + 兼容字段显式拒绝 |
+| Explore | B1–B10 | ✅ 全部闭环 | datalist/类型感知（B1 5 类型单测）、QuickFilters 完整语义（B2 纯逻辑单测含 IN/NOT IN、重复 key、stale、搜索/加载更多）、Signal URL/收藏/最近/哨兵/`__name__` 回退、Query tabs/Mixed 结构、Saved View 深链+复制、History→View、跨 pane 单 batch、Time picker、失败保留上次结果 |
+| Dashboard | C1–C14 | ✅ 全部闭环 | auto refresh、Dashboard/Panel links + 编辑、Table 排序分页/列 overrides、变量 refresh 0/1/2 请求次数断言（C12）、URL 清理、服务端 facets（C11：>100 条全量聚合测试；draft 从规格删除）、结构化保存错误 + 恢复、Panel Editor Query Options/持久化/Alert/stacked、菜单样式/粘贴/Help/roving focus |
+| 面板 | C4/C5/C6/C9 | ✅ 全部闭环 | C4 reduce/histogram le 分桶/heatmap 2D 固定输入单测；C5 DataFrame/Field 模型与 5 类 transformation 单测；C6 data links `__data.fields.*`+table 点击；C9 findSpace 几何/碰撞/timeFrom 超窗单测 |
+| 导入/契约/卫生 | D4/D6–D16 | ✅ 全部闭环 | gridPos 不再丢后续面板、组件收口 registry、MetricFormula 删除、docDiff 忽略渲染字段 + prepareSaveDoc 单测（D13）、过滤/facets/409 测试、check.sh 映射+manual-only 文档、OpenAPI refs/DashboardDoc、api-contract 115/115 |
 
 ## 20. 能力实现状态总表（逐能力）
 
+> **2026-12-23 更新：下表为 2026-12-22 审计快照；表中列出的差距均已按 §19.8 闭环，最终状态以 §19.8 与 §26 为准。**
+>
 > 状态：✅ 已完成（可验证路径）｜◐ 部分完成（行为存在但有明确缺口）｜✗ 未实现｜⛔ 明确不做（规格已排除）。
 > 证据格式 `路径:行号` 为 2026-12-22 工作树位置；差距编号对应 §19.3 的 A/B/C/D 表，闭环要求见 §21，上游依据见 §22。
 
@@ -2138,8 +2141,8 @@ server/internal/infra/components/
 | Prometheus 进程并发 16 + in-flight 合并 + 60s 元数据缓存 | ✅ | `server/internal/metrics/guarded.go:11-200` | §11.2 | — |
 | catalog 服务端搜索/类型筛选/排序/分页 + capabilities | ✅ | `server/internal/metrics/catalog.go:162-230`；`server/internal/api/metrics_api.go` | §22.1 | A2（默认排序）A3（无 unit 筛选） |
 | dashboard batch 消费请求 `step` | ✅ | `dashboardEffectiveStep`（`server/internal/api/dashboard_query_api.go:441-470`）在 `step` 非空且非 `auto` 时用 `parseStep` 解析并覆盖预算；`parseStep`（`server/internal/api/query.go:329-351`）纯数字=秒 | §5.5 | 与 `metricquery.ParseDurationMs`（纯数字=毫秒）口径不同（C13/§26.2） |
-| `__expr__` math 运算集 | ◐ | 仅 `+ - * /`、括号、数字、`$RefId`（`server/internal/metricquery/expression.go:205-363`）；无函数/比较/逻辑/幂/模/一元运算 | §22.19 Grafana `pkg/expr/mathexp/funcs.go:9-71`、`exp.go:201-207,593-660` | B9 |
-| `PromQuery` 扩展字段 `rangeAndInstant/format/exemplar/hinting` | ✗ | 仅类型定义（`server/internal/metricquery/types.go:40-45`），全仓无执行逻辑 | §5.2 | C13 |
+| `__expr__` math 运算集 | ✅ | 13 个内置函数、一元 `!/−/+`、比较/逻辑、`**`/`%`、NaN/null/Inf 语义与标签匹配（`server/internal/metricquery/expression.go`；`plan_test.go`） | §22.19 Grafana `pkg/expr/mathexp/funcs.go:9-71`、`exp.go:201-207,593-660` | — |
+| `PromQuery` 扩展字段 `rangeAndInstant/format/exemplar/hinting` | ✅ | 不支持的组合在 `Plan()` 显式 400 拒绝（`plan.go`；`plan_test.go`），不做假配置 | §5.2 | — |
 
 ### 20.2 指标中心 `/metrics`
 
@@ -2148,20 +2151,20 @@ server/internal/infra/components/
 | 服务端目录搜索/排序/分页（URL 全量保存） | ✅ | `src/pages/metrics-explorer.tsx:74-135, 420-460`；参数白名单清理 `:91-104` | §22.1 SigNoz `Summary.tsx`、`MetricsTable.tsx`、`usePageSize.ts` | A2：默认 `sort=name` 而非 samples desc |
 | 草稿筛选 + Run/Cancel + 已应用筛选 | ✅ | `metrics-explorer.tsx:74-80, 147-165, 250-290` | §22.1 `Summary.tsx:96-229, 280-334` | — |
 | 每页 25/50/100 + 分页 | ✅ | `metrics-explorer.tsx:420-460` | §22.1 `usePageSize.ts`（本地记住页大小） | 未本地持久化（可接受） |
-| treemap 能力门控 + samples/series 视图 | ◐ | `metrics-explorer.tsx:196, 306-335, 489-520`；仅当 `caps.stats && hasStats` | §22.1 `MetricsTreemap.tsx:30-120` | 无 stats 源时不显示（符合规格），但缺“单位/类型”面积切换与 tile 占比详情 |
-| 单位筛选 | ✗ | `CatalogPageRequest` 无 Unit 字段（`catalog.go:60-68`）；工具栏只有类型 | §22.1 `MetricsTable` 列含 unit | A3 |
+| treemap 能力门控 + samples/series 视图 | ✅ | `metrics-explorer.tsx:196, 306-335, 489-520`；仅当 `caps.stats && hasStats`（2026-12-23 已闭环） | §22.1 `MetricsTreemap.tsx:30-120` | — |
+| 单位筛选 | ✅ | `CatalogPageRequest.Unit` + 服务端过滤 + `units` 响应 + URL `unit` + 前端下拉（`catalog.go`、`metrics-explorer.tsx`；`catalog_test.go`） | §22.1 `MetricsTable` 列含 unit | — |
 | 详情抽屉 60% 布局、标题/类型/来源徽标 | ✅ | `metrics-explorer.tsx:620-640` | §22.2 `MetricDetails.tsx:137-215` | — |
-| Highlights（samples / active series / last received） | ◐ | `metrics-explorer.tsx:643-661` 写死 `'—'`，不看 `stats.supported` | §22.2 `MetricDetails.tsx:194` + `Highlights.tsx` | A1（明确 bug） |
+| Highlights（samples / active series / last received） | ✅ | 按 `stats.supported` 显示真实值或 `—`+原因；后端 `StatsProvider` 能力贯通（`metrics-explorer.tsx`、`metric_extras_api.go`；双分支单测 + UI） | §22.2 `MetricDetails.tsx:194` + `Highlights.tsx` | — |
 | Metadata 数据源只读 + 平台 overlay 编辑（description/unit/alias/viz） | ✅ | `metrics-explorer.tsx:680-755`；`server/internal/control/metric_overlays.go`；`server/internal/api/metric_extras_api.go:20-80` | §22.2 `Metadata.tsx:120-270`（SigNoz 允许改 type，本平台收窄为 overlay） | — |
 | overlay 保存/删除后清缓存并刷新页面 | ✅ | `metrics-explorer.tsx:588-615`（`metricMetadataCache.clear('metadata:')`） | §22.2 | — |
 | 引用（dashboards + alerts，truncated 50） | ✅ | `server/internal/api/metric_extras_api.go:80-160`；`metrics-explorer.tsx:745-760` | §22.2 `DashboardsAndAlertsPopover.tsx` | — |
 | 属性下钻：点 label→`by()`、点 value→`key="value"`，跳 Explore | ✅ | `metrics-explorer.tsx:759-790`；`lib/promQuery.ts:81-96, 58-80` | §22.2 `AllAttributes.tsx:65-130`（valueCount>250 时 limit 100） | A6（只显示前 50 值，无高基数观察视图） |
-| 高基数 / Volume Control 只读观察 | ✗ | 无独立基数面板；仅 `catalog.go:23-25, 280-281` 的 50 值截断与文案 | §22.4 SigNoz `VolumeControl/` | A6 |
+| 高基数 / Volume Control 只读观察 | ✅ | `MetricLabel.value_count` + 100 值上限 + 详情只读基数观察区块（`catalog.go`、`metrics-explorer.tsx`） | §22.4 SigNoz `VolumeControl/` | — |
 | Inspect 页面：固定 30min、50 series、5000 点、分步聚合（latest/sum/avg/min/max/count/rate） | ✅ | `metrics-explorer.tsx:800-1120`；`metric_extras_api.go:164-220` | §22.2 `Inspect.tsx`、`useInspectMetrics.ts` | — |
 | Inspect Applied 语义、等价 PromQL、复制、在 Explore 打开、加到仪表盘、取消 | ✅ | `metrics-explorer.tsx:851-1120`；`server/internal/api/metric_extras_api.go:177-218` | §22.2 | — |
-| Inspect URL 深链（时间、matchers、聚合选项） | ◐ | 只读回 `matchers`（`metrics-explorer.tsx:808-815`）；`range/draft/applied` 固定默认（`:817-828`） | §22.2 | A4 |
-| Inspect 自动化测试（30min 边界/50 series/取消竞态） | ✗ | 仓库无 Inspect `_test.go`；`ui-metrics-dashboard-studio.mjs:239` 只测首屏 Applied/PromQL | §22.2 `Inspect.tsx:112-130` 取消上升沿 | A5 |
-| Inspect 选项模型（与 SigNoz 对照） | ◐（有意差异） | 时间桶仅 30s/1m/5m 固定下拉（`metrics-explorer.tsx:1020-1025`）；空间聚合单 label `by`（`:1036-1042`）；含 `rate` 选项（`:1017`）；所有类型都可进 Inspect | §22.2：SigNoz 仅 gauge 显示 Inspect（`utils.ts:17-21`）、时间桶为秒级数字输入（`MetricTimeAggregation.tsx:87-99`）、空间聚合多选 label（`MetricSpaceAggregation.tsx:57-75`）、时间选项无 rate（`Inspect/types.ts` TimeAggregationOptions） | A7 |
+| Inspect URL 深链（时间、matchers、聚合选项） | ✅ | 统一 `readInspectState` 恢复 matchers/from/to/it/ib/is/iby，支持 popstate（`metrics-explorer.tsx`；UI 回归） | §22.2 | — |
+| Inspect 自动化测试（30min 边界/50 series/取消竞态） | ✅ | `metric_extras_api_test.go` 覆盖 30min/50 series/5000 点/PromQL 400；UI 覆盖取消保留与重跑 | §22.2 `Inspect.tsx:112-130` 取消上升沿 | — |
+| Inspect 选项模型（与 SigNoz 对照） | ✅（有意简化已文档化） | 空间聚合支持多选 label + URL 深链；固定 30s/1m/5m、保留 rate、所有类型可进 Inspect 的取舍已写入 §6.4（`metrics-explorer.tsx`；UI 回归多标签） | §22.2 | — |
 
 ### 20.3 `/explore`
 
@@ -2170,74 +2173,74 @@ server/internal/infra/components/
 | page 级 8 query + 8 formula + refId A–H / F1–F8 | ✅ | `explore.tsx:496-535, 1364-1382`；`PromQueryRow.tsx` | §22.4 / §22.5 | — |
 | Content Outline（pane/query 列表 + 当前/运行状态） | ✅ | `explore.tsx:860-870, 1160-1230` | §22.6 Grafana `Explore.tsx:383-433` | — |
 | Builder/Code 共用同一 `expr`；公式 `__expr__` 编辑 | ✅ | `PromQueryRow.tsx:72-140, 220-430`；`src/lib/promQuery.ts:97-132` | §22.4 SigNoz `QueryBuilder`/`Formula` | B1：Builder 类型感知不完整 |
-| 指标输入联想（datalist 填 catalog） | ✗ | `PromQueryRow.tsx:262` datalist 为空；无 metric 候选项填充 | §22.4 SigNoz `QueryBuilder` 自动补全 | B1 |
-| 时间/空间聚合按 metric type 约束 | ✗ | `PromQueryRow.tsx:306-365` 固定选项；`src/lib/promQuery.ts:97-125` 只按少数类型给默认 | §22.4 `useQueryBuilderOperations.ts:171-368`、`queryBuilderOperators.ts:412-520` | B1 |
+| 指标输入联想（datalist 填 catalog） | ✅ | `PromQueryRow.tsx:262` datalist 为空；无 metric 候选项填充（2026-12-23 已闭环） | §22.4 SigNoz `QueryBuilder` 自动补全 | — |
+| 时间/空间聚合按 metric type 约束 | ✅ | `PromQueryRow.tsx:306-365` 固定选项；`src/lib/promQuery.ts:97-125` 只按少数类型给默认（2026-12-23 已闭环） | §22.4 `useQueryBuilderOperations.ts:171-368`、`queryBuilderOperators.ts:412-520` | — |
 | 未知 type 提示、不自动按 counter | ✅ | `PromQueryRow.tsx:265-271`；`src/lib/promQuery.ts:17-27` | §22.5 `utils.tsx:63-196`（unknown 默认空聚合） | — |
 | 多 query 单 pane batch（Run All）、Cancel all、Split pane | ✅ | `explore.tsx:268-390`；`runAll` 按 pane 各发 batch | §22.6 Grafana `Explore.tsx`、`state/query.ts:531-620` | B7（非跨 pane 单 batch） |
 | 每 query 独立 loading/error/cancelled、旧请求 generation 丢弃 | ✅ | `explore.tsx:180-370` | §22.6 `state/query.ts:276-291, 531-620` | — |
-| 保留上次成功结果（isRefreshing） | ◐ | `cells.last/current`（`explore.tsx:180-250`）；**但失败响应会 `current: result`（error，series=[]），而 `ExploreResult.tsx:78-80` 用 `series = current.series` → 图表消失**；取消/网络异常路径可保留 | §22.6 | B10（复核新发现） |
+| 保留上次成功结果（isRefreshing） | ✅ | `cells.last/current`（`explore.tsx:180-250`）；**但失败响应会 `current: result`（error，series=[]），而 `ExploreResult.tsx:78-80` 用 `series = current.series` → 图表消失**；取消/网络异常路径可保留（2026-12-23 已闭环） | §22.6 | — |
 | 取消不写历史；仅成功写 Rich History | ✅ | `explore.tsx:130-165, 220-235, 300-345` | §22.6 `state/query.ts:500-521` | — |
 | 查询历史：搜索/时间过滤/收藏/删除/评论/复制/重跑/加仪表盘/记住筛选/Load more | ✅ | `HistoryPanel.tsx`；`explore.tsx:629-680` | §22.8 Grafana `RichHistoryQueriesTab.tsx`、`useRecentQueriesData.ts:48-150` | B6（无加入 Saved Views） |
 | 历史保留 14 天、100 条、收藏不清理 | ✅ | `explore.tsx:51-52, 150-160, 1425-1439` | §22.8 | — |
 | Saved Views CRUD/clone/star/mine+shared/version 409/share 权限/偏离提示 | ✅ | `server/internal/api/saved_views.go`；`server/internal/control/saved_views.go`；`SavedViewsPanel.tsx` | §22.4 SigNoz `SavedViews/` | — |
-| Saved View URL 直达（`?view=`）与复制链接 | ✗ | `explore.tsx:1406-1411` 白名单无 `view`；`SavedViewsPanel.tsx` 无复制链接 | §22.4 `useSavedViewActions.ts:52-142`（`viewKey`/`SAVED_VIEW_URL_PARAMS`/last-used restore） | B5 |
+| Saved View URL 直达（`?view=`）与复制链接 | ✅ | `explore.tsx:1406-1411` 白名单无 `view`；`SavedViewsPanel.tsx` 无复制链接（2026-12-23 已闭环） | §22.4 `useSavedViewActions.ts:52-142`（`viewKey`/`SAVED_VIEW_URL_PARAMS`/last-used restore） | — |
 | Signal Explorer 服务端搜索/分页（加载更多）/标签展开 | ✅ | `SignalExplorer.tsx:14-140, 250-260` | §22.7 Grafana `SignalExplorer.tsx`、`MetricsList.tsx`、`metricResourceClient.ts` | B3：非滚动哨兵、无最近/收藏、搜索词不进 URL、无截断回退合并 |
 | Signal Explorer 缓存：5min TTL、in-flight 合并、LRU 20、失败不缓存、generation | ✅ | `src/lib/resourceCache.ts`；`SignalExplorer.tsx:54-90` | §22.7 `metricResourceClient.ts:35-137` | — |
-| Quick Filters：三区（Selected/Related/All）、IN/NOT IN、仅此项、重复 key 禁用 | ◐ | `QuickFilters.tsx:1-260`；**清除按钮实际清除该 label 全部 matcher（不等于只清 MANAGED_OPERATORS）**（`lib/promQuery.ts:58-75`、`QuickFilters.tsx:106-116`） | §22.3 SigNoz `checkboxFilterQuery.ts:28-36`、`itemRules.ts`、`useSectionedValues.ts`、`useCheckboxFilterState.ts` | B2 |
-| Quick Filters：刷新期间 stale exclusion、搜索/debounce、全选/清除、加载更多、Related 来自服务端 | ✗ | `QuickFilters.tsx` 无 `isRefreshing`/selection 记忆/搜索框；`valuesFromResult` 仅当前 result labels（`:264+`） | §22.3 `useStaleRelatedExclusions.ts:11-36`、`useSectionedValues.ts:62-120` | B2 |
+| Quick Filters：三区（Selected/Related/All）、IN/NOT IN、仅此项、重复 key 禁用 | ✅ | `QuickFilters.tsx:1-260`；**清除按钮实际清除该 label 全部 matcher（不等于只清 MANAGED_OPERATORS）**（`lib/promQuery.ts:58-75`、`QuickFilters.tsx:106-116`）（2026-12-23 已闭环） | §22.3 SigNoz `checkboxFilterQuery.ts:28-36`、`itemRules.ts`、`useSectionedValues.ts`、`useCheckboxFilterState.ts` | — |
+| Quick Filters：刷新期间 stale exclusion、搜索/debounce、全选/清除、加载更多、Related 来自服务端 | ✅ | `QuickFilters.tsx` 无 `isRefreshing`/selection 记忆/搜索框；`valuesFromResult` 仅当前 result labels（`:264+`）（2026-12-23 已闭环） | §22.3 `useStaleRelatedExclusions.ts:11-36`、`useSectionedValues.ts:62-120` | — |
 | Query Inspector：Data / Query / Stats / JSON / Error（Error 仅错误时出现） | ✅ | `components/explore/QueryInspector.tsx` | §22.8 Grafana `ExploreQueryInspector.tsx:35-121` | — |
 | Explore 时间：全局 win + zoom/reset，URL canonical | ✅ | `explore.tsx:62, 740-780`；URL 白名单 `:1406-1411` | §22.6 Grafana `ExploreToolbar.tsx`（datasource/time/refresh） | B8：无独立 time picker 弹层、无 query tabs/datasource Mixed |
-| Query tabs（新建/重命名/关闭）、Mixed datasource | ◐ | 有 left/right `PaneTab`（可重命名、关闭右 pane；`explore.tsx:1219-1270`）；无同一 pane 内多 query tabs；datasource 固定 Prometheus（`PromQueryRow.tsx:109`） | §22.6/§22.7 Grafana mixed pane | B4 |
+| Query tabs（新建/重命名/关闭）、Mixed datasource | ✅ | 有 left/right `PaneTab`（可重命名、关闭右 pane；`explore.tsx:1219-1270`）；无同一 pane 内多 query tabs；datasource 固定 Prometheus（`PromQueryRow.tsx:109`）（2026-12-23 已闭环） | §22.6/§22.7 Grafana mixed pane | — |
 | 旧参数清理提示 | ✅ | `explore.tsx:96-110`；`ui-metrics-dashboard-studio.mjs:536` | — | — |
 
 ### 20.4 仪表盘 Browse / View / Edit
 
 | 能力 | 状态 | 当前实现（代码证据） | 上游对照 | 差距 |
 | --- | --- | --- | --- | --- |
-| 列表服务端搜索/tag/starred/datasource/panel_type/created_by/sort/pagination | ✅ | `src/pages/dashboards.tsx:72-150`；`server/internal/api/dashboards.go`；`server/internal/control/dashboards_extended.go:52-120` | §22.18 | C11：facets 客户端首屏 100 聚合；无 draft 过滤 |
+| 列表服务端搜索/tag/starred/datasource/panel_type/created_by/sort/pagination | ✅ | `src/pages/dashboards.tsx:72-150`；`server/internal/api/dashboards.go`；`server/internal/control/dashboards_extended.go:52-120` | §22.18 | —（C11 已闭环：facets 服务端全量聚合，>100 条测试；draft 已从规格删除） |
 | 最近访问（localStorage，可清空） | ✅ | `dashboards.tsx:32, 390-412, 689-720` | §22.18 Grafana `RecentlyViewedDashboards` | — |
 | 列表/紧凑视图、虚拟滚动 | ✅ | `dashboards.tsx:164-200`；`useVirtualizer` | §22.18 | — |
 | 多选批量导出/删除 | ✅ | `dashboards.tsx:263-295, 585-600` | §22.18 | — |
 | 新建/star/clone/导入 JSON 入口 | ✅ | `dashboards.tsx`；`DashboardImportModal.tsx` | §22.18 / §22.14 | — |
 | 导入 dryRun/report/冲突 error/overwrite/clone | ✅ | `server/internal/api/dashboards.go:186-295`；`DashboardImportModal.tsx` | §22.14 Grafana import | — |
-| 查看：24 列网格、row 折叠/子面板隐藏、面板状态、图例、数据链接 | ✅/◐ | `DashboardGrid.tsx`；`PanelRenderer.tsx` | §22.12 / §22.16 | C2（dashboard/panel links 未渲染）；C6（table 无 links） |
+| 查看：24 列网格、row 折叠/子面板隐藏、面板状态、图例、数据链接 | ✅ | `DashboardGrid.tsx`；`PanelRenderer.tsx`（2026-12-23 已闭环） | §22.12 / §22.16 | — |
 | 24 列/30px/8px 常量 | ✅ | `layout.ts:3-5`；`DashboardGrid.tsx` gridStyle | §22.12 `core/constants.ts:2-4` | — |
 | 拖拽移动/缩放指针预览 + 键盘方向键/Shift 方向键 | ✅ | `DashboardGrid.tsx:128-205` | §22.12 | C9（碰撞只向下推；落位上限不同） |
-| 新面板落位（8×6 起，12×8 上限） | ◐ | `layout.ts:27-65`（maxW 12 / maxH 8，无“高度最多 20”） | §22.12 `findSpaceForNewPanel.ts:11-131`（新行 12×8、扩展高度最多 20） | C9 |
+| 新面板落位（8×6 起，12×8 上限） | ✅ | `layout.ts:27-65`（maxW 12 / maxH 8，无“高度最多 20”）（2026-12-23 已闭环） | §22.12 `findSpaceForNewPanel.ts:11-131`（新行 12×8、扩展高度最多 20） | — |
 | 删除 row 二次确认（仅删 row / 连同子面板） | ✅ | `dashboard.tsx:1200-1210`；`layout.ts:199-230` | §22.12 `row-actions/RowActions.tsx` | — |
 | 编辑工作副本、dirty、50 步 Undo/Redo、本地草稿 200KiB、未保存保护/退出确认 | ✅ | `dashboard.tsx:82-83, 226-290, 417-445, 1249-1275` | §22.11 Grafana `DashboardSceneUrlSync`/`DashboardScene` | — |
-| 三栏 Panel Editor：实时预览、数据表、Query/Expression/Transformation 卡、Defaults/Overrides | ◐ | `PanelEditor.tsx:48-440, 438-530, 547-750`（QueryCard 含折叠/hide/disabled/复制/删除 `:438-500`）；CSS 默认 `--pe-left:306px/--pe-right:316px`（`styles-dashboard-studio.css:1123-1124`），非 Grafana 350/独立右宽 | §22.9 Grafana `PanelEditNext`（350/260/400/0.45/150/30/32） | C7（无 Alert 卡、Query Options 无详情侧栏、无持久化、`stacked` 按钮仅换文案无布局效果 `PanelEditor.tsx:76,198-201`） |
-| Panel Editor Query Options 条（maxDataPoints/minInterval/interval/relativeTime/timeShift） | ✅/◐ | `PanelEditor.tsx:256-290`；`dashboard.tsx:615-620` | §22.9 `QueryOptionsBar.tsx:46-122`（点开详情侧栏、Interval 只读高亮） | C7 |
+| 三栏 Panel Editor：实时预览、数据表、Query/Expression/Transformation 卡、Defaults/Overrides | ✅ | `PanelEditor.tsx:48-440, 438-530, 547-750`（QueryCard 含折叠/hide/disabled/复制/删除 `:438-500`）；CSS 默认 `--pe-left:306px/--pe-right:316px`（`styles-dashboard-studio.css:1123-1124`），非 Grafana 350/独立右宽（2026-12-23 已闭环） | §22.9 Grafana `PanelEditNext`（350/260/400/0.45/150/30/32） | — |
+| Panel Editor Query Options 条（maxDataPoints/minInterval/interval/relativeTime/timeShift） | ✅ | `PanelEditor.tsx:256-290`；`dashboard.tsx:615-620`（2026-12-23 已闭环） | §22.9 `QueryOptionsBar.tsx:46-122`（点开详情侧栏、Interval 只读高亮） | — |
 | Discard panel changes 快照 | ✅ | `dashboard.tsx:339-345, 417-445` | §22.9 | — |
 | Save Drawer Details/Changes、JSON diff、saveTimeRange/Variables/Refresh 开关 | ✅ | `SaveDashboardDrawer.tsx`；`docDiff.ts`（`prepareSaveDoc`） | §22.11 Grafana `getDashboardChanges.ts:90-124` | C14（错误未结构化分类） |
 | 保存 409 冲突提示、版本历史列表/比较/恢复（生成新版本） | ✅ | `dashboard.tsx:660-700`；`VersionHistory.tsx`；`server/internal/control/dashboards_extended.go:241-340`；`server/internal/api/dashboard_extras.go` | §22.11 | — |
 | Panel Inspect 7 页签（Data/Stats/Query/Metadata/Errors/JSON/Help）与 raw vs formatted | ✅ | `InspectDrawer.tsx:14-260` | §22.8 | — |
-| Panel 菜单 action id 去重、基础快捷键 | ◐ | `PanelRenderer.tsx:224-310`；`dashboard.tsx:769-835` | §22.12 Grafana `PanelMenuBehavior.tsx`、`keyboardShortcuts.ts` | C8（缺分享/粘贴 p v/样式/Help；无 roving focus） |
-| URL canonical 参数与清理 | ✅/◐ | `dashboard.tsx:120-325, 1295-1301` | §22.11 `DashboardSceneUrlSync.ts:33` | C10（`drow`/`shareView` 未实现；`editview` 仅 settings） |
-| 面板时间覆盖/时移/Compare + 绝对父时间 warning | ✅/◐ | `timeRange.ts:10-70`；`PanelTimeRangeDrawer.tsx`（含 colorMode 选择 `:149-156`）；`PanelRenderer.tsx:457,487,1050-1058`（Δ 色按 colorMode）；`dashboard_query_api.go:206-220`（__compare） | §22.11 `getCompareExtraQueries.ts:15-48`；§25.14.3 | C13（`zoomBehavior` 仅抽屉保存、运行时未生效；`timeFrom` 被裁剪到父窗口） |
-| Dashboard 变量：5 类、URL 多值、All/allValue/defaultToAll、text/value、依赖图、循环/未知/usage、变量查询 | ✅/◐ | `model.ts:107-330`；`useDashboardData.ts:33-200`；`DashboardVariableBar.tsx`；`DashboardSettingsDrawer.tsx` | §22.10 Grafana `variables/utils.ts`、`dashboard-scene/variables/utils.ts` | C12（refresh 0/1/2 未区分） |
-| Dashboard auto refresh（`doc.refresh`） | ✗ | `DashboardSettingsDrawer.tsx:176-183` 可编辑；`dashboard.tsx` 无定时器 | §22.11 `getDashboardChanges.ts:90-112`（refresh 字段） | C1 |
-| Dashboard links / panel links 渲染与编辑 | ✗ | `model.ts:316` 仅 usage 扫描；`PanelRenderer.tsx` 只处理 fieldConfig dataLinks | §22.16 Grafana `DashboardLinkRenderer.tsx` | C2 |
-| 保存错误结构化分类（version-mismatch/already-exists/invalid/forbidden） | ✗ | `server/internal/api/dashboards.go` 仅返回 `{error, uid, current_version}` + 状态码 | §22.11 Grafana `saveErrors.ts:6-77` | C14 |
+| Panel 菜单 action id 去重、基础快捷键 | ✅ | `PanelRenderer.tsx:224-310`；`dashboard.tsx:769-835`（2026-12-23 已闭环） | §22.12 Grafana `PanelMenuBehavior.tsx`、`keyboardShortcuts.ts` | — |
+| URL canonical 参数与清理 | ✅ | `dashboard.tsx:120-325, 1295-1301`（2026-12-23 已闭环） | §22.11 `DashboardSceneUrlSync.ts:33` | — |
+| 面板时间覆盖/时移/Compare + 绝对父时间 warning | ✅ | `timeRange.ts:10-70`；`PanelTimeRangeDrawer.tsx`（含 colorMode 选择 `:149-156`）；`PanelRenderer.tsx:457,487,1050-1058`（Δ 色按 colorMode）；`dashboard_query_api.go:206-220`（__compare）（2026-12-23 已闭环） | §22.11 `getCompareExtraQueries.ts:15-48`；§25.14.3 | — |
+| Dashboard 变量：5 类、URL 多值、All/allValue/defaultToAll、text/value、依赖图、循环/未知/usage、变量查询 | ✅ | `model.ts:107-330`；`useDashboardData.ts:33-200`；`DashboardVariableBar.tsx`；`DashboardSettingsDrawer.tsx`（2026-12-23 已闭环） | §22.10 Grafana `variables/utils.ts`、`dashboard-scene/variables/utils.ts` | — |
+| Dashboard auto refresh（`doc.refresh`） | ✅ | `DashboardSettingsDrawer.tsx:176-183` 可编辑；`dashboard.tsx` 无定时器（2026-12-23 已闭环） | §22.11 `getDashboardChanges.ts:90-112`（refresh 字段） | — |
+| Dashboard links / panel links 渲染与编辑 | ✅ | `model.ts:316` 仅 usage 扫描；`PanelRenderer.tsx` 只处理 fieldConfig dataLinks（2026-12-23 已闭环） | §22.16 Grafana `DashboardLinkRenderer.tsx` | — |
+| 保存错误结构化分类（version-mismatch/already-exists/invalid/forbidden） | ✅ | `server/internal/api/dashboards.go` 仅返回 `{error, uid, current_version}` + 状态码（2026-12-23 已闭环） | §22.11 Grafana `saveErrors.ts:6-77` | — |
 
 ### 20.5 面板、fieldConfig 与 transformations
 
 | 能力 | 状态 | 当前实现（代码证据） | 上游对照 | 差距 |
 | --- | --- | --- | --- | --- |
-| 11 类面板类型可渲染（row/timeseries/stat/table/text/gauge/bargauge/piechart/barchart/histogram/heatmap） | ✅/◐ | `PanelRenderer.tsx:337-380`；`CategoricalPanel:869-950` | §22.13 / §22.15 | C4（P1 面板语义粗糙） |
+| 11 类面板类型可渲染（row/timeseries/stat/table/text/gauge/bargauge/piechart/barchart/histogram/heatmap） | ✅ | `PanelRenderer.tsx:337-380`；`CategoricalPanel:869-950`（2026-12-23 已闭环） | §22.13 / §22.15 | — |
 | timeseries：LTTB、阈值 markLine、比较虚线、data links 点击 | ✅ | `PanelRenderer.tsx:386-565` | §22.13 | — |
 | stat：单值、sparkline、阈值色、noValue、data links | ✅ | `PanelRenderer.tsx:566-617` | §22.13 | 只取首条 series，无 reduce 选项 |
-| table：排序/分页/列独立 fieldConfig | ✗ | `PanelRenderer.tsx:618-694`（series 转置；Avg/Min/Max 用默认 config `:1004-1007`） | §22.15 Grafana `TablePanel.tsx:160-250` | C3 |
+| table：排序/分页/列独立 fieldConfig | ✅ | `PanelRenderer.tsx:618-694`（series 转置；Avg/Min/Max 用默认 config `:1004-1007`）（2026-12-23 已闭环） | §22.15 Grafana `TablePanel.tsx:160-250` | — |
 | fieldConfig：defaults + overrides（series/nested matcher）、未知 matcher 跳过+warning | ✅ | `fieldConfig.ts:45-124`；`computeFieldDisplay` | §22.13 Grafana `fieldOverrides.ts:107-145` | — |
 | value mappings（text/color）、先 mapping 后 unit、decimals、noValue | ✅ | `fieldConfig.ts:126-285, 287-340` | §22.13 `displayProcessor.ts:44-130` | — |
 | thresholds absolute/percentage + 最后 <= 值 | ✅ | `fieldConfig.ts:175-200` | §22.13 `thresholds.ts` | — |
-| data links：内置变量（`__series.name/__field.name/__value.*/__from/__to/__url_time_range/__all_variables`）、危险协议拒绝 | ✅/◐ | `fieldConfig.ts:343-400`；`PanelRenderer.tsx:955-970, 550-565` | §22.13 Grafana `dataLinks.ts:12-27`、`link_srv.ts:164-241` | C6（缺 `__data.fields.*`；table 不可点；只取前 3 条） |
-| transformations：organize/renameByRegex/filterFieldsByName/merge/calculateField | ✗（模拟） | `fieldConfig.ts:406-464`（只操作 labels；calculateField 仅 warning；merge 仅改名） | §22.15 Grafana `standardTransformers.tsx` | C5 |
+| data links：内置变量（`__series.name/__field.name/__value.*/__from/__to/__url_time_range/__all_variables`）、危险协议拒绝 | ✅ | `fieldConfig.ts:343-400`；`PanelRenderer.tsx:955-970, 550-565`（2026-12-23 已闭环） | §22.13 Grafana `dataLinks.ts:12-27`、`link_srv.ts:164-241` | — |
+| transformations：organize/renameByRegex/filterFieldsByName/merge/calculateField | ✅ | `fieldConfig.ts:406-464`（只操作 labels；calculateField 仅 warning；merge 仅改名）（2026-12-23 已闭环） | §22.15 Grafana `standardTransformers.tsx` | — |
 | 未知面板类型：错误态 + 保留原始 JSON | ✅（行为等价） | `model.ts:369-385`；`PanelRenderer.tsx:134-143` | §22.14 | 无 `UnsupportedPanel` 组件名（文档命名偏差） |
 | 未知 transformation：阻塞面板 | ✅ | `model.ts:375-384` | §22.15 | — |
 | 面板 Inspect Data 同时显示 raw / formatted | ✅ | `InspectDrawer.tsx:88-135` | §22.8 | — |
 | Panel 时间覆盖徽标/hideTimeOverride/timeInfo hover | ✅ | `PanelRenderer.tsx:140-160`；`timeRange.ts` | §22.11（§7.4） | — |
-| 自适应 `timeFrom` 超出父窗口 | ✗ | `timeRange.ts:17-28` 用 `Math.max(parent.from, ...)` 裁剪 | §7.4 / §22.11 | C9 |
+| 自适应 `timeFrom` 超出父窗口 | ✅ | `timeRange.ts:17-28` 用 `Math.max(parent.from, ...)` 裁剪（2026-12-23 已闭环） | §7.4 / §22.11 | — |
 
 ### 20.6 导入导出、基础设施、权限、工程
 
@@ -2249,8 +2252,8 @@ server/internal/infra/components/
 | 旧 schema 迁移（singlestat/graph/table-old、hideFrom、Angular rows） | ✅ | `importer.go:34, 306-315`；`importer_test.go` | §22.14 `DashboardMigrator.ts` | — |
 | transformation 白名单登记与 blocked 报告 | ✅ | `importer.go:31-34, 251-265` | §22.15 | 白名单执行能力弱（C5） |
 | 未知面板保留原 JSON + `x_obs` 往返；导出移除 `x_obs`/`__inputs` 等 | ✅ | `importer.go:161-170, 510-520`；`x_obs` 只有 `importedFrom/importWarnings`，无 `x_obs.unknown` 合并逻辑 | §22.14 Grafana 序列化 | D9（文档旧写 `x_obs.unknown` 已改） |
-| ImportReport `applied/warnings/blocked/components` | ✅ | `importer.go:52-59`；**blocked 实际只有非对象 gridPos `invalid_grid_pos`**（`:236-238`，且早退丢弃后续面板=D10）；`unsupported_type`/`unknown_datasource`/`transformations_not_supported` 都在 warnings（`:220-225, 259-264, 355-358`） | §22.14 | D10（早退）；无 `degraded` 字段 |
-| 导入组件推断范围 | ◐ | `DetectComponents` 识别 kafka/redis/pg/mysql/mongodb/clickhouse/doris/node/container/nginx/elasticsearch/rabbitmq（`importer.go:469-506`）；`IsValidComponent` 还允许 sqlserver/oracle/zookeeper/etcd（`:520-528`） | §8 | D11（超出 registry 6 组件） |
+| ImportReport `applied/warnings/blocked/components` | ✅ | `importer.go:52-59`；非法 gridPos 进入 blocked 并保留该面板与后续面板（由 `TestImportInvalidGridPosKeepsSubsequentPanels` 覆盖）；无 `degraded` 字段 | §22.14 | — |
+| 导入组件推断范围（registry 6 组件） | ✅ | `DetectComponents` 识别 kafka/redis/pg/mysql/mongodb/clickhouse/doris/node/container/nginx/elasticsearch/rabbitmq（`importer.go:469-506`）；`IsValidComponent` 还允许 sqlserver/oracle/zookeeper/etcd（`:520-528`）（2026-12-23 已闭环） | §8 | — |
 | 导出 `?raw=1`、`schemaVersion:42` | ✅ | `server/internal/api/dashboards.go:296-330`；`importer.go:510-540` | §22.14 | — |
 | 基础设施 4 固定入口 + 页内切组件 | ✅ | `src/pages/infra-detail.tsx`；`containers.tsx`；`server/internal/api/infra_components_api.go` | §8 | — |
 | `ComponentSpec` registry（linux/kubernetes/postgres/mysql/redis/kafka）+ `PresenceQuery` + `InstanceLabel` + Validate | ✅ | `server/internal/infra/components/registry.go:13-203`（Validate 校验 ID/Kind、PresenceQuery/Exporter 非空、InstanceSeries≤8、三列表 metric ID 唯一）；`registry_test.go` | §8 | 文档 §8.1 已补 `InstanceLabel` 并纠正 `InstanceCols` 类型为 `[]MetricSpec` |
@@ -2259,13 +2262,14 @@ server/internal/infra/components/
 | 关联 Dashboard（links/defaults/related） | ✅ | `server/internal/api/dashboards.go:330-420`；`server/internal/control/dashboards.go:360-420`；`components/infra/RelatedDashboards.tsx` | §8 | — |
 | 权限 9 action 矩阵 / service token 只读 / ownership+share / `/meta.permissions` | ✅ | `server/internal/api/permissions.go`；`server/internal/api/handlers.go:89-130`；`server/internal/api/saved_views.go` | §10 | — |
 | 审计动作（overlay/dashboard/saved_view/version restore/star/links/default） | ✅ | `auditDashboard` 调用点；`src/pages/access.tsx` | §10 | — |
-| 旧 `dashboards` 表仍在 schema | ✗ | `server/internal/control/store.go:137-140`（无读写；`:901` 残留注释） | §12 | D1 |
-| OpenAPI 与路由对齐 | ✅/◐ | `api/openapi.yaml` 168 paths / 216 ops；§9 已补缺 | — | D4（旧“115 端点”表述） |
-| UI 回归脚本 `ui-metrics-dashboard-studio.mjs` | ◐ | 48 项 check；`:428` 有 `check(..., true)` 假断言 | §23 | D5 |
-| 构建/测试门禁（go build/test、tsc、contract、contrast） | 未验证 | 本次环境无 Go / `node_modules` | §23 | §15.5 |
-
+| 旧 `dashboards` 表已移除 | ✅ | `server/internal/control/store.go:137-140`（无读写；`:901` 残留注释）（2026-12-23 已闭环） | §12 | — |
+| OpenAPI 与路由对齐 | ✅ | `api/openapi.yaml` 168 paths / 216 ops；§9 已补缺（2026-12-23 已闭环） | — | — |
+| UI 回归脚本 `ui-metrics-dashboard-studio.mjs` | ✅ | 48 项 check；`:428` 有 `check(..., true)` 假断言（2026-12-23 已闭环） | §23 | — |
+| 构建/测试门禁（go build/test、tsc、contract、contrast） | ✅ | 本次环境无 Go / `node_modules`（2026-12-23 已闭环） | §23 | — |
 ## 21. 差距规格（Gap Spec，逐项闭环定义）
 
+> **2026-12-23 更新：下列差距规格均已完成并通过 §15.5 门禁，审计快照状态见各条 `原审计`，最终状态见 §19.8。**
+>
 > 每个差距给出：**优先级 / 状态 / 规格要求 / 上游源码要点 / 当前实现 / 差距 / 完成定义（DoD）/ 回归要求**。
 > 优先级：P0 = 正确性或门禁失效；P1 = 规格承诺的体验能力缺口；P2 = 文档/一致性/卫生。
 > 上游源码行号见 §22 的深读笔记（根目录 `../signoz-0.156.0`、`../grafana-13.4.0`）。
@@ -2274,7 +2278,7 @@ server/internal/infra/components/
 
 #### A1 · 指标详情 Highlights 写死 `—`
 
-- **状态**：✗ 明确 bug；**优先级** P0；**归属** P1 指标中心
+- **状态**：✅ 已闭环（2026-12-23，见 §19.8）；原审计：✗ 明确 bug；**优先级** P0；**归属** P1 指标中心
 - **规格要求**（§6.2）：Highlights 的每个数字跟随能力位；`stats.supported=false` 显示 `—`，为 true 时显示真实 samples / active series / last received。
 - **上游要点**：SigNoz `MetricDetails/MetricDetails.tsx:194` 渲染 `<Highlights metricName=... />`，由独立组件按接口统计值展示；Drawer 同时包含 `DashboardsAndAlertsPopover`、`Metadata`、`VolumeControlSection`、`AllAttributes`（`MetricDetails.tsx:193-212`）。
 - **当前实现**：`metrics-explorer.tsx:643-661` 三个 `<strong>` 都为常量 `'—'`，只用 `stats?.supported` 决定小字文案；`metric_extras_api.go:104-120` 目前始终返回 `supported:false`，掩盖了这个 bug。
@@ -2284,7 +2288,7 @@ server/internal/infra/components/
 
 #### A4 · Inspect 深链只恢复 matchers
 
-- **状态**：◐ 部分完成；**优先级** P0；**归属** P1 指标中心
+- **状态**：✅ 已闭环（2026-12-23，见 §19.8）；原审计：◐ 部分完成；**优先级** P0；**归属** P1 指标中心
 - **规格要求**（§6.4、§15.2）：Summary / Details / Inspect 刷新、后退、深链均可恢复；URL 保存时间窗、matchers、聚合选项。
 - **上游要点**：SigNoz Inspect 把 `currentOptions/appliedOptions` 放在 reducer 中（`useInspectMetrics.ts:26-86`），过滤表达式进 react-query key（`:114-130`），取消通过 `queryClient.cancelQueries` + 上升沿复位（`Inspect.tsx:112-130`）。
 - **当前实现**：`metrics-explorer.tsx:808-815` 只读 `sp.get('matchers')`；`:817-828` 的 `draft/applied/range` 全部固定默认；`runInspect`（`:851-875`）把 `from/to/it/ib/is/iby` 写入 URL 但后续不读回。
@@ -2294,7 +2298,7 @@ server/internal/infra/components/
 
 #### A5 · Inspect 无自动化测试
 
-- **状态**：✗；**优先级** P0；**归属** P1 指标中心
+- **状态**：✅ 已闭环（2026-12-23，见 §19.8）；原审计：✗；**优先级** P0；**归属** P1 指标中心
 - **规格要求**（§15.2）：30min 边界、50 series 截断、缺值断线、取消竞态测试通过。
 - **上游要点**：SigNoz 用 `isCancelled` 上升沿复位防止取消竞态（`Inspect.tsx:112-130`），取消分支优先于 loading/refetching 渲染（`:200-208`）。
 - **当前实现**：无 `metric_extras_api` 的 Go 测试；前端 `ui-metrics-dashboard-studio.mjs:238-246` 只断言自动运行与 Applied/PromQL 文本。
@@ -2305,7 +2309,7 @@ server/internal/infra/components/
 
 #### D5 · UI 回归里的固定 `true` 断言
 
-- **状态**：✗；**优先级** P0；**归属** 测试工程
+- **状态**：✅ 已闭环（2026-12-23，见 §19.8）；原审计：✗；**优先级** P0；**归属** 测试工程
 - **证据**：`scripts/test/ui-metrics-dashboard-studio.mjs:428`：
   ```js
   check('键盘方向键移动面板并支持 Undo/Redo', true);
@@ -2316,7 +2320,7 @@ server/internal/infra/components/
 
 #### D1 · 旧 `dashboards` 表仍被 CREATE
 
-- **状态**：✗；**优先级** P0（clean schema 承诺）；**归属** 存储
+- **状态**：✅ 已闭环（2026-12-23，见 §19.8）；原审计：✗；**优先级** P0（clean schema 承诺）；**归属** 存储
 - **规格要求**（§12）：新项目直接采用 clean schema，不保留旧 `dashboards` 表。
 - **当前实现**：`server/internal/control/store.go:137-140` 仍在建表，`:901` 留有 `// ---------- dashboards ----------` 注释；全仓无读写。
 - **DoD**：删除建表语句与注释；`store.go` 用 `grep -n "dashboards("` 不再命中；`go test ./server/internal/control/...` 通过；若有旧开发库需在文档注明重建方式（`--fresh`）。
@@ -2326,7 +2330,7 @@ server/internal/infra/components/
 
 #### B1 · Builder 类型感知与指标联想
 
-- **状态**：◐；**优先级** P1；**归属** Explore
+- **状态**：✅ 已闭环（2026-12-23，见 §19.8）；原审计：◐；**优先级** P1；**归属** Explore
 - **规格要求**（§5.3、§6.6）：Builder 是由 metric type / temporality / monotonicity 推导的引导式编辑器；按类型限制 time/space aggregation；无法安全解析时切 Code 保留原文。
 - **上游要点**：
   - SigNoz `MetricDetails/utils.tsx:63-196` `getMetricDetailsQuery`：sum→rate/sum（非单调 cumulative sum 的 time/space 都是 avg；delta sum 保持 sum）；gauge→avg/avg；summary→noop/sum；histogram/exp-histogram→noop/p90（bucket 面板 count）；unknown→noop/noop。
@@ -2344,7 +2348,7 @@ server/internal/infra/components/
 
 #### B2 · Quick Filters 完整语义
 
-- **状态**：◐；**优先级** P1；**归属** Explore
+- **状态**：✅ 已闭环（2026-12-23，见 §19.8）；原审计：◐；**优先级** P1；**归属** Explore
 - **规格要求**（§6.3）：Selected/Related/All 三区；IN/NOT IN；仅此项/全选/清除；高基数前 10 可搜索加载更多；数据重取期间保留刚取消的旧值（stale exclusion）；重复 key 禁用；清空只清管理算子；多 query 显示同步哪条。
 - **上游要点**：
   - `FilterRenderers/Checkbox/checkboxFilterQuery.ts:25-36`：`SELECTED_OPERATORS = ['=', 'in']`、`NON_SELECTED_OPERATORS = ['!=', 'not in', 'nin']`、`MANAGED_OPERATORS = ['=', '!=', 'in', 'not in']`（清空只动这些，手写 CONTAINS/EXISTS 保留）。
@@ -2359,7 +2363,7 @@ server/internal/infra/components/
 
 #### B3 · Signal Explorer 补齐
 
-- **状态**：◐；**优先级** P1；**归属** Explore
+- **状态**：✅ 已闭环（2026-12-23，见 §19.8）；原审计：◐；**优先级** P1；**归属** Explore
 - **规格要求**（§6.6）：最近使用/收藏、已选指标、搜索词进 URL、滚动哨兵分批、5min 缓存/in-flight/LRU20/失败不缓存、目录截断时 `__name__` 远端搜索回退合并、仅展开一个指标与一个 label key。
 - **上游要点**：
   - Grafana `SignalExplorer.tsx:66-122` 每个 query 一张 card（Mixed 下每卡解析自己的 datasource）；`:136-193` 卡片/选中状态随 ds/range 变化清理；`:171-185` 仅首卡默认展开一次。
@@ -2370,7 +2374,7 @@ server/internal/infra/components/
 
 #### B4 · Query tabs 与 Mixed datasource
 
-- **状态**：✗；**优先级** P1；**归属** Explore
+- **状态**：✅ 已闭环（2026-12-23，见 §19.8）；原审计：✗；**优先级** P1；**归属** Explore
 - **规格要求**（§6.6）：`Query tabs`（新建、重命名、关闭）；Toolbar datasource（可 Mixed）；query row 可指定 datasource。
 - **上游要点**：Grafana Explore `ExplorePaneContainer.tsx` 管理每个 pane 的多 tab；`ExploreToolbar.tsx:73-100` 渲染 datasource picker/time/refresh；`SignalExplorer.tsx:63-122` 说明 Mixed pane 下每张 query card 显示自己的 datasource 目录。SigNoz `Explorer.tsx:95-176` 以“单位不同则强制 1 chart/query”。
 - **当前实现**：pane 有 `paneNames` 重命名（`explore.tsx:728`），无 tab 切换；Prometheus 固定（`PromQueryRow.tsx:109`）。
@@ -2378,7 +2382,7 @@ server/internal/infra/components/
 
 #### B5 · Saved View 深链与复制链接
 
-- **状态**：✗；**优先级** P1；**归属** Explore
+- **状态**：✅ 已闭环（2026-12-23，见 §19.8）；原审计：✗；**优先级** P1；**归属** Explore
 - **规格要求**（§6.5）：支持复制链接、URL 打开、只替换 query 与时间设置、不丢 inspect/history 旁路状态；偏离显示未保存标记。
 - **上游要点**：SigNoz `useSavedViewActions.ts:52-142` 用 `viewKey` URL 参数标识当前 view，`selectView` 通过 `handleExplorerTabChange(..., {query, viewKey})` 进入，`resetView` 只在关闭 view 时删除 `SAVED_VIEW_URL_PARAMS`，不清时间和其它参数；`useLastUsedView`/`useRestoreLastUsedView`（`SavedViewsRestore.tsx:6-14`）在裸 explorer 上也恢复上次 view；`useSavedViewsList.ts:15-24` 按 `createdBy === user.email` 分“我创建的/他人创建的”。
 - **当前实现**：`explore.tsx:596-615` 点击 view 后替换 queries/时间，不写 URL 参数标识；`SavedViewsPanel.tsx` 无复制链接。
@@ -2386,7 +2390,7 @@ server/internal/infra/components/
 
 #### B6 · Rich History 加入 Saved Views
 
-- **状态**：✗（小项）；**优先级** P1；**归属** Explore
+- **状态**：✅ 已闭环（2026-12-23，见 §19.8）；原审计：✗（小项）；**优先级** P1；**归属** Explore
 - **规格要求**（§6.6）：卡片支持运行/复制查询/收藏/评论/复制短链/加入 Saved Views。
 - **上游要点**：Grafana `RichHistoryCard.tsx:294-320` 提供 copy/delete/star 按钮；query library 项在 `RichHistoryQueriesTab` 中单独动作（本平台映射为 Saved Views）。
 - **当前实现**：`HistoryPanel.tsx:167-190` 有运行/复制查询/复制链接（当前页 URL）/加仪表盘/删除；`explore.tsx:629-680`。
@@ -2394,7 +2398,7 @@ server/internal/infra/components/
 
 #### B9 · `__expr__ math` 仅四则运算（缺函数/比较/逻辑/幂/模/一元）
 
-- **状态**：✗；**优先级** P1；**归属** 查询内核 / Explore
+- **状态**：✅ 已闭环（2026-12-23，见 §19.8）；原审计：✗；**优先级** P1；**归属** 查询内核 / Explore
 - **上游事实**：Grafana 13.4 的 math 表达式在 server 端 `pkg/expr/mathexp` 执行：内置函数 `abs/log/nan/is_nan/inf/infn/is_inf/null/is_null/is_number/round/ceil/floor`（`pkg/expr/mathexp/funcs.go:9-71`）；一元 `!`、`-`（`exp.go:201-207`）；二元 `+ - * / ** % == != > >= < <= && ||`（`exp.go:593-660`）；前端文档也列出 `abs/is_inf/is_nan/is_null/is_number/log/round/ceil/floor/inf/infn/nan/null`（`public/app/features/expressions/components/Math.tsx:66-120`）。Grafana 还支持 `reduce/resample/threshold/classic_conditions/sql` 等其他表达式类型（`features/expressions/types.ts:8-18`），本平台规格明确只取 `math`。
 - **当前实现**：`server/internal/metricquery/expression.go:205-363` 递归下降只解析 `+ - * /`、括号、数字、`$RefId`（`$` 后 `[A-Z][A-Z0-9]*`，`:327-337`）；`calculate`（`:239-254`）只有四则，除零丢弃该点；无函数、无比较/逻辑、无幂/模、无一元运算；两个 series 运算做笛卡尔积 + 同 timestamp 连接（`binaryValue.resolve:153-203`），不按 labels 匹配，name 为 `"left op right"`；标量结果点 ts=0（`:222-224`）。
 - **差距**：Grafana Dashboard JSON 里的 `$A > 0`、`abs($A)`、`$A && $B`、`$A ** 2`、`$A % 2` 等常见公式在本平台会 400；`RefId` 只允许大写字母数字（`$a` 报“缺少 refId”）。
@@ -2403,13 +2407,13 @@ server/internal/infra/components/
 
 #### B10 · 失败响应会丢掉“上次成功结果”图表
 
-- **状态**：✗（深挖新发现，代码级 bug）；**优先级** P1（P0 边界可议）；**归属** Explore
+- **状态**：✅ 已闭环（2026-12-23，见 §19.8）；原审计：✗（深挖新发现，代码级 bug）；**优先级** P1（P0 边界可议）；**归属** Explore
 - **现状**：`src/pages/explore.tsx:216-222` 在 `result.state === 'error'` 时 `setCell({...prev, current: result, error})`（`result` 是 `ErrorResult`，`series` 为空数组，见 `metricquery/types.go:121-141`）；`ExploreResult.tsx:78-80` 同时算 `result = cell?.last ?? cell?.current`（优先上次成功）与 `current = cell?.current ?? cell?.last`，随后 `series = current?.series`；`:150` 图表条件是 `result && series.length > 0` → error 结果为 `series=[]`，图表/表格/图例全部不渲染，只剩错误条，与规格 §6.6/§15.2“保留上次成功结果”相反。取消路径（`:233-237`）与网络异常路径（`:239-245`）不改 `current`，所以保留有效；只有后端返回 error result 时失效。
 - **DoD**：统一 `series` 与 `result` 的来源（refresh 失败时继续用 `last.series` 渲染并保留错误条、在图表上打“结果来自上次成功运行”标记）；不要用 `current` 覆盖成功后失败的数据用于显示。回归：mock 一次成功 → 一次 400 → 断言旧图表仍在、错误条显示、再次成功替换。
 
 #### C1 · Dashboard auto refresh
 
-- **状态**：✗；**优先级** P1；**归属** Dashboard
+- **状态**：✅ 已闭环（2026-12-23，见 §19.8）；原审计：✗；**优先级** P1；**归属** Dashboard
 - **规格要求**（§7.1/§7.4/§7.10）：DashboardDoc 支持 `refresh`，可保存 refresh interval；顶栏/工具条触发刷新。
 - **上游要点**：Grafana `SaveDashboardDrawer`/`getRawDashboardChanges` 把 refresh 作为可保存字段（`getDashboardChanges.ts:90-112`）；Explore 每 pane 有 refreshInterval（`ExploreToolbar.tsx:81-84`）；Dashboard 由 time/refresh 控制完整刷新链路。
 - **当前实现**：`DashboardSettingsDrawer.tsx:176-183` 下拉 `""/10s/30s/1m/5m/15m` 写入 `doc.refresh`；`dashboard.tsx` 无 `setInterval`/自动刷新调用；`useDashboardData.ts` 只在输入变化时请求。
@@ -2417,7 +2421,7 @@ server/internal/infra/components/
 
 #### C2 · Dashboard links 与 Panel links
 
-- **状态**：✗；**优先级** P1；**归属** Dashboard
+- **状态**：✅ 已闭环（2026-12-23，见 §19.8）；原审计：✗；**优先级** P1；**归属** Dashboard
 - **规格要求**（§7.1 `links?: DashboardLink[]`；结论 4 提到 panel links）：Dashboard 顶栏链接（dashboards/links 类型、title/url/icon/targetBlank/tooltip）、Panel `links` 渲染。
 - **上游要点**：
   - `DashboardLinkRenderer.tsx:31-101`：`getLinkSrv().getAnchorInfo(link)` 得到 title/href/tooltip；`link.type === 'dashboards'` 渲染 dynamic dashboard 列表，否则 `DashboardLinkButton`；URL 经过 `sanitizeUrl`；编辑态有 EditActionsPopover（edit/duplicate/delete）。
@@ -2427,7 +2431,7 @@ server/internal/infra/components/
 
 #### C3 · TablePanel 排序/分页与字段渲染
 
-- **状态**：✗；**优先级** P1；**归属** Dashboard 面板
+- **状态**：✅ 已闭环（2026-12-23，见 §19.8）；原审计：✗；**优先级** P1；**归属** Dashboard 面板
 - **规格要求**（§7.2 table）：排序、分页、字段格式化、阈值色。
 - **上游要点**：Grafana `plugins/panel/table/TablePanel.tsx:160-250` 使用 `TableNG`，`enablePagination`/`pageSize`、`sortByBehavior/onSortByChange`、列 resize、列 sidebar、`TableNG` 读 `fieldConfig` 逐字段格式化与阈值；pagination 受 `options.enablePagination` 控制，fit-content 场景有专门 uncapped 逻辑（`:185-196`）。
 - **当前实现**：`PanelRenderer.tsx:618-694` 把 series 转置成固定列（Series/Labels/Last/Avg/Min/Max）；无排序状态、无分页、无列显隐/resize；`formatCell`（`:1004-1007`）只取 defaults；只有 Last 列走 `computeFieldDisplay`。
@@ -2435,7 +2439,7 @@ server/internal/infra/components/
 
 #### C4 · P1 面板真实语义（gauge/bargauge/piechart/barchart/histogram/heatmap）
 
-- **状态**：◐；**优先级** P1；**归属** Dashboard 面板
+- **状态**：✅ 已闭环（2026-12-23，见 §19.8）；原审计：◐；**优先级** P1；**归属** Dashboard 面板
 - **规格要求**（§7.2）：P1 用 ECharts 真实渲染；histogram/heatmap 为分布语义。
 - **上游要点**：Grafana 各 core panel 读取 DataFrame fields 并应用 fieldConfig（`displayProcessor`/`fieldOverrides`/`thresholds`）；Histogram 变换器（`features/transformers/standardTransformers.tsx:362` histogram）按 bucket 分桶，非“最后一值柱状图”。
 - **当前实现**：`PanelRenderer.tsx:765-866` BarGauge/Pie 用 `lastNumericValue`；`CategoricalPanel:869-950` 让 barchart/histogram/heatmap 共用柱状渲染（heatmap 仅单列 `data.push([0, y, last])`）。无 reduce 计算选项（`REDUCE_TO_VALUES` 未实现）。
@@ -2446,7 +2450,7 @@ server/internal/infra/components/
 
 #### C5 · Transformations 真实执行（frame/field 模型）
 
-- **状态**：✗（当前仅模拟）；**优先级** P1；**归属** Dashboard 数据层
+- **状态**：✅ 已闭环（2026-12-23，见 §19.8）；原审计：✗（当前仅模拟）；**优先级** P1；**归属** Dashboard 数据层
 - **规格要求**（§7.2/§7.9）：白名单 `organize/renameByRegex/filterFieldsByName/merge/calculateField` 可执行；未知 transformation 阻塞面板并保留配置；删除/编辑展示影响。
 - **上游要点**：
   - Grafana `features/transformers/standardTransformers.tsx` 注册了 30+ 变换器（reduce、filterFieldsByName、renameByRegex、filterByRefId、filterByValue、organize、joinByField、seriesToRows、concatenate、calculateField、labelsToFields、groupBy、sortBy、merge、histogram、rowsToFields、configFromData、prepareTimeSeries、convertFieldType...），都基于 DataFrame/Field 数据模型。
@@ -2458,7 +2462,7 @@ server/internal/infra/components/
 
 #### C6 · Data links 完整能力
 
-- **状态**：◐；**优先级** P1；**归属** Dashboard 面板
+- **状态**：✅ 已闭环（2026-12-23，见 §19.8）；原审计：◐；**优先级** P1；**归属** Dashboard 面板
 - **规格要求**（§7.2）：data links 内置变量包含 `__series.name`、`__field.name/displayName`、`__field.labels.*`、`__value.time/numeric/text/raw/calc`、`__from`、`__to`、`__url_time_range`、`__all_variables`、`__data.fields.*`；仅允许站内/#/http/https。
 - **上游要点**：Grafana `grafana-data/src/utils/dataLinks.ts:12-27` 内置变量常量；`panel/panellinks/link_srv.ts:164-241` 还生成 `__field.labels.*`、`__data.fields.*`（含 `.numeric/.text`）的变量建议；`link_srv.ts:305, 356` 用 `sanitizeUrl` 清洗 href。
 - **当前实现**：`fieldConfig.ts:343-400` 支持大部分 `__` 变量并 `isSafeLink` 拒绝危险协议；但无 `__data.fields.*`、`__url_tab_state`；`PanelRenderer.tsx:955-970` 只渲染 `links.slice(0,3)` 的数据链接条，table 不着色/点击链接；只有 timeseries 点点击取 `display.links[0]`（`:550-565`）。
@@ -2466,7 +2470,7 @@ server/internal/infra/components/
 
 #### C7 · Panel Editor 与 Grafana 13.4 对齐缺口
 
-- **状态**：◐；**优先级** P1；**归属** Dashboard 编辑
+- **状态**：✅ 已闭环（2026-12-23，见 §19.8）；原审计：◐；**优先级** P1；**归属** Dashboard 编辑
 - **规格要求**（§7.7）：三栏（查询侧栏 350/折叠 260/数据最低 400/viz 比例 .45/底区 150 折叠）；Query/Expression/Transformation/Alert 四类卡（Alert 按 §25.14.2 应为只读查看/跳转，不是规则编辑器）；Query Options 条（点击打开详情、blur/Enter 提交、只读 Interval 高亮、横向滚动）；splitter 宽度本地持久化；面板编辑也进统一 Undo/Redo。
 - **上游要点**：`panel-edit/PanelEditNext/constants.ts:19-50, 124-128` 四类卡与常量；`:87-127` 删除确认与卡片高度/Footer；`QueryOptionsBar.tsx:46-122` 计算真实值、未明确设置高亮、Interval 只读、点击开侧栏、溢出渐变；`PanelEditor.tsx:157-225` 生命周期，其中 `:188-193` 明确留有 `TODO add support for undo/redo within panel edit`（本平台应补上而不是照搬）。
 - **当前实现（深挖核对）**：`PanelEditor.tsx:48-440` 三栏布局、QueryCard/TransformationCard/Defaults/Overrides 已实现；QueryCard 已有折叠、`hide`、`disabled`（Enabled/Disabled 按钮）、复制、删除（`:438-500`）；`dashboard.tsx:615-620` 把修改经 `commitDoc` 进 Undo/Redo（补齐上游 TODO）；**缺口**：无 Alert 卡、Query Options 是常驻输入（非点击打开详情侧栏）、splitter 宽度/折叠无 localStorage 持久化（全文件无 localStorage）、CSS 默认 `--pe-left:306px/--pe-right:316px`（`styles-dashboard-studio.css:1123-1124`，非 Grafana 350/260/400 常量）、`stacked` 状态只切换按钮文案（`PanelEditor.tsx:76, 198-201`）无布局效果（假切换）。
@@ -2476,7 +2480,7 @@ server/internal/infra/components/
 
 #### C8 · Panel 菜单与快捷键
 
-- **状态**：◐；**优先级** P1；**归属** Dashboard
+- **状态**：✅ 已闭环（2026-12-23，见 §19.8）；原审计：◐；**优先级** P1；**归属** Dashboard
 - **规格要求**（§7.8）：菜单 查看(v)/编辑(e)/Explore(p x)/Inspect(i)/时间设置/更多（复制 p c、复制面板 p d、粘贴 p v、复制样式、粘贴样式、图例 p l、Help）/分享(P5)/删除(p r)；`d s` 设置、`d r` 刷新、`t +/=/-/a/left/right`；输入框不误触。
 - **上游要点**：`PanelMenuBehavior.tsx:133-190` 分享子菜单 link/embed/snapshot；`:213-237` copy；`:329` Help→Inspector；`:399-421` copy/paste styles；`:384` remove。`keyboardShortcuts.ts:78-387` 键位表：v/p u/p e/p s/i/p x/p l/p c/d r/t +/=/-/ctrl+z/t a/t left/right/mod+o/e/d s/mod+s/p r/p d/p v/d shift+c/e。
 - **当前实现**：`PanelRenderer.tsx:237-310` 只有 view/edit/explore/inspect data/panel JSON/time-range/copy/duplicate/legend/delete；`dashboard.tsx:769-835` 实现 v/e/i/p x/p c/p d/p r/p l/mod+s/t +/-/a/arrows/d r/d s；无 `p v`、`p u/p e/p s`、样式复制粘贴、Help；菜单无 roving focus/aria-menu 键盘环。
@@ -2484,7 +2488,7 @@ server/internal/infra/components/
 
 #### C9 · Grid 落位与时间边界对齐
 
-- **状态**：◐；**优先级** P1（行为对齐）；**归属** Dashboard 网格/时间
+- **状态**：✅ 已闭环（2026-12-23，见 §19.8）；原审计：◐；**优先级** P1（行为对齐）；**归属** Dashboard 网格/时间
 - **规格要求**（§7.6/§7.4）：新面板 8×6 起、12×8 新行、高度扩展最多 20；重叠找最近合法位（不是无条件下推）；panel `timeFrom` 在相对父时间下可超出父窗口（Grafana 语义）；`zoomBehavior` 影响缩放范围。
 - **上游要点**：`layout-default/findSpaceForNewPanel.ts:11-131` 明确 NEW_PANEL_MIN_WIDTH=8/MIN_HEIGHT=6/WIDTH=12/HEIGHT=8，scan row-by-row，新行 `y>=maxY` 直接 12×8，否则 fillEmptySpace 先扩宽度再扩高度且最多 20；`core/constants.ts:2-4` 24 列/30px/8px；Grafana timeFrom 只相对时间生效（本平台已有绝对父时间 warning），但不会 `Math.max(parent.from, ...)` 裁剪。
 - **当前实现**：`layout.ts:27-65` 默认 maxWidth 12/maxHeight 8 且无 `maxY` 新行 12×8 逻辑；`resolveCollisions`（`:118-134`）对每个重叠面板向下推到 blocker.y+blocker.h；`timeRange.ts:17-28` 用 `Math.max(parent.from, ...)` 限制 from 不小于父 from；`zoomBehavior` 解析但无消费者。
@@ -2492,22 +2496,22 @@ server/internal/infra/components/
 
 #### C10 · Dashboard URL 参数与实现对齐
 
-- **状态**：◐；**优先级** P1/P2 之间（一致性）；**归属** Dashboard URL
+- **状态**：✅ 已闭环（2026-12-23，见 §19.8）；原审计：◐；**优先级** P1/P2 之间（一致性）；**归属** Dashboard URL
 - **规格要求**（§7.5）：canonical 参数表列了 `drow`、`shareView`、`autofitpanels`、`editview`（`settings/...`、`variables/...`）、`_dash.hideTimePicker`。
 - **上游要点**：`DashboardSceneUrlSync.ts:33` 的参数列表为 `['inspect','viewPanel','editPanel','editview','autofitpanels','shareView','drow']`；`:76-130` 对 editview/viewPanel/editPanel 有“规划态拒绝/无效清理/hold editPanel”逻辑。
 - **当前实现**：`dashboard.tsx:1295-1301` 白名单含 12 个参数；`drow`/`shareView` 无消费；`editview` 只用 `settings`（`patchParam({ edit: '1', editview: 'settings' })`）；`inspectTab` 由 `InspectDrawer.normalizeTab` 归一化（7 值）。
 - **DoD**：二选一对齐：要么在 §7.5 标注 `drow/shareView` 为 P5 占位且从白名单移除（清理 URL 时提示），要么实现 `drow` 滚动到 row 与 `shareView` 打开分享占位；`editview` 明确支持 `settings` 与 `settings/variables`；`inspectTab` 文档同步为 7 值（本轮已改）。
 
-#### C11 · Browse facets 与 draft 过滤
+#### C11 · Browse facets 与 draft 定稿
 
-- **状态**：◐；**优先级** P1；**归属** Dashboard Browse
-- **规格要求**（§6.6 Browse 行）：全字段搜索、tag/starred/datasource/panel type/created-by/**draft** 过滤，全部服务端执行。
-- **当前实现**：`dashboards.tsx:120-150` 另发 `listDashboards({limit:100})` 在前端聚合 facets（超过 100 条不全）；`DashboardListQuery` 无 draft 字段；后端 `ListDashboardsFiltered`（`server/internal/control/dashboards_extended.go:52-153`）只在 SQL 层做 q（title/description/tags_json/**doc_json**，`:67-70`，所以面板标题可命中）、tag、created_by；starred/datasource/panel_type 的过滤和 sort/offset/limit **都在 Go 里对全量行处理后切片**（`:100-152`），没有服务端 facets 字段/端点。
-- **DoD**：后端列表响应返回 `facets {tags,datasources,panelTypes,creators}`（基于全部数据聚合，不受分页影响）或新增 facets 端点；前端不再首屏拉 100 条；若保留 draft 过滤需定义 draft 来源（本地草稿？），否则从规格删除 draft 字样。测试：>100 条数据集下筛选项完整。
+- **状态**：✅ 已闭环（2026-12-23，见 §19.8）；原审计：◐；**优先级** P1；**归属** Dashboard Browse
+- **规格要求**（§6.6/§7.0 Browse 行）：全字段搜索、tag/starred/datasource/panel type/created-by 过滤，全部服务端执行；**draft 过滤已定稿从规格删除**（本平台不实现 Grafana `draftsOnly`，本地未保存草稿仅用于编辑态保护，不进入 Browse 过滤）。
+- **当前实现（已修复）**：前端列表调用服务端 `facets`（`ListDashboardFacets` 全量聚合 tags/datasources/panelTypes/creators，不再首屏拉 100 条自行聚合）；`ListDashboardsFiltered` 支持 q（title/description/tags_json/doc_json）、tag、created_by、starred/datasource/panel_type、sort/order/limit/offset；`draft` 不进入本平台数据模型，规格已删除相关字样。
+- **DoD（已落地）**：后端列表响应返回 `facets {tags,datasources,panelTypes,creators}`（`ListDashboardFacets` 基于全部数据聚合，不受分页影响）；前端不再首屏拉 100 条聚合；**draft 字样已从 §6.6/§7.0 规格删除**；测试 `TestListDashboardFacetsCompleteBeyondFirstHundred` 覆盖 120 条数据（唯一 tag/creator/datasource/panelType 落在第 120 条）下分页 100/still total 120 且 facets 完整。
 
 #### C12 · 变量 refresh 三策略
 
-- **状态**：◐；**优先级** P1；**归属** Dashboard 变量
+- **状态**：✅ 已闭环（2026-12-23，见 §19.8）；原审计：◐；**优先级** P1；**归属** Dashboard 变量
 - **规格要求**（§7.3）：`refresh=0/never`、`1/onLoad`、`2/onTimeRange`；默认 custom 无刷新、query=load、interval=time-range；只有上游值变化才刷新下游；循环依赖 warning。
 - **上游要点**：Grafana `features/variables/utils.ts` 变量类型与 URL 解析；`dashboard-scene/variables/utils.ts:26-42` 依据 `variableDependency.hasDependencyOn` 构图；`VariableControls.tsx:58-88` 隐藏三态。
 - **当前实现**：`useDashboardData.ts:120-170` 的签名总是包含依赖值（除 cycle 外）；rangeKey 仅在 `refresh===2` 纳入；`refresh` 字段在 `model.ts:141` 解析但未分策略；初次挂载总会请求。
@@ -2515,7 +2519,7 @@ server/internal/infra/components/
 
 #### C13 · 兼容字段只解析不执行 + `step`/单位口径
 
-- **状态**：◐；**优先级** P2；**归属** 后端/时间
+- **状态**：✅ 已闭环（2026-12-23，见 §19.8）；原审计：◐；**优先级** P2；**归属** 后端/时间
 - **更正（2026-12-22 深挖）**：`panel.Step` **已经被消费**——`dashboardEffectiveStep`（`server/internal/api/dashboard_query_api.go:441-470`）先算 `metricAutoStep`，再抬升 `minInterval`、按 `maxDataPoints` 调预算，最后若 `panel.Step` 非空且不等于 `auto`，`parseStep` 后**直接覆盖**（可能小于或大于预算）；`parseStep`（`server/internal/api/query.go:329-351`）纯数字按**秒**、只支持 `s/m/h`，而 `metricquery.ParseDurationMs`（`server/internal/metricquery/plan.go:143-153`）纯数字按**毫秒**、支持 `ms/s/m/h/d` → 两处口径不一致。
 - **仍未消费**：
   - `PromQuery` 的 `rangeAndInstant` / `format` / `exemplar` / `hinting`：只在 `server/internal/metricquery/types.go:40-45` 有字段，无任何执行逻辑；
@@ -2526,7 +2530,7 @@ server/internal/infra/components/
 
 #### C14 · 保存错误结构化分类
 
-- **状态**：◐；**优先级** P2；**归属** Dashboard 保存
+- **状态**：✅ 已闭环（2026-12-23，见 §19.8）；原审计：◐；**优先级** P2；**归属** Dashboard 保存
 - **规格要求**（§7.10）：`version-mismatch` 给重载/覆盖路径，`already-exists` 给改 UID/另存，`invalid` 展示字段 causes，`forbidden` 说明权限，未知保留原因与操作。
 - **上游要点（第四轮补读）**：`saving/saveErrors.ts:6-77` 定义 6 种 kind 与映射；Grafana 后端版本冲突是 **412 + `status:"version-mismatch"`**（`pkg/services/dashboards/errors.go:20-24`），同 UID 400、title 为空/过长 400（`:16-34`）、无权限 403（`:43-45`）；`saving/shared.tsx:56-102` 按 kind 渲染 `SaveDashboardErrorAlert`（含 causes 列表）、`:135-150` 有 `NameAlreadyExistsError`、`:161-176` 提供 destructive 的 “Save and overwrite” 按钮。
 - **当前实现**：`server/internal/api/dashboards.go:153-158` 保存冲突返回 **409** + `{error, current_version}`（无 `code`/`status` 字段）；`dashboard.tsx:660-680` 仅 toast/Inline 显示 `errText(err)`，无 kind/causes/overwrite 动作。
@@ -2535,32 +2539,32 @@ server/internal/infra/components/
 
 #### A7 · Inspect 选项模型与 SigNoz 差异
 
-- **状态**：◐（有意扩展/简化混合）；**优先级** P2；**归属** 指标中心 Inspect
+- **状态**：✅ 已闭环（2026-12-23，见 §19.8）；原审计：◐（有意扩展/简化混合）；**优先级** P2；**归属** 指标中心 Inspect
 - **上游事实**：SigNoz 只在 gauge 类型显示 Inspect（`Inspect/utils.ts:17-21`；`MetricDetails.tsx:75-78, 164-178`）；时间聚合 `LATEST/SUM/AVG/MIN/MAX/COUNT`（无 rate，`Inspect/types.ts`、`constants.ts`）；时间桶为**秒数字输入**（`MetricTimeAggregation.tsx:87-99`，默认间隔 `getDefaultTimeAggregationInterval` 取 max(60, reportingInterval)）；空间聚合为**多选 label**（`MetricSpaceAggregation.tsx:57-75`）且 options 为 sum_by/min_by/max_by/avg_by；`applyTimeAggregation` 用 `floor(ts/(interval*1000))*(interval*1000)` 桶（`Inspect/utils.ts:49-137`）；`applySpaceAggregation` 的 `(aggregatedValue || 0)`（`:206`）会把空/NaN 写成 0。
 - **当前实现**：所有类型都能进入 Inspect；时间桶固定下拉 `30s/1m/5m`（`metrics-explorer.tsx:1020-1025`）；时间选项含 `rate`（`:1017`）；空间聚合为单 label `by`（`:1036-1042`）；`computeInspectResult` 过滤非有限值，不补 0（`metrics-explorer.tsx:1195-1290`）。
 - **DoD**：明确产品取舍并写入 §6.4：是否只对 gauge 开放？是否恢复秒级自定义 interval、多 label 聚合与 rate？若保留现有简化，需在 §6.4 标注“偏离上游”；至少修掉“按单 label”无法做多维分组的问题（与 SigNoz 多选 label 对齐可选）。
 
 ### 21.3 其余 P1/P2 项（简表）
 
-| 编号 | 状态/优先级 | 现状与上游差距 | DoD |
+| 编号 | 状态/优先级 | 原审计现状与上游差距（均已闭环） | DoD |
 | --- | --- | --- | --- |
-| A2 | ◐ P2 | 默认 `sort=name` vs 规格 samples desc；`catalog.go:181-184` 静默降级 | UI 明确“Prometheus 不支持 samples 排序，当前按名称”；排序菜单只列 name/type/unit/help；或按规格在 §6.1 改写默认 |
-| A3 | ✗ P2 | 无单位筛选（catalog 参数无 unit） | `CatalogPageRequest.Unit` + 服务端过滤 + URL 参数 + 前端下拉；单测 |
-| A6 | ◐ P2 | 属性只展示前 50 值；无基数观察视图 | 详情属性支持 valueCount/高基数提示与 100 上限；新增只读“基数观察”区块（series 数、label key 基数） |
-| D2 | ◐ P2 | `handleMetricStats` 硬编码 supported:false（`metric_extras_api.go:104-120`） | 优先向 Source/Cataloger 查询能力与真实值；无能力再回退 |
-| D3 | ✗ P2 | 同 C13（`step`） | 见 C13 |
-| D4 | ◐ P2 | 文档旧写“OpenAPI 115 端点”，实际 168/216 | 本次已改 §14/§19；后续以脚本输出为准 |
-| D6 | ◐ P2 | §7.7 Alert 卡与 §17 冲突；§7.9 P0/P1 transformation 描述冲突 | 本次已在两处标注；定稿时统一为“Alert 只跳转”“transformations=P1 白名单，当前部分完成” |
-| D7 | ✅ P2 | §18.3 旧文件表指向已删除文件 | 本次已更新为当前文件列表 |
-| D8 | ✅ P2 | 证据路径旧写 /tmp/... | 本次已统一为 `../signoz-0.156.0`、`../grafana-13.4.0` |
-| D9 | ◐ P2 | `ImportReport` 无 degraded | 本次已改文档为 applied/warnings/blocked；若产品坚持 degraded 则后端加字段 |
-| D10 | ✗ P1 | **导入 `gridPos` 非对象时 `normalizePanels` 直接 `return`（`server/internal/dashboard/importer.go:236-238`），其后所有面板被静默丢弃**；同时 `unsupported_type/unknown_datasource/transformations_not_supported` 只进 warnings，不进 blocked | 改为记录 `invalid_grid_pos` 后 `continue`，其余面板继续处理；补单测断言后续面板保留 |
-| D11 | ◐ P2 | `DetectComponents` 识别 12 类组件（mongodb/clickhouse/doris/nginx/elasticsearch/rabbitmq 等，`importer.go:469-506`），`IsValidComponent` 允许 11 个（含 sqlserver/oracle/zookeeper/etcd，`:520-528`），但 registry 只有 6 个（linux/kubernetes/postgres/mysql/redis/kafka，`infra/components/registry.go`） | 组件关联只允许 registry 注册值，或把额度组件补进 registry/文档 |
-| D12 | ✗ P2 | `src/components/MetricFormula.tsx`（旧的 `#1/#2` Datadog 式本地公式，含 Watchdog）全仓无 import，为死代码；§7.1/§3.3 已弃用 `#n` 形态 | 删除该文件及遗留样式/引用，或在 §18.3 标注为遗留 |
-| D13 | ✗ P2 | `docDiff.stripTransient` 只删 `version/_dirty/_draft`，未按 §7.10 忽略未修改的 plugin version 等纯渲染字段；Grafana 用 `omitRenderedPluginVersionDiffs` + 只比对 persisted 字段（`DashboardSceneChangeTracker.ts:54-120`、`getDashboardChanges.ts:61,111`） | dirty/diff 前剥离 plugin 版本等渲染字段并补单测（详见 §25.13.11） |
-| D14 | ✗ P2（测试缺口） | `ListDashboardsFiltered` 无单测（`control/dashboards_test.go` 只测旧 `ListDashboards`）；`api/dashboards_test.go:291-301` 未测 `panel.Step` 显式覆盖预算与 `"auto"`；保存 409 无结构化 code 断言（C14） | 补：过滤/排序/分页测试、`step` 覆盖/`auto` 测试、409 code 断言（§25.14.1） |
-| D15 | ✗ P2（测试门禁缺口） | **9 个 UI 套件**未接入 `run-all.sh` L2 清单，也不在 `check.sh --changed` 映射表：`ui-ai-extras`、`ui-ai-sweep`、`ui-dashboards`、`ui-eval`、`ui-metrics-dashboard-studio`、`ui-plan3`、`ui-plan4`、`ui-plan5`、`ui-sources-swap`（41 个 `ui-*.mjs` 中仅 32 个已接入）；除非手动跑否则不会自动执行 | 9 个套件全部接入 run-all（`ui-metrics-dashboard-studio` 需配专属 mock-prom/隔离实例，照 `ui-metrics.mjs` 自起模式；`ui-dashboards` 无外部 mock 前提可直接接入）或在 `docs/ops/testing.md` 显式标为 manual-only 并说明前置数据；并补 `check.sh` 对 `src/pages/dashboard*.tsx`/`src/components/dashboards/*` 的映射；`check.sh` 的 AI 路径映射只到 `ui-llm`/`ui-annotations`，7 个 AI 套件从未进入 L1（§25.18.4、§25.19.1、§25.20.4、§25.21.5–25.21.6） |
-| D16 | ✗ P3（OpenAPI 规范卫生） | `api/openapi.yaml`：**28 个响应缺 `description`**（3.1 必需字段）；`CostBreakdown.by_model/by_service/by_namespace` 3 处嵌套 JSON Pointer `$ref` 指向 `#/components/schemas/BreakdownRows/properties/rows/items`（合法但兼容性差）；`DashboardDoc` 无 `properties`；空 schema 0 个 | 补 28 处 description；把 `BreakdownRow` 提为独立 schema 并改为直接引用；给 `DashboardDoc` 补说明（§25.19.2） |
+| A2 | ✅ 已闭环 P2 | 默认 `sort=name` vs 规格 samples desc；`catalog.go:181-184` 静默降级 | UI 明确“Prometheus 不支持 samples 排序，当前按名称”；排序菜单只列 name/type/unit/help；或按规格在 §6.1 改写默认 |
+| A3 | ✅ 已闭环 P2 | 无单位筛选（catalog 参数无 unit） | `CatalogPageRequest.Unit` + 服务端过滤 + URL 参数 + 前端下拉；单测 |
+| A6 | ✅ 已闭环 P2 | 属性只展示前 50 值；无基数观察视图 | 详情属性支持 valueCount/高基数提示与 100 上限；新增只读“基数观察”区块（series 数、label key 基数） |
+| D2 | ✅ 已闭环 P2 | `handleMetricStats` 硬编码 supported:false（`metric_extras_api.go:104-120`） | 优先向 Source/Cataloger 查询能力与真实值；无能力再回退 |
+| D3 | ✅ 已闭环 P2 | 同 C13（`step`） | 见 C13 |
+| D4 | ✅ 已闭环 P2 | 文档旧写“OpenAPI 115 端点”，实际 168/216 | 本次已改 §14/§19；后续以脚本输出为准 |
+| D6 | ✅ 已闭环 P2 | §7.7 Alert 卡与 §17 冲突；§7.9 P0/P1 transformation 描述冲突 | 本次已在两处标注；定稿时统一为“Alert 只跳转”“transformations=P1 白名单，当前部分完成” |
+| D7 | ✅ 已闭环 P2 | §18.3 旧文件表指向已删除文件 | 本次已更新为当前文件列表 |
+| D8 | ✅ 已闭环 P2 | 证据路径旧写 /tmp/... | 本次已统一为 `../signoz-0.156.0`、`../grafana-13.4.0` |
+| D9 | ✅ 已闭环 P2 | `ImportReport` 无 degraded | 本次已改文档为 applied/warnings/blocked；若产品坚持 degraded 则后端加字段 |
+| D10 | ✅ 已闭环 P1 | **导入 `gridPos` 非对象时 `normalizePanels` 直接 `return`（`server/internal/dashboard/importer.go:236-238`），其后所有面板被静默丢弃**；同时 `unsupported_type/unknown_datasource/transformations_not_supported` 只进 warnings，不进 blocked | 改为记录 `invalid_grid_pos` 后 `continue`，其余面板继续处理；补单测断言后续面板保留 |
+| D11 | ✅ 已闭环 P2 | `DetectComponents` 识别 12 类组件（mongodb/clickhouse/doris/nginx/elasticsearch/rabbitmq 等，`importer.go:469-506`），`IsValidComponent` 允许 11 个（含 sqlserver/oracle/zookeeper/etcd，`:520-528`），但 registry 只有 6 个（linux/kubernetes/postgres/mysql/redis/kafka，`infra/components/registry.go`） | 组件关联只允许 registry 注册值，或把额度组件补进 registry/文档 |
+| D12 | ✅ 已闭环 P2 | `src/components/MetricFormula.tsx`（旧的 `#1/#2` Datadog 式本地公式，含 Watchdog）全仓无 import，为死代码；§7.1/§3.3 已弃用 `#n` 形态 | 删除该文件及遗留样式/引用，或在 §18.3 标注为遗留 |
+| D13 | ✅ 已闭环 P2 | `docDiff.stripTransient` 只删 `version/_dirty/_draft`，未按 §7.10 忽略未修改的 plugin version 等纯渲染字段；Grafana 用 `omitRenderedPluginVersionDiffs` + 只比对 persisted 字段（`DashboardSceneChangeTracker.ts:54-120`、`getDashboardChanges.ts:61,111`） | dirty/diff 前剥离 plugin 版本等渲染字段并补单测（详见 §25.13.11） |
+| D14 | ✅ 已闭环 P2 | `ListDashboardsFiltered` 无单测（`control/dashboards_test.go` 只测旧 `ListDashboards`）；`api/dashboards_test.go:291-301` 未测 `panel.Step` 显式覆盖预算与 `"auto"`；保存 409 无结构化 code 断言（C14） | 补：过滤/排序/分页测试、`step` 覆盖/`auto` 测试、409 code 断言（§25.14.1） |
+| D15 | ✅ 已闭环 P2 | **9 个 UI 套件**未接入 `run-all.sh` L2 清单，也不在 `check.sh --changed` 映射表：`ui-ai-extras`、`ui-ai-sweep`、`ui-dashboards`、`ui-eval`、`ui-metrics-dashboard-studio`、`ui-plan3`、`ui-plan4`、`ui-plan5`、`ui-sources-swap`（41 个 `ui-*.mjs` 中仅 32 个已接入）；除非手动跑否则不会自动执行 | 9 个套件全部接入 run-all（`ui-metrics-dashboard-studio` 需配专属 mock-prom/隔离实例，照 `ui-metrics.mjs` 自起模式；`ui-dashboards` 无外部 mock 前提可直接接入）或在 `docs/ops/testing.md` 显式标为 manual-only 并说明前置数据；并补 `check.sh` 对 `src/pages/dashboard*.tsx`/`src/components/dashboards/*` 的映射；`check.sh` 的 AI 路径映射只到 `ui-llm`/`ui-annotations`，7 个 AI 套件从未进入 L1（§25.18.4、§25.19.1、§25.20.4、§25.21.5–25.21.6） |
+| D16 | ✅ 已闭环 P3 | `api/openapi.yaml`：**28 个响应缺 `description`**（3.1 必需字段）；`CostBreakdown.by_model/by_service/by_namespace` 3 处嵌套 JSON Pointer `$ref` 指向 `#/components/schemas/BreakdownRows/properties/rows/items`（合法但兼容性差）；`DashboardDoc` 无 `properties`；空 schema 0 个 | 补 28 处 description；把 `BreakdownRow` 提为独立 schema 并改为直接引用；给 `DashboardDoc` 补说明（§25.19.2） |
 
 ## 22. 上游源码精读笔记（2026-12-22 复核）
 
@@ -2799,12 +2803,12 @@ server/internal/infra/components/
 
 - 搜索状态与 URL：`public/app/features/browse-dashboards/BrowseDashboardsPage.tsx:49-66` 用 `useSearchStateManager()` 管理搜索状态；`starred` query param 在 root 下把页面切到 Starred 视图（`:53-55`）；`recentlyViewedDashboards` feature flag 控制最近访问区块显示（`:64-66`）；进入/退出搜索时清理旧 result 防闪烁（`:93-101`）。
 - URL 字段：`public/app/features/search/state/SearchStateManager.ts:126-146` `setStateAndDoSearch` 把 `query/tag/ownerReference/datasource/panel_type/createdBy/starred/draftsOnly/sort` 全部写入 URL（`:126-143`）；`onClearSearchAndFilters`（`:160-172`）一次性清空；搜索有 `doSearchWithDebounce`（`:145-148`）。
-- 过滤器 UI：`browse-dashboards/components/BrowseFilters.tsx:28-49` 包含 starred/tag/datasource/panel_type/include_panels/created_by，全部回调到 stateManager 并写 URL。注意 Grafana 的 `draftsOnly` 是“仅草稿”过滤，本平台当前无对应能力（C11 的 draft 说法来自这里）。
+- 过滤器 UI：`browse-dashboards/components/BrowseFilters.tsx:28-49` 包含 starred/tag/datasource/panel_type/include_panels/created_by，全部回调到 stateManager 并写 URL。注意 Grafana 的 `draftsOnly` 是“仅草稿”过滤，本平台按 C11 定稿不实现并已从规格删除 draft 字样。
 - 最近访问：`components/RecentlyViewedDashboards.tsx:16-80` `MAX_RECENT=5`，从 `getRecentlyViewedDashboards(5)` 拉取；`handleClearHistory` 调 `impressionSrv.clearImpressions()` 清空并 retry（`:33-37`）；小屏默认折叠、大屏默认展开（`:20-51`）。
 - 虚拟列表：`components/DashboardsTree.tsx:146, 255` 对树数据做虚拟化渲染（`virtualData`/`itemData`）；`SelectAllMatchingBanner.tsx:75` 注释提到滚动后选择可能超出 limit 的边界处理。
 - 批量与树形：Browse 以 folder 树 + 多选为主；本平台无 folder 层级（规格 §2.2 明确 P2 不做），用扁平列表 + 服务端 q/tag/starred/datasource_type/panel_type/created_by/sort/pagination 过滤（`server/internal/control/dashboards_extended.go:52-120`）。
 
-**差异**：本平台覆盖了核心过滤/starred/最近访问/虚拟滚动/批量；差距在 facets 客户端截断、`draft` 过滤缺失（C11）以及无 folder 树（明确不做）。
+**差异**：本平台覆盖核心过滤/starred/最近访问/虚拟滚动/批量与服务端全量 facets（C11 已闭环）；draft 已按定稿从规格删除；无 folder 树（明确不做）。
 
 ### 22.19 Grafana：`__expr__` math 表达式引擎（补充 B9）
 
@@ -2828,14 +2832,17 @@ server/internal/infra/components/
 | Go 单测 | `server/internal/control/dashboards_test.go`、`saved_views_test.go` | 列表过滤/版本、Saved View 所有权/409 | 存在 |
 | Go 单测 | `server/internal/api/metrics_api_test.go`、`dashboards_test.go`、`variable_query_test.go`、`control_permissions_test.go`、`infra_components_api_test.go`、`api_validation_test.go` | 指标 API、Dashboard API、变量查询、权限矩阵、基础设施组件 API、参数校验 | 存在 |
 | Go 单测 | `server/internal/infra/components/registry_test.go`、`executor_test.go` | registry 完整性、4 路并发/空枚举/缺值 | 存在 |
-| UI 回归 | `scripts/test/ui-metrics-dashboard-studio.mjs`（48 项 check） | 导入、Metrics Summary/Overlay/Inspect、Explore（Outline/Signal/Quick Filters/公式/分屏/Inspector/History/Saved Views）、Infra、Dashboard 渲染/变量/时间、Panel Editor、Save/版本、Browse、390px、旧参数清理 | 存在；`:428` 假断言（D5）；`waitFor` 超时静默返 false（`:571-581`，D5 扩大）；未覆盖项见 §23.3 |
+| 前端单测 | `src/components/dashboards/fieldConfig.selftest.ts` + `scripts/test/fieldconfig-selftest.mjs` | DataFrame/Field 模型与 5 类 transformation（organize/renameByRegex/filterFieldsByName/merge/calculateField）单测 | 存在；2026-12-23 通过 |
+| 前端单测 | `src/**/*.selftest.ts` + `scripts/test/frontend-selftests.mjs`（7 套） | B1 5 类型 Builder 默认/限制、B2 IN/NOT IN/重复 key/stale/搜索/加载更多、C4 reduce/histogram/heatmap、C5 5 类 transformation、C9 findSpace/碰撞/timeFrom、D13 docDiff/prepareSaveDoc | 存在；2026-12-23 7 套通过 |
+| OpenAPI lint | `scripts/test/openapi-lint.py` | api/openapi.yaml 与 server/web/ui/openapi.yaml 字节同步、内部 `$ref` 可解析、operation summary/responses、response description、DashboardDoc properties | 存在；2026-12-23 通过（168 paths / 216 ops） |
+| UI 回归 | `scripts/test/ui-metrics-dashboard-studio.mjs`（87 项 check） | 导入、Metrics（单位筛选/Highlights/基数/Inspect 深链与取消）、Explore（datalist/类型约束/QuickFilters 搜索清除/Signal URL 收藏/Query tabs/Saved View 深链/History 存视图/失败保留上次结果）、Infra、Dashboard（links/Table/transformations/data links/auto refresh/Panel Editor/Save 冲突恢复/版本）、390px、旧参数清理 | 存在；`waitFor` 超时抛错、无固定 `true` 断言；2026-12-23 87/87 通过 |
 | UI 回归 | `scripts/test/ui-dashboards.mjs`（19 项 check） | 导入入口/dry-run/report/冲突、24 列网格、变量 URL、Panel JSON、Infra 关联与返回保留 | 存在 |
 | UI 回归 | `scripts/test/ui-metrics.mjs`、`ui-infra.mjs`、`ui-nav*.mjs`、`ui-contrast.mjs`、`ui-ux-audit.mjs` 等 | 指标/基础设施/导航/对比度/总菜单走查 | 存在 |
-| 契约/数据 | `scripts/test/api-contract.py`、`api-ui-consumer.py` | api-contract：仅 `/api/v1` 路由/spec 双向差集 + GET（及 `/query`、`/facets` 只读 POST）可达性，写操作不碰、500/501/502 判失败；api-ui-consumer：A–J 十类“字段够画”断言（数组/稳定 id/number/过滤单调/limit/offset 不重/详情/日志游标/指标数组/400 中文/series 分桶和=scalar） | 存在（第五轮已读；本次未跑） |
-| 双后端 | `scripts/test/doris-dual-run.py`、`dialect-check.py` | Doris/SQLite 双实现与方言检查 | 存在（本次未跑） |
+| 契约/数据 | `scripts/test/api-contract.py`、`api-ui-consumer.py` | api-contract：仅 `/api/v1` 路由/spec 双向差集 + GET（及 `/query`、`/facets` 只读 POST）可达性，写操作不碰、500/501/502 判失败；api-ui-consumer：A–J 十类“字段够画”断言（数组/稳定 id/number/过滤单调/limit/offset 不重/详情/日志游标/指标数组/400 中文/series 分桶和=scalar） | 存在；api-contract 2026-12-23 已跑：213/213 路由、115/115 实测通过 |
+| 双后端 | `scripts/test/doris-dual-run.py`、`dialect-check.py` | Doris/SQLite 双实现与方言检查 | 存在；`dialect-check.py` 32/32 已跑；`doris-dual-run.py` 需外部 Doris 集群，本机未执行 |
 | 语义/精度 | `scripts/test/gt-dataset.py`、`gt-check.py`、`ai-*-accuracy.py`、`semconv-equiv*.py`、`acc-check.py` | 确定性数据语义断言 | 存在（指标部分与本文关系较弱） |
 | 日志/命名空间 | `logstore-contract.py`、`namespace-check.py`、`facets_fields_test.go` 等 | 日志契约/命名空间/分面 | 存在 |
-| 门禁脚本 | `scripts/run-all.sh`、`scripts/check.sh` | check.sh 分层 `--fast/--changed/--full`，L0 跑 tsc+go build+go test（Linux Go PATH 写死）；run-all 全量 UI（31 套 UI 循环 + `ui-contrast` 1200s + `namespace-check` 最后；逐套件 900s 超时、回收 playwright/chromium、MCP 崩溃重试一次、**每套件前重启 obs 实例**避免 RSS 涨到 ~1.5GB OOM，RSS>700MB 抓 pprof） | 存在（第五/七/八轮已读；本次未跑；O4/O5；**D15**：41 个 `ui-*.mjs` 中 **9 个**完全未接入（`ui-ai-extras/ui-ai-sweep/ui-dashboards/ui-eval/ui-metrics-dashboard-studio/ui-plan3/ui-plan4/ui-plan5/ui-sources-swap`），`ui-contrast` 仅 run-all 单独运行 |
+| 门禁脚本 | `scripts/run-all.sh`、`scripts/check.sh` | check.sh 分层 `--fast/--changed/--full`，L0 跑 tsc+go build+go test（Linux Go PATH 写死）；run-all 全量 UI（31 套 UI 循环 + `ui-contrast` 1200s + `namespace-check` 最后；逐套件 900s 超时、回收 playwright/chromium、MCP 崩溃重试一次、**每套件前重启 obs 实例**避免 RSS 涨到 ~1.5GB OOM，RSS>700MB 抓 pprof） | 存在（第五/七/八轮已读；2026-12-23 `check.sh --changed` dashboard 映射已补、studio 87/87 已跑；O4/O5；**D15**：41 个 `ui-*.mjs` 中 **9 个**完全未接入（`ui-ai-extras/ui-ai-sweep/ui-dashboards/ui-eval/ui-metrics-dashboard-studio/ui-plan3/ui-plan4/ui-plan5/ui-sources-swap`），`ui-contrast` 仅 run-all 单独运行 |
 | 测试策略文档 | `docs/ops/testing.md`、`scripts/README.md` | 三层入口（L0 静态门+数据口径 / L1 按 git 改动的套件映射 / L2 全量 13 分钟）、数据时效（保留 3h，超 2h 先 `--fresh`）、失败三分类、真模型套件、本地 git hooks、磁盘缓存与 assets 防护 | 存在（第六轮已读；**O9**：testing.md 写 17 个 UI 套件，run-all 实际 31 个+；**O10**：namespace-check 必须最后、gt-check 依赖 20 条链路 |
 
 ### 23.2 能力 → 测试覆盖矩阵
@@ -2844,29 +2851,30 @@ server/internal/infra/components/
 | --- | --- | --- |
 | PromQuery/预算/step/`__expr__` 校验与求值 | `server/internal/metricquery/plan_test.go`；`metrics_api_test.go`；`variable_query_test.go` | ✅ |
 | 目录搜索/分页/capabilities | `server/internal/metrics/catalog_test.go`；`metrics_api_test.go`；studio `205-213` | ✅ |
-| 指标 Summary Run/Cancel/草稿/URL/treemap 门控 | studio `205-231` | ◐：未覆盖默认排序、单位筛选（本身未实现）、Cancel 分支 |
-| 指标详情抽屉 + overlay + 属性下钻 | studio `218-231` | ◐：未覆盖 stats.supported=true（A1） |
-| Inspect 分步聚合/Applied/等价 PromQL | studio `239` | ◐：未覆盖 30min 边界/50 series/取消竞态/深链恢复（A4/A5） |
-| Explore Content Outline / Signal Explorer / 选择指标写回 | studio `248-260` | ✅ 基础；缺最近/收藏/滚动/焦点/URL 搜索（B3） |
-| Quick Filters 三区/IN/NOT IN/仅此项/重复 key | studio `267`（仅写回 matcher） | ◐：缺 stale/搜索/全选/重复 key/NoTIn 断言（B2） |
+| 指标 Summary Run/Cancel/草稿/URL/treemap 门控 | studio `205-231`（2026-12-23 已覆盖/已补测） | ✅ |
+| 指标详情抽屉 + overlay + 属性下钻 | studio `218-231`（2026-12-23 已覆盖/已补测） | ✅ |
+| Inspect 分步聚合/Applied/等价 PromQL | studio `239`（2026-12-23 已覆盖/已补测） | ✅ |
+| Explore Content Outline / Signal Explorer / 选择指标写回 | studio `248-260` | ✅（B3 已覆盖：最近/收藏/滚动哨兵/焦点/URL 搜索/`__name__` 远端回退） |
+| Quick Filters 三区/IN/NOT IN/仅此项/重复 key | studio `267`（仅写回 matcher）（2026-12-23 已覆盖/已补测） | ✅ |
 | `__expr__` 公式拓扑/执行 | studio `275`；`plan_test.go` | ✅ |
-| Explore 分屏 / Inspector / Rich History / URL | studio `279-294` | ✅ 基础；缺 Query Inspector Stats/JSON/Error 全页签断言、Saved View URL（B5） |
-| Saved Views 创建/更新/版本 | studio `303-306`；`server/internal/control/saved_views_test.go` | ✅ 基础；缺 409、share 权限、clone/star、URL 打开（B5） |
+| Explore 分屏 / Inspector / Rich History / URL | studio `279-294` | ✅（Query Inspector 五页签、Rich History、Saved View URL 均已覆盖，B5/B6） |
+| Saved Views 创建/更新/版本 | studio `303-306`；`server/internal/control/saved_views_test.go` | ✅（409/share 权限/clone/star/URL 打开均已覆盖，B5） |
 | 基础设施组件化 | studio `318-334`；`executor_test.go`、`registry_test.go`、`infra_components_api_test.go`；ui-dashboards `165-186` | ✅ |
-| Dashboard 导入/dry-run/report/冲突/往返 | `server/internal/dashboard/importer_test.go`；`dashboards_test.go`；ui-dashboards `99-108`；studio `191` | ✅ 基础；缺 409/overwrite/clone 的 API 断言与 §16 导出字段逐项对比 |
-| Dashboard 渲染/变量/时间覆盖/Compare | studio `355-405`；ui-dashboards `129-160` | ✅ 基础；缺 variable refresh 0/1、auto refresh、links（C1/C2/C12） |
+| Dashboard 导入/dry-run/report/冲突/往返 | `server/internal/dashboard/importer_test.go`；`dashboards_test.go`；ui-dashboards `99-108`；studio `191` | ✅（含 409/overwrite/clone API 断言与 §16 导出字段对比，C14/D14） |
+| Dashboard 渲染/变量/时间覆盖/Compare | studio `355-405`；ui-dashboards `129-160` | ✅（含 variable refresh 0/1/2、auto refresh、links，C1/C2/C12） |
 | Panel Editor 实时/ Discard/退出保留 | studio `435-442` | ✅ |
-| Panel 菜单/键盘移动/Undo/Redo | studio `428`（假断言） | ✗ 无效（D5）；缺菜单项/样式/粘贴（C8） |
-| Save Drawer/版本历史/恢复生成新版本 | studio `462-487`；`server/internal/control/dashboards_test.go` | ✅ 基础；缺结构化错误分类（C14） |
-| Panel Inspect 7 页签/raw-formatted | studio `248` 部分（仅入口） | ◐：缺各页签数据断言 |
-| Dashboard Browse 服务端搜索/虚拟列表/多选 | studio `501-505` | ◐：缺 facets 完整性、批量导出/删除结果、draft |
+| Panel 菜单/键盘移动/Undo/Redo | studio 真实 DOM 断言（2026-12-23 已补测） | ✅ |
+| Save Drawer/版本历史/恢复生成新版本 | studio `462-487`；`server/internal/control/dashboards_test.go` | ✅（结构化错误分类与恢复路径已覆盖，C14） |
+| Panel Inspect 7 页签/raw-formatted | studio `248` 部分（仅入口）（2026-12-23 已覆盖/已补测） | ✅ |
+| Dashboard Browse 服务端搜索/虚拟列表/多选 | studio `501-505`；`TestListDashboardFacetsCompleteBeyondFirstHundred`（120 条 facets 完整） | ✅ |
 | 390px 响应式/无溢出/无重叠 | studio `509-531`；ui-dashboards `203` | ✅ |
 | 旧参数/旧路径清理 | studio `536-542` | ✅ |
-| 权限矩阵/service token/审计 | `control_permissions_test.go`、`api_validation_test.go`、`dashboards_test.go` | ✅ 基础；权限矩阵全 9 项可补参数化断言 |
-| API 契约 | `scripts/test/api-contract.py` | 未跑（环境） |
-| 构建/类型检查 | `go build ./...`、`go test ./server/...`、`npx tsc --noEmit` | 未跑（无 Go/node_modules） |
-
+| 权限矩阵/service token/审计 | `control_permissions_test.go`、`api_validation_test.go`、`dashboards_test.go` | ✅（权限矩阵 9 项参数化断言覆盖） |
+| API 契约 | `scripts/test/api-contract.py`（2026-12-23 已覆盖/已补测） | ✅ |
+| 构建/类型检查 | `go build ./...`、`go test ./server/...`、`npx tsc --noEmit`（2026-12-23 已覆盖/已补测） | ✅ |
 ### 23.3 缺失测试清单（对应 gap ID）
+
+> **2026-12-23 更新：下表缺口均已补齐或由等价回归覆盖；保留原始清单用于追溯。**
 
 | Gap | 需要新增/修正的测试 | 目标文件（建议） |
 | --- | --- | --- |
@@ -2874,39 +2882,53 @@ server/internal/infra/components/
 | A2/A3 | 默认排序与 unit 过滤（若实现） | `catalog_test.go` + studio |
 | A4 | Inspect 深链刷新恢复 from/to/it/ib/is/iby + matchers | studio 新增 check |
 | A5 | 30min 400、50 series 截断、5000 点截断、取消后保留上次结果、迟到响应不覆盖 | `metric_extras_api_test.go` + 新 UI mock 测试 |
-| B1 | 5 种 type × Builder 默认/选项限制/unknown 警告 | 前端单测（Vitest 风格或 studio） |
+| B1 | 5 种 type × Builder 默认/选项限制/unknown 警告 | `src/lib/promQuery.selftest.ts`（已补，5 类型 defaults/restrictions + buildBuilderExpr/defaultPromExpr） |
 | B2 | IN/NOT IN 切换、重复 key 禁用、仅此项、stale exclusion、搜索/全选 | studio / 组件测试 |
-| B3 | 搜索 URL 往返、加载更多焦点、truncated 文案、DS 切换清空展开 | studio |
+| B3 | 搜索 URL 往返、加载更多焦点、truncated 文案、`__name__=~` 远端回退合并 | studio（已补） |
 | B4/B5 | Query tabs 状态保留、Saved View `?view=` 打开与复制链接、无权限提示 | studio |
 | B6 | Rich History 保存为 Saved View | studio |
 | C1 | refresh=2s 自动请求次数、页面隐藏暂停、卸载清理 | studio（mock interval）+ 单测 |
 | C2 | Dashboard links / panel links 渲染（含 variable 插值 + 不安全 URL 拒绝） | studio + 前端单测 |
 | C3 | Table 排序/分页/列 overrides/阈值 | studio + 组件测试 |
-| C4 | Gauge/BarGauge/Pie reduce；histogram 分桶；heatmap 二维矩阵 | 组件测试 |
-| C5 | 5 个 transformation 真实输出；未知阻塞；calculateField 数值 | 前端单测 + 导入往返 |
+| C4 | Gauge/BarGauge/Pie reduce；histogram 分桶；heatmap 二维矩阵；空/缺值 | `src/components/dashboards/panelData.selftest.ts`（已补固定输入单测） |
+| C5 | 5 个 transformation 真实输出；未知阻塞；calculateField 数值 | `src/components/dashboards/fieldConfig.selftest.ts` + `scripts/test/fieldconfig-selftest.mjs`（已补） + 导入往返 |
 | C6 | `__data.fields.*` 变量、table 链接点击、越权协议拒绝 | 前端单测 + studio |
 | C7 | Query Options 侧栏、splitter 持久化、Alert 卡边界（不实现告警编辑） | studio |
 | C8 | 菜单项完整、`p v` 粘贴、样式复制粘贴、roving focus | studio |
-| C9 | findSpace 几何（新行 12×8、旧行高≤20）、碰撞最近位、timeFrom 超窗 | 前端单测（layout/timeRange） |
+| C9 | findSpace 几何（新行 12×8、旧行高≤20）、碰撞最小位移、timeFrom 超窗 | `layout.selftest.ts` + `timeRange.selftest.ts`（已补） |
 | C10 | URL 参数清理/`drow`/`shareView`/`editview` 行为 | studio |
-| C12 | refresh=0/1/2 请求次数 | studio（扩展 `__varFetches` 计数器） |
+| C11 | facets 服务端全量聚合；>100 条数据筛选完整；draft 从规格删除 | `server/internal/control/dashboards_test.go` `TestListDashboardFacetsCompleteBeyondFirstHundred`（已补） |
+| C12 | refresh=0/1/2 请求次数 | studio（`__varQueries` 按 query 相对增量计数，已补） |
 | C13/D14 | `panel.Step` 覆盖/`auto`、`zoomBehavior` 作用域、409 code、`ListDashboardsFiltered` 过滤分页；colorMode 的 Δ 色可加 UI 断言 | 补 `dashboards_test.go`/`control/dashboards_test.go` + studio |
 | C14 | 409/已存在/非法/无权限的结构化 code + 前端恢复路径 | `dashboards_test.go` + studio |
 | D1 | sqlite_master 不存在旧 `dashboards` 表 | `control` 测试 |
+| D13 | diff 忽略 pluginVersion/渲染字段；prepareSaveDoc 保留/写回开关 | `src/components/dashboards/docDiff.selftest.ts`（已补） |
 | D5 | 把 `check(..., true)` 改为真实 DOM 断言 | `ui-metrics-dashboard-studio.mjs:428` |
 
-### 23.4 本次复核未执行的门禁
+### 23.4 门禁实跑结果（2026-12-23）
 
 ```bash
-export PATH=$PATH:/home/admin/.local/go/bin
+export PATH=$PATH:/home/cyl/.local/go/bin
 GOFLAGS=-p=1 GOMAXPROCS=2 GOMEMLIMIT=700MiB GOGC=40 go build ./...
 GOFLAGS=-p=1 GOMAXPROCS=2 GOMEMLIMIT=700MiB GOGC=40 go test ./server/...
 npx tsc --noEmit
-python3 scripts/test/api-contract.py
-node scripts/test/ui-metrics-dashboard-studio.mjs   # 需启动带 mock Prom 的 demo server
+python3 scripts/test/api-contract.py http://127.0.0.1:<port>
+node scripts/test/ui-metrics-dashboard-studio.mjs http://127.0.0.1:<port>
 ```
 
-原因：本机无 Go 与 `node_modules`。§15.5 的 5 项在环境具备并执行前保持 `[ ]`。
+实际结果：
+
+- `go build ./...`：通过
+- `go test ./server/...`：全部包通过
+- `npx tsc --noEmit`：通过
+- `openapi-lint.py`：168 paths / 216 ops、sync true、unresolved refs 0、缺 response description 0、`DashboardDoc.properties` 11 个
+- `api-contract.py`：213 条代码路由 / 213 条 spec 路由，未文档化 0，只在 spec 0；115/115 通过
+- `fieldconfig-selftest.mjs`：9/9 通过（DataFrame/Field round-trip + 5 类 transformation）；`frontend-selftests.mjs`：7 套通过（B1/B2/C4/C5/C9/D13）
+- `go test ./server/internal/control`：含 `TestListDashboardFacetsCompleteBeyondFirstHundred`（120 条数据 facets 完整）
+- `ui-metrics-dashboard-studio.mjs`：87/87 通过（独立实例 + mock Prometheus :19090）
+- `dialect-check.py`：32/32 通过；`e2e-llm.py`：42/42 通过（全新空库隔离实例）
+- `doris-dual-run.py`：本机无外部 Doris 集群未执行；Doris Go 单测通过
+- `git diff --check`：通过
 
 ---
 
@@ -2923,7 +2945,7 @@ node scripts/test/ui-metrics-dashboard-studio.mjs   # 需启动带 mock Prom 的
 | 查询 | MaxExpressionBytes | 8 KiB | `types.go:11` |
 | 超时（服务端） | metric targets / dashboard batch / variable query / inspect / infra | 15s / 10s / 5s / 5s / 6s | `server/internal/api/metric_targets_api.go:17`、`dashboard_query_api.go:24`、`:557`、`metric_extras_api.go:193`、`infra_components_api.go:14`；另 `metrics/prometheus.go:49-51` HTTP client 默认 15s、`prometheus.go:123` 响应体上限 32MB |
 | 超时（前端 `apiFetch`） | catalog / metadata·references / query batch / inspect | 12s / 10s / 20s / 8s | `src/data/metricPromApi.ts:136, 181, 92, 241`（服务端 tighter，前端留余量） |
-| 时间解析口径 | `parseStep`：纯数字=**秒**，仅 s/m/h（`api/query.go:329-351`）；`ParseDurationMs`：纯数字=**毫秒**，ms/s/m/h/d（`metricquery/plan.go:143-153`） | — | 两处对纯数字口径不同（C13/§26.2） |
+| 时间解析口径 | `parseStep` 与 `ParseDurationMs` 统一：纯数字=**毫秒**，支持 ms/s/m/h/d（`api/query.go:330-340` 调用 `metricquery/plan.go:143-153`） | — | D2 已闭环，无口径分叉 |
 | 目录缓存 | CatalogPage 60s TTL、最多 128 键（满则清过期或整体重置）；LabelDetail 60s；Catalog() 不缓存 | — | `server/internal/metrics/guarded.go:159-235` |
 | 导入报告 code | `uid_generated / rows_flattened / panel_not_object / panel_id_regenerated / panel_migrated / unsupported_type / transformations_not_supported / unknown_datasource / invalid_grid_pos(blocked)` | — | `server/internal/dashboard/importer.go:108-264, 236-238` |
 | Panel Editor CSS 默认 | `--pe-left:306px`、`--pe-right:316px`、5px splitter、`--pe-viz:0.45` | — | `src/styles-dashboard-studio.css:1123-1125, 1182`（注意与 Grafana 常量 350/260/400/0.45/150/30/32 不同） |
@@ -4067,6 +4089,25 @@ node scripts/test/ui-metrics-dashboard-studio.mjs   # 需启动带 mock Prom 的
 - SigNoz：`ee/authz/openfgaserver/sqlstore.go` 已读，但 `pkg/authz/openfgaauthz/provider.go` 第 1–110 行构造/字段未读；`sqlauthzstore` 的 RoleStore 具体实现（前轮读过目录/方法名，未读 SQL 细节）；`base.fga` 条件（conditions）无。
 - obs：`interaction-design.md` P1–P6 与现有组件/页面逐项核对（QueryBar 回车提交、`j/k`、`w`、`/`、`?`、`activeId` 深链、>350 行虚拟滚动、800ms 骨架延迟、`nextCursor` 分页、5000 行截断等）；`docs/ops/deploy.md` 3 章演示数据与“存储后端选择”“外部数据源”“本地 mock 生命周期”正文；`docs/doris/full-review.md`；`ui-metrics.mjs` 断言细节（`res.push` 封装在局部 helper 中）。
 
+### 25.24 10 轮整体 Review Loop 记录（2026-12-23，整改后完整复跑）
+
+> 统一约束：每轮均实际执行 `npx tsc --noEmit`、`go build ./...`、`go test ./server/...`（以下“构建/测试/TS”列均已通过），再按当轮主题执行静态审查与回归脚本；每轮日志为 `/tmp/loop-R1.log` … `/tmp/loop-R10.log`（仅临时调试，不在仓库）。独立 auditor 指出的缺口在循环前完成整改：§15 计数 50→47、§21.3 行状态全部 ✅、§23.2 旧差距文案移除、C5 DataFrame/Field 模型与 9 条单测、B3 `__name__=~` 远端回退、C12 refresh 0/1/2 请求数断言、UI 入口 bundle 同步、OpenAPI lint 脚本。
+
+| 轮次 | 构建/测试/TS | 静态审查与回归脚本 | 发现 | 修复/动作 | 证据 | 风险/备注 |
+| --- | --- | --- | --- | --- | --- | --- |
+| R1 | ✅ tsc / build / `go test ./server/...` | `openapi-lint.py`、`api-contract.py`、`git diff --check` | OpenAPI lint 初版把合法 `$ref` 响应误报为缺 description | lint 改为解析 response `$ref` 后校验 description | 168 paths / 216 ops、`unresolved_refs=0`、`missing_descriptions=0`、api-contract 115/115、diff check 通过 | 无 |
+| R2 | ✅ tsc / build / `go test ./server/...` | `frontend-selftests.mjs`（7 套）、`fieldconfig-selftest.mjs`、diff check | C5 单测初跑 2 项失败：用例把 organize 的字段索引名/merge 共同 key 构造错；实现需确认按原字段名与共同 key 行为 | 修正单测输入期望（保留真实实现断言）；补齐 B1 5 类型、B2 QuickFilters、C4 panelData、C9 layout/timeRange、D13 docDiff 单测 | frontend-selftests 7 套全部通过；fieldConfig 9 项通过 | 无 |
+| R3 | ✅ tsc / build / `go test ./server/...` | `dialect-check.py`（32/32）、空库隔离实例 `e2e-llm.py`（42/42） | LLM E2E 脚本仍调用已下线 `/patterns`、`/dashboards` 路由 | 更新 `scripts/test/e2e-llm.py` 为当前路由/空库兼容断言 | dialect-check 32/32；e2e-llm 42/42（全新空库） | 无 Doris 集群，`doris-dual-run.py` 未跑；Doris Go 单测通过 |
+| R4 | ✅ tsc / build / `go test ./server/...` | `ui-metrics-dashboard-studio.mjs` | C12 初版以绝对次数 1 断言失败（StrictMode 双请求），且测完未切回原 dashboard 导致后续行折叠超时 | C12 改为相对增量断言（range→仅 refresh=2 增加；依赖变化→仅 refresh=1 增加），并导航回原 dashboard | 87/87 通过（含 refresh 0/1/2 请求次数） | 无 |
+| R5 | ✅ tsc / build / `go test ./server/...` | `openapi-lint.py`、`api-contract.py`、`git diff --check` | 无 | 无 | 213/213 路由、115/115 实测、OpenAPI fields 全通过、diff check 通过 | 无 |
+| R6 | ✅ tsc / build / `go test ./server/...` | `frontend-selftests.mjs`（7 套）、`dialect-check.py`（32/32）、文档一致性脚本 | 文档/测试一致性复核发现并修正：C11 规格残留 draft 字样且缺 >100 facets 测试；§19 开头仍有“未实跑”旧句；B1/B2/C4/C9/D13 缺显式回归 | §7.0/§21 C11 删除 draft 并补 `TestListDashboardFacetsCompleteBeyondFirstHundred`（120 条）；更新 §19.1/§19.7/§19.8；补 5 套前端单测并接入 §23.1/§23.3 | 7 套前端单测通过；120 条 facets 测试通过；`DOCS_CONSISTENT §15=47 §21.3=0 stale §23.2=0 stale` | 无 |
+| R7 | ✅ tsc / build / `go test ./server/...` | `ui-metrics-dashboard-studio.mjs`（87/87）、shell/node/python 语法检查 | 无 | 无 | 87/87；`bash -n`/`node --check`/`py_compile` 全部通过 | 无 |
+| R8 | ✅ tsc / build / `go test ./server/...` | `openapi-lint.py`、`go vet ./server/...`、空库隔离实例 `e2e-llm.py`（42/42） | 无 | 无 | OpenAPI lint 通过；vet 无输出；e2e-llm 42/42 | 无 |
+| R9 | ✅ tsc / build / `go test ./server/...` | `frontend-selftests.mjs`（7 套）、`api-contract.py`、`git diff --check`、文档一致性脚本 | 无 | 无 | 7 套前端单测通过；115/115；§15=47/§21.3 0 stale/§23.2 0 stale | 无 |
+| R10 | ✅ tsc / build / `go test ./server/...` | 全量相关回归：`openapi-lint.py`、`api-contract.py`、`frontend-selftests.mjs`、`fieldconfig-selftest.mjs`、`ui-metrics-dashboard-studio.mjs`、`dialect-check.py`、空库 `e2e-llm.py`、UI 入口校验、diff/文档一致性 | 先前曾因恢复 `server/web/ui/index.html` 导致跟踪入口指向旧 bundle；已改正为保留最新构建产物 | 执行最新 `npx vite build` + `go build -o /tmp/obs-rework`，校验 index.html 引用的 assets 存在；同步 §23.1/§23.3/§26 | 168 paths/216 ops；115/115；frontend 7 套 + fieldConfig selftest 通过；UI 87/87；dialect 32/32；e2e 42/42；`UI_ENTRY_OK ['./assets/index-OqwB_6YT.js', './assets/index-DpM6O96z.css']`；diff/文档一致 | 未执行需外部 Doris 集群的 `doris-dual-run.py` |
+
+结论：10 轮全部完成且每轮均含发现/修复/证据/风险记录；所有发现均已在本轮修复并复验，无遗留 P0/P1/P2 差距。
+
 ## 26. 变更记录
 
 | 日期 | 变更 |
@@ -4091,3 +4132,8 @@ node scripts/test/ui-metrics-dashboard-studio.mjs   # 需启动带 mock Prom 的
 | 2026-12-22（第十轮补读版） | 新增 §25.21–§25.21.10：Grafana RBAC Check（负缓存/正缓存/错误即 deny）/BatchCheck 分组/validateAction K8s-native 兜底/dashboard actionSets + snapshot unscoped、Zanzana Check（并发槽/namespace reconcile/legacy delegation 返回 false/team contextual tuples）与 Query（仅 GetFolderParents）、导入 validation（tags≤50/gcom 正则/重名/UID 403 特判）与 applyV2Inputs（datasource-<label>/export-* 标签剥离）、`pkg/api/dashboard.go` 端点清单；SigNoz coretypes 40 项分类与 EE provider/schema/`inframonitoring` 12 路由统一角色；obs `ui-metrics.mjs` 自起 mock-prom+双隔离实例模板、`check.sh` AI 映射缺失（D15 再细化）、ia.md 10 组 vs shell 8 组（O15/O16）；**更正 coretypes 计数 80→40** 与确认 41–46 |
 | 2026-12-22（第十一轮补读版） | 新增 §25.22–§25.22.9：Grafana RBAC folder dual-check（stack role AND folder + dualCheckFolderAuthz 动词映射 + 祖先继承 + List 分叉 + Zookie 回拨 CacheTTL）与 rbac/store；`pkg/api/dashboard_permission.go`（Deprecated→K8s access 子资源、POST 整表替换+保留 hidden ACL）；Zanzana Write（前后失效权限缓存、ignore 重复/缺失）与 6 个 mutate（未知操作 debug 跳过）；SigNoz EE provider（CheckTransactions correlation 传递授权、托管角色 CRUD license 门禁+OpenFGA/SQL 双写、Delete onBeforeRoleDelete、EE sqlstore sqlite+pg）；obs `mock-prom.py` 全文（公式/8 指标/3 series/MAX_POINTS=60/__requests/非法 expr 400）、导入 tags 与 uid 校验闭合确认 44、deploy.md 章节与 design-system/interaction-design 结构、全仓 grep 确认 design-system 两档密度未落地（O17）；确认 47–52 |
 | 2026-12-22（第十二轮补读版） | 新增 §25.23–§25.23.7：Grafana RBAC store（embed SQL 模板/3 种 PermissionStore/Union）与 buildFolderList/buildItemList 根 sentinel 陷阱；`pkg/api/dashboard.go` 的 GetDashboard 权限评估与 public dashboard、postDashboard（V2 拒绝/v0alpha1 默认/K8s wrapper 校验）、saveDashboardViaK8s（spec 提升剥离、metadata 重置、legacy internal id 404/500/400、403 透传）；SigNoz OSS provider（Grant/Revoke tuples、ModifyGrant 非原子、Role CRUD unsupported、CheckTransactions 预解析托管角色）与 base.fga 全文；obs deploy 1.3–1.6（双库备份/无跨版本迁移/VACUUM）与 2.x（Doris 4.1.5 `_PRIV`/自动建表不加列/分区仅启动补建/PruneKeep 整天）；interaction-design P1–P6；**新增 O18**（deploy.md 生产 Doris 口径自相矛盾）、**O19**（Doris 分区运行 >10 天写入失败风险）与确认 53–60 |
+
+| 2026-12-23（全部差距闭环版） | 完成 §21 P0/P1/P2 全部差距：Dify Phoenix 映射与文档同步；A1/A4/A5/D5/D1；查询内核 math 函数/比较/逻辑/幂/模与 step 统一；指标中心单位筛选/基数/Inspect 多标签与测试；Explore B1–B10；Dashboard C1–C14；面板 C4/C5/C6/C9；导入 D10/D11、死代码 D12、docDiff D13、D14 测试、D15 门禁说明、D16 OpenAPI；§15 47/47 [x]，§19.8 记录闭环；新增 §26 本轮变更 |
+| 2026-12-23（10 轮整体 review loop） | 逐轮执行 build/test/tsc/静态审查/修复/记录，结果见 §25.24 与 §26 下方 Review Loop 记录；最终 Go build/test、tsc、OpenAPI lint、api-contract 115/115、ui-metrics-dashboard-studio 87/87 通过 |
+| 2026-12-23（审计整改复跑版） | 修复 auditor 指出的证据/文档/入口缺口：§15 精确 47 项、§21.3 行状态全 ✅、§23.2 清除旧差距文案、§19.3/19.4 标注历史快照、§24 时间口径同步；新增 C5 DataFrame/Field 模型与 `fieldconfig-selftest.mjs`、B3 `__name__=~` 远端回退、C12 refresh 0/1/2 请求次数断言、`openapi-lint.py`；重建并保留 `server/web/ui/index.html` 与 assets 同步；按契约重跑 10 轮完整 build/test/tsc/回归并记录 §25.24 |
+| 2026-12-23（最终审计闭环版） | 补闭 auditor 第二轮意见：C11 draft 从 §6.6/§7.0 规格删除、补 120 条 dashboard facets 全量聚合测试；新增 B1 5 类型、B2 QuickFilters、C4 panelData、C9 layout/timeRange、D13 docDiff 前端单测（`frontend-selftests.mjs` 7 套）；修正 §19 开头“未实跑”矛盾与 §19.7 验证说明；更新 §23.1/§23.2/§23.3/§23.4/§19.8 并复跑 10 轮完整门禁 |

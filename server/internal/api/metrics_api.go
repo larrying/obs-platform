@@ -28,6 +28,7 @@ type metricsCatalogResponse struct {
 	Total        int                         `json:"total"`
 	Limit        int                         `json:"limit"`
 	Offset       int                         `json:"offset"`
+	Units        []string                    `json:"units,omitempty"`
 	Capabilities metrics.CatalogCapabilities `json:"capabilities"`
 }
 
@@ -48,7 +49,7 @@ func (s *Server) handleMetricsCatalog(w http.ResponseWriter, r *http.Request) {
 	limit := queryInt(r, "limit", 50)
 	offset := queryInt(r, "offset", 0)
 	pageReq := metrics.CatalogPageRequest{
-		Query: q.Get("q"), Type: q.Get("type"), Sort: q.Get("sort"), Order: q.Get("order"),
+		Query: q.Get("q"), Type: q.Get("type"), Unit: q.Get("unit"), Sort: q.Get("sort"), Order: q.Get("order"),
 		Limit: limit, Offset: offset,
 	}
 	if pager, ok := cat.(metrics.CatalogPager); ok {
@@ -65,7 +66,7 @@ func (s *Server) handleMetricsCatalog(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, metricsCatalogResponse{
 			Metrics: items, Source: "prometheus", Truncated: page.Truncated,
 			Total: page.Total, Limit: clampInt(limit, 1, 100), Offset: maxInt(offset, 0),
-			Capabilities: page.Capabilities,
+			Units: page.Units, Capabilities: page.Capabilities,
 		})
 		return
 	}
@@ -76,12 +77,16 @@ func (s *Server) handleMetricsCatalog(w http.ResponseWriter, r *http.Request) {
 	}
 	query := strings.ToLower(strings.TrimSpace(pageReq.Query))
 	typ := strings.ToLower(strings.TrimSpace(pageReq.Type))
+	unit := strings.ToLower(strings.TrimSpace(pageReq.Unit))
 	out := make([]metrics.MetricMeta, 0, len(res.Metrics))
 	for _, m := range res.Metrics {
 		if query != "" && !strings.Contains(strings.ToLower(m.Name), query) {
 			continue
 		}
 		if typ != "" && strings.ToLower(m.Type) != typ {
+			continue
+		}
+		if unit != "" && strings.ToLower(strings.TrimSpace(m.Unit)) != unit {
 			continue
 		}
 		out = append(out, m)
