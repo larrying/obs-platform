@@ -19,10 +19,10 @@ def get(p):
         return json.load(r)
 
 def traces(prof):
-    return get(f"/traces?from=1h&limit=100&service=sem-{prof}")["traces"]
+    return get(f"/apm/traces?from=1h&limit=100&service=sem-{prof}")["traces"]
 
 def detail(tid):
-    return get(f"/traces/{tid}")
+    return get(f"/apm/traces/{tid}")
 
 # ---------- 1. 服务归属 ----------
 apps_by_prof = {}

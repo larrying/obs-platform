@@ -106,7 +106,7 @@ export default function SessionPage() {
                 }>
                   {turns.filter(t => t.error_count > 0).map(t => (
                     <div key={t.trace_id} className="row" style={{ gap: 10, padding: '6px 0', borderBottom: '1px solid var(--line)', cursor: 'pointer' }}
-                      onClick={() => nav('/trace/' + t.trace_id + '?type=llm')}>
+                      onClick={() => nav('/llm/traces/' + encodeURIComponent(t.trace_id))}>
                       <Pill state="bad">{t.error_count} 错</Pill>
                       {/* 芯片 stopPropagation：点芯片走芯片自己的 href（带作用域/时间窗），点行其余位置仍是原来的跳转 */}
                       <span onClick={e => e.stopPropagation()}><EntityChip kind="trace" id={t.trace_id} /></span>
@@ -121,7 +121,7 @@ export default function SessionPage() {
               <div>
                 {turns.map((t, i) => (
                   <div key={t.trace_id} className="row" style={{ gap: 10, padding: '10px 4px', borderBottom: '1px solid var(--line)', cursor: 'pointer' }}
-                    onClick={() => nav('/trace/' + t.trace_id + '?type=llm')}>
+                    onClick={() => nav('/llm/traces/' + encodeURIComponent(t.trace_id))}>
                     <span className="dim mono" style={{ width: 28 }}>#{i + 1}</span>
                     <span className="dim" style={{ width: 66, fontSize: 12 }}>{ts(t.start_ms)}</span>
                     <span style={{ flex: 1, minWidth: 0 }}>
@@ -170,7 +170,7 @@ export default function SessionPage() {
                     {list.length > 2 && <Pill state="plain">+{list.length - 2}</Pill>}
                   </span>;
                 } },
-              ]} rows={turns} onRow={r => nav('/trace/' + r.trace_id + '?type=llm')} />
+              ]} rows={turns} onRow={r => nav('/llm/traces/' + encodeURIComponent(r.trace_id))} />
             </Card>
           </>
         )}

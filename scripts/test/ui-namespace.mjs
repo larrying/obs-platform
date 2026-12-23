@@ -22,7 +22,7 @@ chk('默认已选中一个系统', !!sel && !!sel.val, JSON.stringify(sel?.val))
 const rows = await b.ev(`document.querySelectorAll('.tbl tbody tr').length`);
 // 不写死 12：先问接口该系统的真实条数，再和列表行数对齐（数字必须来自同一口径）
 const sysVal = await b.ev(`document.querySelector('.nspick select')?.value || ''`);
-const total = await (await fetch(`${B}/api/v1/traces?from=6h&limit=1&namespace=${encodeURIComponent(sysVal)}`)).json().then(j => j.total).catch(() => -1);
+const total = await (await fetch(`${B}/api/v1/apm/traces?from=6h&limit=1&namespace=${encodeURIComponent(sysVal)}`)).json().then(j => j.total).catch(() => -1);
 chk(`列表只显示当前系统的链路（接口 ${total} 行）`, rows === total && total > 0, `${rows} 行 vs 接口 ${total}`);
 
 // 3) 分面里不再出现「系统」分组（避免和全局作用域打架）
@@ -36,7 +36,7 @@ await b.ev(`(()=>{const s=document.querySelector('.nspick select');
 await sleep(3600);
 const rows2 = await b.ev(`document.querySelectorAll('.tbl tbody tr').length`);
 const sysVal2 = await b.ev(`document.querySelector('.nspick select')?.value || ''`);
-const total2 = await (await fetch(`${B}/api/v1/traces?from=6h&limit=1&namespace=${encodeURIComponent(sysVal2)}`)).json().then(j => j.total).catch(() => -1);
+const total2 = await (await fetch(`${B}/api/v1/apm/traces?from=6h&limit=1&namespace=${encodeURIComponent(sysVal2)}`)).json().then(j => j.total).catch(() => -1);
 chk(`切到另一系统后行数 = 该接口条数（${total2}）`, rows2 === total2 && total2 > 0 && total2 !== total, `${rows2} 行 vs 接口 ${total2}（原系统 ${total}）`);
 
 // 5) 服务清单只列该系统下的服务

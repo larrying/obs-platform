@@ -20,7 +20,7 @@ chk('Prompt 页：文件夹树渲染', fd.tree && fd.node > 0, JSON.stringify(fd
 chk('Prompt 页：依赖徽标出现（dep-b 依赖 dep-a）', fd.deps > 0, JSON.stringify(fd));
 
 // 2 live tail
-await b.nav(`${B}/?t=${Date.now()}#/traces?panel=table`); await sleep(2600);
+await b.nav(`${B}/?t=${Date.now()}#/apm/traces?panel=table`); await sleep(2600);
 const liveBtn = await b.ev(`!!document.querySelector('[data-testid="traces-live"]')`);
 chk('链路页：有实时跟随开关', liveBtn === true, String(liveBtn));
 await b.call('browser_click', { element: '实时跟随', target: '[data-testid="traces-live"]' });
@@ -34,8 +34,8 @@ chk('实时跟随：3s 后仍在正常显示（不空白/不报错）', /命中/
 await b.call('browser_click', { element: '实时跟随关闭', target: '[data-testid="traces-live"]' });
 
 // 3 链路 → Playground
-const tid = (await api('/traces?from=6h&limit=1&query=kind%3Allm')).traces[0].trace_id;
-await b.nav(`${B}/?t=${Date.now()}#/trace/${tid}`); await sleep(2600);
+const tid = (await api('/apm/traces?from=6h&limit=1&query=kind%3Allm')).traces[0].trace_id;
+await b.nav(`${B}/?t=${Date.now()}#/apm/traces/${tid}`); await sleep(2600);
 const toPg = await b.ev(`!!document.querySelector('[data-testid="trace-to-playground"]')`);
 chk('链路详情：有「在 Playground 试跑」', toPg === true, String(toPg));
 await b.call('browser_click', { element: '在 Playground 试跑', target: '[data-testid="trace-to-playground"]' });
@@ -46,7 +46,7 @@ chk('跳 Playground：URL 带 prompt/fromTrace 且显示来源提示',
   JSON.stringify({ hash: pg.hash.slice(0, 100), tip: pg.tip }));
 
 // 4 拓扑图
-await b.nav(`${B}/?t=${Date.now()}#/trace/${tid}`); await sleep(2400);
+await b.nav(`${B}/?t=${Date.now()}#/apm/traces/${tid}`); await sleep(2400);
 await b.call('browser_click', { element: '拓扑图 tab', target: 'button.tab:has-text("拓扑图")' });
 await sleep(1200);
 const g = await b.ev(`(()=>({view:!!document.querySelector('[data-testid="graph-view"]'), nodes:document.querySelectorAll('[data-testid="graph-node"]').length, edges:document.querySelectorAll('[data-testid="graph-edge"]').length}))()`);

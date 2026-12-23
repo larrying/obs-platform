@@ -41,7 +41,7 @@ async function clickTab(p, label) {
 async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stringify(hash)}; 'ok'`); await sleep(wait); }
 
 (async () => {
-  const p = await open(`${BASE}/#/traces`);
+  const p = await open(`${BASE}/#/apm/traces`);
   await sleep(1800);
   await waitFor(p, `!!document.querySelector('.tbl tbody tr')`);
 
@@ -101,9 +101,9 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   check('SLO 页 切换目标生效', await waitFor(p, `document.body.innerText.includes('目标 99%')`));
 
   // 10) 链路详情：评估 tab（X1：基线 tab 已删除，与「统计」信息重叠）
-  const tid = await p.ev(`fetch('/api/v1/traces?from=1h&limit=1').then(r=>r.json()).then(j=>j.traces?.[0]?.trace_id||'')`);
+  const tid = await p.ev(`fetch('/api/v1/apm/traces?from=1h&limit=1').then(r=>r.json()).then(j=>j.traces?.[0]?.trace_id||'')`);
   if (tid) {
-    await nav(p, `#/trace/${tid}`, 2000);
+    await nav(p, `#/apm/traces/${tid}`, 2000);
     await waitFor(p, `[...document.querySelectorAll('button.tab')].length>=3`);
     const e1 = await clickTab(p, '评估');
     check('链路详情 评估 tab', e1.ok, `active=${e1.active}`);
@@ -123,16 +123,16 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   // 12) 问题详情页
   const pid = await p.ev(`fetch('/api/v1/problems?from=168h').then(r=>r.json()).then(j=>j.problems?.[0]?.id||'')`);
   if (pid) {
-    await nav(p, `#/problems/${pid}`, 1500);
+    await nav(p, `#/apm/exceptions/${pid}`, 1500);
     check('问题详情页渲染', await waitFor(p, `document.body.innerText.includes('根因')`));
   }
 
   // 13) 窗口对比页
-  await nav(p, '#/problems/compare', 1800);
+  await nav(p, '#/apm/exceptions/compare', 1800);
   check('窗口对比页渲染', await waitFor(p, `document.body.innerText.includes('窗口 A')`));
 
   // 14) 链路页：点直方图钻取时段
-  await nav(p, '#/traces', 1800);
+  await nav(p, '#/apm/traces', 1800);
   await waitFor(p, `!!document.querySelector('canvas')`);
   const rect = await p.ev(`(()=>{const c=document.querySelector('canvas');if(!c)return null;const r=c.getBoundingClientRect();return {x:Math.round(r.left+r.width*0.6), y:Math.round(r.top+r.height*0.5)}})()`);
   let drilled = 'no-canvas';
@@ -145,7 +145,7 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   check('链路页 直方图点击钻取时段', chip === true, `click=${drilled}`);
 
   // 15) 服务端排序：点「耗时」两次 → 升序
-  await nav(p, '#/traces', 1600);
+  await nav(p, '#/apm/traces', 1600);
   await waitFor(p, `!!document.querySelector('.tbl tbody tr')`);
   const clickTh = (label) => p.ev(`(()=>{const th=[...document.querySelectorAll('.tbl thead th')].find(x=>x.textContent.includes(${JSON.stringify(label)}));if(!th)return 'none';th.click();return 'ok'})()`);
   // 先归零：清查询 + 24h，保证有足够行可排序
@@ -169,7 +169,7 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   })()`);
   let durations = await readDurations();
   if (!durations.length) {
-    await nav(p, '#/traces?win=24h', 2800);
+    await nav(p, '#/apm/traces?win=24h', 2800);
     await waitFor(p, `document.querySelectorAll('.tbl tbody tr').length > 2`, 8000);
     await clickTh('耗时'); await clickTh('耗时');
     await sleep(700);
@@ -180,7 +180,7 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   check('链路页 点表头两次 → 耗时升序', nums.length >= 2 && nums[0] <= nums[1], `durations=${JSON.stringify(durations)}`);
 
   // 15b) Datadog Trace Groups：分组视图 + 点组加查询
-  await nav(p, '#/traces?win=6h', 2500);
+  await nav(p, '#/apm/traces?win=6h', 2500);
   // 前面用例可能改过查询，先清空并提交，保证分组表基于全量数据
   await p.ev(`(()=>{const i=document.querySelector('.q-input input');const st=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
     st.call(i,''); i.dispatchEvent(new Event('input',{bubbles:true}));
@@ -224,13 +224,13 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   check('链路页 分页/筛选重置', page2 === true && back1 === true, `page2=${page2} back1=${back1}`);
 
   // 17) 链路详情：?span= 深链 + 只看关键路径
-  const errSpan = await p.ev(`fetch('/api/v1/traces?from=6h&limit=1&query=status:error').then(r=>r.json()).then(j=>(j.traces||[])[0]?.trace_id || '')`);
+  const errSpan = await p.ev(`fetch('/api/v1/apm/traces?from=6h&limit=1&query=status:error').then(r=>r.json()).then(j=>(j.traces||[])[0]?.trace_id || '')`);
   if (errSpan) {
     const sid = await p.ev(`fetch('/api/v1/traces/${errSpan}').then(r=>r.json()).then(j=>{
       const s=(j.spans||[]).find(x=>x.status==='error'); return s?s.span_id:'';
     })`);
     if (sid) {
-      await nav(p, `#/trace/${errSpan}?span=${sid}`, 2000);
+      await nav(p, `#/apm/traces/${errSpan}?span=${sid}`, 2000);
       const shown = await waitFor(p, `document.body.innerText.includes(${JSON.stringify(sid.slice(0, 8))})`, 5000);
       const rowsBefore = await p.ev(`document.querySelectorAll('.wf-row').length`);
       await p.ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.includes('只看关键路径'));b&&b.click();return 'ok'})()`);
@@ -241,7 +241,7 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   } else check('链路详情 ?span=', false, 'no error trace');
 
   // 18) 跨页多选 + 导出（选择按 trace_id，不因翻页丢失）
-  await nav(p, '#/traces', 2000);
+  await nav(p, '#/apm/traces', 2000);
   await p.ev(`(()=>{const i=document.querySelector('.qbox input');const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;set.call(i,'');i.dispatchEvent(new Event('input',{bubbles:true}));return 'ok'})()`);
   await sleep(1200);
   await waitFor(p, `document.querySelectorAll('.tbl tbody tr').length > 2`, 8000);
@@ -256,7 +256,7 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   check('链路页 跨页多选保持', selText === '2', `已选=${selText}`);
 
   // 19) facet 合并：手输条件保留，清空后不复活
-  await nav(p, '#/traces', 1500);
+  await nav(p, '#/apm/traces', 1500);
   await p.ev(`(()=>{const i=document.querySelector('.qbox input');const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
     set.call(i,'service:cs-agent'); i.dispatchEvent(new Event('input',{bubbles:true}));
     i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})); return 'ok'})()`);
@@ -304,7 +304,7 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   const problemId = await (await fetch('http://127.0.0.1:18700/api/v1/problems?from=168h')).json()
     .then(d => (d.problems ?? [])[0]?.id).catch(() => '');
   if (problemId) {
-    await nav(p, '#/problems/' + problemId, 2500);
+    await nav(p, '#/apm/exceptions/' + problemId, 2500);
     const hasHyp = await waitFor(p, `document.querySelectorAll('.hyp').length > 0`, 6000);
     check('问题详情显示根因候选（含置信度）', hasHyp === true);
     const hasFirst = await waitFor(p, `document.body.innerText.includes('首个异常 span')`, 3000);
@@ -314,10 +314,10 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   } else { check('问题详情（无问题可测）', true, 'skip'); }
 
   // 25) 链路详情：span 详情 4 个 tab + 缩放工具 + 上一处/下一处
-  const traceId = await (await fetch('http://127.0.0.1:18700/api/v1/traces?from=6h&limit=5')).json()
+  const traceId = await (await fetch('http://127.0.0.1:18700/api/v1/apm/traces?from=6h&limit=5')).json()
     .then(d => d.traces?.[0]?.trace_id).catch(() => '');
   if (traceId) {
-    await nav(p, '#/trace/' + traceId, 3000);
+    await nav(p, '#/apm/traces/' + traceId, 3000);
     await p.ev(`(()=>{const r=document.querySelector('.wf-row');r&&r.click();return 1})()`);
     const tabs = await waitFor(p, `['概览','输入/输出','事件','属性'].every(t => document.body.innerText.includes(t))`, 5000);
     check('span 详情有 4 个 tab', tabs === true);
@@ -332,10 +332,10 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
 
   // 25b) Trace View：行内服务名 + 图例同色 + 聚焦 + 属性可点
   // 选一条多 span 的链路，才能验证行内服务名与图例多色
-  const richTrace = await p.ev(`fetch('/api/v1/traces?from=6h&limit=50').then(r=>r.json()).then(j=>(j.traces||[]).sort((a,b)=>b.span_count-a.span_count)[0]?.trace_id||'')`);
+  const richTrace = await p.ev(`fetch('/api/v1/apm/traces?from=6h&limit=50').then(r=>r.json()).then(j=>(j.traces||[]).sort((a,b)=>b.span_count-a.span_count)[0]?.trace_id||'')`);
   const traceForView = richTrace || traceId;
   if (traceForView) {
-    await nav(p, '#/trace/' + traceForView, 3000);
+    await nav(p, '#/apm/traces/' + traceForView, 3000);
     const svcInline = await waitFor(p, `document.querySelectorAll('.wf-svc').length > 0`, 4000);
     check('瀑布行内显示服务名', svcInline === true);
     // 图例必须按服务着色（不再是一个品牌色）：多服务时颜色互不相同
@@ -360,13 +360,13 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   } else { check('Trace View 无链路可测', true, 'skip'); }
 
   // 25c) Datadog 查询语法：@属性 与 [a TO b] 区间
-  const attrQ = await p.ev(`fetch('/api/v1/traces?from=6h&limit=1&query='+encodeURIComponent('@gen_ai.prompt.name:support-refund')).then(r=>r.json()).then(j=>j.total||0)`);
+  const attrQ = await p.ev(`fetch('/api/v1/apm/traces?from=6h&limit=1&query='+encodeURIComponent('@gen_ai.prompt.name:support-refund')).then(r=>r.json()).then(j=>j.total||0)`);
   check('查询语法支持 @属性', Number(attrQ) > 0, `total=${attrQ}`);
-  const rangeQ = await p.ev(`fetch('/api/v1/traces?from=6h&limit=1&query='+encodeURIComponent('duration:[1000 TO 3000]')).then(r=>r.json()).then(j=>j.total||0)`);
+  const rangeQ = await p.ev(`fetch('/api/v1/apm/traces?from=6h&limit=1&query='+encodeURIComponent('duration:[1000 TO 3000]')).then(r=>r.json()).then(j=>j.total||0)`);
   check('查询语法支持 [a TO b] 区间', Number(rangeQ) > 0, `total=${rangeQ}`);
 
   // 26) 查询补全：Tab 补字段 → 出取值
-  await nav(p, '#/traces?from=6h', 2500);
+  await nav(p, '#/apm/traces?from=6h', 2500);
   await p.ev(`(()=>{const el=document.querySelector('.q-input input');
     const st=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
     el.focus(); st.call(el,'service:'); el.dispatchEvent(new Event('input',{bubbles:true})); return 1})()`);
@@ -474,7 +474,7 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   await p.ev(`(()=>{const b=[...document.querySelectorAll('.modal button,.btn')].find(x=>x.textContent.trim()==='取消');b&&b.click();return 1})()`);
 
   // 33) Copilot：上下文条 + 离线分析（无模型也能出结论）+ 第二问不 503
-  await nav(p, '#/problems', 2200);
+  await nav(p, '#/apm/exceptions', 2200);
   await p.ev(`(()=>{sessionStorage.removeItem('obs:copilot');const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='AI 助手');b&&b.click();return 1})()`);
   const ctxBar = await waitFor(p, `!!document.querySelector('.cp-ctx') && document.querySelector('.cp-ctx').innerText.includes('problems')`, 4000);
   check('Copilot 显示当前页面上下文', ctxBar === true);
@@ -502,17 +502,17 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   check('无请求时预算不为 100%（不假装达标）', noDataHonest === true);
 
   // 33c) APM：请求级 RED / 依赖 tab / 服务地图可交互
-  await nav(p, '#/apps', 2400);
+  await nav(p, '#/apm/services', 2400);
   const reqLevel = await waitFor(p, `document.body.innerText.includes('按请求统计')`, 5000);
   check('应用页按请求（trace 级）统计', reqLevel === true);
   const svcName = await p.ev(`fetch('/api/v1/breakdown?from=6h&field=service&scope=trace').then(r=>r.json()).then(j=>j.rows[0].key)`);
-  await nav(p, '#/apps/' + svcName, 2600);
+  await nav(p, '#/apm/services/' + svcName, 2600);
   const pct3 = await waitFor(p, `document.body.innerText.includes('P50 / P95 / P99') && document.body.innerText.includes('/s')`, 5000);
   check('服务页有延迟分位与吞吐', pct3 === true);
   await p.ev(`(()=>{const t=[...document.querySelectorAll('.tab')].find(x=>x.textContent.includes('依赖'));t&&t.click();return 1})()`);
   const depsRows = await waitFor(p, `document.querySelectorAll('.tbl tbody tr').length > 0`, 5000);
   check('服务页依赖 tab 有上下游数据', depsRows === true);
-  await nav(p, '#/topology', 2600);
+  await nav(p, '#/apm/service-map', 2600);
   const edgeHover = await p.ev(`(()=>{const p=[...document.querySelectorAll('svg path')].find(x=>x.getAttribute('stroke')==='transparent');return !!p})()`);
   check('服务地图边有可交互热区', edgeHover === true);
 
@@ -530,8 +530,8 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
 
   // 33f) URL 状态：时间窗/筛选/时段刷新后可还原
   for (const [hash, probe] of [
-    ['#/problems?win=24h&sev=critical', `document.body.innerText.includes('过去 24 小时')`],
-    ['#/apps?win=1h', `document.body.innerText.includes('过去 1 小时')`],
+    ['#/apm/exceptions?win=24h&sev=critical', `document.body.innerText.includes('过去 24 小时')`],
+    ['#/apm/services?win=1h', `document.body.innerText.includes('过去 1 小时')`],
     ['#/sessions?win=168h', `document.body.innerText.includes('过去 7 天')`],
   ]) {
     await nav(p, hash, 2200);
@@ -539,7 +539,7 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
     check(`URL 状态可还原 ${hash.split('?')[1]}`, ok === true);
   }
   const nowMs = Date.now();
-  await nav(p, `#/traces?win=6h&from=${nowMs - 3600000}&to=${nowMs}`, 2600);
+  await nav(p, `#/apm/traces?win=6h&from=${nowMs - 3600000}&to=${nowMs}`, 2600);
   const rangeChip = await waitFor(p, `document.body.innerText.includes('已选时段')`, 5000);
   check('框选时段可通过 URL 还原', rangeChip === true);
 
@@ -551,13 +551,13 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   // 33g) 用户真实路径：AI 可观测 → LLM 应用 → 点 cs-agent，左栏必须留在 AI 可观测
   await nav(p, '#/llm/apps', 2600);
   await p.ev(`(()=>{const tr=[...document.querySelectorAll('.tbl tbody tr')].find(r=>r.textContent.includes('cs-agent'));tr&&tr.click();return 1})()`);
-  const onDetail = await waitFor(p, `location.hash.includes('/apps/cs-agent')`, 5000);
+  const onDetail = await waitFor(p, `location.hash.includes('/apm/services/cs-agent')`, 5000);
   check('点 LLM 应用里的服务可进入详情', onDetail === true);
   const stillAi = await p.ev(`[...document.querySelectorAll('.rail-group.active .rail-l1-label')].some(e=>e.textContent==='AI 可观测') && [...document.querySelectorAll('.rail-item.on')].some(e=>e.textContent.trim()==='LLM 应用')`);
   check('服务详情仍归属 AI 可观测（不会跳到 APM）', stillAi === true);
 
   // 33h) 应用分类入口：点 LLM 应用不能跑到 APM 分组
-  await nav(p, '#/apps?type=standard', 2600);
+  await nav(p, '#/apm/services?type=standard', 2600);
   const gStd = await waitFor(p, `[...document.querySelectorAll('.rail-item.on')].some(e=>e.textContent.trim()==='普通应用')`, 5000);
   check('普通应用高亮在 APM 分组', gStd === true);
   await p.ev(`(()=>{const b=[...document.querySelectorAll('.rail-l1')].find(x=>x.textContent.includes('AI 可观测'));if(b&&!b.closest('.rail-group').classList.contains('open'))b.click();return 1})()`);
@@ -569,7 +569,7 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   check('切到 LLM 应用后 APM 分组收起', apmCollapsed === true);
 
   // 34) AI 助手面板（未配置时应给出引导）
-  await nav(p, '#/traces', 1200);
+  await nav(p, '#/apm/traces', 1200);
   // 面板可能在上一步已经开着，避免点击变成“关闭”
   await p.ev(`(()=>{if(!document.querySelector('.copilot')){const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='AI 助手');b&&b.click();}return 'ok'})()`);
   const copilot = await waitFor(p, `!!document.querySelector('.copilot')`, 3000);
@@ -578,7 +578,7 @@ async function nav(p, hash, wait = 1500) { await p.ev(`location.hash=${JSON.stri
   await p.ev(`(()=>{const b=[...document.querySelectorAll('.copilot button')].find(x=>x.textContent.includes('✕'));b&&b.click();return 'ok'})()`);
 
   // 16) ⌘K 命令面板 → SLO
-  await nav(p, '#/traces', 1200);
+  await nav(p, '#/apm/traces', 1200);
   await p.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', modifiers: 2, key: 'k', code: 'KeyK', windowsVirtualKeyCode: 75 });
   await p.send('Input.dispatchKeyEvent', { type: 'keyUp', modifiers: 2, key: 'k', code: 'KeyK', windowsVirtualKeyCode: 75 });
   const palette = await waitFor(p, `!!document.querySelector('.cmdk input')`, 3000);

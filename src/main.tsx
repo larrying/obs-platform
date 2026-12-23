@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { createHashRouter, Navigate, RouterProvider } from 'react-router-dom';
+import { createHashRouter, Navigate, RouterProvider, useSearchParams } from 'react-router-dom';
 import './styles.css';
 import './tw.css';
 import './sig.css';
@@ -11,20 +11,22 @@ import './styles-metrics.css';
 import './styles-infra-components.css';
 import Shell from './shell';
 import Overview from './pages/overview';
-import Apps from './pages/apps';
+import ApmServicesPage from './pages/apm-services';
 import AiEntities from './pages/ai-entities';
 import ServicePage from './pages/service';
 import TracePage from './pages/trace';
 import Sessions from './pages/sessions';
 import SessionPage from './pages/session';
 import Traces from './pages/traces';
-import TraceFunnel from './pages/traces-funnel';
+import ApmTracesPage from './pages/apm-traces';
+import ApmFunnelDetailPage from './pages/apm-funnel-detail';
+import ApmExceptionsPage from './pages/apm-exceptions';
+import ApmExceptionDetailPage from './pages/apm-exception-detail';
 import Logs from './pages/logs';
 import InfraDetail from './pages/infra-detail';
 import MetricsExplorer from './pages/metrics-explorer';
 import ScoreAnalytics from './pages/score-analytics';
 import ModelsPage from './pages/models';
-import Problems from './pages/problems';
 import Alerts from './pages/alerts';
 import ScoreConfigs from './pages/score-configs';
 import Quality from './pages/quality';
@@ -32,11 +34,9 @@ import Cost from './pages/cost';
 import StoragePage from './pages/storage';
 import Access from './pages/access';
 import AISettings from './pages/aisettings';
-import Topology from './pages/topology';
+import ApmServiceMapPage from './pages/apm-service-map';
 import Slo from './pages/slo';
 import ExperimentPage from './pages/experiment';
-import ProblemPage from './pages/problem';
-import Compare from './pages/compare';
 import AlertPage from './pages/alert';
 import LLMOnboarding from './pages/llmonboarding';
 import Annotations from './pages/annotations';
@@ -64,19 +64,23 @@ const router = createHashRouter([
     path: '/', element: <Shell />, children: [
       { path: 'overview', element: <Overview /> },
       { index: true, element: <Overview /> },
-      { path: 'apps', element: <Apps /> },
+      { path: 'apm/services', element: <ApmServicesPage /> },
+      { path: 'apm/services/:name', element: <ServicePage profile="apm" /> },
+      { path: 'apm/traces', element: <ApmTracesPage /> },
+      { path: 'apm/traces/funnels', element: <ApmTracesPage /> },
+      { path: 'apm/traces/funnels/:funnelId', element: <ApmFunnelDetailPage /> },
+      { path: 'apm/traces/:traceId', element: <TracePage profile="apm" /> },
+      { path: 'apm/service-map', element: <ApmServiceMapPage /> },
+      { path: 'apm/exceptions', element: <ApmExceptionsPage /> },
+      { path: 'apm/exceptions/:groupId', element: <ApmExceptionDetailPage /> },
       { path: 'llm/apps', element: <AiEntities /> },
       { path: 'llm/agents', element: <AiEntities /> },
       { path: 'automations', element: <Automations /> },
-      { path: 'apps/:name', element: <ServicePage /> },
-      { path: 'trace/:id', element: <TracePage /> },
+      { path: 'llm/apps/:name', element: <ServicePage profile="llm" /> },
+      { path: 'llm/traces/:id', element: <TracePage profile="llm" /> },
       { path: 'sessions', element: <Sessions /> },
       { path: 'sessions/:id', element: <SessionPage /> },
-      { path: 'traces', element: <Traces /> },
-      // Trace Funnel（对齐 SigNoz）：多步漏斗，跳失率与转化率
-      { path: 'traces/funnel', element: <TraceFunnel /> },
-      // LLM 链路已合并进「链路」：同一页面 + filter=kind:llm 预设（保留旧深链可用）
-      { path: 'llm/traces', element: <LlmTracesRedirect /> },
+      { path: 'llm/traces', element: <Traces profile="llm" /> },
       { path: 'llm/onboarding', element: <LLMOnboarding /> },
       { path: 'logs', element: <Logs /> },
       { path: 'annotations', element: <Annotations /> },
@@ -97,11 +101,9 @@ const router = createHashRouter([
       { path: 'hosts/:name', element: <InfraDetail kind="host" /> },
       { path: 'databases', element: <InfraDetail kind="db" /> },
       { path: 'middleware', element: <InfraDetail kind="middleware" /> },
-      { path: 'problems', element: <Problems /> },
-      { path: 'problems/compare', element: <Compare /> },
-      { path: 'problems/:id', element: <ProblemPage /> },
       { path: 'alerts', element: <Alerts /> },
-      { path: 'monitors', element: <Monitors /> },
+      { path: 'monitors', element: <MonitorsRoute /> },
+      { path: 'llm/monitors', element: <Monitors profile="llm" /> },
       { path: 'alerts/:id', element: <AlertPage /> },
       { path: 'quality', element: <Quality /> },
       { path: 'llm/playground', element: <Playground /> },
@@ -112,29 +114,23 @@ const router = createHashRouter([
       { path: 'platform/dashboards', element: <Dashboards /> },
       { path: 'platform/dashboards/:uid', element: <DashboardPage /> },
       { path: 'settings/ai', element: <AISettings /> },
-      { path: 'topology', element: <Topology /> },
       { path: 'slo', element: <Slo /> },
       { path: '*', element: <Todo name="页面不存在" /> },
     ],
   },
 ]);
 
+function MonitorsRoute() {
+  const [sp] = useSearchParams();
+  if (sp.get('kind') === 'eval_schedule') {
+    const next = new URLSearchParams(sp);
+    next.delete('kind');
+    return <Navigate to={`/llm/monitors${next.toString() ? `?${next.toString()}` : ''}`} replace />;
+  }
+  // /monitors 是「告警 › 指标监控」的 canonical 路径；旧 ?kind=metric 继续兼容。
+  return <Monitors profile="metric" />;
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode><RouterProvider router={router} /></StrictMode>,
 );
-
-
-/**
- * 旧入口 /llm/traces → 统一链路页 + LLM 预设过滤。
- * 保留 from/to/win 等其它参数，只补上 filter=kind:llm（已有 filter 则以已有为准）。
- */
-function LlmTracesRedirect() {
-  const hash = location.hash || '#/';
-  // location.hash 自带前导 '#'，直接拿来当 to 会变成 "#/traces…" → 出现双 hash
-  const [rawPath, qs] = hash.split('?');
-  const path = rawPath.replace(/^#/, '');
-  const q = new URLSearchParams(qs || '');
-  const filter = q.get('filter') || 'kind:llm';
-  q.set('filter', filter);
-  return <Navigate to={`${path.replace('/llm/traces', '/traces')}?${q.toString()}`} replace />;
-}

@@ -37,6 +37,9 @@ type TraceBaseline struct {
 
 func (s *Server) handleTraceBaseline(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if id == "" {
+		id = r.PathValue("traceId")
+	}
 	ctx := r.Context()
 	d, err := s.st.GetTrace(ctx, "", id)
 	if err != nil {

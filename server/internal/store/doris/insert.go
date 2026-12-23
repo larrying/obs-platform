@@ -57,7 +57,20 @@ func (d *DB) InsertSpans(ctx context.Context, spans []*model.Span) error {
 	// 派生 traces/sessions：按 batch 内涉及的 trace 重算。
 	// 高并发下这是热点；P2 会把它换成有界队列 + 单飞 flush（见 deriver.go 计划），
 	// 当前同步实现优先保证「写完即可见 + 幂等」。
-	return d.deriveRolls(ctx, rows)
+	if err := d.deriveRolls(ctx, rows); err != nil {
+		return err
+	}
+	minStart, maxStart := rows[0].StartMs, rows[0].StartMs
+	for _, sp := range rows {
+		if sp.StartMs < minStart {
+			minStart = sp.StartMs
+		}
+		if sp.StartMs > maxStart {
+			maxStart = sp.StartMs
+		}
+	}
+	d.refreshAPMRollups(ctx, minStart, maxStart)
+	return nil
 }
 
 func dedupeSpans(in []*model.Span) []*model.Span {
@@ -161,15 +174,15 @@ func (d *DB) deriveRolls(ctx context.Context, spans []*model.Span) error {
 
 type traceAgg struct {
 	tenant, env, namespace, team, service, agent, agentID, name string
-	sessionID, userID                                            string
-	startMs, endMs                                               int64
-	spans, errors                                                int64
-	inTok, outTok                                                int64
-	cost                                                         float64
-	status                                                       string
-	models, tools                                                map[string]struct{}
-	isRoot                                                       int
-	traceID                                                      string
+	sessionID, userID                                           string
+	startMs, endMs                                              int64
+	spans, errors                                               int64
+	inTok, outTok                                               int64
+	cost                                                        float64
+	status                                                      string
+	models, tools                                               map[string]struct{}
+	isRoot                                                      int
+	traceID                                                     string
 }
 
 func (d *DB) loadTraceAggs(ctx context.Context, tenant string, traceIDs []string) ([]*traceAgg, error) {
@@ -191,11 +204,11 @@ func (d *DB) loadTraceAggs(ctx context.Context, tenant string, traceIDs []string
 	byTrace := make(map[string]*traceAgg, len(traceIDs))
 	for rows.Next() {
 		var (
-			s                                                                  model.Span
-			team                                                               sql.NullString
-			parent, status                                                     string
-			sessionID, userID, service, agent, agentID, name                   string
-			namespace, env                                                     string
+			s                                                model.Span
+			team                                             sql.NullString
+			parent, status                                   string
+			sessionID, userID, service, agent, agentID, name string
+			namespace, env                                   string
 		)
 		if err := rows.Scan(&s.Tenant, &s.TraceID, &env, &namespace, &service, &agent, &agentID,
 			&name, &sessionID, &userID, &s.StartMs, &s.EndMs, &status, &s.Model, &s.ToolName,

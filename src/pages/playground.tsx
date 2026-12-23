@@ -237,7 +237,7 @@ export default function Playground() {
             {seedModel ? `（模型 ${seedModel}）` : ''}。只预填这一次，改过就按你改的跑。
           </span>
           <button type="button" className="sg-link ml-auto shrink-0 text-primary hover:underline"
-            onClick={() => nav('/trace/' + fromTrace + '?type=llm')}>回链路</button>
+            onClick={() => nav('/llm/traces/' + encodeURIComponent(fromTrace))}>回链路</button>
         </div>
       ) : null}
       <PresetBar draft={{ prompt: body, vars, runs: runsOf() }} onApply={applyPreset} />

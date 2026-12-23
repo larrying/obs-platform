@@ -16,6 +16,7 @@ import type { TraceRow, TraceSortKey } from './traceQuery';
 import { shortTraceId } from './TraceListView';
 import { decodeDisplayText } from '../../lib/displayText';
 
+import { traceDetailPath } from '../../lib/surfaceRoutes';
 /** 渲染一行的上下文：标签是批量查来的（一个请求填满一列），逐行传入。 */
 export interface TraceCellCtx {
   tags: Record<string, string[]>;
@@ -143,7 +144,7 @@ export function TraceTableView({
   selected: Set<string>;
   onToggleSelect: (id: string) => void;
   onToggleSelectAll: (all: boolean) => void;
-  /** LLM 视图：Ask AI 的链路深链带 type=llm，详情页导航归属 AI。 */
+  /** LLM 视图：Ask AI 的链路深链使用 /llm/traces/:id，详情页导航归属 AI。 */
   llm?: boolean;
 }) {
   
@@ -226,7 +227,7 @@ export function TraceTableView({
                   <span className="trace-ask-ai">
                     <AskAI compact label="问 AI"
                       prompt={`这条链路（${r.service} ${r.name || ''}，${Math.round(r.duration_ms)}ms，${r.error_count} 个错误）卡在哪一步？根因是什么？`}
-                      entity={{ kind: 'trace', label: r.trace_id, to: `#/trace/${r.trace_id}${llm ? '?type=llm' : ''}` }} />
+                      entity={{ kind: 'trace', label: r.trace_id, to: `#${traceDetailPath(llm ? 'llm' : 'apm', r.trace_id)}` }} />
                   </span>
                 </td>
               </tr>

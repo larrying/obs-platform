@@ -135,7 +135,8 @@ export async function fetchFacets<F extends string = FacetField>(
   signal?: AbortSignal,
 ): Promise<FacetsResult<F>> {
   const asked = p.fields ?? FACET_FIELDS;
-  const raw = await apiFetch<RawFacetsResponse>('/api/v1/facets', {
+  const endpoint = (p.signal ?? 'logs') === 'traces' ? '/api/v1/apm/traces/facets' : '/api/v1/facets';
+  const raw = await apiFetch<RawFacetsResponse>(endpoint, {
     method: 'POST',
     body: {
       signal: p.signal ?? 'logs',

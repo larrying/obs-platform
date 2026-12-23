@@ -104,7 +104,7 @@ export default function Containers() {
   };
   const openHost = (node: string) => nav('/hosts/' + encodeURIComponent(node));
   const openLogs = (row: ContainerRow) => nav('/logs?q=' + encodeURIComponent(row.name));
-  const openTraces = (row: ContainerRow) => nav('/traces?filter=' + encodeURIComponent('service:' + (row.workload || row.name)));
+  const openTraces = (row: ContainerRow) => nav('/apm/traces?filter=' + encodeURIComponent('service:' + (row.workload || row.name)));
 
   const filteredByAnything = Boolean(u.q.trim() || u.ns || u.workload || pick);
   const clearAll = () => { setU({ q: '', ns: '', workload: '' }); setPick(null); };

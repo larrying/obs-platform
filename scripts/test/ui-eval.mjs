@@ -19,7 +19,7 @@ if (ds?.dataset?.id) {
   await api('/datasets/' + encodeURIComponent(ds.dataset.id) + '/items/import', { method: 'POST',
     headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ csv: 'input,expected\n问题1,回答1\n问题2,回答2' }) });
 }
-const tr = await api('/traces?from=6h&limit=1');
+const tr = await api('/apm/traces?from=6h&limit=1');
 const tid = tr?.traces?.[0]?.trace_id;
 if (tid) {
   await api('/annotations', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -57,7 +57,7 @@ chk('A7 标注表有「指派」列', an.cols.includes('指派'), JSON.stringify
 chk('A7 标注页有「复核进度」', an.progress, JSON.stringify(an));
 
 // A12：勾选链路后批量条有「加入标注队列」（统一链路页表格视图，批量条不再挂在 .viewsbar）
-await b.nav(B + '/#/traces?panel=table&filter=kind%3Allm'); await sleep(2500);
+await b.nav(B + '/#/apm/traces?panel=table&filter=kind%3Allm'); await sleep(2500);
 for (let i = 0; i < 40; i++) {
   if (await b.ev(`document.querySelectorAll('[data-testid="traces-row-select"]').length > 0`)) break;
   await sleep(250);

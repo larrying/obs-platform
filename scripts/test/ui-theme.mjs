@@ -37,7 +37,7 @@ const contrast=await b.ev(`(()=>{
 chk('深色关键文本对比度 ≥ 4.5', Object.values(contrast).every(v=>v>=4.5), JSON.stringify(contrast));
 
 // 刷新保持深色（首屏脚本）
-await b.nav(B+'/?'+Date.now()+'#/traces'); await sleep(2300);
+await b.nav(B+'/?'+Date.now()+'#/apm/traces'); await sleep(2300);
 chk('刷新后保持深色', (await b.ev(`document.documentElement.getAttribute('data-theme')`))==='dark', '');
 await b.shot('/tmp/pw/theme-dark-traces.png');
 

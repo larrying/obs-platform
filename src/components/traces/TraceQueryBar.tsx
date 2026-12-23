@@ -29,13 +29,13 @@ import {
 import { TRACE_SEARCH_SCOPES, scopePlaceholder, type TraceSearchScope } from './traceSearchScope';
 import { LIVE_TAIL_MS } from './useLiveTail';
 
-export type TracePanel = 'list' | 'table' | 'timeseries' | 'flame';
+export type TracePanel = 'list' | 'table' | 'timeseries' | 'trace';
 
 export const TRACE_PANELS: { id: TracePanel; label: string; hint: string }[] = [
   { id: 'table', label: '表格', hint: '可配列 + 服务端排序（点列头），列选择写进 URL ?cols=' },
   { id: 'list', label: '列表', hint: '卡片视图：每条链路一张卡，入口信息更集中（同屏条数少于表格）' },
   { id: 'timeseries', label: '时序', hint: '按 service/namespace/status 分组的耗时 p95 与条数，点桶下钻时间' },
-  { id: 'flame', label: '火焰图', hint: '选中链路的火焰图（复用链路详情的同一组件）' },
+  { id: 'trace', label: 'Trace', hint: 'Trace 级聚合视图：按服务/操作分组统计 trace 数、错误、P50/P95 与最慢链路' },
 ];
 
 export interface TraceQueryBarProps {

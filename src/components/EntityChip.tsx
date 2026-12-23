@@ -41,16 +41,16 @@ const TAIL: Partial<Record<EntityKind, number>> = { trace: 16, span: 12 };
 /** 跨页要带过去的作用域与时间窗参数（本期全站就这几个口径，见 P4 规则二）。 */
 const KEEP_PARAMS = ['namespace', 'from', 'to', 'win'] as const;
 
-function targetOf(kind: EntityKind, id: string, traceId: string): string {
+function targetOf(kind: EntityKind, id: string, traceId: string, llm = false): string {
   const enc = encodeURIComponent;
   switch (kind) {
     case 'trace':
-      return `/trace/${enc(id)}`;
+      return llm ? `/llm/traces/${enc(id)}` : `/apm/traces/${enc(id)}`;
     case 'span':
       // 没有所属 trace 就没法定位 span，返回空串让调用方渲染成不可点的芯片。
-      return traceId ? `/trace/${enc(traceId)}?span=${enc(id)}` : '';
+      return traceId ? (llm ? `/llm/traces/${enc(traceId)}?span=${enc(id)}` : `/apm/traces/${enc(traceId)}?span=${enc(id)}`) : '';
     case 'service':
-      return `/apps/${enc(id)}`;
+      return llm ? `/llm/apps/${enc(id)}` : `/apm/services/${enc(id)}`;
     case 'session':
       return `/sessions/${enc(id)}`;
     case 'host':
@@ -84,10 +84,12 @@ export interface EntityChipProps {
   traceId?: string;
   /** 覆盖显示文本（默认按 kind 规则截断）。 */
   label?: string;
+  /** LLM 视角：trace/service 跳 AI 路径，而不是 APM 路径。 */
+  llm?: boolean;
   className?: string;
 }
 
-export function EntityChip({ kind, id, traceId = '', label, className = '' }: EntityChipProps) {
+export function EntityChip({ kind, id, traceId = '', label, className = '', llm = false }: EntityChipProps) {
   const loc = useLocation();
   const [copied, setCopied] = useState(false);
   const name = KIND_NAME[kind];
@@ -113,7 +115,7 @@ export function EntityChip({ kind, id, traceId = '', label, className = '' }: En
   }
 
   const text = label ?? shortOf(kind, full);
-  const path = targetOf(kind, full, traceId.trim());
+  const path = targetOf(kind, full, traceId.trim(), llm);
 
   // 有 ID 但缺跳转所需的前提（span 缺 traceId）：同样不给可点链接。
   if (!path) {

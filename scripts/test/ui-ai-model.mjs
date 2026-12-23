@@ -7,7 +7,7 @@ const res=[]; const chk=(n,ok,d='')=>{res.push([n,ok]);console.log((ok?'PASS  ':
 const st=await (await fetch(B+'/api/v1/ai/status')).json();
 chk('后端已启用模型', st.enabled===true && /deepseek/.test(String(st.model)), JSON.stringify(st));
 
-await b.nav(B+'/?'+Date.now()+'#/problems'); await sleep(2400);
+await b.nav(B+'/?'+Date.now()+'#/apm/exceptions'); await sleep(2400);
 await b.ev(`(()=>{const x=[...document.querySelectorAll('button')].find(b=>b.textContent.includes('AI 助手'));x&&x.click();return 1})()`);
 await sleep(700);
 const head=await b.ev(`document.querySelector('.cp2-sub')?.textContent||''`);

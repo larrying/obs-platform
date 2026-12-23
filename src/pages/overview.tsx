@@ -130,7 +130,7 @@ export default function Overview() {
             {loading ? <SkeletonRows n={4} /> : <Chart height={200} range={dataRange} series={series} onPick={(ts) => {
               const d = new Date(ts);
               const from = d.getTime();
-              nav(`/traces?from=${from}&to=${from + 15 * 60000}`);
+              nav(`/apm/traces?from=${from}&to=${from + 15 * 60000}`);
             }} />}
           </Card>
           <Card title="延迟分位" sub="p50 / p95 · 与左图同区间">
@@ -143,7 +143,7 @@ export default function Overview() {
             <Table
               dense
               cols={[
-                { key: 'key', label: '服务', render: r => <a onClick={() => nav('/apps/' + r.key)}>{String(r.key)}</a> },
+                { key: 'key', label: '服务', render: r => <a onClick={() => nav('/apm/services/' + r.key)}>{String(r.key)}</a> },
                 { key: 'count', label: 'Span', right: true, sortable: true, render: r => nf(Number(r.count)) },
                 { key: 'errors', label: '错误', right: true, render: r => (Number(r.errors) ? <span style={{ color: 'var(--bad)' }}>{nf(Number(r.errors))}</span> : '0') },
                 { key: 'p95', label: 'p95', right: true, render: r => ms(Number(r.p95)) },
@@ -165,7 +165,7 @@ export default function Overview() {
                 rows={models.slice(0, 8)} />
             )}
           </Card>
-          <Card title="最近问题" sub={`${active.length} 个活跃`} right={<button className="lnk" onClick={() => nav('/problems')}>查看全部<span className="nx-ar">→</span></button>}>
+          <Card title="最近问题" sub={`${active.length} 个活跃`} right={<button className="lnk" onClick={() => nav('/apm/exceptions')}>查看全部<span className="nx-ar">→</span></button>}>
             {loading && <SkeletonRows n={4} />}
             {!loading && active.length === 0 && <Empty main="没有活跃问题" why="当前窗口内未触发规则" />}
             {!loading && active.slice(0, 4).map(p => (

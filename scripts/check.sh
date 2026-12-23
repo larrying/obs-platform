@@ -78,10 +78,16 @@ while IFS= read -r f; do
     src/ui.tsx|src/styles.css|src/shell.tsx|src/main.tsx|src/data/agentApi.ts|src/hooks.ts)
       echo "[changed] 公共层改动（$f）→ 建议 --full；此次先跑相关套件" >&2
       add ui-nav ui-theme ui-time ui-flows ;;
-    src/components/TraceExplorer.tsx|src/pages/traces.tsx|src/pages/llmtraces.tsx)
-      add ui-llm ui-apm ui-time ;;
-    src/pages/applications.tsx|src/pages/apps.tsx|src/pages/service.tsx)
-      add ui-apm ui-service-types ;;
+    src/components/TraceExplorer.tsx|src/components/traces/*|src/pages/traces.tsx|src/pages/apm-traces.tsx|src/pages/trace.tsx)
+      add ui-llm ui-apm ui-apm-traces ui-apm-trace-detail ui-time ;;
+    src/pages/applications.tsx|src/pages/apm-services.tsx|src/pages/service.tsx)
+      add ui-apm ui-apm-services ui-service-types ;;
+    src/pages/apm-funnels.tsx|src/pages/apm-funnel-detail.tsx)
+      add ui-apm ui-apm-funnels ;;
+    src/pages/apm-exceptions.tsx|src/pages/apm-exception-detail.tsx)
+      add ui-apm ui-apm-exceptions ;;
+    src/pages/apm-service-map.tsx|src/components/topology/*)
+      add ui-apm ui-apm-map ;;
     src/pages/logs.tsx|src/pages/patterns.tsx|src/pages/logdetail.tsx)
       add ui-logs ;;
     src/components/Copilot.tsx|src/components/AskAI.tsx|src/data/copilot.ts|src/components/Md.tsx)
@@ -90,8 +96,8 @@ while IFS= read -r f; do
       add ui-llm ui-annotations ;;
     src/pages/dashboard.tsx|src/pages/dashboards.tsx|src/components/dashboards/*)
       add ui-dashboards ui-metrics-dashboard-studio ;;
-    src/pages/topology.tsx|src/pages/problems.tsx|src/pages/trace.tsx)
-      add ui-apm ui-flows ;;
+    src/pages/trace.tsx)
+      add ui-apm ui-apm-trace-detail ui-flows ;;
     src/pages/datasources.tsx|src/pages/storage.tsx|src/pages/access.tsx|src/pages/alerts.tsx)
       add ui-infra ui-nav ;;
     src/pages/*)
@@ -100,7 +106,7 @@ while IFS= read -r f; do
       # 数据口径：gt-check 已经在 L0 跑过，这里补 UI 侧一致性
       add ui-llm ;;
     server/internal/api/*)
-      add ui-llm ui-apm ;;
+      add ui-llm ui-apm ui-apm-traces ui-apm-services ui-apm-funnels ui-apm-exceptions ui-apm-map ;;
     scripts/*) : ;;            # 测试脚本自身改动不需要再跑套件
     *) : ;;
   esac

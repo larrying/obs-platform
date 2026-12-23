@@ -106,7 +106,7 @@ export default function Agents({ embedded = false }: { embedded?: boolean } = {}
               ) : (
                 <>
                   <Table<AgentRow> dense
-                    onRow={r => nav('/traces?panel=table&filter=' + encodeURIComponent(`kind:llm agent:${r.name}`))}
+                    onRow={r => nav('/llm/traces?panel=table&filter=' + encodeURIComponent(`kind:llm agent:${r.name}`))}
                     cols={[
                       { key: 'name', label: '智能体', render: r => {
                         const meta = [

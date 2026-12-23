@@ -145,7 +145,7 @@ export default function Applications({ embedded = false }: { embedded?: boolean 
               widths={{ namespace: '8%', service: '27%', requests: '6%', error_rate: '7%', p95: '5%', tokens: '5%', cost_usd: '8%', eval_pass_rate: '9%', models: '12%', act: '13%' }}
               sort={{ key: sortKey, dir }}
               onSort={s => setU({ sort: s.key, dir: s.dir, page: '' })}
-              onRow={r => nav('/traces?panel=table&filter=' + encodeURIComponent(`kind:llm service:${r.service}`))}
+              onRow={r => nav('/llm/traces?panel=table&filter=' + encodeURIComponent(`kind:llm service:${r.service}`))}
               cols={[
                 { key: 'namespace', label: '命名空间', render: r => <span className="dim" title={namespaceName(r.namespace)}>{namespaceName(r.namespace)}</span> },
                 { key: 'service', label: '服务', render: r => {
@@ -184,7 +184,7 @@ export default function Applications({ embedded = false }: { embedded?: boolean 
                 } },
                 { key: 'act', label: '查看', render: r => (
                   <span className="row apps-actions">
-                    <button className="linkbtn" style={{ height: 22, fontSize: 11 }} onClick={e => { e.stopPropagation(); nav('/traces?panel=table&filter=' + encodeURIComponent(`kind:llm service:${r.service}`)); }}>链路</button>
+                    <button className="linkbtn" style={{ height: 22, fontSize: 11 }} onClick={e => { e.stopPropagation(); nav('/llm/traces?panel=table&filter=' + encodeURIComponent(`kind:llm service:${r.service}`)); }}>链路</button>
                     <button className="linkbtn" style={{ height: 22, fontSize: 11 }} onClick={e => { e.stopPropagation(); nav('/cost?service=' + encodeURIComponent(r.service)); }}>成本</button>
                     <button className="linkbtn" style={{ height: 22, fontSize: 11 }} onClick={e => { e.stopPropagation(); nav('/quality?tab=scores&service=' + encodeURIComponent(r.service)); }}>评估</button>
                   </span>

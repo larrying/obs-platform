@@ -1,12 +1,12 @@
 // 链路取数：一律 POST /api/v1/query {signal:'traces'}（契约见 server/internal/api/query_traces.go）。
 //
-// 为什么不继续用 GET /api/v1/traces：那个接口只回一页明细，图表/KPI 还得另找端点；
+// 为什么不继续用 GET /api/v1/apm/traces：那个接口只回一页明细，图表/KPI 还得另找端点；
 // signal=traces 把 rows / series / scalar 三种形状统一到同一个信封里，而且三者对同一个
 // filter 的解释完全一致——所以页面上的「命中 N 条」在三个视图里是同一个数（rows 的 total、
 // 分桶之和、scalar 的 value），不需要前端自己加。
 //
 // 命中数一律原样取接口字段（traceHitCount），前端不做任何求和/估算。
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch } from '@obs/data';
 import { SKELETON_DELAY_MS, toApiFailure, type ApiFailure } from '../logs/useLogQuery';
 
@@ -210,6 +210,8 @@ export interface TraceQueryState {
   /** 已加载超过 800ms（只有这时才画骨架屏，P5）。 */
   slow: boolean;
   error: ApiFailure | null;
+  cancelled?: boolean;
+  cancel?: () => void;
 }
 
 /**
@@ -218,6 +220,7 @@ export interface TraceQueryState {
  */
 export function useTraceQuery(params: TraceQueryParams | null, runTick: number): TraceQueryState {
   const [state, setState] = useState<TraceQueryState>({ data: null, loading: params !== null, slow: false, error: null });
+  const ctrlRef = useRef<AbortController | null>(null);
   // params 是每次渲染新建的对象，用字符串做依赖身份，否则会无限重取。
   const key = params
     ? [
@@ -239,15 +242,16 @@ export function useTraceQuery(params: TraceQueryParams | null, runTick: number):
   useEffect(() => {
     if (!params) return;
     const ctrl = new AbortController();
+    ctrlRef.current = ctrl;
     let alive = true;
-    setState(s => ({ ...s, loading: true, error: null }));
+    setState(s => ({ ...s, loading: true, error: null, cancelled: false }));
     const slowTimer = setTimeout(() => {
       if (alive) setState(s => ({ ...s, slow: true }));
     }, SKELETON_DELAY_MS);
     queryTraces(params, ctrl.signal)
       .then(data => {
         if (!alive) return;
-        setState({ data, loading: false, slow: false, error: null });
+        setState({ data, loading: false, slow: false, error: null, cancelled: false });
       })
       .catch(err => {
         if (!alive || (err as { name?: string })?.name === 'AbortError') return;
@@ -256,13 +260,18 @@ export function useTraceQuery(params: TraceQueryParams | null, runTick: number):
     return () => {
       alive = false;
       clearTimeout(slowTimer);
+      if (ctrlRef.current === ctrl) ctrlRef.current = null;
       ctrl.abort();
     };
     // key 已编码 params 的全部字段；runTick 用于「刷新 / 重试」强制重取。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, runTick]);
 
-  return state;
+  const cancel = useCallback(() => {
+    ctrlRef.current?.abort();
+    setState(s => ({ ...s, loading: false, slow: false, cancelled: true }));
+  }, []);
+  return { ...state, cancel };
 }
 
 /** 时间序列里所有桶的求和：用来和 scalar.value 对账（不一致就在页面上标出来）。 */

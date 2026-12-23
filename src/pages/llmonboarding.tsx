@@ -181,7 +181,7 @@ const CURL_CODE = `curl -sS -X POST http://<平台地址>:14320/v1/traces \\
   }'
 
 # 发完自查（链路写入是异步的，等 1 秒再查）
-curl -s "http://<平台地址>:18700/api/v1/traces?from=15m" | head -c 400
+curl -s "http://<平台地址>:18700/api/v1/apm/traces?from=15m" | head -c 400
 `;
 
 function CodeBlock({ name, note, code }: { name: string; note?: string; code: string }) {

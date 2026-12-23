@@ -136,7 +136,7 @@ export default function AlertPage() {
                     <div className="row" style={{ gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
                       {full.root_cause.drills!.map(d => (
                         <button key={d.label} className="linkbtn" style={{ height: 24, fontSize: 11.5 }}
-                          onClick={() => nav('/traces?filter=' + encodeURIComponent(d.query))}>{d.label} · <span className="mono">{d.query}</span></button>
+                          onClick={() => nav('/apm/traces?filter=' + encodeURIComponent(d.query))}>{d.label} · <span className="mono">{d.query}</span></button>
                       ))}
                     </div>
                   )}
@@ -155,7 +155,7 @@ export default function AlertPage() {
                       { key: 'count', label: '次数', right: true, sortable: true, render: r => nf(r.count) },
                     ]}
                     rows={full!.errors as never}
-                    onRow={r => r.trace_id && nav('/trace/' + r.trace_id)} />
+                    onRow={r => r.trace_id && nav('/apm/traces/' + r.trace_id)} />
                 </Card>
               </div>
             )}
@@ -178,7 +178,7 @@ export default function AlertPage() {
                       { key: 'status', label: '状态', render: r => <StatusPill status={r.status} /> },
                     ]}
                     rows={related}
-                    onRow={r => nav('/problems/' + r.id)} />
+                    onRow={r => nav('/apm/exceptions/' + r.id)} />
                 </Card>
                 <div style={{ height: 10 }} />
               </>
@@ -194,7 +194,7 @@ export default function AlertPage() {
                     { key: 'error_count', label: '错误', right: true, render: r => (r.error_count ? <span style={{ color: 'var(--bad)' }}>{r.error_count}</span> : '0') },
                   ]}
                   rows={ctx.traces}
-                  onRow={r => nav('/trace/' + r.trace_id)} />
+                  onRow={r => nav('/apm/traces/' + r.trace_id)} />
               )}
             </Card>
           </>

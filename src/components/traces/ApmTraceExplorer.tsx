@@ -23,12 +23,13 @@ import { agentApi, currentNamespace, type AScore, type ATraceDetail } from '../.
 import { errText } from '../../hooks';
 import { toast } from '../../ui';
 import { enqueueFeedback } from '../../lib/annotations';
+import { ensureLlmTraceFilter, traceDetailPath, type SurfaceProfile } from '../../lib/surfaceRoutes';
 import { TRACE_PANELS, TraceQueryBar, type TracePanel } from './TraceQueryBar';
 import { TraceAggPanel, TRACE_AGG_GROUP } from './TraceAggregate';
 import { TraceListView } from './TraceListView';
 import { TraceTableView, DEFAULT_TRACE_COLS, TRACE_COL_KEYS } from './TraceTableView';
 import { TraceTimeseriesView, type TraceGroup, LLM_TRACE_GROUPS, TRACE_GROUPS } from './TraceTimeseriesView';
-import { TraceFlameView } from './TraceFlameView';
+import { TraceTraceView } from './TraceTraceView';
 import { TracePeek } from './TracePeek';
 import PaginationBar, { DEFAULT_PAGE_SIZE, paginate } from '../PaginationBar';
 import { useLiveTail } from './useLiveTail';
@@ -68,7 +69,7 @@ function asScope(v: string): TraceSearchScope {
 }
 
 function asPanel(v: string): TracePanel {
-  return v === 'table' || v === 'timeseries' || v === 'flame' ? v : 'list';
+  return v === 'table' || v === 'timeseries' || v === 'trace' ? v : 'list';
 }
 
 function asGroup(v: string, llm: boolean): TraceGroup {
@@ -92,7 +93,7 @@ function readPinned(from: string, to: string): { from: number; to: number } | nu
   return { from: f, to: t };
 }
 
-export default function ApmTraceExplorer() {
+export default function ApmTraceExplorer({ profile = 'apm' }: { profile?: SurfaceProfile }) {
   const nav = useNavigate();
   const [sp] = useSearchParams();
   const [gwin, setGwin] = useGlobalWin('6h');
@@ -124,7 +125,9 @@ export default function ApmTraceExplorer() {
     size: String(DEFAULT_PAGE_SIZE),
   });
 
-  const llmView = /\bkind\s*:\s*"?llm"?/i.test(u.filter || u.query);
+  const llmView = profile === 'llm';
+  const rawFilterText = u.filter || u.query;
+  const filterText = llmView ? ensureLlmTraceFilter(rawFilterText) : rawFilterText;
   const panel = asPanel(u.panel);
   const sortKey = asSort(u.sort);
   const dir = asDir(u.dir);
@@ -133,7 +136,7 @@ export default function ApmTraceExplorer() {
   const rawSize = Math.min(TRACE_ROWS_MAX, Math.max(1, Math.floor(Number(u.size) || DEFAULT_PAGE_SIZE)));
   const [pageWindow, setPageWindow] = useState<{ from: number; to: number } | null>(null);
   const [runTick, setRunTick] = useState(0);
-  const [draft, setDraft] = useState(u.filter || u.query);
+  const [draft, setDraft] = useState(filterText);
   const [commitError, setCommitError] = useState<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -183,7 +186,6 @@ export default function ApmTraceExplorer() {
 
   // URL 是过滤条件的唯一真源：draft 只是输入框里的草稿（回车才提交）。
   // ?query= 是旧参数名（合并前的 LLM 链路页），按 filter 处理，只读不改写 URL。
-  const filterText = u.filter || u.query;
   useEffect(() => {
     setDraft(filterText);
   }, [filterText]);
@@ -257,6 +259,11 @@ export default function ApmTraceExplorer() {
   const scalarQ = useTraceQuery(scalarParams, refreshTick);
   const aggQ = useTraceQuery(aggParams, refreshTick);
   const aggAllQ = useTraceQuery(aggAllParams, refreshTick);
+  const anyLoading = rowsQ.loading || countQ.loading || p95Q.loading || scalarQ.loading || aggQ.loading || aggAllQ.loading;
+  const anyCancelled = [rowsQ, countQ, p95Q, scalarQ, aggQ, aggAllQ].some(q => q.cancelled);
+  const cancelQueries = () => {
+    [rowsQ, countQ, p95Q, scalarQ, aggQ, aggAllQ].forEach(q => q.cancel?.());
+  };
 
   const rows = useMemo<TraceRow[]>(() => (rowsQ.data?.type === 'rows' ? rowsQ.data.rows : []), [rowsQ.data]);
   // 多选：只对「当前这一页的行」有效，条件一变就清空（否则会偷偷把上一次筛选的行也入队）
@@ -360,7 +367,8 @@ export default function ApmTraceExplorer() {
 
   const applyChips = (chips: TraceChip[]) => {
     setCommitError(null);
-    setU({ filter: chipsToTraceDsl(chips), page: '' });
+    const next = chipsToTraceDsl(chips);
+    setU({ filter: llmView ? ensureLlmTraceFilter(next) : next, page: '' });
     setRunTick(t => t + 1);
   };
 
@@ -376,9 +384,10 @@ export default function ApmTraceExplorer() {
     const next = new RegExp(`(^|\\s)${esc}(?=\\s|$)`).test(cur)
       ? cur.replace(new RegExp(`(^|\\s)${esc}(?=\\s|$)`), ' ').replace(/\s+/g, ' ').trim()
       : (cur ? `${cur} ${clause}` : clause);
-    setDraft(next);
+    const effective = llmView ? ensureLlmTraceFilter(next) : next;
+    setDraft(effective);
     setCommitError(null);
-    setU({ filter: next, page: '' });
+    setU({ filter: effective, page: '' });
     setRunTick(t => t + 1);
   };
 
@@ -392,8 +401,9 @@ export default function ApmTraceExplorer() {
       return;
     }
     setCommitError(null);
-    setU({ filter: next.dsl, page: '' });
-    setDraft(next.dsl);
+    const effective = llmView ? ensureLlmTraceFilter(next.dsl) : next.dsl;
+    setU({ filter: effective, page: '' });
+    setDraft(effective);
     setRunTick(t => t + 1);
   };
 
@@ -447,15 +457,14 @@ export default function ApmTraceExplorer() {
     } catch (e) { toast('加入失败：' + errText(e)); }
   };
 
-  // 从 LLM 视图点开的详情必须带 type=llm，否则详情页只能按默认归到 APM，
-  // 左栏不会高亮「LLM 链路」、面包屑也会掉到 APM。
-  const traceDetailPath = (id: string) => '/trace/' + id + (llmView ? '?type=llm' : '');
-  const openTrace = (r: TraceRow) => nav(traceDetailPath(r.trace_id));
+  // 详情路径由 profile 决定，不再依赖 query 标记。
+  const openTrace = (r: TraceRow) => nav(traceDetailPath(profile, r.trace_id));
 
   const clearAll = () => {
     setCommitError(null);
-    setDraft('');
-    setU({ filter: '', trace: '', page: '' });
+    const cleared = llmView ? 'kind:llm' : '';
+    setDraft(cleared);
+    setU({ filter: cleared, trace: '', page: '' });
   };
 
   /** 换聚合函数：离开 count 时把 having 一起清掉（界面上看不见的值不许继续生效）。 */
@@ -596,8 +605,8 @@ export default function ApmTraceExplorer() {
         />
       </div>
     );
-  } else if (panel === 'flame') {
-    body = <TraceFlameView rows={rows} traceId={u.trace} llm={llmView} onSelect={id => setU({ trace: id })} />;
+  } else if (panel === 'trace') {
+    body = <TraceTraceView rows={rows} total={rowsTotal} onOpen={openTrace} />;
   } else {
     body = <TraceListView rows={rows} onOpen={openTrace} />;
   }
@@ -614,6 +623,8 @@ export default function ApmTraceExplorer() {
             <Link to="/llm/apps" className="sg-link shrink-0 whitespace-nowrap text-note" data-testid="traces-back-llm">← 回 LLM 服务</Link>
           </>
         ) : null}
+        <button type="button" className="btn h-7 shrink-0 px-2" data-testid="traces-cancel" disabled={!anyLoading}
+          onClick={cancelQueries} title="取消当前查询（保留上一次结果）">取消查询</button>
         <div role="tablist" aria-label="链路视图" className="ml-3 flex shrink-0 items-center gap-1">
           {TRACE_PANELS.map(item => (
             <button
@@ -663,6 +674,12 @@ export default function ApmTraceExplorer() {
         inputRef={inputRef}
       />
 
+      {anyCancelled ? (
+        <div className="flex items-center gap-2 border-b border-line bg-surface-2 px-4 py-1 text-note text-t3" data-testid="traces-cancelled">
+          <span>已取消当前查询（保留上一次成功结果）</span>
+          <button type="button" className="btn h-6 px-2" data-testid="traces-rerun" onClick={() => setRunTick(t => t + 1)}>重新运行</button>
+        </div>
+      ) : null}
       {parsed.ok && !parsed.represented && filterText ? (
         <div className="flex items-center gap-2 border-b border-line bg-surface-2 px-4 py-1 text-note text-t3">
           <span>
@@ -742,7 +759,7 @@ export default function ApmTraceExplorer() {
         onOpenFull={id => {
           setPeekId(null);
           const row = rows.find(r => r.trace_id === id);
-          if (row) openTrace(row); else nav(traceDetailPath(id));
+          if (row) openTrace(row); else nav(traceDetailPath(profile, id));
         }}
       />
     </div>

@@ -63,7 +63,7 @@ const hitNumber = async () =>
 // 0 · 先问接口：哪段窗口真的有链路（不写死时间，实例数据可能早就灌好了）
 // ---------------------------------------------------------------------------
 // 先打开一个同源页面：相对路径 /api/v1/query 要在页面上下文里发（与页面自己用的完全同一条接口）。
-await b.nav(`${B}/?t=${Date.now()}#/traces`);
+await b.nav(`${B}/?t=${Date.now()}#/apm/traces`);
 const probeTo = Date.now();
 let probeRows = [];
 for (let i = 0; i < 20 && !probeRows.length; i++) {
@@ -92,7 +92,7 @@ const baseQs = `namespace=${encodeURIComponent(system)}&from=${from}&to=${to}`;
 // ---------------------------------------------------------------------------
 // 1 · List：每条链路一张卡；命中数 = 接口 rows.total
 // ---------------------------------------------------------------------------
-await open(`/traces?panel=list&${baseQs}`);
+await open(`/apm/traces?panel=list&${baseQs}`);
 const cardsReady = await poll(async () => ((await b.ev(`document.querySelectorAll('[data-testid="traces-card"]').length`)) > 0));
 const listApi = await apiQuery({ signal: 'traces', from, to, filter: scoped(''), requestType: 'rows', limit: 200 });
 const list = await b.ev(`(()=>{const c=document.querySelector('[data-testid="traces-card"]');
@@ -113,15 +113,15 @@ chk('List：卡片含 服务·操作 / span 数 / 短链路 ID', list.text.inclu
 await b.ev(`(()=>{document.querySelector('[data-testid="traces-card"]').click();return 1})()`);
 const detail = await poll(async () => {
   const h = String(await b.ev('location.hash'));
-  return /#\/trace\//.test(h) ? h : false;
+  return /#\/apm\/traces\//.test(h) ? h : false;
 }, 8000);
-chk('List：点卡片直达链路详情路由', /#\/trace\//.test(String(detail)) && String(detail).includes(list.id),
+chk('List：点卡片直达链路详情路由', /#\/apm\/traces\//.test(String(detail)) && String(detail).includes(list.id),
   JSON.stringify({ detail, id: list.id }));
 
 // ---------------------------------------------------------------------------
 // 3 · 查询条：回车提交表达式 → URL / chips / 命中数三方一致
 // ---------------------------------------------------------------------------
-await open(`/traces?panel=list&${baseQs}`);
+await open(`/apm/traces?panel=list&${baseQs}`);
 await poll(async () => (await b.ev(`document.querySelectorAll('[data-testid="traces-card"]').length`)) > 0);
 const filter = `service:${service}`;
 await b.ev(`(()=>{
@@ -156,7 +156,7 @@ chk('查询条：过滤后列表同步刷新（卡片数 = 命中数 或 受上�
 // ---------------------------------------------------------------------------
 const viewHops = [];
 let stable = true;
-for (const view of ['table', 'timeseries', 'flame', 'list']) {
+for (const view of ['table', 'timeseries', 'trace', 'list']) {
   await b.ev(`(()=>{const el=document.querySelector('[data-testid="traces-panel-${view}"]');el&&el.click();return !!el})()`);
   await sleep(1800);
   const st = await urlState();
@@ -244,7 +244,7 @@ const ts2 = await poll(async () => {
 chk('Timeseries：GroupBy 与 step 写进 URL（status / 1h）', !!ts2, JSON.stringify(ts2));
 
 // 图上点桶 = 把 from/to 固定到该桶（同一条 setU 路径）；这里验证固定区间可一键恢复顶栏时间窗
-await open(`/traces?panel=timeseries&${baseQs}&filter=${encodeURIComponent(filter)}`);
+await open(`/apm/traces?panel=timeseries&${baseQs}&filter=${encodeURIComponent(filter)}`);
 await poll(async () => (await b.ev(`!!document.querySelector('[data-testid="traces-series-check"]')`)) === true);
 const pinnedBefore = await urlState();
 const unpinnedClicked = await b.ev(`(()=>{const btn=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()==='跟随顶栏');
@@ -307,7 +307,7 @@ chk('后端 400：同样就地报错并保留上一次结果',
 // 上一步故意留了一个非法表达式（后端 400）。表达式非法时 facets 会正确地「停止更新」，
 // 那不是 501 降级 —— 所以这里先回到一个干净查询，再断言降级文案。
 // facets=1 显式展开：localStorage 里可能残留着上一轮的收起偏好（收起时不该有数字）
-await open('/traces?' + baseQs + '&facets=1');
+await open('/apm/traces?' + baseQs + '&facets=1');
 await sleep(1200);
 
 // 前面的步骤可能把侧栏收起了（收起时 innerText 为空且 inert），先确保展开再断言：
@@ -362,34 +362,23 @@ const fdbg = await b.ev(`(()=>({url:location.hash, vals:document.querySelectorAl
 }
 
 // ---------------------------------------------------------------------------
-// 9 · Flame：保留原火焰图组件，选中链路后能画出来
+// 9 · Trace 聚合视图（四视图之一，替代旧 Explorer flame 面板）
 // ---------------------------------------------------------------------------
-await open(`/traces?panel=flame&${baseQs}`);
-const flameRows = await poll(async () => (await b.ev(`document.querySelectorAll('[data-testid="traces-flame-picker"] option').length`)) > 1);
-await b.ev(`(()=>{
-  const sel = document.querySelector('[data-testid="traces-flame-picker"]');
-  const opt = [...sel.options].find(o=>o.value);
-  const set = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set;
-  set.call(sel, opt.value);
-  sel.dispatchEvent(new Event('change', {bubbles:true}));
-  return opt.value;})()`);
-const flamePicked = await poll(async () => {
-  const st = await urlState();
-  return st.trace ? st : false;
-}, 8000);
-await sleep(2000);
-const flame = await b.ev(`(()=>{const root=document.querySelector('[data-testid="traces-flame"]');
-  return {text: root?root.innerText:'', hasFlame: /火焰图（按自身耗时）/.test(root?root.innerText:'')};})()`);
-chk('Flame：选中链路后画出火焰图且选择进 URL ?trace=', flameRows === true && !!flamePicked && flame.hasFlame,
-  JSON.stringify({ picked: flamePicked && flamePicked.trace, text: flame.text.replace(/\n/g, ' | ').slice(0, 160) }));
+await open(`/apm/traces?panel=trace&${baseQs}`);
+const traceReady = await poll(async () => (await b.ev(`document.querySelectorAll('[data-testid="traces-trace-view"] .tbl tbody tr').length`)) > 0);
+const traceView = await b.ev(`(()=>{const root=document.querySelector('[data-testid="traces-trace-view"]');
+  return {text: root?root.innerText:'', rows: root?root.querySelectorAll('.tbl tbody tr').length:0, slowest: root?root.querySelectorAll('[data-testid="traces-trace-slowest"]').length:0};})()`);
+chk('Trace 聚合视图渲染（按服务/操作分组 + 最慢链路）',
+  traceReady === true && traceView.rows > 0 && /Trace 聚合视图/.test(traceView.text) && traceView.slowest > 0,
+  JSON.stringify({ rows: traceView.rows, slowest: traceView.slowest, text: traceView.text.replace(/\n/g, ' | ').slice(0, 160) }));
 
-// 取数口径：APM 四个视图全部走 POST /api/v1/query，不再碰旧的 /api/v1/traces 分页接口
+// 取数口径：APM 四个视图全部走 POST /api/v1/query，不再碰旧的 /api/v1/apm/traces 分页接口
 // （火焰图用的 /api/v1/traces/{id} 是单条详情，不是分页）。
 const netLog = String((await b.call('browser_network_requests', {})).text || '');
 const netLines = netLog.split('\n');
 const pagination = netLines.filter(l => /\[GET\] .*\/api\/v1\/traces\?/.test(l) || /\[POST\] .*\/api\/v1\/traces(\s|$)/.test(l));
 const unifiedCalls = netLines.filter(l => /\[POST\] .*\/api\/v1\/query/.test(l) && /\[200\]/.test(l)).length;
-chk('取数只走 POST /api/v1/query，没有 /api/v1/traces 分页请求',
+chk('取数只走 POST /api/v1/query，没有 /api/v1/apm/traces 分页请求',
   pagination.length === 0 && unifiedCalls > 0,
   JSON.stringify({ pagination: pagination.slice(0, 2), unified200: unifiedCalls }));
 
@@ -412,7 +401,7 @@ chk('LLM 视图与 APM 同一实现（四视图 + LLM 视图芯片）',
 // 10b · 搜索吸收（对标 Langfuse 全文搜索 + SigNoz QueryBuilder/QuickFilters）
 // ---------------------------------------------------------------------------
 // (a) 输入补全：字段提示（对齐 SigNoz QueryBuilder 的 key 建议）+ 已有取值
-await open(`/traces?panel=table&${baseQs}`);
+await open(`/apm/traces?panel=table&${baseQs}`);
 await sleep(1200);
 await b.ev(`(()=>{const el=document.querySelector('[data-testid="traces-filter-input"]');
   const set=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set;
@@ -452,7 +441,7 @@ chk('全文搜索：关键词命中输入/输出，条数 = 接口值',
   JSON.stringify({ ui: fullText.rows, api: fullTextApi.total, hash: fullText.hash }));
 
 // (c) 快捷筛选：一次点击把条件写进 URL 并立即出结果；再点移除（SigNoz QuickFilters 的开关语义）
-await open(`/traces?panel=table&${baseQs}`);
+await open(`/apm/traces?panel=table&${baseQs}`);
 await sleep(1500);
 await poll(async () => (await b.ev(`!!document.querySelector('[data-testid="traces-quick-error"]')`)) === true, 10000);
 await b.call('browser_click', { element: '只看错误', target: '[data-testid="traces-quick-error"]' });
@@ -469,7 +458,45 @@ chk('快捷筛选：再点一次移除条件（URL 里不再有 status:error）'
   !/status:error/.test(quickOff.hash) && quickOff.pressed === 'false', JSON.stringify(quickOff));
 
 // ---------------------------------------------------------------------------
-// 11 · 全程无 console error（facets 的 501 是「接口未就绪」的既定降级路径，单列放行）
+// 10b · 取消查询：保留上一次结果并展示已取消 + 重新运行
+// ---------------------------------------------------------------------------
+const slowInstall = await b.call('browser_run_code_unsafe', {
+  code: `async (page) => { await page.addInitScript(() => {
+    const orig = window.fetch.bind(window);
+    window.__slowTraceQueries = false;
+    window.fetch = (input, init) => {
+      const u = typeof input === 'string' ? input : (input && input.url) || '';
+      if (window.__slowTraceQueries && u.includes('/api/v1/query')) {
+        return new Promise((resolve, reject) => {
+          const timer = setTimeout(() => orig(input, init).then(resolve, reject), 4000);
+          const sig = init && init.signal;
+          if (sig) sig.addEventListener('abort', () => { clearTimeout(timer); reject(new DOMException('Aborted', 'AbortError')); });
+        });
+      }
+      return orig(input, init);
+    };
+  }); return 'ok'; }`,
+});
+if (!slowInstall.err) {
+  await open(`/apm/traces?panel=table&${baseQs}`);
+  await poll(async () => (await b.ev(`document.querySelectorAll('[data-testid="traces-table-row"]').length`)) > 0);
+  const rowsBeforeCancel = await b.ev(`document.querySelectorAll('[data-testid="traces-table-row"]').length`);
+  await b.ev(`window.__slowTraceQueries = true`);
+  await b.ev(`(()=>{const ta=document.querySelector('[data-testid="traces-filter-input"]');const set=Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype,'value').set;set.call(ta,${JSON.stringify('service:'+service)});ta.dispatchEvent(new Event('input',{bubbles:true}));ta.focus();return 1})()`);
+  await b.call('browser_press_key', { key: 'Enter' });
+  await sleep(450);
+  const cancelVisible = await b.ev(`(()=>{const b=document.querySelector('[data-testid="traces-cancel"]');if(!b)return false;const was=!b.disabled;b.click();return was;})()`);
+  await sleep(400);
+  const cancelled = await b.ev(`({banner:document.querySelector('[data-testid="traces-cancelled"]')?.innerText||'', rows:document.querySelectorAll('[data-testid="traces-table-row"]').length})`);
+  await b.ev(`window.__slowTraceQueries = false`);
+  await b.ev(`document.querySelector('[data-testid="traces-rerun"]')?.click()`); await sleep(600);
+  chk('取消查询显示已取消并保留上次结果，可重新运行', cancelVisible && /已取消/.test(cancelled.banner) && cancelled.rows === rowsBeforeCancel && rowsBeforeCancel > 0, JSON.stringify({ cancelled, rowsBeforeCancel }));
+} else {
+  chk('取消查询显示已取消并保留上次结果，可重新运行', false, 'init script unavailable');
+}
+
+// ---------------------------------------------------------------------------
+// 11 · 无 console error（facets 的 501 是「接口未就绪」的既定降级路径，单列放行）
 // ---------------------------------------------------------------------------
 const consoleRes = await b.call('browser_console_messages', { level: 'error' });
 const errLines = String(consoleRes.text || '').split('\n').filter(l => /\[ERROR\]/.test(l));

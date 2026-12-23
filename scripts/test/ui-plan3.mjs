@@ -8,8 +8,8 @@ const api = async (p, init) => { const r = await fetch(B + '/api/v1' + p, init);
 await b.call('browser_resize', { width: 1440, height: 900 });
 
 // 数据先决：确保有链路（演示数据可能滑出窗口）
-let tr = await api('/traces?from=6h&limit=1');
-if (!tr.body?.traces?.length) { await fetch(B + '/api/v1/ingest/selftest', { method: 'POST' }).catch(() => {}); await sleep(2500); tr = await api('/traces?from=6h&limit=1'); }
+let tr = await api('/apm/traces?from=6h&limit=1');
+if (!tr.body?.traces?.length) { await fetch(B + '/api/v1/ingest/selftest', { method: 'POST' }).catch(() => {}); await sleep(2500); tr = await api('/apm/traces?from=6h&limit=1'); }
 const tid = tr.body?.traces?.[0]?.trace_id;
 
 // A13：数值分写入 → 读取 → 删除
@@ -77,7 +77,7 @@ chk('X2 旧 URL ?tab=experiments 仍可直达（并选中二级）', legacy.tabs
 // 新页面可达
 await b.nav(B + '/#/llm/playground'); await sleep(2400);
 chk('A5 Playground 页可达且有运行按钮', await b.ev(`[...document.querySelectorAll('button')].some(x=>/运行/.test(x.innerText))`), '');
-await b.nav(B + '/#/monitors'); await sleep(2200);
+await b.nav(B + '/#/llm/monitors'); await sleep(2200);
 const monPage = await b.ev(`(()=>({title:(document.querySelector('.ph-title')?.innerText||'').split('\\n')[0].trim(), tabs:[...document.querySelectorAll('.tab')].map(x=>x.innerText.trim())}))()`);
 chk('A11 评估计划页默认打开且可切指标监控', monPage.title === '评估计划' && monPage.tabs.some(t=>/指标监控/.test(t)), JSON.stringify(monPage));
 

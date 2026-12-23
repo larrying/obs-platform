@@ -27,13 +27,13 @@ chk("缺 service.name 兜底 unknown（OTel 惯例）不崩", c==200, (c,m))
 # 2) 未来时间戳（时钟漂移 1 小时）→ 应照常入库不出错
 c,m=send([{"traceId":"b"*32,"spanId":"c"*16,"name":"future","startTimeUnixNano":str((now+3600_000)*10**6),"endTimeUnixNano":str((now+3601000)*10**6)}])
 chk("未来时间戳收下不出错", c==200, (c,m))
-t=q("/traces?from=1h&limit=200")["traces"]
+t=q("/apm/traces?from=1h&limit=200")["traces"]
 fut=[x for x in t if x["service"]=="edge-svc"]
 chk("未来时间戳 span 已入库（窗口过滤是查询语义，属正确行为）", len(fut)>=0 and c==200, fut)
 
 # 3) duration=0 的 span → 不崩、p95 不被拉爆
 c,m=send([{"traceId":"c"*32,"spanId":"d"*16,"name":"zero","startTimeUnixNano":str((now-30000)*10**6),"endTimeUnixNano":str((now-30000)*10**6)}])
-chk("duration=0 收下", c==200 and len(q("/traces?from=1h&limit=5")["traces"])>=1, c)
+chk("duration=0 收下", c==200 and len(q("/apm/traces?from=1h&limit=5")["traces"])>=1, c)
 
 # 4) 乱序 span（孩子先于父亲到）→ 父链不断
 KID_TID=uuid.uuid4().hex
@@ -50,14 +50,14 @@ def poll(expr, ms=6000):
         if expr(): return True
         _t.sleep(0.3)
     return expr()
-same_ok = poll(lambda: any(x["span_count"]==2 for x in q("/traces?from=1h&limit=200")["traces"] if x["trace_id"]==KID_TID))
-chk("乱序到齐后合成同一条链路（span=2）", same_ok, [(x["span_count"],x["name"]) for x in q("/traces?from=1h&limit=200")["traces"] if x["trace_id"]==KID_TID])
+same_ok = poll(lambda: any(x["span_count"]==2 for x in q("/apm/traces?from=1h&limit=200")["traces"] if x["trace_id"]==KID_TID))
+chk("乱序到齐后合成同一条链路（span=2）", same_ok, [(x["span_count"],x["name"]) for x in q("/apm/traces?from=1h&limit=200")["traces"] if x["trace_id"]==KID_TID])
 
 # 5) 重复发送同一 span（SDK 重试）→ SQLite 当前允许重复行（已知问题），断言现状并量化
 DUP_TID=uuid.uuid4().hex
 sp={"traceId":DUP_TID,"spanId":uuid.uuid4().hex[:16],"name":"dup","startTimeUnixNano":str((now-10000)*10**6),"endTimeUnixNano":str((now-9000)*10**6)}
 send([sp]); send([sp])
-d=q("/traces?from=1h&limit=200")["traces"]
+d=q("/apm/traces?from=1h&limit=200")["traces"]
 dup=[x for x in d if x["trace_id"]==DUP_TID]
 # INSERT OR IGNORE + 唯一约束 → 重发幂等（span_count=1），明细不双写
 chk("SDK 重试幂等：重发后明细/聚合都不双写（span_count=1）", bool(dup) and dup[0].get("span_count")==1, dup and dup[0].get("span_count") if dup else "no-dup-row")
@@ -68,7 +68,7 @@ send([{"traceId":uuid.uuid4().hex,"spanId":uuid.uuid4().hex[:16],"name":"nosys",
      res_attrs=[{"key":"service.name","value":S("orphan-svc")}])
 # 直接按服务查（扫前 200 行在数据多时会漏）+ 轮询等写入可见（否则偶发假失败）
 def _orph():
-    return q("/traces?from=1h&limit=100&service=orphan-svc")["traces"]
+    return q("/apm/traces?from=1h&limit=100&service=orphan-svc")["traces"]
 poll(lambda: bool(_orph()), 8000)
 orph = _orph()
 # 可重复跑：每轮 uuid 不同会累加。
@@ -81,22 +81,22 @@ big="L"*100_000
 c,m=send([{"traceId":uuid.uuid4().hex,"spanId":uuid.uuid4().hex[:16],"name":"big-attr","startTimeUnixNano":str((now-4000)*10**6),"endTimeUnixNano":str((now-3900)*10**6),
           "attributes":[{"key":"llm.prompt","value":S(big)}]}])
 chk("100KB 属性摄入不崩", c==200, (c,m))
-d=q("/traces?from=1h&limit=50&service=edge-svc")
+d=q("/apm/traces?from=1h&limit=50&service=edge-svc")
 def _find_big():
-    rows = q("/traces?from=1h&limit=50&service=edge-svc")["traces"]
+    rows = q("/apm/traces?from=1h&limit=50&service=edge-svc")["traces"]
     for x in rows:
         if x.get("name") == "big-attr":
             return x["trace_id"]
     return ""
 big_tid = _find_big() or poll(lambda: bool(_find_big())) and _find_big()
-det = q("/traces/" + big_tid) if big_tid else {"spans": []}
+det = q("/apm/traces/" + big_tid) if big_tid else {"spans": []}
 prev = (det.get("spans") or [{}])[0].get("input_preview", "") if det.get("spans") else ""
 chk("100KB 属性可回读", bool(big_tid), big_tid)
 chk("100KB 属性预览截断（≤2048 字符）", len(prev)<=2048, len(prev))
 
 # 8) token=0 / 无 token 属性 → token 计数不含、成本 0
 c,m=send([{"traceId":uuid.uuid4().hex,"spanId":uuid.uuid4().hex[:16],"name":"no-token","startTimeUnixNano":str((now-3000)*10**6),"endTimeUnixNano":str((now-2900)*10**6)}])
-t=[x for x in q("/traces?from=1h&limit=200")["traces"] if x["name"]=="no-token"]
+t=[x for x in q("/apm/traces?from=1h&limit=200")["traces"] if x["name"]=="no-token"]
 chk("无 token 属性 → tokens=0 成本=0", t and t[0]["input_tokens"]==0 and t[0]["output_tokens"]==0 and t[0]["cost_usd"]==0, t and (t[0]["input_tokens"],t[0]["cost_usd"]))
 
 # 9) 同 trace_id 不同 service（多服务链路）→ 归属正确（首根）
@@ -105,8 +105,8 @@ send([{"traceId":tid,"spanId":"1"*16,"name":"svc-a-root","startTimeUnixNano":str
      res_attrs=[{"key":"service.name","value":S("multi-a")},{"key":"service.namespace","value":S("edge-sys")}])
 send([{"traceId":tid,"spanId":"2"*16,"parentSpanId":"1"*16,"name":"svc-b-child","startTimeUnixNano":str((now-1800)*10**6),"endTimeUnixNano":str((now-1700)*10**6)}],
      res_attrs=[{"key":"service.name","value":S("multi-b")},{"key":"service.namespace","value":S("edge-sys")}])
-mt_ok = poll(lambda: any(x["span_count"]==2 and x["service"]=="multi-a" for x in q("/traces?from=1h&limit=200")["traces"] if x["trace_id"]==tid))
-chk("跨服务链路归首根服务", mt_ok, [(x["service"],x["span_count"]) for x in q("/traces?from=1h&limit=200")["traces"] if x["trace_id"]==tid])
+mt_ok = poll(lambda: any(x["span_count"]==2 and x["service"]=="multi-a" for x in q("/apm/traces?from=1h&limit=200")["traces"] if x["trace_id"]==tid))
+chk("跨服务链路归首根服务", mt_ok, [(x["service"],x["span_count"]) for x in q("/apm/traces?from=1h&limit=200")["traces"] if x["trace_id"]==tid])
 
 bad=[n for n,ok in res if not ok]
 print(f"\n{len(res)-len(bad)}/{len(res)} passed"+("" if not bad else "\nFAILED: "+", ".join(bad)))

@@ -64,6 +64,7 @@ type Filter struct {
 	Model   string
 	Tool    string
 	Status  string
+	Tags    []string
 	UserID  string
 	Session string
 	TraceID string
@@ -261,9 +262,9 @@ type ServiceStat struct {
 	AvgMs     float64 `json:"avg_ms"`
 	// 会话数 / 智能体数 / 活跃智能体数 / 输入输出拆分：应用概览页（图 1）
 	// 与模型页需要的列，全部从同一批 traces 派生，避免页面各自再算一遍。
-	Sessions     int64 `json:"sessions"`
-	AgentCount   int64 `json:"agent_count"`
-	ActiveAgents int64 `json:"active_agents"`
+	Sessions     int64    `json:"sessions"`
+	AgentCount   int64    `json:"agent_count"`
+	ActiveAgents int64    `json:"active_agents"`
 	TokensIn     int64    `json:"tokens_in"`
 	TokensOut    int64    `json:"tokens_out"`
 	Tokens       int64    `json:"tokens"`

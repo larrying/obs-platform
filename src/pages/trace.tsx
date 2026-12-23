@@ -3,6 +3,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AskAI } from '../components/AskAI';
 import { IOPreview } from '../components/IOPreview';
 import { agentApi, apiMissing, type AEvalConfig, type ASpan, type ATraceDetail } from '../data/agentApi';
+import { apmApi } from '../data/apmApi';
 import { correctionsApi, type OutputCorrection } from '../data/aiExtrasApi';
 import { errText } from '../hooks';
 import { copyText } from '../lib/clipboard';
@@ -12,6 +13,7 @@ import { Card, Empty, exportCsv, KIND_COLOR, Modal, ms, nf, PageWrap, Pill, serv
 import type { Span } from '../types';
 import { FlameView, TraceStatsView } from '../components/TraceStats';
 import { EntityChip } from '../components/EntityChip';
+import { ensureLlmTraceFilter, serviceDetailPath, traceListPath, type SurfaceProfile } from '../lib/surfaceRoutes';
 import { SpanAttributes } from '../components/traces/span/SpanAttributes';
 import { SpanEvents, spanEventsOf } from '../components/traces/span/SpanEvents';
 import { SpanLinks } from '../components/traces/span/SpanLinks';
@@ -252,8 +254,9 @@ function ManualScoreForm({ traceId, spanId, onSaved }: { traceId: string; spanId
   );
 }
 
-export default function TracePage() {
-  const { id = '' } = useParams();
+export default function TracePage({ profile = 'apm' }: { profile?: SurfaceProfile } = {}) {
+  const params = useParams();
+  const id = params.traceId ?? params.id ?? '';
   const [sp, setSp] = useSearchParams();
   const nav = useNavigate();
   const [d, setD] = useState<ATraceDetail | null>(null);
@@ -262,7 +265,7 @@ export default function TracePage() {
   // span 侧栏的 tab 跟着 URL 走（?spanTab=overview|attributes|events|links|io|sc）：刷新和分享都停在
   // 同一个 tab。普通链路默认概览；LLM 链路默认直接看「输入/输出」（Langfuse 的 trace detail
   // 默认就是 IO 预览），默认 tab 不写进 URL，链接保持干净。
-  const isLlmView = sp.get('type') === 'llm';
+  const isLlmView = profile === 'llm';
   const defaultSpanTab: SpanTabKey = isLlmView ? 'io' : 'overview';
   const spanTab = parseSpanTab(sp.get('spanTab') ?? defaultSpanTab);
   const setSpanTab = (k: SpanTabKey) => {
@@ -270,7 +273,31 @@ export default function TracePage() {
     if (k === defaultSpanTab) next.delete('spanTab'); else next.set('spanTab', k);
     setSp(next, { replace: true });
   };
-  const [view, setView] = useState('waterfall');
+  const [view, setViewState] = useState(() => {
+    const q = sp.get('view') || (sp.get('tab') === 'thread' ? 'thread' : '');
+    return ['waterfall', 'span', 'stats', 'flame', 'graph', 'evals', 'comments', 'thread'].includes(q) ? q : 'waterfall';
+  });
+  const setView = (v: string) => {
+    setViewState(v);
+    const next = new URLSearchParams(sp);
+    if (v === 'waterfall') next.delete('view'); else next.set('view', v);
+    if (v === 'thread') next.delete('tab'); else next.delete('tab');
+    setSp(next, { replace: true });
+  };
+  const [threadItems, setThreadItems] = useState<ASpan[]>([]);
+  const [threadLoading, setThreadLoading] = useState(false);
+  const [threadErr, setThreadErr] = useState('');
+  const [threadTotal, setThreadTotal] = useState(0);
+  useEffect(() => {
+    if (view !== 'thread' || !id) return;
+    let alive = true;
+    setThreadLoading(true); setThreadErr('');
+    apmApi.traceThread(id, { limit: 200 })
+      .then(r => { if (alive) { setThreadItems((r.items ?? []) as unknown as ASpan[]); setThreadTotal(r.total ?? 0); } })
+      .catch(e => { if (alive) setThreadErr(errText(e)); })
+      .finally(() => { if (alive) setThreadLoading(false); });
+    return () => { alive = false; };
+  }, [id, view]);
   const [evals, setEvals] = useState<SpanEval[]>([]);
   const [corrections, setCorrections] = useState<OutputCorrection[]>([]);
   const [corrEdit, setCorrEdit] = useState<{ spanId: string; field: 'input' | 'output'; original: string; corrected: string; note: string } | null>(null);
@@ -318,6 +345,10 @@ export default function TracePage() {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   // 明细接口上限 5000：超出时展示截断提示（summary.span_count 是真实总数）
   const [truncated, setTruncated] = useState(false);
+  const [spanTotal, setSpanTotal] = useState(0);
+  const [spanLoadingMore, setSpanLoadingMore] = useState(false);
+  const [spanDetail, setSpanDetail] = useState<ASpan | null>(null);
+  const [highlights, setHighlights] = useState<Record<string, unknown> | null>(null);
   // A8 评论（Langfuse comments 等价）：挂在 trace 上的人工讨论，走 /api/v1/comments
   type TraceComment = { id: string; body: string; author: string; created_ms: number };
   const [comments, setComments] = useState<TraceComment[]>([]);
@@ -341,6 +372,31 @@ export default function TracePage() {
     agentApi.traceEvals(id).then(x => setEvals((x.scores ?? []) as unknown as SpanEval[])).catch(() => {});
   }, [id]);
 
+  // On-demand span detail: selecting a span fetches /spans/{spanId} so the
+  // sidebar always has complete attributes/events/resource data.
+  useEffect(() => {
+    if (!sel?.spanId || !id) { setSpanDetail(null); return; }
+    let alive = true;
+    apmApi.traceSpan(id, sel.spanId)
+      .then(x => { if (alive) setSpanDetail(x as unknown as ASpan); })
+      .catch(() => { if (alive) setSpanDetail(null); });
+    return () => { alive = false; };
+  }, [id, sel?.spanId]);
+
+  const loadMoreSpans = async () => {
+    if (!id || spanLoadingMore || !d) return;
+    setSpanLoadingMore(true);
+    try {
+      const offset = d.spans?.length ?? 0;
+      const r = await apmApi.traceSpans(id, { limit: 500, offset });
+      const more = (r.spans ?? []) as unknown as ASpan[];
+      setD(prev => prev ? ({ ...prev, spans: [...(prev.spans ?? []), ...more] }) : prev);
+      setSpanTotal(Number(r.total ?? spanTotal));
+      setTruncated(!!r.truncated || (d.summary?.span_count ?? 0) > offset + more.length);
+    } catch (e) { toast('加载更多 span 失败：' + errText(e)); }
+    finally { setSpanLoadingMore(false); }
+  };
+
   const deleteEval = async (e: SpanEval) => {
     if (e.id == null) return;
     try {
@@ -355,12 +411,25 @@ export default function TracePage() {
 
   useEffect(() => {
     let alive = true;
-    setLoading(true); setErr(null);
-    agentApi.trace(id).then(x => {
+    setLoading(true); setErr(null); setSpanDetail(null); setHighlights(null);
+    Promise.all([
+      apmApi.traceSummary(id),
+      apmApi.traceSpans(id, { limit: 500 }),
+      apmApi.traceHighlights(id).catch(() => null),
+    ]).then(([summaryResp, spansResp, hl]) => {
       if (!alive) return;
+      const x = {
+        summary: (summaryResp.summary ?? {}),
+        spans: (spansResp.spans ?? []),
+        bottleneck: String(summaryResp.bottleneck ?? ''),
+        critical_path_ms: Number(summaryResp.critical_path_ms ?? 0),
+        self_time_ms: (summaryResp.self_time_ms ?? {}),
+      } as unknown as ATraceDetail;
       setD(x);
+      setSpanTotal(Number(spansResp.total ?? x.spans.length));
       const sc = x.summary?.span_count ?? 0;
-      setTruncated(sc > (x.spans?.length ?? 0));
+      setTruncated(!!spansResp.truncated || sc > (x.spans?.length ?? 0));
+      if (hl) setHighlights(hl);
       // 根因高亮必须用本次响应里的 bottleneck：之前放在 effect 尾部读的是闭包里的旧 state，
       // 首次打开详情时恒为空，根因横幅和瀑布高亮都不会出现（D-15）。
       setRootCause(x.bottleneck ? new Set([x.bottleneck]) : new Set());
@@ -466,7 +535,7 @@ export default function TracePage() {
   useEffect(() => {
     if (!id || spans.length === 0 || picked.current === id) return;
     picked.current = id;
-    const want = sp.get('span');
+    const want = sp.get('span') ?? sp.get('spanId');
     // 默认选中：明确指定的 ?span= → 第一个错误 span → 根 span → 第一条。
     // 以前没有 error 时是 null，导致打开链路后详情区和 IO 预览整块消失，右侧图例空着。
     const root = spans.find(x => !x.parentSpanId || !spans.some(p => p.spanId === x.parentSpanId));
@@ -529,7 +598,7 @@ export default function TracePage() {
 
   // 属性/事件/关联 span 三块读的是明细接口的原始 span（ASpan），不是上面给瀑布用的视图模型：
   // events / raw attributes 只在 ASpan 上有，视图模型里只有拼装过的 attrs。
-  const selRaw = useMemo(() => (d?.spans ?? []).find(x => x.span_id === sel?.spanId), [d, sel]);
+  const selRaw = useMemo(() => (spanDetail && spanDetail.span_id === sel?.spanId ? spanDetail : (d?.spans ?? []).find(x => x.span_id === sel?.spanId)), [d, sel, spanDetail]);
   const spanTabCounts: Partial<Record<SpanTabKey, number>> = {
     // 事件条数只在 >0 时出现（SigNoz 的做法）：绝大多数 span 没有事件，挂个 0 只是噪音。
     events: selRaw ? spanEventsOf(selRaw).length || undefined : undefined,
@@ -549,8 +618,9 @@ export default function TracePage() {
     if (!k) return;
     const text = typeof value === 'string' ? value : JSON.stringify(value);
     if (ev.altKey) {
-      const expr = `${k.includes('.') ? '@' + k : k}:${/^[\w.\-]+$/.test(text) ? text : `"${text}"`}`;
-      nav('/traces?filter=' + encodeURIComponent(expr) + '&win=6h');
+      const rawExpr = `${k.includes('.') ? '@' + k : k}:${/^[\w.\-]+$/.test(text) ? text : `"${text}"`}`;
+      const expr = isLlmView ? ensureLlmTraceFilter(rawExpr) : rawExpr;
+      nav(traceListPath(profile) + '?filter=' + encodeURIComponent(expr) + '&win=6h');
       toast('已按该属性查询');
       return;
     }
@@ -596,7 +666,7 @@ export default function TracePage() {
               } catch (e) { toast('加入失败：' + errText(e)); }
             }}>加入标注队列</button>
           <span title={sm.service ? `打开服务页：${sm.service}` : '这条链路没有服务名（service 为空），无法打开服务页'}>
-            <button className="btn" disabled={!sm.service} onClick={() => nav('/apps/' + sm.service)}>服务页</button>
+            <button className="btn" disabled={!sm.service} onClick={() => nav(serviceDetailPath(profile, sm.service))}>服务页</button>
           </span><button className="btn btn-primary" onClick={() => { void copyText(location.href).then(ok => toast(ok ? '已复制链路链接' : '复制失败：请手动选中地址栏链接')); }}>复制链接</button></>}
       />}
       {sm && <div className="pad" style={{ padding: '6px 16px', borderBottom: '1px solid var(--line)' }}>
@@ -605,7 +675,7 @@ export default function TracePage() {
             「同会话 + 会话详情 →」的裸链接。
             service 恒显示（链路没报服务名时就是灰色「—」）；session 只在链路确实带会话时出现。 */}
         <div className="row" style={{ gap: 6, flexWrap: 'wrap', marginBottom: 6 }} data-testid="trace-entities">
-          <EntityChip kind="service" id={sm.service} />
+          <EntityChip kind="service" id={sm.service} llm={isLlmView} />
           {sm.session_id ? <EntityChip kind="session" id={sm.session_id} /> : null}
         </div>
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
@@ -627,8 +697,10 @@ export default function TracePage() {
 
       {err && <div className="pad"><Card title="找不到这条链路">
         <Empty main={nf404(err) ? '链路不存在或已过保留期' : '加载失败'} why={nf404(err) ? '链接里的链路 ID 在当前环境/保留窗口内查不到；数据可能被 prune 或来自另一个环境' : err}
-          action={<><button className="btn" onClick={() => nav('/traces')}>回链路列表</button>
-            <button className="btn btn-ghost" onClick={() => nav('/llm/traces')}>回 LLM 链路</button></>} />
+          action={isLlmView
+            ? <button className="btn" onClick={() => nav('/llm/traces')}>回 LLM 链路</button>
+            : <><button className="btn" onClick={() => nav('/apm/traces')}>回链路列表</button>
+              <button className="btn btn-ghost" onClick={() => nav('/llm/traces')}>回 LLM 链路</button></>} />
       </Card></div>}
       {loading && <div className="pad"><SkeletonRows n={8} /></div>}
 
@@ -644,7 +716,7 @@ export default function TracePage() {
         <button className={'btn' + (flat ? ' btn-primary' : '')} onClick={() => setFlat(v => !v)} title="按时间平铺，忽略层级">时间线</button>
         {zoom && <button className="btn" onClick={() => setZoom(null)}>取消缩放</button>}
         <span className="dim" style={{ fontSize: 12 }}>{shown.length} / {spans.length} span</span>
-        {truncated && <span className="dim" style={{ fontSize: 12, color: 'var(--warn)' }}>链路明细超过 5000 个 Span，以下仅展示前 5000 个；列表统计仍完整。</span>}
+        {truncated && <span className="dim" style={{ fontSize: 12, color: 'var(--warn)' }}>链路 span 按需分页加载：当前展示 {spans.length} / {spanTotal} 个；可用 Span 列表的「加载更多 span」继续加载。</span>}
       </div>
       {rootCause.size > 0 && (() => {
         const rc = spans.find(x => rootCause.has(x.spanId));
@@ -656,7 +728,7 @@ export default function TracePage() {
             <span className="dim" style={{ fontSize: 11 }}>{rc.service} · {ms(rc.duration)}</span>
             <span className="spacer" />
             <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => setSel(rc)}>定位 span</button>
-            <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => nav(`/traces?filter=${encodeURIComponent('service:' + rc.service + ' status:error')}`)}>看该服务的错误</button>
+            <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => nav(`${traceListPath(profile)}?filter=${encodeURIComponent(isLlmView ? ensureLlmTraceFilter('service:' + rc.service + ' status:error') : 'service:' + rc.service + ' status:error')}`)}>看该服务的错误</button>
           </div>
         );
       })()}
@@ -682,7 +754,7 @@ export default function TracePage() {
           <button className="btn btn-ghost" style={{ height: 24 }} onClick={() => jump(problemIdx + 1)}>↓ 下一处</button>
         </>}
       </div>
-      <TabRow tabs={[['waterfall', '瀑布'], ['span', 'Span 列表', spans.length], ['stats', '统计'], ['flame', '火焰图'], ['graph', '拓扑图'], ['evals', '评估', evals.length], ['comments', '评论', comments.length]]} value={view} onChange={setView} />
+      <TabRow tabs={[['waterfall', '瀑布'], ['span', 'Span 列表', spans.length], ['stats', '统计'], ['flame', '火焰图'], ['graph', '拓扑图'], ['thread', '线程', threadTotal || undefined], ['evals', '评估', evals.length], ['comments', '评论', comments.length]]} value={view} onChange={setView} />
           {view === 'waterfall' && (
             <div className="trace-split trace-dual" style={{ '--trace-detail-w': `${detailW}px` } as CSSProperties}>
               <div className="trace-main">
@@ -864,12 +936,48 @@ export default function TracePage() {
             </div>
           )}
           {view === 'stats' && (
-            <div className="pad"><TraceStatsView spans={spans} onFocus={op => { setQ(op); setView('waterfall'); }} /></div>
+            <div className="pad">
+              <TraceStatsView spans={spans} onFocus={op => { setQ(op); setView('waterfall'); }} />
+              {highlights && (
+                <div style={{ marginTop: 12 }} data-testid="trace-highlights">
+                  <Card title="Highlights" sub="按服务/视图的首个 span（GET /api/v1/apm/traces/{id}/highlights）">
+                    <pre className="mono" style={{ whiteSpace: 'pre-wrap', maxHeight: 180, overflow: 'auto', fontSize: 11 }}>
+                      {JSON.stringify(highlights, null, 2)}
+                    </pre>
+                  </Card>
+                </div>
+              )}
+            </div>
           )}
           {view === 'flame' && (
             <div className="pad"><FlameView spans={spans} onPick={op => { setQ(op); setView('waterfall'); }} /></div>
           )}
           {view === 'graph' && <TraceGraphView spans={graphSpans} />}
+          {view === 'thread' && (
+            <div className="pad" data-testid="trace-thread-view">
+              <Card title="线程视图" sub={`${threadTotal} 个 AI span · 按时间顺序`}>
+                {threadLoading ? <SkeletonRows n={4} /> : threadErr ? (
+                  <Empty main="线程加载失败" why={threadErr} action={<button className="btn" onClick={() => setView('thread')}>重试</button>} />
+                ) : threadItems.length === 0 ? (
+                  <Empty main="没有 AI / 工具 span" why="该链路只有普通服务 span，线程视图只展示 LLM/Tool/Agent/Chain 等 AI span。" />
+                ) : (
+                  <div className="row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6 }}>
+                    {threadItems.map(s => (
+                      <button key={s.span_id} type="button" className="row" data-testid={`thread-span-${s.span_id}`}
+                        style={{ gap: 10, padding: '8px 10px', border: '1px solid var(--line)', borderRadius: 8, textAlign: 'left' }}
+                        onClick={() => { setView('waterfall'); const next = new URLSearchParams(sp); next.set('span', s.span_id); setSp(next, { replace: true }); }}>
+                        <Pill state={s.status === 'error' ? 'bad' : 'ok'}>{s.status || 'ok'}</Pill>
+                        <span className="mono">{s.kind || 'span'}</span>
+                        <strong>{s.name}</strong>
+                        <span className="dim">{s.service}</span>
+                        <span className="mono" style={{ marginLeft: 'auto' }}>{ms(s.duration_ms)}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </Card>
+            </div>
+          )}
           {view === 'comments' && (
             <div className="pad">
               <Card title="评论" sub={`${comments.length} 条 · 团队讨论留痕（挂在链路上，不写回评分）`}>
@@ -983,6 +1091,15 @@ export default function TracePage() {
                       <span className="dim">已显示前 {spanTableCap} / {nf(spans.length)} 行（数据已完整，仅分步渲染）</span>
                       <span className="spacer" />
                       <button className="btn" onClick={() => setSpanTableCap(c => c + 1000)}>再多显示 1000 行</button>
+                    </div>
+                  )}
+                  {spans.length < spanTotal && (
+                    <div className="pager" data-testid="trace-spans-more">
+                      <span className="dim">按需加载：当前 {nf(spans.length)} / 共 {nf(spanTotal)} 个 span（服务端分页 limit=500）</span>
+                      <span className="spacer" />
+                      <button className="btn" disabled={spanLoadingMore} onClick={() => void loadMoreSpans()} data-testid="trace-spans-load-more">
+                        {spanLoadingMore ? '加载中…' : '加载更多 span'}
+                      </button>
                     </div>
                   )}
                 </>)}

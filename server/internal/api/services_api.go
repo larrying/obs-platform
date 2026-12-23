@@ -74,6 +74,34 @@ type serviceMetricsResponse struct {
 	Apdex        float64       `json:"apdex"`
 	ApdexTMs     float64       `json:"apdex_t_ms"`
 	Total        int64         `json:"total"`
+	Errors       int64         `json:"errors"`
+	// Overview aggregates: RED time series, dependencies, cost/token/LLM totals and warnings.
+	Series       []serviceOverviewSeriesPoint `json:"series"`
+	Dependencies []serviceOverviewDependency  `json:"dependencies"`
+	CostUSD      float64                      `json:"cost_usd"`
+	Tokens       int64                        `json:"tokens"`
+	TokensIn     int64                        `json:"tokens_in"`
+	TokensOut    int64                        `json:"tokens_out"`
+	LLMCalls     int64                        `json:"llm_calls"`
+	Warnings     []string                     `json:"warnings"`
+}
+
+type serviceOverviewSeriesPoint struct {
+	TsMs   int64   `json:"ts_ms"`
+	Count  int64   `json:"count"`
+	Errors int64   `json:"errors"`
+	P50Ms  float64 `json:"p50_ms"`
+	P95Ms  float64 `json:"p95_ms"`
+	P99Ms  float64 `json:"p99_ms"`
+}
+
+type serviceOverviewDependency struct {
+	Direction string  `json:"direction"` // upstream|downstream
+	Service   string  `json:"service"`
+	Count     int64   `json:"count"`
+	Errors    int64   `json:"errors"`
+	ErrorRate float64 `json:"error_rate"`
+	P99Ms     float64 `json:"p99_ms"`
 }
 
 // serviceCallRow 是一个调用目标在窗口内的汇总。
@@ -150,6 +178,56 @@ func (s *Server) handleServiceMetrics(w http.ResponseWriter, r *http.Request) {
 	if scan.requests > 0 {
 		resp.ErrorRatePct = float64(scan.errors) / float64(scan.requests) * 100
 	}
+	if len(resp.Warnings) == 0 {
+		resp.Warnings = []string{}
+	}
+	resp.Errors = scan.errors
+	resp.CostUSD = scan.costUSD
+	resp.TokensIn = scan.tokensIn
+	resp.TokensOut = scan.tokensOut
+	resp.Tokens = scan.tokensIn + scan.tokensOut
+	resp.LLMCalls = scan.llmCalls
+	resp.Series = make([]serviceOverviewSeriesPoint, 0, len(scan.series))
+	keys := make([]int64, 0, len(scan.series))
+	for k := range scan.series {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool { return keys[i] < keys[j] })
+	for _, k := range keys {
+		durs := append([]int64(nil), scan.series[k]...)
+		resp.Series = append(resp.Series, serviceOverviewSeriesPoint{
+			TsMs: k, Count: int64(len(durs)), Errors: scan.seriesErr[k],
+			P50Ms: traceNearestRank(durs, 50), P95Ms: traceNearestRank(durs, 95), P99Ms: traceNearestRank(durs, 99),
+		})
+	}
+	// Dependencies from the same APM dependency rollup/full collector.
+	df := store.Filter{FromMs: from, ToMs: to, Namespace: namespace, Service: name, Limit: 50000}
+	type depMeta interface {
+		ServiceDependenciesWithMeta(ctx context.Context, f store.Filter, sample int) ([]store.DependencyEdge, bool, error)
+	}
+	var deps []store.DependencyEdge
+	degraded := false
+	if m, ok := s.st.(depMeta); ok {
+		deps, degraded, err = m.ServiceDependenciesWithMeta(ctx, df, 300)
+	} else if as, ok := s.st.(store.APMStore); ok {
+		deps, err = as.ServiceDependencies(ctx, df, 300)
+		degraded = true
+	}
+	if err != nil {
+		resp.Warnings = append(resp.Warnings, "依赖查询失败："+err.Error())
+	} else if degraded {
+		resp.Warnings = append(resp.Warnings, "依赖数据使用全窗口 span 扫描（dependency rollup 暂无数据）")
+	}
+	resp.Dependencies = []serviceOverviewDependency{}
+	for _, d := range deps {
+		switch {
+		case d.Parent == name:
+			resp.Dependencies = append(resp.Dependencies, serviceOverviewDependency{Direction: "downstream", Service: d.Child, Count: d.Calls, Errors: d.Errors, ErrorRate: d.ErrorRate, P99Ms: d.P99Ms})
+		case d.Child == name:
+			resp.Dependencies = append(resp.Dependencies, serviceOverviewDependency{Direction: "upstream", Service: d.Parent, Count: d.Calls, Errors: d.Errors, ErrorRate: d.ErrorRate, P99Ms: d.P99Ms})
+		}
+	}
+	sort.Slice(resp.Dependencies, func(i, j int) bool { return resp.Dependencies[i].Count > resp.Dependencies[j].Count })
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -248,9 +326,16 @@ func (s *Server) serviceExists(ctx context.Context, name string) (bool, error) {
 
 // serviceTraceScan 是一个服务在窗口内的链路分布（请求数 / 错误数 / 耗时全集）。
 type serviceTraceScan struct {
-	durs     []int64
-	requests int64
-	errors   int64
+	durs      []int64
+	requests  int64
+	errors    int64
+	costUSD   float64
+	tokensIn  int64
+	tokensOut int64
+	llmCalls  int64
+	stepMs    int64
+	series    map[int64][]int64
+	seriesErr map[int64]int64
 }
 
 // serviceFilter 构造服务页扫描用的 store.Filter：把前端已经传上来的全局
@@ -297,12 +382,40 @@ func (s *Server) scanServiceTraces(ctx context.Context, name string, fromMs, toM
 			return out, traceBadRequest("服务 %s 在窗口内命中 %d 条链路，超过单次聚合上限 %d：请缩小时间窗",
 				name, total, traceScanMaxRows)
 		}
+		if out.stepMs <= 0 {
+			win := toMs - fromMs
+			switch {
+			case win <= 3600_000:
+				out.stepMs = 60_000
+			case win <= 6*3600_000:
+				out.stepMs = 5 * 60_000
+			case win <= 24*3600_000:
+				out.stepMs = 15 * 60_000
+			default:
+				out.stepMs = 60 * 60_000
+			}
+		}
+		if out.series == nil {
+			out.series = map[int64][]int64{}
+			out.seriesErr = map[int64]int64{}
+		}
 		for _, t := range rows {
 			out.durs = append(out.durs, t.DurationMs)
 			out.requests++
 			// 错误口径与 trace_1m/Overview 一致：error_count>0 即错误链路。
 			if t.ErrorCount > 0 {
 				out.errors++
+			}
+			out.costUSD += t.CostUSD
+			out.tokensIn += t.InputTokens
+			out.tokensOut += t.OutputTokens
+			if t.InputTokens+t.OutputTokens > 0 || len(t.Models) > 0 {
+				out.llmCalls++
+			}
+			bucket := (t.StartMs / out.stepMs) * out.stepMs
+			out.series[bucket] = append(out.series[bucket], t.DurationMs)
+			if t.ErrorCount > 0 {
+				out.seriesErr[bucket]++
 			}
 		}
 		if len(rows) < traceScanPageSize || int64(offset)+int64(len(rows)) >= total {

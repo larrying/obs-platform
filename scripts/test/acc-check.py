@@ -23,7 +23,7 @@ EXP_COST = {m: cost_per[m]*n for m, n in MODEL_N.items()}
 EXP_TOTAL = sum(EXP_COST.values())
 
 # ---------- 1. 链路列表 ----------
-tr = get("/traces?from=1h&limit=100")["traces"]
+tr = get("/apm/traces?from=1h&limit=100")["traces"]
 chk("链路数 = 20", len(tr) == 20, len(tr))
 chk("每链路 span=3", all(t["span_count"] == 3 for t in tr), {t["span_count"] for t in tr})
 chk("token 每链路=150 合计=3000", sum(t["input_tokens"]+t["output_tokens"] for t in tr) == 3000)
@@ -94,7 +94,7 @@ chk("prompt usage refund-bot v1+v2 = 20", sum(x.get("count",0) for x in usage if
 
 # ---------- 10. 明细抽查：一条错误链路的 span 结构 ----------
 err_t = next(t for t in tr if t["error_count"]>0)
-det = get("/traces/"+err_t["trace_id"])
+det = get("/apm/traces/"+err_t["trace_id"])
 sp = det["spans"]
 chk("明细 span=3 且父链 agent→llm/tool", len(sp)==3 and sum(1 for x in sp if x["parent_span_id"])==2, [(x["name"],x["parent_span_id"][:6]) for x in sp])
 llm_span = next(x for x in sp if x["name"]=="llm.chat")
@@ -102,7 +102,7 @@ chk("llm span error + token 归属", llm_span["status"]=="error" and llm_span["i
 chk("输入/输出预览 = 造数文案", "怎么退款" in (llm_span.get("input_preview") or ""), llm_span.get("input_preview","")[:40])
 
 # ---------- 11. 系统维度一致性 ----------
-tr_pay = get("/traces?from=1h&limit=100&namespace=" + [t["namespace"] for t in tr if t["service"]=="llm-bot"][0])["traces"]
+tr_pay = get("/apm/traces?from=1h&limit=100&namespace=" + [t["namespace"] for t in tr if t["service"]=="llm-bot"][0])["traces"]
 chk("按 system 过滤 = 12 条（llm-bot）", len(tr_pay)==12, len(tr_pay))
 
 # ---------- helpers ----------

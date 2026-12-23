@@ -36,15 +36,17 @@ type ServiceEdge struct {
 	Count  int64   `json:"count"`
 	Errors int64   `json:"errors"`
 	Rate   float64 `json:"error_rate"`
+	P99Ms  float64 `json:"p99_ms,omitempty"`
 }
 
 // ServiceMap is the payload of the topology page.
 type ServiceMap struct {
-	FromMs int64         `json:"from_ms"`
-	ToMs   int64         `json:"to_ms"`
-	Nodes  []ServiceNode `json:"nodes"`
-	Edges  []ServiceEdge `json:"edges"`
-	Note   string        `json:"note,omitempty"`
+	FromMs   int64         `json:"from_ms"`
+	ToMs     int64         `json:"to_ms"`
+	Nodes    []ServiceNode `json:"nodes"`
+	Edges    []ServiceEdge `json:"edges"`
+	Note     string        `json:"note,omitempty"`
+	Degraded bool          `json:"degraded"`
 }
 
 // handleServiceMap builds a Smartscape-like map: services → services (from
@@ -125,32 +127,54 @@ func (s *Server) buildServiceMap(ctx context.Context, f store.Filter) any {
 		}
 	}
 
-	// Service → service edges: sampled from traces (a cross-service parent/child
-	// pair), which is what makes the map a map instead of a fan-out.
+	// Service → service edges: prefer APMStore (service_dependency_1m rollup),
+	// fall back to sampled trace spans for stores without APM capability.
 	gf := f
-	if gf.ToMs-gf.FromMs > 30*60_000 {
-		gf.FromMs = gf.ToMs - 30*60_000
-	}
-	gf.Limit = 300
-	// Sample the newest traces: without an explicit order the store defaults to
-	// ascending, which sampled the oldest 40 seconds of the window.
 	gf.OrderBy, gf.Desc = "start_ms", true
-	pairs, pairErr := s.sampleServiceEdges(ctx, gf, 300)
-	if pairErr != nil {
-		_ = pairErr
+	var deps []store.DependencyEdge
+	var depErr error
+	type depMeta interface {
+		ServiceDependenciesWithMeta(ctx context.Context, f store.Filter, sample int) ([]store.DependencyEdge, bool, error)
 	}
-	if pairErr == nil {
+	if m, ok := s.st.(depMeta); ok {
+		var deg bool
+		deps, deg, depErr = m.ServiceDependenciesWithMeta(ctx, gf, 300)
+		out.Degraded = deg
+		if deg {
+			out.Note = "服务地图降级：dependency rollup 无数据，已回退全窗口 span 扫描"
+		}
+	} else if as, ok := s.st.(store.APMStore); ok {
+		deps, depErr = as.ServiceDependencies(ctx, gf, 300)
+		out.Degraded = true
+	} else {
+		out.Degraded = true
+		var pairs []svcPair
+		pairs, depErr = s.sampleServiceEdges(ctx, gf, 300)
 		for _, p := range pairs {
-			from := node("service", p.From)
-			to := node("service", p.To)
+			deps = append(deps, store.DependencyEdge{Parent: p.From, Child: p.To, Kind: "call", Calls: p.Count, Errors: p.Errors, ErrorRate: safeRate(p.Errors, p.Count)})
+		}
+	}
+	if depErr == nil {
+		for _, p := range deps {
+			if p.Parent == "" || p.Child == "" || p.Parent == p.Child {
+				continue
+			}
+			from := node("service", p.Parent)
+			to := node("service", p.Child)
+			kind := p.Kind
+			if kind == "" {
+				kind = "call"
+			}
 			out.Edges = append(out.Edges, ServiceEdge{
-				From: from.ID, To: to.ID, Kind: "call", Count: p.Count, Errors: p.Errors,
-				Rate: round1(safeRate(p.Errors, p.Count)),
+				From: from.ID, To: to.ID, Kind: kind, Count: p.Calls, Errors: p.Errors,
+				Rate: round1(safeRate(p.Errors, p.Calls)), P99Ms: p.P99Ms,
 			})
 			from.Downstrm++
 			to.Upstream++
 		}
-		out.Note = "服务间调用来自最近 30 分钟采样；工具/模型为全窗口聚合"
+		if len(out.Edges) > 0 && !out.Degraded {
+			out.Note = "服务间调用来自 service_dependency_1m rollup（缺失时回退全窗口 span 扫描）；工具/模型为全窗口聚合"
+		}
 	}
 
 	for _, n := range nodes {

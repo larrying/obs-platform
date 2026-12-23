@@ -163,7 +163,7 @@ export default function Annotations() {
               widths={{ trace_id: '11.5%', queue: '10.5%', service: '9.5%', score: '6%', reason: '12%', status: '7%', lock: '13%', assignee: '9%', created_ms: '8.5%', act: '13%' }}
               cols={[
                 { key: 'trace_id', label: '链路', render: r => (
-                  <a className="mono link" title={r.trace_id} onClick={e => { e.stopPropagation(); nav('/trace/' + r.trace_id + '?type=llm'); }}>{r.trace_id.slice(-12)}</a>
+                  <a className="mono link" title={r.trace_id} onClick={e => { e.stopPropagation(); nav('/llm/traces/' + encodeURIComponent(r.trace_id)); }}>{r.trace_id.slice(-12)}</a>
                 ) },
                 { key: 'queue', label: '队列', render: r => <Pill state="plain">{QUEUE_LABEL[r.queue] ?? r.queue}</Pill> },
                 { key: 'service', label: '服务', render: r => <span className="mono" title={r.service || ''}>{r.service || '—'}</span> },

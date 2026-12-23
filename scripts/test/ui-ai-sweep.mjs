@@ -21,7 +21,7 @@ const systems = (await api('/namespaces')).namespaces;
 const SYS = systems.find(s => s.name === 'S支付平台') || systems[0];
 await b.ev(`(()=>{localStorage.setItem('obs:namespace', ${JSON.stringify(SYS.id)}); localStorage.setItem('obs:win','6h'); return 1})()`);
 const scope = `namespace=${SYS.id}`;
-const llm = await api(`/traces?from=6h&limit=500&query=${encodeURIComponent('kind:llm')}&${scope}`);
+const llm = await api(`/apm/traces?from=6h&limit=500&query=${encodeURIComponent('kind:llm')}&${scope}`);
 const apps = (await api(`/services?from=6h&limit=500&${scope}`)).services.filter(a => (a.models || []).length || a.tokens > 0);
 
 // ── 1. LLM 服务 ─────────────────────────────────────────────
@@ -34,7 +34,7 @@ const sumReq = apps.reduce((n, a) => n + a.requests, 0);
 chk('LLM 服务：KPI 调用数 = 接口汇总', Math.abs(kpiReq - sumReq) <= 1, `ui=${kpiReq} api=${sumReq}`);
 
 // ── 2. LLM 链路（统一链路页的 LLM 视图）────────────────────────
-await open('/traces?panel=table&filter=kind%3Allm');
+await open('/apm/traces?panel=table&filter=kind%3Allm');
 let hit = 0;
 for (let i = 0; i < 40; i++) {
   hit = num((await b.ev(`(document.querySelector('[data-testid="traces-hit-count"]')||{}).innerText||''`)).replace(/[^\d]/g, ''));
@@ -55,7 +55,7 @@ chk('LLM 链路：分类统计有真实取值', facetsN > 0, String(facetsN));
 await b.call('browser_click', { element: '只看错误', target: '[data-testid="traces-quick-error"]' });
 await sleep(1200);
 const errHit = Number(((await b.ev(`(document.querySelector('[data-testid="traces-hit-count"]')||{}).innerText||''`)).replace(/[^\d]/g, ''))) || 0;
-const errApi = (await api(`/traces?from=6h&limit=1&query=${encodeURIComponent('kind:llm status:error')}&${scope}`)).total;
+const errApi = (await api(`/apm/traces?from=6h&limit=1&query=${encodeURIComponent('kind:llm status:error')}&${scope}`)).total;
 chk('LLM 链路：快捷「只看错误」条数 = 接口', errHit === errApi, `ui=${errHit} api=${errApi}`);
 await b.call('browser_click', { element: '只看错误（取消）', target: '[data-testid="traces-quick-error"]' });
 await sleep(1000);
@@ -87,7 +87,7 @@ await b.ev(`(()=>{const sel=document.querySelector('[data-testid="traces-search-
 await sleep(200);
 
 // ── 3. 链路详情 + span tabs ─────────────────────────────────
-await open('/traces?panel=table&filter=kind%3Allm');
+await open('/apm/traces?panel=table&filter=kind%3Allm');
 await sleep(600);
 await b.ev(`(()=>{const tr=document.querySelector('[data-testid="traces-table-row"]');if(!tr)return 'no-row';tr.click();return 'ok'})()`);
 await sleep(900);
@@ -163,7 +163,7 @@ chk('模型定义：有价目表行', modelRows > 0, String(modelRows));
 
 // ── 9b. 批量加入标注队列（Langfuse 的 row selection + batch action）────
 const annIds = async () => new Set(((await api('/annotations?status=all&limit=500')).items || []).map(x => x.trace_id));
-await open('/traces?panel=table&filter=kind%3Allm');
+await open('/apm/traces?panel=table&filter=kind%3Allm');
 // 等表格真的出行为止（勾选框和行同批渲染）
 for (let i = 0; i < 40; i++) {
   if ((await b.ev(`document.querySelectorAll('[data-testid="traces-row-select"]').length`)) > 1) break;

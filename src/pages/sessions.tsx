@@ -136,7 +136,7 @@ export default function Sessions() {
                         <button className="btn btn-primary" data-testid="sessions-clear-filters"
                           onClick={clearFilters}>清空筛选</button>
                       ) : null}
-                      <button className="btn" data-testid="sessions-to-traces" onClick={() => nav('/traces?panel=table&filter=' + encodeURIComponent('kind:llm'))}>看 LLM 链路</button>
+                      <button className="btn" data-testid="sessions-to-traces" onClick={() => nav('/llm/traces?panel=table&filter=' + encodeURIComponent('kind:llm'))}>看 LLM 链路</button>
                       <button className="btn btn-ghost" onClick={() => nav('/datasources')}>看接入与数据源</button>
                     </div>} />
                 : (

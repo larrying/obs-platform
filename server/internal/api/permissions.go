@@ -8,15 +8,19 @@ import (
 type dashboardAction string
 
 const (
-	metricsRead     dashboardAction = "metrics:read"
-	dashboardRead   dashboardAction = "dashboard:read"
-	dashboardWrite  dashboardAction = "dashboard:write"
-	dashboardImport dashboardAction = "dashboard:import"
-	dashboardExport dashboardAction = "dashboard:export"
-	savedViewRead   dashboardAction = "saved_view:read"
-	savedViewWrite  dashboardAction = "saved_view:write"
-	savedViewShare  dashboardAction = "saved_view:share"
-	overlayWrite    dashboardAction = "metric_overlay:write"
+	metricsRead       dashboardAction = "metrics:read"
+	dashboardRead     dashboardAction = "dashboard:read"
+	dashboardWrite    dashboardAction = "dashboard:write"
+	dashboardImport   dashboardAction = "dashboard:import"
+	dashboardExport   dashboardAction = "dashboard:export"
+	savedViewRead     dashboardAction = "saved_view:read"
+	savedViewWrite    dashboardAction = "saved_view:write"
+	savedViewShare    dashboardAction = "saved_view:share"
+	overlayWrite      dashboardAction = "metric_overlay:write"
+	apmRead           dashboardAction = "apm:read"
+	apmFunnelWrite    dashboardAction = "apm:funnel:write"
+	apmExceptionWrite dashboardAction = "apm:exception:write"
+	serviceTypeWrite  dashboardAction = "service_type:write"
 )
 
 // canControl checks the small action table used by dashboards and metric
@@ -29,7 +33,7 @@ func canControl(r *http.Request, action dashboardAction) (bool, string) {
 	user := strings.ToLower(strings.TrimSpace(p.User))
 	service := user == "api" || user == "portal" || user == "ingest"
 	if service {
-		if action == dashboardRead || action == metricsRead || action == savedViewRead {
+		if action == dashboardRead || action == metricsRead || action == savedViewRead || action == apmRead {
 			return true, ""
 		}
 		return false, "服务凭证默认只读；当前尚未配置控制面 action scopes"
@@ -78,6 +82,21 @@ func canControl(r *http.Request, action dashboardAction) (bool, string) {
 			return true, ""
 		}
 	case overlayWrite:
+		switch role {
+		case "admin", "platform":
+			return true, ""
+		}
+	case apmRead:
+		switch role {
+		case "admin", "platform", "ops", "dev", "anonymous":
+			return true, ""
+		}
+	case apmFunnelWrite, apmExceptionWrite:
+		switch role {
+		case "admin", "platform", "ops":
+			return true, ""
+		}
+	case serviceTypeWrite:
 		switch role {
 		case "admin", "platform":
 			return true, ""

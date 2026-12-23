@@ -27,6 +27,8 @@ CREATE TABLE IF NOT EXISTS `spans` (
   `name` VARCHAR(255) NOT NULL DEFAULT '',
   `kind` VARCHAR(32) NOT NULL DEFAULT 'other',
   `span_kind` VARCHAR(32) NOT NULL DEFAULT '',
+  `is_root` TINYINT NOT NULL DEFAULT 0,
+  `is_entry_point` TINYINT NOT NULL DEFAULT 0,
   `end_ms` BIGINT NOT NULL DEFAULT 0,
   `duration_ms` BIGINT NOT NULL DEFAULT 0,
   `status` VARCHAR(16) NOT NULL DEFAULT 'unset',
@@ -81,6 +83,7 @@ CREATE TABLE IF NOT EXISTS `traces` (
   `status` VARCHAR(16) NOT NULL DEFAULT 'unset',
   `models` STRING NOT NULL DEFAULT '',
   `tools` STRING NOT NULL DEFAULT '',
+  `kind_mask` INT NOT NULL DEFAULT 0,
   `is_root` INT NOT NULL DEFAULT 0,
   `updated_ms` BIGINT NOT NULL DEFAULT 0
 ) UNIQUE KEY(`tenant`, `trace_id`)
@@ -405,4 +408,58 @@ CREATE TABLE IF NOT EXISTS `object_tags` (
   `created_by` VARCHAR(128) NOT NULL
 ) UNIQUE KEY(`target_type`, `target_id`, `tag`)
 DISTRIBUTED BY HASH(`target_id`) BUCKETS 2
+PROPERTIES('enable_unique_key_merge_on_write'='true');
+
+CREATE TABLE IF NOT EXISTS `trace_funnels` (
+  `id` VARCHAR(64) NOT NULL,
+  `tenant` VARCHAR(64) NOT NULL DEFAULT 'default',
+  `funnel_name` VARCHAR(255) NOT NULL,
+  `description` STRING NOT NULL DEFAULT '',
+  `tags_json` STRING NOT NULL DEFAULT '[]',
+  `steps_json` STRING NOT NULL DEFAULT '[]',
+  `version` INT NOT NULL DEFAULT 1,
+  `created_at_ms` BIGINT NOT NULL DEFAULT 0,
+  `updated_at_ms` BIGINT NOT NULL DEFAULT 0,
+  `created_by` VARCHAR(128) NOT NULL DEFAULT '',
+  `updated_by` VARCHAR(128) NOT NULL DEFAULT ''
+) UNIQUE KEY(`tenant`, `id`)
+DISTRIBUTED BY HASH(`id`) BUCKETS 1
+PROPERTIES('enable_unique_key_merge_on_write'='true');
+
+CREATE TABLE IF NOT EXISTS `service_dependency_1m` (
+  `bucket_ms` BIGINT NOT NULL,
+  `tenant` VARCHAR(64) NOT NULL DEFAULT 'default',
+  `env` VARCHAR(32) NOT NULL DEFAULT 'prod',
+  `namespace` VARCHAR(64) NOT NULL DEFAULT '',
+  `parent_service` VARCHAR(128) NOT NULL DEFAULT '',
+  `child_service` VARCHAR(128) NOT NULL DEFAULT '',
+  `kind` VARCHAR(32) NOT NULL DEFAULT 'call',
+  `calls` BIGINT NOT NULL DEFAULT 0,
+  `errors` BIGINT NOT NULL DEFAULT 0,
+  `sum_duration_ms` BIGINT NOT NULL DEFAULT 0,
+  `p99_ms` DOUBLE NOT NULL DEFAULT 0,
+  `updated_ms` BIGINT NOT NULL DEFAULT 0
+) UNIQUE KEY(`bucket_ms`, `tenant`, `env`, `namespace`, `parent_service`, `child_service`, `kind`)
+DISTRIBUTED BY HASH(`parent_service`) BUCKETS 2
+PROPERTIES('enable_unique_key_merge_on_write'='true');
+
+CREATE TABLE IF NOT EXISTS `exception_groups_1m` (
+  `bucket_ms` BIGINT NOT NULL,
+  `tenant` VARCHAR(64) NOT NULL DEFAULT 'default',
+  `env` VARCHAR(32) NOT NULL DEFAULT 'prod',
+  `namespace` VARCHAR(64) NOT NULL DEFAULT '',
+  `group_id` VARCHAR(64) NOT NULL,
+  `service` VARCHAR(128) NOT NULL DEFAULT '',
+  `span_name` VARCHAR(255) NOT NULL DEFAULT '',
+  `exception_type` VARCHAR(255) NOT NULL DEFAULT '',
+  `exception_message` STRING NOT NULL DEFAULT '',
+  `count` BIGINT NOT NULL DEFAULT 0,
+  `first_seen_ms` BIGINT NOT NULL DEFAULT 0,
+  `last_seen_ms` BIGINT NOT NULL DEFAULT 0,
+  `sample_trace_id` VARCHAR(64) NOT NULL DEFAULT '',
+  `sample_span_id` VARCHAR(64) NOT NULL DEFAULT '',
+  `sample_error_id` VARCHAR(128) NOT NULL DEFAULT '',
+  `updated_ms` BIGINT NOT NULL DEFAULT 0
+) UNIQUE KEY(`bucket_ms`, `tenant`, `env`, `namespace`, `group_id`)
+DISTRIBUTED BY HASH(`group_id`) BUCKETS 2
 PROPERTIES('enable_unique_key_merge_on_write'='true');

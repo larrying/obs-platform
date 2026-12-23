@@ -105,7 +105,7 @@ export default function Events() {
                 { key: 'ts', label: '时间', render: r => <span className="mono">{ts(r.ts)}</span> },
                 { key: 'kind', label: '类型', render: r => <Pill state={KINDS[r.kind].state}>{KINDS[r.kind].label}</Pill> },
                 { key: 'title', label: '事件' },
-                { key: 'service', label: '对象', render: r => <a className="mono" onClick={e => { e.stopPropagation(); nav('/apps/' + r.service); }}>{r.service}</a> },
+                { key: 'service', label: '对象', render: r => <a className="mono" onClick={e => { e.stopPropagation(); nav('/apm/services/' + r.service); }}>{r.service}</a> },
                 { key: 'source', label: '来源', render: r => <span className="dim mono">{r.source}</span> },
                 { key: 'tags', label: '标签', render: r => <span className="row" style={{ gap: 4 }}>{r.tags.map(t => <Pill key={t} state="plain">{t}</Pill>)}</span> },
               ]}
@@ -120,7 +120,7 @@ export default function Events() {
           <div className="row" style={{ gap: 6, padding: '10px 16px', flexWrap: 'wrap', borderBottom: '1px solid var(--line)' }}>
             {sel.tags.map(t => <Pill key={t} state="plain">{t}</Pill>)}
             <span className="spacer" />
-            <button className="btn" onClick={() => { nav(sel.kind === 'alert' ? '/alerts' : sel.kind === 'issue' ? '/problems' : '/apps/' + sel.service); setSel(null); }}>
+            <button className="btn" onClick={() => { nav(sel.kind === 'alert' ? '/alerts' : sel.kind === 'issue' ? '/apm/exceptions' : '/apm/services/' + sel.service); setSel(null); }}>
               打开{sel.kind === 'alert' ? '告警' : sel.kind === 'issue' ? '问题' : '服务页'} →
             </button>
           </div>
@@ -143,9 +143,9 @@ export default function Events() {
           <div className="pad">
             <Card title="关联对象" sub="跳转后当前侧栏会关闭">
               <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-                <button className="chip" onClick={() => { nav('/apps/' + sel.service); setSel(null); }}>服务 {sel.service}</button>
+                <button className="chip" onClick={() => { nav('/apm/services/' + sel.service); setSel(null); }}>服务 {sel.service}</button>
                 {sel.kind === 'alert' && <button className="chip" onClick={() => { nav('/alerts'); setSel(null); }}>告警规则 {sel.source}</button>}
-                {sel.kind === 'issue' && <button className="chip" onClick={() => { nav('/problems'); setSel(null); }}>问题列表</button>}
+                {sel.kind === 'issue' && <button className="chip" onClick={() => { nav('/apm/exceptions'); setSel(null); }}>问题列表</button>}
                 <button className="chip" onClick={() => { nav('/metrics'); setSel(null); }}>指标（对比变更前后）</button>
               </div>
             </Card>

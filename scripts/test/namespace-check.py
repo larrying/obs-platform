@@ -63,7 +63,7 @@ SHARED = "shared-svc-" + RUN
 post("/service-namespaces", {"service": LEGACY, "namespace": "S历史系统"})
 code, tid = send(LEGACY, {}, "legacy")
 time.sleep(4)
-row = get(f"/traces?from=15m&limit=50&query={urllib.parse.quote('trace:' + tid)}")["traces"]
+row = get(f"/apm/traces?from=15m&limit=50&query={urllib.parse.quote('trace:' + tid)}")["traces"]
 chk("上报成功（legacy 服务）", code == 200, code)
 sid = systems().get("S历史系统", "")
 chk("映射表兜底：system 被补成 S历史系统", bool(row) and row[0].get("namespace") == sid,

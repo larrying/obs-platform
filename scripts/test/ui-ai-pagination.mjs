@@ -76,9 +76,9 @@ chk('LLM 服务：越界 page 回退到末页且有数据',
   `${fallbackHash} rows=${fallbackRows} last=${lastPage}`);
 
 // ── 2. LLM 链路：服务端分页 + 排序 ───────────────────────────
-const tracesAll = await api(`/traces?from=6h&limit=500&query=${encodeURIComponent('kind:llm')}&${scope}`);
+const tracesAll = await api(`/apm/traces?from=6h&limit=500&query=${encodeURIComponent('kind:llm')}&${scope}`);
 const traceTotal = tracesAll.total;
-await open('/traces?filter=kind%3Allm&win=6h&size=10&page=1', 2500);
+await open('/apm/traces?filter=kind%3Allm&win=6h&size=10&page=1', 2500);
 for (let i = 0; i < 40; i++) {
   if ((await b.ev(`document.querySelectorAll('[data-testid="traces-table-row"]').length`)) > 0) break;
   await sleep(250);
@@ -135,7 +135,7 @@ for (const s of (scRes?.scores || [])) {
   if (s.namespace !== SYS.id) continue;
   (byTrace[s.trace_id] ||= []).push(s);
 }
-await open('/traces?filter=kind%3Allm&win=6h&size=100', 2200);
+await open('/apm/traces?filter=kind%3Allm&win=6h&size=100', 2200);
 for (let i = 0; i < 40; i++) {
   if ((await b.ev(`document.querySelectorAll('[data-testid="traces-table-row"]').length`)) > 0) break;
   await sleep(250);

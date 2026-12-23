@@ -112,7 +112,7 @@ export default function Cost() {
                 action={<button className="btn" onClick={() => nav('/llm/traces')}>看 LLM 调用</button>} />
             ) : (
               <Table<Row> dense
-                onRow={r => nav(dim === 'Agent' ? '/traces?filter=' + encodeURIComponent(`agent:${r.key}`) : '/traces?filter=' + encodeURIComponent(`${dim === '模型' ? 'model' : 'service'}:${r.key}`))}
+                onRow={r => nav(dim === 'Agent' ? '/apm/traces?filter=' + encodeURIComponent(`agent:${r.key}`) : '/apm/traces?filter=' + encodeURIComponent(`${dim === '模型' ? 'model' : 'service'}:${r.key}`))}
                 cols={[
                   { key: 'key', label: dim, render: r => <b className="mono" title={r.key}>{dim === 'Agent' ? dimLabel(r.key) : r.key}</b> },
                   { key: 'count', label: '调用', right: true, sortable: true, render: r => nf(r.count) },

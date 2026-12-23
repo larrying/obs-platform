@@ -246,6 +246,9 @@ func (s *Server) handleTraces(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleTraceDetail(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if id == "" {
+		id = r.PathValue("traceId")
+	}
 	tenant := r.URL.Query().Get("tenant")
 	d, err := s.st.GetTrace(r.Context(), tenant, id)
 	if err == store.ErrNotFound {
@@ -507,6 +510,9 @@ func sessionFilterFromQuery(r *http.Request, f *store.Filter) error {
 
 func (s *Server) handleSessionDetail(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if id == "" {
+		id = r.PathValue("traceId")
+	}
 	tenant := r.URL.Query().Get("tenant")
 	if tenant == "" {
 		tenant = "default"
@@ -663,6 +669,9 @@ func unsupportedProblemFilter(f store.Filter) string {
 // visible but is filtered out of the default view until the window expires.
 func (s *Server) handleIgnoreProblem(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if id == "" {
+		id = r.PathValue("traceId")
+	}
 	var body struct {
 		Minutes int    `json:"minutes"`
 		Reason  string `json:"reason"`
@@ -695,6 +704,9 @@ func (s *Server) handleIgnoreProblem(w http.ResponseWriter, r *http.Request) {
 // handleAssignProblem sets the issue owner (Datadog triage assignee).
 func (s *Server) handleAssignProblem(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if id == "" {
+		id = r.PathValue("traceId")
+	}
 	var body struct {
 		Assignee string `json:"assignee"`
 	}
@@ -715,6 +727,9 @@ func (s *Server) handleAssignProblem(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleAckProblem(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if id == "" {
+		id = r.PathValue("traceId")
+	}
 	now := time.Now().UnixMilli()
 	if err := s.st.SetProblemStatus(r.Context(), id, "ack", now); err != nil {
 		writeErr(w, 500, err.Error())
@@ -852,6 +867,9 @@ func firstNonEmpty(vals ...string) string {
 // the way Dynatrace lets responders annotate an incident.
 func (s *Server) handleCommentProblem(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if id == "" {
+		id = r.PathValue("traceId")
+	}
 	var body struct {
 		Text string `json:"text"`
 	}
@@ -871,6 +889,9 @@ func (s *Server) handleCommentProblem(w http.ResponseWriter, r *http.Request) {
 // handleCloseProblem closes a problem with an optional resolution comment.
 func (s *Server) handleCloseProblem(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if id == "" {
+		id = r.PathValue("traceId")
+	}
 	var body struct {
 		Comment string `json:"comment"`
 	}

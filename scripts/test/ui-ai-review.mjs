@@ -122,7 +122,7 @@ for (let i = 0; i < 30; i++) { if (await b.ev(`document.querySelectorAll('.tbl t
 const appName = String(await b.ev(`document.querySelector('.tbl tbody tr td')?.innerText.trim() || ''`));
 await b.ev(`(()=>{const tr=[...document.querySelectorAll('.tbl tbody tr')][0]; [...(tr?.querySelectorAll('button')||[])].find(x=>x.innerText.trim()==='链路')?.click(); return 1})()`); await sleep(1600);
 const hash = decodeURIComponent(String(await b.ev('location.hash')));
-chk('服务行：点「链路」跳到带 service 过滤的链路页', hash.includes('/traces') && hash.includes('service:') && hash.includes('kind:llm'), hash);
+chk('服务行：点「链路」跳到带 service 过滤的链路页', hash.includes('/apm/traces') && hash.includes('service:') && hash.includes('kind:llm'), hash);
 
 // 服务行另外两个快捷入口：成本 / 评估
 await open('/llm/apps?win=6h', 1600);
@@ -133,12 +133,12 @@ await b.ev(`(()=>{const tr=[...document.querySelectorAll('.tbl tbody tr')][0]; i
 chk('服务行：点「评估」跳到评分页', String(await b.ev('location.hash')).includes('/quality') && String(await b.ev('location.hash')).includes('tab=scores'), await b.ev('location.hash'));
 
 // ── 6. 链路详情：快捷开关按钮 + 返回列表 ──────────────────
-await open('/traces?panel=table&filter=kind%3Allm&win=6h', 2200);
+await open('/apm/traces?panel=table&filter=kind%3Allm&win=6h', 2200);
 for (let i = 0; i < 30; i++) { if (await b.ev(`document.querySelectorAll('.tbl tbody tr').length > 0`)) break; await sleep(200); }
 await b.ev(`(()=>{document.querySelector('[data-testid="traces-table-row"]')?.click(); return 1})()`); await sleep(800);
 await b.ev(`(()=>{document.querySelector('[data-testid="trace-peek-open"]')?.click(); return 1})()`); await sleep(1500);
 const traceHash = String(await b.ev('location.hash'));
-chk('链路详情：点行预览后「打开完整链路」进入详情页', traceHash.includes('/trace/'), traceHash);
+chk('链路详情：点行预览后「打开完整链路」进入详情页', traceHash.includes('/apm/traces/'), traceHash);
 const btns = await b.ev(`[...document.querySelectorAll('button')].map(x=>x.innerText.trim())`);
 chk('链路详情：工具按钮齐全', ['只看错误','折叠全部','展开全部','时间线'].every(t=>btns.includes(t)), JSON.stringify(btns.filter(Boolean).slice(0,30)));
 // IO 预览头：不暴露 gen_ai.* 内部属性名；三视图切换 + 复制在 1440 右栏里不被裁切/折行
@@ -149,7 +149,7 @@ chk('链路详情：IO 三视图切换完整显示（Markdown/JSON 不被裁）'
 for (const name of ['只看错误','折叠全部','展开全部','时间线']) {
   await b.ev(`(()=>{const x=[...document.querySelectorAll('button')].find(b=>b.innerText.trim()===${JSON.stringify(name)}); x?.click(); return 1})()`); await sleep(250);
 }
-const stillOn = String(await b.ev('location.hash')).includes('/trace/');
+const stillOn = String(await b.ev('location.hash')).includes('/apm/traces/');
 const errOn = await b.ev(`(()=>{const x=[...document.querySelectorAll('button')].find(b=>b.innerText.trim()==='只看错误'); return x?x.className.includes('btn-primary'):null})()`);
 chk('链路详情：快捷开关点击后页面仍正常且状态切换', stillOn && errOn === true, JSON.stringify({stillOn, errOn}));
 

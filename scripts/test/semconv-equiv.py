@@ -20,7 +20,7 @@ def stats(profile):
     svc = "sem-" + profile
     rows = get(f"/breakdown?from=1h&field=model&scope=span&query={urllib.parse.quote('service:' + svc)}")["rows"]
     models = {r["key"]: (r["count"], r["tokens"]) for r in rows}
-    tr = get(f"/traces?from=1h&limit=100&service={svc}")["traces"]
+    tr = get(f"/apm/traces?from=1h&limit=100&service={svc}")["traces"]
     return {
         "traces": len(tr),
         "errors": sum(1 for t in tr if t["error_count"] > 0),

@@ -4,7 +4,7 @@ const b=await start(); const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const res=[]; const chk=(n,ok,d='')=>{res.push([n,ok]);console.log((ok?'PASS  ':'FAIL  ')+n+(ok?'':'  · '+d));};
 
 // 1) 链路页的「列」选择器可用（保存视图功能已按产品决策删除，这里只验证列选择）
-await b.nav(B+'/?'+Date.now()+'#/traces?panel=table&filter=kind%3Allm'); await sleep(2600);
+await b.nav(B+'/?'+Date.now()+'#/apm/traces?panel=table&filter=kind%3Allm'); await sleep(2600);
 const colBtn = await b.ev(`(()=>{const btn=[...document.querySelectorAll('button')].find(x=>/列/.test(x.textContent)&&/⚙/.test(x.textContent));if(!btn)return 'no';btn.click();return 'ok'})()`);
 await sleep(400);
 const colPanel = await b.ev(`(()=>{const m=document.querySelector('.menu');return m?m.innerText.includes('显示列'):false})()`);
@@ -17,7 +17,7 @@ await b.ev(`document.body.click()`); await sleep(200);
 {
   const ann = await (await fetch(B + '/api/v1/annotations?status=all&limit=500')).json();
   const known = new Set((ann.items || []).map(x => x.trace_id));
-  const trs = await (await fetch(B + '/api/v1/traces?from=6h&limit=100')).json();
+  const trs = await (await fetch(B + '/api/v1/apm/traces?from=6h&limit=100')).json();
   const fresh = (trs.traces || []).map(t => t.trace_id).find(id => !known.has(id));
   if (fresh) {
     await fetch(B + '/api/v1/annotations/batch', {
@@ -28,7 +28,7 @@ await b.ev(`document.body.click()`); await sleep(200);
 }
 
 // 2) 加入标注队列：从链路详情头部加入（表格行没有行内按钮；批量勾选尚未接）
-await b.nav(B+'/?'+Date.now()+'#/traces?panel=table&filter=kind%3Allm');
+await b.nav(B+'/?'+Date.now()+'#/apm/traces?panel=table&filter=kind%3Allm');
 await sleep(2200);
 await b.ev(`(()=>{const tr=document.querySelector('.sg-table tbody tr')||document.querySelector('.tbl tbody tr');tr&&tr.click();return 1})()`);
 // 点行先出 peek：直接从预览里「打开完整链路」（预览本身也能入队，这里测的是详情页入口）

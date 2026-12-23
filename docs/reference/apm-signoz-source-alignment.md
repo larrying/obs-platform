@@ -7,6 +7,11 @@
 > 本文范围：APM 路由及其依赖的前端组件、后端 API、Store、Rollup、缓存、护栏、查询协议、URL 状态和验收口径。  
 > 本轮只写文档：本文新增到 `docs/reference/`，并在 `docs/README.md` 追加索引；不修改任何前端、后端、API、脚本或生成物。
 
+
+> **2026-12-23 基线更新（重要）**：APM 重构的权威设计文档为 [`docs/reference/apm-refactor-design.md`](./apm-refactor-design.md)。该文档基于用户提供的 `/home/cyl/signoz-0.157.2.tar.gz`（解压到仓库外临时目录）对 SigNoz **0.157.2** 做了直接源码级复核，并确定了全新的 APM IA/路由（`/apm/*`）、服务/链路/漏斗/服务地图/异常目标设计、API/OpenAPI、SQLite+Doris schema、权限与测试计划。
+>
+> 本文件保留为 2026-12-20 对 `e90b9a6` 工作树与旧版存档源码证据（S1/H1）的审计快照；**与本文冲突或已被新设计替代的旧建议/行号/API/路由，以新设计文档为准**。新设计确认：不考虑历史数据与旧 API/旧路由兼容；漏斗改为 Traces 模块内的 Funnels（列表/详情/持久化）；Exceptions 与平台 Problem 工作流分离设计。
+
 ---
 
 ## 0. 证据等级、基线与不可宣称事项
@@ -29,7 +34,7 @@
 
 ### 0.2 SigNoz 证据边界
 
-> **SigNoz 结论来自仓库内已存档的源码拆解，当前未重新持有 `/tmp/refs` 源码快照，因此不宣称完成了二次源码验证。**
+> **SigNoz 结论来自仓库内已存档的源码拆解，当前未重新持有 `/tmp/refs` 源码快照，因此不宣称完成了二次源码验证。**（2026-12-23 补充：新的 SigNoz 0.157.2 源码级复核与目标设计见 `docs/reference/apm-refactor-design.md`；本文件正文仍是 2026-12-20 快照。）
 
 当前环境实测 `/tmp/refs` 和 `/tmp/signoz-src` 均不存在。本文所有 SigNoz 结论只能标为“已存档源码拆解证据”或“历史审计证据”，不能标为“本轮重新验证的上游源码事实”。
 
@@ -2625,3 +2630,9 @@ go test ./server/internal/api/... ./server/internal/query/... ./server/internal/
 3. 按 P0 → P1 → P2 推进，每完成一项同步更新 D 表状态、行号与测试清单。
 4. 对齐 SigNoz 前固定目标版本，并把 S1 证据升级为本轮/当轮源码验证记录。
 
+### 14.6 2026-12-23 补充变更
+
+| 日期 | 变更 | 说明 |
+| --- | --- | --- |
+| 2026-12-23 | 同步新设计入口与 SigNoz 0.157.2 基线 | 新增指向 `docs/reference/apm-refactor-design.md` 的权威设计入口；明确旧正文为 2026-12-20 审计快照，冲突处以后者为准（全新 `/apm/*` IA、Funnels 资源化、Exceptions 与 Problem 工作流分离、无历史兼容） |
+| 2026-12-23 | APM 重构落地 | 按新设计实现 `/apm/*` 路由、APM API/OpenAPI、SQLite+Doris schema、Services/Traces/Funnels/Service Map/Exceptions 页面与回归套件；详见新设计文档 §13 实施验证记录 |

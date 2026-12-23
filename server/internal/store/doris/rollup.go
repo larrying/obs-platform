@@ -241,6 +241,10 @@ func (d *DB) rollupBucket(ctx context.Context, bucket int64) error {
 		return fmt.Errorf("doris: rollup tool_1m: %w", err)
 	}
 
+	if err := d.rollupAPMBucket(ctx, bucket); err != nil {
+		return fmt.Errorf("doris: rollup apm: %w", err)
+	}
+
 	if _, err := d.db.ExecContext(ctx,
 		"INSERT INTO `rollup_minute` (`bucket_ms`) VALUES ("+bs+")"); err != nil {
 		return fmt.Errorf("doris: rollup watermark row: %w", err)

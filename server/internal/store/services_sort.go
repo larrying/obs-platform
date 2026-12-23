@@ -32,6 +32,18 @@ func SortServiceStats(rows []ServiceStat, key string, desc bool) {
 		key = "requests"
 		desc = true
 	}
+	if key == "name" {
+		sort.SliceStable(rows, func(i, j int) bool {
+			if rows[i].Service != rows[j].Service {
+				if desc {
+					return rows[i].Service > rows[j].Service
+				}
+				return rows[i].Service < rows[j].Service
+			}
+			return rows[i].Namespace < rows[j].Namespace
+		})
+		return
+	}
 	val := func(s ServiceStat) float64 {
 		switch key {
 		case "error_rate":

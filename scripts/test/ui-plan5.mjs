@@ -10,10 +10,10 @@ await b.call('browser_resize', { width: 1440, height: 900 });
 
 // P1-1 IO 预览
 {
-  const tr = await api('/traces?from=6h&limit=1');
+  const tr = await api('/apm/traces?from=6h&limit=1');
   const tid = tr.body?.traces?.[0]?.trace_id;
   if (tid) {
-    await b.nav(B + '/#/trace/' + tid + '?type=llm'); await sleep(3000);
+    await b.nav(B + '/#/apm/traces/' + tid + '?type=llm'); await sleep(3000);
     await b.ev(`(()=>{[...document.querySelectorAll('.tab')].find(x=>x.innerText.trim()==='瀑布')?.click();})()`); await sleep(600);
     await b.ev(`(()=>{document.querySelector('.wf-row')?.click();})()`); await sleep(900);
     await b.ev(`(()=>{[...document.querySelectorAll('.tab')].find(x=>x.innerText.trim()==='输入/输出')?.click();})()`); await sleep(900);
@@ -35,10 +35,10 @@ await b.call('browser_resize', { width: 1440, height: 900 });
 
 // P1-5 虚拟化参数（行高 28）
 {
-  const tr = await api('/traces?from=6h&limit=1');
+  const tr = await api('/apm/traces?from=6h&limit=1');
   const tid = tr.body?.traces?.[0]?.trace_id;
   if (tid) {
-    await b.nav(B + '/#/trace/' + tid + '?type=llm'); await sleep(2600);
+    await b.nav(B + '/#/apm/traces/' + tid + '?type=llm'); await sleep(2600);
     const h = await b.ev(`(()=>{const r=document.querySelector('.wf-row'); return r? Math.round(r.getBoundingClientRect().height) : 0})()`);
     chk('P1-5 瀑布行高对齐 28px', h === 28, `${h}px`);
   }

@@ -27,6 +27,8 @@ CREATE TABLE IF NOT EXISTS spans (
   name          TEXT    NOT NULL DEFAULT '',
   kind          TEXT    NOT NULL DEFAULT 'other',
   span_kind     TEXT    NOT NULL DEFAULT '',
+  is_root       INTEGER NOT NULL DEFAULT 0,
+  is_entry_point INTEGER NOT NULL DEFAULT 0,
   start_ms      INTEGER NOT NULL,
   end_ms        INTEGER NOT NULL,
   duration_ms   INTEGER NOT NULL DEFAULT 0,
@@ -54,6 +56,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_spans_id ON spans(trace_id, span_id);
 CREATE INDEX IF NOT EXISTS ix_spans_start     ON spans(start_ms);
 CREATE INDEX IF NOT EXISTS ix_spans_namespace   ON spans(namespace, start_ms);
 CREATE INDEX IF NOT EXISTS ix_spans_trace     ON spans(trace_id);
+CREATE INDEX IF NOT EXISTS ix_spans_trace_start ON spans(trace_id, start_ms);
 -- 链路过滤/预览按 trace_id + tenant(+kind/tool) 命中，避免 N 条链路反复扫
 -- 全表 kind 索引形成 O(N^2)；键集查询必须覆盖 trace_id/tenant 前缀。
 CREATE INDEX IF NOT EXISTS ix_spans_trace_kind ON spans(trace_id, tenant, kind, start_ms DESC);
@@ -515,4 +518,62 @@ CREATE TABLE IF NOT EXISTS trace_1m (
   PRIMARY KEY (bucket_ms, tenant, env, service, status)
 );
 CREATE INDEX IF NOT EXISTS ix_trace1_time ON trace_1m(bucket_ms);
+
+-- APM: persisted trace funnels (definitions; analytics is computed on read).
+CREATE TABLE IF NOT EXISTS trace_funnels (
+  id            TEXT PRIMARY KEY,
+  tenant        TEXT NOT NULL DEFAULT 'default',
+  funnel_name   TEXT NOT NULL,
+  description   TEXT NOT NULL DEFAULT '',
+  tags_json     TEXT NOT NULL DEFAULT '[]',
+  steps_json    TEXT NOT NULL DEFAULT '[]',
+  version       INTEGER NOT NULL DEFAULT 1,
+  created_at_ms INTEGER NOT NULL DEFAULT 0,
+  updated_at_ms INTEGER NOT NULL DEFAULT 0,
+  created_by    TEXT NOT NULL DEFAULT '',
+  updated_by    TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS ix_trace_funnels_tenant_updated ON trace_funnels(tenant, updated_at_ms DESC);
+
+-- APM: minute service-to-service/tool/model dependency rollup (service map).
+CREATE TABLE IF NOT EXISTS service_dependency_1m (
+  bucket_ms      INTEGER NOT NULL,
+  tenant         TEXT NOT NULL DEFAULT 'default',
+  env            TEXT NOT NULL DEFAULT 'prod',
+  namespace      TEXT NOT NULL DEFAULT '',
+  parent_service TEXT NOT NULL DEFAULT '',
+  child_service  TEXT NOT NULL DEFAULT '',
+  kind           TEXT NOT NULL DEFAULT 'call',
+  calls          INTEGER NOT NULL DEFAULT 0,
+  errors         INTEGER NOT NULL DEFAULT 0,
+  sum_duration_ms INTEGER NOT NULL DEFAULT 0,
+  p99_ms         REAL NOT NULL DEFAULT 0,
+  updated_ms     INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (bucket_ms, tenant, env, namespace, parent_service, child_service, kind)
+);
+CREATE INDEX IF NOT EXISTS ix_service_dependency_parent ON service_dependency_1m(tenant, parent_service, bucket_ms);
+CREATE INDEX IF NOT EXISTS ix_service_dependency_child  ON service_dependency_1m(tenant, child_service, bucket_ms);
+
+-- APM: minute exception group rollup (exceptions list/count).
+CREATE TABLE IF NOT EXISTS exception_groups_1m (
+  bucket_ms       INTEGER NOT NULL,
+  tenant          TEXT NOT NULL DEFAULT 'default',
+  env             TEXT NOT NULL DEFAULT 'prod',
+  namespace       TEXT NOT NULL DEFAULT '',
+  group_id        TEXT NOT NULL,
+  service         TEXT NOT NULL DEFAULT '',
+  span_name       TEXT NOT NULL DEFAULT '',
+  exception_type  TEXT NOT NULL DEFAULT '',
+  exception_message TEXT NOT NULL DEFAULT '',
+  count           INTEGER NOT NULL DEFAULT 0,
+  first_seen_ms   INTEGER NOT NULL DEFAULT 0,
+  last_seen_ms    INTEGER NOT NULL DEFAULT 0,
+  sample_trace_id TEXT NOT NULL DEFAULT '',
+  sample_span_id  TEXT NOT NULL DEFAULT '',
+  sample_error_id TEXT NOT NULL DEFAULT '',
+  updated_ms      INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (bucket_ms, tenant, env, namespace, group_id)
+);
+CREATE INDEX IF NOT EXISTS ix_exception_groups_last ON exception_groups_1m(tenant, last_seen_ms DESC);
+CREATE INDEX IF NOT EXISTS ix_exception_groups_service ON exception_groups_1m(tenant, service, last_seen_ms DESC);
 `

@@ -9,16 +9,16 @@ await b.nav(B+'/#/llm/apps'); await sleep(2600);
 let r = await b.ev(`(()=>{const tr=document.querySelector('.tbl tbody tr');if(!tr)return 'no';tr.click();return 'ok'})()`);
 await sleep(2000);
 let h = await b.ev('location.hash');
-chk('服务行 → 该服务的 LLM 链路（统一链路页 + service 过滤）',
-  r==='ok' && /^#\/traces\?/.test(h) && /filter=.*service%3A|filter=.*service:/.test(h) && /panel=table/.test(h), h);
-await b.nav(B+'/#/apps'); await sleep(2400);
-r = await b.ev(`(()=>{const a=document.querySelector('.tbl tbody tr a');if(!a)return 'no';a.click();return 'ok'})()`);
+chk('服务行 → 该服务的 LLM 链路（/llm/traces + service 过滤）',
+  r==='ok' && /^#\/llm\/traces\?/.test(h) && /filter=.*service%3A|filter=.*service:/.test(h) && /panel=table/.test(h), h);
+await b.nav(B+'/#/apm/services'); await sleep(2400);
+r = await b.ev(`(()=>{const tr=document.querySelector('.tbl tbody tr');if(!tr)return 'no';tr.click();return 'ok'})()`);
 await sleep(1800);
 h = await b.ev('location.hash');
-chk('服务名 → 服务详情', r==='ok' && /^#\/apps\//.test(h), h);
+chk('服务名 → 服务详情', r==='ok' && /^#\/apm\/services\//.test(h), h);
 await click('返回列表'); await sleep(1200);
 // LLM 服务的详情是从 /apps?type=llm 进来的，返回时回到 LLM 服务清单（旧入口已重定向）
-chk('服务详情「返回列表」回到对应列表', /#\/(apps|llm\/apps)$/.test(String(await b.ev('location.hash'))), await b.ev('location.hash'));
+chk('服务详情「返回列表」回到对应列表', /#\/apm\/services$/.test(String(await b.ev('location.hash'))), await b.ev('location.hash'));
 
 // A2 LLM 链路：行抽屉（先做，避免分组状态污染）+ 分组（统一 seg）
 await b.nav(B+'/?'+Date.now()+'#/llm/traces'); await sleep(2800);
@@ -33,11 +33,11 @@ const peekOpen = await b.ev(`!!document.querySelector('[data-testid="trace-peek"
 await b.ev(`(()=>{document.querySelector('[data-testid="trace-peek-open"]')?.click(); return 1})()`);
 await sleep(1200);
 chk('LLM 链路点行先出预览，再从预览进详情',
-  r==='ok' && peekOpen && String(await b.ev('location.hash')).startsWith('#/trace/'),
+  r==='ok' && peekOpen && String(await b.ev('location.hash')).startsWith('#/llm/traces/'),
   JSON.stringify({ peekOpen, hash: await b.ev('location.hash') }));
 
 // 分组在统一链路页的「时序」视图（group=service|agent|…），与 APM 同一套控件
-await b.nav(B+'/?'+Date.now()+'#/traces?panel=timeseries&filter=kind%3Allm'); await sleep(2800);
+await b.nav(B+'/?'+Date.now()+'#/llm/traces?panel=timeseries&filter=kind%3Allm'); await sleep(2800);
 r = await b.ev(`document.querySelector('[data-testid="traces-group-agent"]') ? 'found' : 'no-group-ui'`);
 chk('LLM 视图的时序分组入口（agent）', r==='found', r);
 await b.ev(`(()=>{const btn=document.querySelector('[data-testid="traces-group-agent"]');if(!btn)return 0;btn.click();return 1})()`);
@@ -79,11 +79,11 @@ await b.nav(B+'/#/llm/traces'); await sleep(2200);
 chk('时间窗跨页面保持（LLM 链路仍是过去 7 天）', /7 天/.test(String(await winText())), await winText());
 
 // A10 LLM 链路打开瀑布后仍归属 AI 可观测
-const tid = await b.ev(`fetch('/api/v1/traces?from=24h&limit=1').then(r=>r.json()).then(j=>j.traces[0].trace_id)`);
-await b.nav(B+'/#/trace/'+tid+'?type=llm'); await sleep(2200);
+const tid = await b.ev(`fetch('/api/v1/apm/traces?from=24h&limit=1').then(r=>r.json()).then(j=>j.traces[0].trace_id)`);
+await b.nav(B+'/#/llm/traces/'+tid); await sleep(2200);
 const grpLLM = await b.ev(`([...document.querySelectorAll('.rail-group.active .rail-l1')].map(x=>x.textContent.trim())[0])||''`);
 chk('LLM 链路 → 瀑布：菜单仍属 AI 可观测', /AI \u53ef\u89c2\u6d4b/.test(String(grpLLM)), String(grpLLM));
-await b.nav(B+'/#/trace/'+tid); await sleep(2000);
+await b.nav(B+'/#/apm/traces/'+tid); await sleep(2000);
 const grpAPM = await b.ev(`([...document.querySelectorAll('.rail-group.active .rail-l1')].map(x=>x.textContent.trim())[0])||''`);
 chk('无 type 的详情：菜单归 APM', /APM/.test(String(grpAPM)), String(grpAPM));
 

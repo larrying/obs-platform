@@ -102,7 +102,7 @@ chk("评分列表返回窗口内 120 条", len(sc["scores"]) == 120, len(sc["sco
 chk("评分列表 total = 120", sc.get("total") == 120, sc.get("total"))
 
 # ---------- 链路列表 ----------
-tr = get("/traces?from=3h&limit=100")
+tr = get("/apm/traces?from=3h&limit=100")
 chk("链路列表 total = 20", tr["total"] == 20, tr["total"])
 rows = tr["traces"]
 chk("链路列表返回 20 行", len(rows) == 20, len(rows))
@@ -155,8 +155,8 @@ chk("评估带归因（service/model/prompt_version）",
 # 参数一律用命名空间 id（ns_xxx），中文名只用于展示。
 SYS = {x["name"]: x["id"] for x in get("/namespaces")["namespaces"]}
 PAY_ID, CARD_ID = SYS.get("S支付平台", ""), SYS.get("S动卡空间", "")
-pay = get(f"/traces?from=6h&limit=1&namespace={PAY_ID}")["total"]
-card = get(f"/traces?from=6h&limit=1&namespace={CARD_ID}")["total"]
+pay = get(f"/apm/traces?from=6h&limit=1&namespace={PAY_ID}")["total"]
+card = get(f"/apm/traces?from=6h&limit=1&namespace={CARD_ID}")["total"]
 chk("系统过滤：S支付平台 = 12", pay == 12, pay)
 chk("系统过滤：S动卡空间 = 8", card == 8, card)
 chk("两个系统之和 = 20", pay + card == 20, f"{pay}+{card}")
@@ -168,7 +168,7 @@ pay_apps = get(f"/services?from=6h&namespace={PAY_ID}")["services"]
 chk("按系统过滤服务清单只含该系统的服务",
     len(pay_apps) == 1 and pay_apps[0]["requests"] == 12, pay_apps)
 # namespace=- 是“未归属”哨兵：本次数据都带系统，应为 0
-unknown = get("/traces?from=6h&limit=1&namespace=-")["total"]
+unknown = get("/apm/traces?from=6h&limit=1&namespace=-")["total"]
 chk("namespace=- 只匹配未归属数据（此处 0）", unknown == 0, unknown)
 facet_sys = {f["field"]: f for f in get("/facets?from=6h&scope=trace")["facets"]}.get("namespace")
 chk("分面含系统且 12/8",

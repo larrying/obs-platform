@@ -428,7 +428,7 @@ for d in DIALECTS:
             (a.get("evals"), a.get("eval_passed"), a.get("eval_pass_rate")))
 
     # ---------- 2. LLM 链路列表（含预览） ----------
-    tl = get(f"/traces?from=1h&limit=100&service={urllib.parse.quote(svc)}&preview=1")
+    tl = get(f"/apm/traces?from=1h&limit=100&service={urllib.parse.quote(svc)}&preview=1")
     ts = tl["traces"]
     chk(f"{tag} 链路数=4 且全部带模型", len(ts) == 4 and all(t.get("models") for t in ts), len(ts))
     chk(f"{tag} 链路错误数=1（错误率 25%）", sum(1 for t in ts if t["error_count"] > 0) == 1,
@@ -466,7 +466,7 @@ for d in DIALECTS:
         # 找到对应那条链路（同模型多条按 duration 区分）
         det = None
         for t in by_model.get(model, []):
-            dd = get(f"/traces/{t['trace_id']}")
+            dd = get(f"/apm/traces/{t['trace_id']}")
             if dd["summary"]["duration_ms"] == DURS[k]:
                 det = dd
                 break
@@ -580,7 +580,7 @@ for d in DIALECTS:
         okv = True
         for k in range(4):
             tt = next(t for t in ts if t["duration_ms"] == DURS[k])
-            sps = get(f"/traces/{tt['trace_id']}")["spans"]
+            sps = get(f"/apm/traces/{tt['trace_id']}")["spans"]
             if not any(sp.get("prompt_version") == VERS[k] for sp in sps):
                 okv = False
         chk(f"{tag} Phoenix prompt_template.version 落到 span（v1/v2）", okv)
@@ -737,14 +737,14 @@ for d in DIALECTS:
 
     def multi_ready():
         try:
-            rows = get(f"/traces?from=1h&limit=10&service={urllib.parse.quote(svc)}&preview=1").get("traces") or []
+            rows = get(f"/apm/traces?from=1h&limit=10&service={urllib.parse.quote(svc)}&preview=1").get("traces") or []
             return (len(rows) == 1 and "多轮问题" in (rows[0].get("preview_in") or "")
                     and "多轮回答" in (rows[0].get("preview_out") or "")), rows
         except Exception as e:
             return False, repr(e)
 
     wait_until(f"[{d}] 多 LLM 链路预览入库", multi_ready, timeout=30)
-    rows = get(f"/traces?from=1h&limit=10&service={urllib.parse.quote(svc)}&preview=1").get("traces") or []
+    rows = get(f"/apm/traces?from=1h&limit=10&service={urllib.parse.quote(svc)}&preview=1").get("traces") or []
     chk(f"[{d}] 多 LLM 链路：列表预览输入=最早有输入的 span / 输出=最晚有输出的 span",
         len(rows) == 1 and ("多轮问题" in (rows[0].get("preview_in") or "")) and ("多轮回答" in (rows[0].get("preview_out") or "")),
         rows[0] if rows else rows)

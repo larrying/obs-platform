@@ -100,7 +100,8 @@ export interface AApiKey {
 }
 export interface AMapNode { id: string; kind: string; name: string; requests: number; errors: number; error_rate: number; p95_ms: number; cost_usd: number; tier: number; upstream: number; downstream: number }
 export interface AMapEdge { from: string; to: string; kind: string; count: number; errors: number; error_rate: number }
-export interface AMap { from_ms: number; to_ms: number; nodes: AMapNode[]; edges: AMapEdge[]; note?: string }
+export interface AMap {
+  degraded?: boolean; from_ms: number; to_ms: number; nodes: AMapNode[]; edges: AMapEdge[]; note?: string }
 export interface AExperiment {
   id: string; name?: string; status?: string; error?: string; created_ms?: number; finished_ms?: number;
   dataset?: string; dataset_id?: string; prompt_name?: string; prompt_version?: string; model?: string;
@@ -293,8 +294,8 @@ export interface AServiceType { name: string; type: 'llm' | 'standard'; source: 
 
 export const agentApi = {
   overview: (from: string) => get<AOverview>('/overview', { from }),
-  traces: (from: string, limit = 50) => get<{ total: number; traces: ATrace[] }>('/traces', { from, limit }),
-  trace: (id: string) => get<ATraceDetail>(`/traces/${id}`),
+  traces: (from: string, limit = 50) => get<{ total: number; traces: ATrace[] }>('/apm/traces', { from, limit }),
+  trace: (id: string) => get<ATraceDetail>(`/apm/traces/${id}`),
   problems: (from: string) => get<{ problems: AProblem[] }>('/problems', { from }),
   problemContext: (id: string) => get<AProblemContext>('/problems/' + encodeURIComponent(id)),
   sessions: (from: string, limit = 50) => get<{ total: number; sessions: ASession[] }>('/sessions', { from, limit }),
@@ -314,8 +315,8 @@ export const agentApi = {
   createSlo: (x: { name: string; service?: string; query?: string; target: number; window_days?: number; owner?: string }) =>
     post<{ slo: ASlo }>('/slos', x),
   deleteSlo: (id: string) => del<{ ok: boolean }>('/slos', { id }),
-  traceEvals: (id: string) => get<{ scores: AScore[] }>(`/traces/${id}/evaluations`),
-  baseline: (id: string) => get<Record<string, unknown>>(`/traces/${id}/baseline`),
+  traceEvals: (id: string) => get<{ scores: AScore[] }>(`/apm/traces/${id}/evaluations`),
+  baseline: (id: string) => get<Record<string, unknown>>(`/apm/traces/${id}/baseline`),
   alertRules: () => get<{ rules: AAlertRule[] }>('/alert-rules'),
   simulateRule: (id: string, hours = 6) => get<{
     points: { ts_ms: number; value: number; breach: boolean; alerting: boolean }[];
@@ -346,7 +347,7 @@ export const agentApi = {
   datasets: () => get<{ datasets: { id: string; name?: string; items?: number }[] | null }>('/datasets'),
   createDataset: (name: string, opts: { fromMs?: number; toMs?: number; limit?: number; query?: string } = {}) =>
     post<unknown>('/datasets', { name, from_ms: opts.fromMs, to_ms: opts.toMs, limit: opts.limit, query: opts.query ?? '' }),
-  traceOf: (from: string, service: string, limit = 40) => get<{ total: number; traces: ATrace[] }>('/traces', { from, service, limit }),
+  traceOf: (from: string, service: string, limit = 40) => get<{ total: number; traces: ATrace[] }>('/apm/traces', { from, service, limit }),
   alerts: (from: string) => get<{ alerts: AAlert[] }>('/alerts', { from }),
   evaluators: (from: string, namespace?: string) => get<{ evaluators: AEvaluator[]; stats: { evaluator: string; count: number; passed: number; avg_score: number }[] }>('/evaluations', { from, ...(namespace ? { namespace } : {}) }),
   setEvaluatorConfig: (name: string, enabled: boolean, threshold: number) =>
@@ -354,17 +355,17 @@ export const agentApi = {
   // limit=500（后端上限）：窗口内超过 100 条时不能只显示前 100 还不说
   scores: (from: string, service?: string, namespace?: string) => get<{ scores: AScore[]; total?: number }>('/evaluations/scores', { from, limit: 500, ...(service ? { service } : {}), ...(namespace ? { namespace } : {}) }),
   // LLM 服务清单：服务端分页 + 服务端 LLM/服务过滤，total/summary 是全量窗口的
-  services: (from: string, namespace?: string, opts: { limit?: number; offset?: number; service?: string; q?: string; llm?: boolean; sort?: string; dir?: 'asc' | 'desc' } = {}) =>
-    get<{ services: AServiceRow[]; total: number; limit: number; offset: number; summary?: AServiceSummary; sort?: string; dir?: string }>('/services', {
+  services: (from: string, namespace?: string, opts: { limit?: number; offset?: number; service?: string; q?: string; llm?: boolean; sort?: string; dir?: 'asc' | 'desc'; type?: string } = {}) =>
+    get<{ items?: AServiceRow[]; services: AServiceRow[]; total: number; limit: number; offset: number; summary?: AServiceSummary; sort?: string; dir?: string; facets?: unknown }>('/apm/services', {
       from, ...(namespace ? { namespace } : {}),
       ...(opts.limit ? { limit: opts.limit } : {}), ...(opts.offset ? { offset: opts.offset } : {}),
-      ...(opts.service ? { service: opts.service } : {}), ...(opts.q ? { q: opts.q } : {}), ...(opts.llm ? { llm: 1 } : {}),
+      ...(opts.service ? { service: opts.service } : {}), ...(opts.q ? { q: opts.q } : {}), ...(opts.llm ? { llm: 1 } : {}), ...(opts.type ? { type: opts.type } : {}),
       ...(opts.sort ? { sort: opts.sort } : {}), ...(opts.dir ? { dir: opts.dir } : {}),
     }),
   observedServiceNamespaces: (from: string) => get<{ observed: { service: string; namespace: string; requests: number }[] }>('/service-namespaces', { observed: 1, from }),
   // 服务类型（落库）：LLM 服务 vs 普通服务，与所选时间窗无关
-  serviceTypes: () => get<{ services: AServiceType[] }>('/service-types'),
-  setServiceType: (name: string, type: 'llm' | 'standard') => post<{ ok: boolean }>('/service-types', { name, type }),
+  serviceTypes: () => get<{ services: AServiceType[] }>('/apm/service-types'),
+  setServiceType: (name: string, type: 'llm' | 'standard') => post<{ ok: boolean }>('/apm/service-types', { name, type }),
   annotations: (queue = '', status = '') => get<{ items: AAnnotationItem[]; queues: AAnnotationQueue[]; progress?: AAnnotationProgress }>('/annotations', {
     ...(queue ? { queue } : {}), ...(status ? { status } : {}),
   }),
@@ -386,13 +387,12 @@ export const agentApi = {
   rollupVerify: () => post<{ repaired: number }>('/platform/rollup/verify', {}),
   storage: () => get<AStorage>('/platform/storage'),
   audit: (from: string) => get<{ audit: AAudit[] }>('/platform/audit', { from }),
-  serviceMap: (from: string) => get<AMap>('/servicemap', { from }),
-  tracesDistribution: (from: string) => get<{ buckets: { from_ms: number; to_ms: number; count: number; errors: number }[] }>('/traces/distribution', { from }),
+  serviceMap: (from: string) => post<AMap>('/apm/service-map/query', { from }),
   experiment: (id: string) => get<{ experiment: Record<string, unknown> }>(`/experiments/${id}`),
   // scope=trace：链路列表的分面按“链路”计数，数字与列表行数一致
   facets: (from: string, query = '', scope: 'span' | 'trace' = 'span') =>
     get<{ facets: AFacet[] }>('/facets', { from, ...(query ? { query } : {}), ...(scope === 'trace' ? { scope: 'trace' } : {}) }),
-  tracesQuery: (from: string, query: string, limit = 60, offset = 0, range?: { from: number; to: number } | null, sort?: { key: string; dir: 'asc' | 'desc' } | null, preview = false, namespace?: string) => get<{ total: number; traces: ATrace[] }>('/traces', { ...(query ? { query } : {}), ...(namespace ? { namespace } : {}), ...(range ? { from: Math.round(range.from), to: Math.round(range.to) } : { from }), limit, offset, ...(sort ? { order: sort.key, desc: sort.dir === 'desc' ? 1 : 0 } : {}), ...(preview ? { preview: 1 } : {}) }) as Promise<{ total: number; traces: ATrace[] }>,
+  tracesQuery: (from: string, query: string, limit = 60, offset = 0, range?: { from: number; to: number } | null, sort?: { key: string; dir: 'asc' | 'desc' } | null, preview = false, namespace?: string) => get<{ total: number; traces: ATrace[] }>('/apm/traces', { ...(query ? { query } : {}), ...(namespace ? { namespace } : {}), ...(range ? { from: Math.round(range.from), to: Math.round(range.to) } : { from }), limit, offset, ...(sort ? { order: sort.key, desc: sort.dir === 'desc' ? 1 : 0 } : {}), ...(preview ? { preview: 1 } : {}) }) as Promise<{ total: number; traces: ATrace[] }>,
   session: (id: string, from = '168h') => get<{ session_id: string; traces: ATrace[] }>(`/sessions/${id}`, { from }),
   pipeline: () => get<APipeline>('/platform/pipeline'),
   catalog: () => get<{ agent: Row[]; model: Row[]; prompt: Row[]; service: Row[]; tool: Row[] }>('/platform/catalog'),

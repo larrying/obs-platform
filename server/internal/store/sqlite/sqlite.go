@@ -178,14 +178,14 @@ ON CONFLICT(tenant, session_id) DO UPDATE SET
 
 type traceAgg struct {
 	tenant, env, namespace, team, service, agent, agentID, name, sessionID, userID string
-	startMs, endMs                                                                  int64
-	spans, errors                                                                   int64
-	inTok, outTok                                                                   int64
-	cost                                                                            float64
-	status                                                                          string
-	models, tools                                                                   map[string]struct{}
-	kindMask                                                                        int64
-	isRoot                                                                          int
+	startMs, endMs                                                                 int64
+	spans, errors                                                                  int64
+	inTok, outTok                                                                  int64
+	cost                                                                           float64
+	status                                                                         string
+	models, tools                                                                  map[string]struct{}
+	kindMask                                                                       int64
+	isRoot                                                                         int
 }
 
 type sessionAgg struct {
@@ -408,7 +408,21 @@ func (d *DB) InsertSpans(ctx context.Context, spans []*model.Span) error {
 			return fmt.Errorf("upsert session %s: %w", s.sessionID, err)
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	// Refresh APM rollups for the touched minutes (bounded; rollup worker also does this).
+	minStart, maxEnd := spans[0].StartMs, spans[0].StartMs
+	for _, sp := range spans {
+		if sp.StartMs < minStart {
+			minStart = sp.StartMs
+		}
+		if sp.StartMs > maxEnd {
+			maxEnd = sp.StartMs
+		}
+	}
+	d.refreshAPMRollups(ctx, minStart, maxEnd)
+	return nil
 }
 
 func keys(m map[string]struct{}) []string {

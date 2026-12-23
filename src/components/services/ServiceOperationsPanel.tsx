@@ -1,12 +1,16 @@
 // 服务详情 · 操作：端点级 RED（Datadog 的 Resources / SigNoz 的 Operations）。
-// 数据取自 GET /analytics?group_by=name&query=service:<name>（span 名称聚合）。
+// 数据取自 GET /api/v1/apm/services/{name}/operations（span 名称聚合）。
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { errText } from '../../hooks';
-import { agentApi, type Row } from '../../data/agentApi';
+import type { Row } from '../../data/agentApi';
+import { apmApi } from '../../data/apmApi';
 import { Card, Empty, ErrorState, nf, pct, p95Text, SkeletonRows, Table, usd } from '../../ui';
+import { ensureLlmTraceFilter, traceListPath, type SurfaceProfile } from '../../lib/surfaceRoutes';
 
-export function ServiceOperationsPanel({ name, win }: { name: string; win: string }) {
+export function ServiceOperationsPanel({ name, win, profile = 'apm' }: { name: string; win: string; profile?: SurfaceProfile }) {
+  const tracePath = traceListPath(profile);
+  const traceFilter = (suffix = '') => profile === 'llm' ? ensureLlmTraceFilter(`service:${name}${suffix}`) : `service:${name}${suffix}`;
   const nav = useNavigate();
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
@@ -16,14 +20,21 @@ export function ServiceOperationsPanel({ name, win }: { name: string; win: strin
   useEffect(() => {
     let alive = true;
     setLoading(true);
-    agentApi.analytics(win, 'name', `service:${name}`)
-      .then(r => { if (alive) { setRows((r.rows ?? []) as Row[]); setError(''); } })
+    apmApi.serviceOperations(name, win)
+      .then(r => {
+        if (!alive) return;
+        const items = (r.items ?? []).map((x: Record<string, unknown>) => ({
+          key: String(x.name ?? ''), count: Number(x.count ?? 0), errors: Number(x.error_count ?? 0),
+          p95: Number(x.p95_ms ?? 0), tokens: Number(x.tokens ?? 0), cost_usd: Number(x.cost_usd ?? 0),
+        })) as unknown as Row[];
+        setRows(items); setError('');
+      })
       .catch(e => { if (alive) setError(errText(e)); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, [win, name, retry]);
 
-  if (error) return <ErrorState msg={error} onRetry={() => setRetry(r => r + 1)} hint="操作取自 /analytics?group_by=name" />;
+  if (error) return <ErrorState msg={error} onRetry={() => setRetry(r => r + 1)} hint="操作取自 /api/v1/apm/services/{name}/operations" />;
   if (loading) return <SkeletonRows n={6} />;
 
   return (
@@ -32,14 +43,14 @@ export function ServiceOperationsPanel({ name, win }: { name: string; win: strin
         <Empty
           main="窗口内没有端点数据"
           why={`${name} 在 ${win} 内没有 span；换个时间范围或确认上报。`}
-          action={<button className="btn" onClick={() => nav('/traces?filter=' + encodeURIComponent(`service:${name}`))}>去链路探索</button>}
+          action={<button className="btn" onClick={() => nav(tracePath + '?filter=' + encodeURIComponent(traceFilter()))}>去链路探索</button>}
         />
       ) : (
         <Table<Row>
           dense
           rows={rows}
           rowTone={r => (r.count && r.errors / r.count > 0.12 ? 'bad' : r.errors > 0 ? 'warn' : 'ok')}
-          onRow={r => nav('/traces?filter=' + encodeURIComponent(`service:${name} name:${r.key}`))}
+          onRow={r => nav(tracePath + '?filter=' + encodeURIComponent(traceFilter(` name:${r.key}`)))}
           cols={[
             { key: 'key', label: '端点', render: r => <span className="mono">{r.key}</span> },
             { key: 'count', label: '请求', right: true, sortable: true, render: r => nf(r.count) },

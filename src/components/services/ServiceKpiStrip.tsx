@@ -1,5 +1,5 @@
 // 服务详情 · 概览顶部的指标条（SigNoz Service Overview 那一排）。
-// 全部数字来自 GET /api/v1/services/{name}/metrics，不从前端别的口径再算一遍：
+// 全部数字来自 GET /api/v1/apm/services/{name}/overview，不从前端别的口径再算一遍：
 //   请求/秒、错误率、P50/P90/P99、Apdex 都是接口给的值，页面只做格式化。
 //
 // 两条不能忘的前提：
@@ -91,7 +91,7 @@ export function ServiceKpiStrip({ name, win }: { name: string; win: string }) {
             {win} 内没有请求，指标留空
           </span>
         ) : (
-          <span title={`数字全部来自 GET /api/v1/services/${name}/metrics`}>{`取自 /api/v1/services/${name}/metrics`}</span>
+          <span title={`数字全部来自 GET /api/v1/apm/services/${name}/overview`}>{`取自 /api/v1/apm/services/${name}/overview`}</span>
         )}
       </div>
     </div>

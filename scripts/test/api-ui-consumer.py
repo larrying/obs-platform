@@ -46,12 +46,23 @@ def post(path, body):
         try: return e.code, json.loads(body)
         except Exception: return e.code, {'raw': body[:120]}
 
+def put(path, body):
+    req = urllib.request.Request(B + path, data=json.dumps(body).encode(), method='PUT',
+                                 headers={'Content-Type': 'application/json'})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return r.status, json.load(r)
+    except urllib.error.HTTPError as e:
+        body = e.read().decode('utf-8', 'replace')
+        try: return e.code, json.loads(body)
+        except Exception: return e.code, {'raw': body[:120]}
+
 def is_num(v): return isinstance(v, (int, float)) and not isinstance(v, bool) and v == v
 
 def has_cn(s): return any('\u4e00' <= ch <= '\u9fff' for ch in str(s))
 
 # ---------- 1. 链路列表（所有链路页的表格/卡片） ----------
-st, d = get('/api/v1/traces', **{'from': '6h', 'limit': 5})
+st, d = get('/api/v1/apm/traces', **{'from': '6h', 'limit': 5})
 chk('traces：200 + traces 数组', st == 200 and isinstance(d.get('traces'), list), (st, list(d)[:6]))
 rows = d.get('traces') or []
 chk('traces：有 total（页面命中数）', isinstance(d.get('total'), int), d.get('total'))
@@ -63,15 +74,15 @@ if rows:
     chk('traces：label 字段可直接渲染（service/name/status）', all(isinstance(r.get(k), str) for k in ('service', 'name', 'status')), {k: r.get(k) for k in ('service','name','status')})
 
 # 过滤单调性 + limit
-st2, d2 = get('/api/v1/traces', **{'from': '6h', 'limit': 5, 'query': 'status:error'})
+st2, d2 = get('/api/v1/apm/traces', **{'from': '6h', 'limit': 5, 'query': 'status:error'})
 chk('traces：过滤后 total ≤ 全量', st2 == 200 and d2.get('total', 0) <= (d.get('total') or 0), (d2.get('total'), d.get('total')))
-st3, d3 = get('/api/v1/traces', **{'from': '6h', 'limit': 2})
+st3, d3 = get('/api/v1/apm/traces', **{'from': '6h', 'limit': 2})
 chk('traces：limit 生效（返回条数 ≤ limit）', len(d3.get('traces') or []) <= 2, len(d3.get('traces') or []))
 
 # ---------- 2. 链路详情（瀑布要 spans） ----------
 if rows:
     tid = rows[0]['trace_id']
-    st4, d4 = get(f'/api/v1/traces/{tid}')
+    st4, d4 = get(f'/api/v1/apm/traces/{tid}')
     chk('trace 详情：200 + spans 数组', st4 == 200 and isinstance(d4.get('spans'), list) and len(d4['spans']) > 0, (st4, len(d4.get('spans') or [])))
     sp = (d4.get('spans') or [{}])[0]
     chk('span：有 id/name/start/duration（瀑布必需）',
@@ -106,35 +117,35 @@ bucket_sum = sum(p[1] for sr in (q_ser.get('series') or []) for p in (sr.get('po
 chk('/query 口径：series 分桶之和 = scalar', is_num(q_sc.get('value')) and bucket_sum == q_sc.get('value'), (bucket_sum, q_sc.get('value')))
 
 # ---------- 4. 服务 / 会话 ----------
-st, apps = get('/api/v1/services', **{'from': '6h', 'limit': 500})
+st, apps = get('/api/v1/apm/services', **{'from': '6h', 'limit': 500})
 chk('services：services 数组', st == 200 and isinstance(apps.get('services'), list), (st, list(apps)[:5]))
 chk('services：分页响应含 total/limit/offset/summary/sort/dir',
     st == 200 and isinstance(apps.get('total'), int) and apps.get('limit') == 500 and apps.get('offset') == 0
     and isinstance(apps.get('summary'), dict) and apps.get('sort') == 'requests' and apps.get('dir') == 'desc',
     {k: apps.get(k) for k in ('total', 'limit', 'offset', 'sort', 'dir')})
-st, ap1 = get('/api/v1/services', **{'from': '6h', 'limit': 1, 'offset': 0, 'llm': 1})
-st2, ap2 = get('/api/v1/services', **{'from': '6h', 'limit': 1, 'offset': 1, 'llm': 1})
+st, ap1 = get('/api/v1/apm/services', **{'from': '6h', 'limit': 1, 'offset': 0, 'llm': 1})
+st2, ap2 = get('/api/v1/apm/services', **{'from': '6h', 'limit': 1, 'offset': 1, 'llm': 1})
 o1 = (ap1.get('services') or [{}])[0].get('service'); o2 = (ap2.get('services') or [{}])[0].get('service')
 chk('services：offset 翻页不重复、total/summary 不随页码变化',
     st == 200 and st2 == 200 and ap1.get('total') == ap2.get('total') and ap1.get('summary') == ap2.get('summary')
     and (o1 is None or o2 is None or o1 != o2) and ap2.get('offset') == 1,
     (ap1.get('total'), ap2.get('total'), o1, o2, ap1.get('summary') == ap2.get('summary')))
-st, apb = get('/api/v1/services', **{'from': '6h', 'limit': 1, 'offset': 999, 'llm': 1})
+st, apb = get('/api/v1/apm/services', **{'from': '6h', 'limit': 1, 'offset': 999, 'llm': 1})
 chk('services：越界页返回空数组但保留 total/summary',
     st == 200 and apb.get('services') == [] and apb.get('total') == ap1.get('total') and apb.get('summary') == ap1.get('summary'),
     (st, apb.get('total'), apb.get('summary') == ap1.get('summary')))
-st, apbig = get('/api/v1/services', **{'from': '6h', 'limit': 9999})
+st, apbig = get('/api/v1/apm/services', **{'from': '6h', 'limit': 9999})
 chk('services：limit=9999 夹紧为 500 并回显', st == 200 and apbig.get('limit') == 500 and len(apbig.get('services') or []) <= 500, (st, apbig.get('limit')))
-st, apa = get('/api/v1/services', **{'from': '6h', 'llm': 1, 'limit': 500, 'sort': 'p95', 'dir': 'asc'})
+st, apa = get('/api/v1/apm/services', **{'from': '6h', 'llm': 1, 'limit': 500, 'sort': 'p95', 'dir': 'asc'})
 p95s = [a.get('p95') for a in (apa.get('services') or [])]
 chk('services：sort=p95&dir=asc 按 p95 升序', st == 200 and p95s == sorted(p95s) and apa.get('sort') == 'p95' and apa.get('dir') == 'asc', p95s)
-st, apd = get('/api/v1/services', **{'from': '6h', 'llm': 1, 'limit': 500, 'sort': 'requests', 'dir': 'desc'})
+st, apd = get('/api/v1/apm/services', **{'from': '6h', 'llm': 1, 'limit': 500, 'sort': 'requests', 'dir': 'desc'})
 reqs = [a.get('requests') for a in (apd.get('services') or [])]
 chk('services：sum(services.requests) = summary.requests（全量一页）',
     st == 200 and sum(reqs) == (apd.get('summary') or {}).get('requests'), (sum(reqs), (apd.get('summary') or {}).get('requests')))
-st, apbad = get('/api/v1/services', **{'from': '6h', 'sort': 'nope'})
+st, apbad = get('/api/v1/apm/services', **{'from': '6h', 'sort': 'nope'})
 chk('services：非法 sort 返回 400 中文', st == 400 and has_cn(apbad.get('error')), (st, apbad.get('error')))
-st, apbad2 = get('/api/v1/services', **{'from': '6h', 'dir': 'sideways'})
+st, apbad2 = get('/api/v1/apm/services', **{'from': '6h', 'dir': 'sideways'})
 chk('services：非法 dir 返回 400 中文', st == 400 and has_cn(apbad2.get('error')), (st, apbad2.get('error')))
 st, sess = get('/api/v1/sessions', **{'from': '6h', 'limit': 5})
 chk('sessions：sessions 数组 + total', st == 200 and isinstance(sess.get('sessions'), list) and isinstance(sess.get('total'), int), (st, list(sess)[:5]))
@@ -193,15 +204,15 @@ st, au = get('/api/v1/automations')
 chk('/automations：automations 数组', st == 200 and isinstance(au.get('automations'), list), (st, au))
 
 # ---------- 11. 错误信息（UI 要直接展示） ----------
-st, e1 = get('/api/v1/traces', **{'from': '1h', 'limit': 1, 'query': 'nope:1'})
+st, e1 = get('/api/v1/apm/traces', **{'from': '1h', 'limit': 1, 'query': 'nope:1'})
 chk('非法过滤：400 + 中文原因', st == 400 and has_cn(e1.get('error')), (st, e1.get('error')))
-st, e2 = get('/api/v1/traces', **{'from': '999d', 'limit': 1})
+st, e2 = get('/api/v1/apm/traces', **{'from': '999d', 'limit': 1})
 chk('超长时间窗：400 + 中文原因', st == 400 and has_cn(e2.get('error')), (st, e2.get('error')))
 st, e3 = get('/api/v1/traces/x/y/z')
 chk('错误路径：404 且不 500', st in (400, 404), st)
 
 # ---------- 12. 服务页 KPI 字段 ----------
-st, apps2 = get('/api/v1/services', **{'from': '6h'})
+st, apps2 = get('/api/v1/apm/services', **{'from': '6h'})
 alist = apps2.get('services') or []
 if alist:
     a = alist[0]
@@ -210,7 +221,7 @@ if alist:
         {k: a.get(k) for k in ('requests','errors','tokens','cost_usd','p95')})
 
 # ---------- 13. 服务详情：外部调用 / 数据库调用面板 ----------
-st, calls = get('/api/v1/services/' + urllib.parse.quote((rows[0]['service'] if rows else 'x')) + '/calls', **{'from': '6h', 'kind': 'external'})
+st, calls = get('/api/v1/apm/services/' + urllib.parse.quote((rows[0]['service'] if rows else 'x')) + '/calls', **{'from': '6h', 'kind': 'external'})
 chk('services/{name}/calls：rows 数组（外部调用面板）', st == 200 and isinstance(calls.get('rows'), list), (st, str(calls)[:120]))
 
 # ---------- 14. facets（侧栏） ----------
@@ -247,10 +258,28 @@ if rules:
     chk('alert-rules：行有 name/severity/enabled（表格列）',
         all(k in rules[0] for k in ('name', 'severity')) and 'enabled' in rules[0], list(rules[0].keys())[:10])
 
-# ---------- 18. 漏斗 ----------
-steps = json.dumps([{'name': '入口', 'filter': ''}, {'name': 'LLM', 'filter': 'kind:llm'}])
-st, fn = get('/api/v1/traces/funnel', **{'from': '6h', 'steps': steps})
-chk('funnel：steps 数组且每步有 count', st == 200 and isinstance(fn.get('steps'), list) and all('count' in x for x in fn['steps']), (st, str(fn)[:140]))
+# ---------- 18. 漏斗（持久化资源 + 分析） ----------
+st, fn = get('/api/v1/apm/funnels')
+chk('funnel：列表返回 items/total', st == 200 and isinstance(fn.get('items'), list) and isinstance(fn.get('total'), int), (st, str(fn)[:140]))
+if rows:
+    stc, fc = post('/api/v1/apm/funnels', {'funnel_name': 'api-ui-consumer-funnel'})
+    fid = (fc.get('funnel_id') or '')
+    if stc in (200, 201) and fid:
+        try:
+            sps = d4.get('spans') or []
+            a = sps[0] if sps else {'service': rows[0].get('service', ''), 'name': rows[0].get('name', '')}
+            b = sps[1] if len(sps) > 1 else {'service': rows[0].get('service', ''), 'name': rows[0].get('name', '') + '-2'}
+            steps = [{'step_order': 1, 'name': '入口', 'service_name': a.get('service', ''), 'span_name': a.get('name', ''), 'latency_pointer': 'start', 'has_errors': False},
+                     {'step_order': 2, 'name': '下一步', 'service_name': b.get('service', ''), 'span_name': b.get('name', ''), 'latency_pointer': 'start', 'latency_type': 'p95', 'has_errors': False}]
+            stu = put('/api/v1/apm/funnels/' + fid + '/steps', {'version': 1, 'steps': steps})
+            sta = post('/api/v1/apm/funnels/' + fid + '/analytics/overview', {'from': '6h'})
+            chk('funnel：CRUD + 分析返回 steps 数组且每步有 count', stu[0] == 200 and sta[0] == 200 and isinstance(sta[1].get('steps'), list) and all('count' in x for x in sta[1]['steps']), (stu[0], sta[0], str(sta[1])[:140]))
+        finally:
+            req = urllib.request.Request(BASE + '/api/v1/apm/funnels/' + fid, method='DELETE')
+            try:
+                urllib.request.urlopen(req, timeout=5).read()
+            except Exception:
+                pass
 
 # ---------- 19. 概览 / 成本数字 ----------
 st, ov = get('/api/v1/overview', **{'from': '6h'})
@@ -260,7 +289,7 @@ chk('overview：by_kind 是数组且 count/errors 为数字（首屏分布图）
     (st, str(ov)[:140]))
 
 # ---------- 20. LLM 列表预览 + 日志字段 + 会话字段 + 排序 ----------
-st, pv = get('/api/v1/traces', **{'from': '6h', 'limit': 3, 'query': 'kind:llm', 'preview': 1})
+st, pv = get('/api/v1/apm/traces', **{'from': '6h', 'limit': 3, 'query': 'kind:llm', 'preview': 1})
 chk('traces?preview=1：带 preview_in/preview_out 字符串（LLM 列表 IO 列）',
     st == 200 and all(isinstance(x.get('preview_in', ''), str) for x in (pv.get('traces') or [])),
     (st, [(x.get('preview_in') or '')[:20] for x in (pv.get('traces') or [])][:2]))
@@ -270,7 +299,7 @@ chk('logs/fields：返回字段数组（补全/筛选下拉）', st == 200 and i
 if sess.get('sessions'):
     st, sd2 = get('/api/v1/sessions/' + urllib.parse.quote(sess['sessions'][0]['session_id']))
     chk('会话详情：有 traces/turns/成本字段（详情头部与统计）', st == 200 and any(k in sd2 for k in ('traces', 'turns', 'session')), (st, list(sd2)[:8]))
-st, so = get('/api/v1/traces', **{'from': '6h', 'limit': 5, 'order': 'duration_ms', 'dir': 'desc'})
+st, so = get('/api/v1/apm/traces', **{'from': '6h', 'limit': 5, 'order': 'duration_ms', 'dir': 'desc'})
 ds = [x.get('duration_ms') for x in (so.get('traces') or [])]
 chk('traces：order=duration_ms&dir=desc 生效（降序）', st == 200 and ds == sorted(ds, reverse=True), ds[:5])
 
@@ -281,7 +310,7 @@ st, e404b = get('/api/v1/traces/')
 chk('尾部斜杠：404 + JSON error', st == 404 and isinstance(e404b, dict), (st, str(e404b)[:100]))
 
 # ---------- 22. limit 上限夹紧（前端传大值不会被默默改小又不同步） ----------
-st, big = get('/api/v1/traces', **{'from': '6h', 'limit': 100000})
+st, big = get('/api/v1/apm/traces', **{'from': '6h', 'limit': 100000})
 chk('limit=100000：回显被夹紧到 500 且返回条数 ≤500',
     st == 200 and big.get('limit') == 500 and len(big.get('traces') or []) <= 500,
     (st, big.get('limit'), len(big.get('traces') or [])))
@@ -296,9 +325,9 @@ if SVC:
             if isinstance(v, int): return st_, v
             if isinstance(v, list): return st_, len(v)
         return st_, -1
-    pairs = [('/api/v1/traces?from=6h&limit=1', '/api/v1/traces?from=6h&limit=1'),
+    pairs = [('/api/v1/apm/traces?from=6h&limit=1', '/api/v1/apm/traces?from=6h&limit=1'),
              ('/api/v1/sessions?from=6h&limit=1', '/api/v1/sessions?from=6h&limit=1'),
-             ('/api/v1/services?from=6h', '/api/v1/services?from=6h'),
+             ('/api/v1/apm/services?from=6h', '/api/v1/apm/services?from=6h'),
              ('/api/v1/evaluations/scores?from=6h&limit=1', '/api/v1/evaluations/scores?from=6h&limit=1')]
     for base, scoped in pairs:
         st1, all_ = tot(base.replace('&service=' + urllib.parse.quote(SVC), ''))
@@ -350,7 +379,7 @@ chk('/api/v1/breakdown：模型维度没有 (unknown) 行', all(r['key'] != '(un
     [r['key'] for r in rows])
 
 app0 = (apps.get('services') or [{}])[0]
-chk('/api/v1/services：补 sessions/agent_count/active_agents/avg_ms/tokens_in/out',
+chk('/api/v1/apm/services：补 sessions/agent_count/active_agents/avg_ms/tokens_in/out',
     all(k in app0 for k in ('sessions', 'agent_count', 'active_agents', 'avg_ms', 'tokens_in', 'tokens_out')),
     [k for k in ('sessions', 'agent_count', 'active_agents', 'avg_ms', 'tokens_in', 'tokens_out') if k not in app0])
 
@@ -393,9 +422,9 @@ chk('/query signal=spans：tool 分组可查询（tool_1m）',
     (st, [x['labels'] for x in (bt.get('series') or [])][:3]))
 
 # ---------- 23. 空窗口：列表必须是 [] 而不是 null（前端 .map 会崩） ----------
-EMPTY = [('/api/v1/traces', 'traces', {'from': '1m', 'limit': 2}),
+EMPTY = [('/api/v1/apm/traces', 'traces', {'from': '1m', 'limit': 2}),
          ('/api/v1/sessions', 'sessions', {'from': '1m', 'limit': 2}),
-         ('/api/v1/services', 'services', {'from': '1m'}),
+         ('/api/v1/apm/services', 'services', {'from': '1m'}),
          ('/api/v1/evaluations/scores', 'scores', {'from': '1m', 'limit': 2}),
          ('/api/v1/prompts', 'prompts', {'from': '1m'}),
          ('/api/v1/datasets', 'datasets', {'from': '1m'}),

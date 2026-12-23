@@ -139,6 +139,9 @@ GROUP BY tenant, env, namespace, service, agent, kind, model, gen_ai_system, pro
 	if _, err := tx.ExecContext(ctx, spansSQL, from, from, to); err != nil {
 		return fmt.Errorf("rollup spans %d: %w", from, err)
 	}
+	if err := rebuildAPMRollupMinuteTx(ctx, tx, from, to); err != nil {
+		return fmt.Errorf("rollup apm %d: %w", from, err)
+	}
 
 	if _, err := tx.ExecContext(ctx, "DELETE FROM trace_1m WHERE bucket_ms = ?", from); err != nil {
 		return err

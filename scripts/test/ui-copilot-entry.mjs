@@ -6,7 +6,7 @@ const res=[]; const chk=(n,ok,d='')=>{res.push([n,ok]);console.log((ok?'PASS  ':
 const openRow=async(sel)=>{ return b.ev(`(()=>{const el=${sel};if(!el)return 'no-row';const btn=[...el.querySelectorAll('button')].find(x=>/问 AI|问这条/.test(x.textContent));if(!btn)return 'no-btn';btn.click();return 'ok'})()`); };
 const panel=async()=>b.ev(`(()=>({open:!!document.querySelector('.cp2'), input:document.querySelector('.cp2-input')?.value||'', facts:document.querySelectorAll('.cp2-ctx-fact').length}))()`);
 
-await b.nav(B+'/?'+Date.now()+'#/traces'); await sleep(2500);
+await b.nav(B+'/?'+Date.now()+'#/apm/traces'); await sleep(2500);
 // 链路页默认表格视图：「问 AI」在详情页头部，所以断言两步：行可点开 → 详情里有「问这条链路」。
 await b.ev(`(()=>{const c=document.querySelector('[data-testid="traces-card"]')||document.querySelector('[data-testid="traces-table-row"]')||document.querySelector('.sg-table tbody tr');c&&c.click();return 1})()`);
 await sleep(900);
@@ -32,7 +32,7 @@ const llmAsk = await b.ev(`(()=>{const b=[...document.querySelectorAll('button')
 }
 await b.ev(`(()=>{const x=[...document.querySelectorAll('.cp2-head button')].find(b=>b.textContent.trim()==='✕');x&&x.click();return 1})()`);
 
-await b.nav(B+'/?'+Date.now()+'#/problems'); await sleep(2300);
+await b.nav(B+'/?'+Date.now()+'#/apm/exceptions'); await sleep(2300);
 const p2=await openRow(`document.querySelector('.tbl tbody tr')`);
 chk('错误追踪行「问 AI」（有数据时）', p2==='ok' || p2==='no-row', String(p2));
 await b.ev(`(()=>{const x=[...document.querySelectorAll('.cp2-head button')].find(b=>b.textContent.trim()==='✕');x&&x.click();return 1})()`);

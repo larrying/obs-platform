@@ -1,7 +1,7 @@
 // 链路预览抽屉（对齐 Langfuse TablePeekViewTraceDetail）：点行先看预览，再决定进不进详情。
 //
 // 三条约束：
-//   1) 组件不发任何请求：数据由父组件取好传进来（agentApi.trace → GET /api/v1/traces/{id}），
+//   1) 组件不发任何请求：数据由父组件取好传进来（agentApi.trace → GET /api/v1/apm/traces/{id}），
 //      这样「列表点一行」不会在抽屉里再发一次请求，也不会出现「抽屉自己换了 id 又去取」的双源。
 //   2) 显隐只由 traceId=null 控制：父组件的选中状态、滚动位置、查询条件全都不卸载。
 //   3) 评分不在 /traces/{id} 的回包里（ATraceDetail 只有 summary/spans/critical_path_ms/
@@ -17,6 +17,7 @@ import { copyText } from '../../lib/clipboard';
 import { decodeDisplayText } from '../../lib/displayText';
 import { isScorePassed } from '../../lib/scores';
 
+import { traceDetailPath } from '../../lib/surfaceRoutes';
 /** 抽屉宽度（px）：与 Langfuse peek 的窄抽屉同档，够放 I/O 预览又不遮住半张表。 */
 const PEEK_W = 420;
 /** 抽屉头部/底部高度（px）：头部与 ContainerDrawer 一致，底部同高，中间只剩正文滚动。 */
@@ -110,13 +111,13 @@ export function TracePeek({
   onOpenFull: (id: string) => void;
   /** 加入标注队列（父组件负责调 agentApi.enqueueAnnotation 与 toast）。 */
   onEnqueue: (id: string) => void;
-  /** GET /api/v1/traces/{id} 的回包；父组件取，组件不发请求。 */
+  /** GET /api/v1/apm/traces/{id} 的回包；父组件取，组件不发请求。 */
   data: ATraceDetail | null;
   loading: boolean;
   error: string | null;
-  /** GET /api/v1/traces/{id}/evaluations 的 scores；不传/为空则不渲染评分区。 */
+  /** GET /api/v1/apm/traces/{id}/evaluations 的 scores；不传/为空则不渲染评分区。 */
   scores?: AScore[] | null;
-  /** LLM 视图：复制出去的深链带 type=llm，别人打开时导航仍归 AI。 */
+  /** LLM 视图：复制出去的深链使用 /llm/traces/:id，别人打开时导航仍归 AI。 */
   llm?: boolean;
 }) {
   // Esc 关闭：只有打开时才挂监听，关着的时候不抢页面上其它 Esc（比如日志抽屉、快捷键浮层）。
@@ -149,7 +150,7 @@ export function TracePeek({
 
   const copyLink = () => {
     // 深链形状与详情页同一条：<origin><pathname>#/trace/<id>（hash 路由，见 main.tsx）。
-    const link = location.origin + location.pathname + '#/trace/' + traceId + (llm ? '?type=llm' : '');
+    const link = location.origin + location.pathname + '#' + traceDetailPath(llm ? 'llm' : 'apm', traceId);
     void copyText(link).then(ok => toast(ok ? '已复制链路链接' : '复制失败：浏览器拒绝了剪贴板'));
   };
 

@@ -4,13 +4,13 @@
  * 断言口径（对应 docs/product/interaction-design.md §P4 与 §3 跳转矩阵「日志详情 → 链路/span」）：
  *   · 日志抽屉里出现「链路」「Span」芯片，短 ID = trace 后 16 位 / span 后 12 位；
  *   · hover 才浮出完整 ID，并带一个复制按钮（复制失败要有 toast，不能静默）；
- *   · 点芯片真的跳到 #/trace/...，且把当前 namespace / 时间窗带到目标 URL；
+ *   · 点芯片真的跳到 #/apm/traces/...，且把当前 namespace / 时间窗带到目标 URL；
  *   · trace_id/span_id 缺失时不给可点链接（渲染灰色「—」+ 说明），点了不会导航。
  *
  * 为什么需要 mock：服务端 logs fixture 目前**不填** trace_id / span_id（演示日志没有真实
  * trace 上下文，填假的会制造死链，见 docs/product/known-issues.md）。所以本脚本只在这一层把
  * 真实链路 ID 注入到 /api/v1/query 的 rows 响应里：
- *   - 注入的 trace_id/span_id 取自本环境真实的 /api/v1/query?signal=traces 与 /api/v1/traces/{id}，
+ *   - 注入的 trace_id/span_id 取自本环境真实的 /api/v1/query?signal=traces 与 /api/v1/apm/traces/{id}，
  *     不是编的 ID —— 点过去能真的打开那条链路，不会测出「hash 变了但页面 404」；
  *   - 只拦 POST /api/v1/query，且只在 URL 带 entitymock=1 时改 rows；其它请求原样透传。
  * 页面代码里没有任何 mock，打包产物 0 字节。
@@ -48,13 +48,13 @@ async function pickRealIds() {
   }).then(r => r.json());
   const t = (q.rows ?? [])[0];
   if (!t?.trace_id) return null;
-  const det = await fetch(`${B}/api/v1/traces/${encodeURIComponent(t.trace_id)}`).then(r => r.json());
+  const det = await fetch(`${B}/api/v1/apm/traces/${encodeURIComponent(t.trace_id)}`).then(r => r.json());
   return { traceId: t.trace_id, spanId: (det.spans ?? [])[0]?.span_id ?? '', namespace: t.namespace ?? '' };
 }
 
 const ids = await pickRealIds();
 if (!ids?.traceId || !ids.spanId) {
-  console.log('无法从后端取到真实 trace/span ID（需要 /api/v1/query?signal=traces 与 /api/v1/traces/{id} 可用）');
+  console.log('无法从后端取到真实 trace/span ID（需要 /api/v1/query?signal=traces 与 /api/v1/apm/traces/{id} 可用）');
   b.close();
   process.exit(1);
 }
@@ -227,33 +227,33 @@ chk('无 Clipboard API 时走 execCommand 兜底且仍有成功反馈',
   JSON.stringify(fallback));
 
 // ---------------------------------------------------------------------------
-// 5 · 点链路芯片 → #/trace/<id>，且保留 namespace / 时间窗
+// 5 · 点链路芯片 → #/apm/traces/<id>，且保留 namespace / 时间窗
 // ---------------------------------------------------------------------------
 const before5 = await hashState();
-chk('链路芯片是 <a> 且 href 指向 #/trace/<trace_id>（键盘可直接激活）',
-  before5.traceHref.startsWith('#/trace/' + ids.traceId) && before5.traceAria.includes(ids.traceId),
+chk('链路芯片是 <a> 且 href 指向 #/apm/traces/<trace_id>（键盘可直接激活）',
+  before5.traceHref.startsWith('#/apm/traces/' + ids.traceId) && before5.traceAria.includes(ids.traceId),
   JSON.stringify({ href: before5.traceHref, aria: before5.traceAria }));
 await b.ev(`(()=>{ document.querySelector('[data-testid="entity-chip-trace-link"]').click(); return 1 })()`);
-await waitHash('#/trace/' + ids.traceId);
+await waitHash('#/apm/traces/' + ids.traceId);
 const s5 = await hashState();
-chk('点击链路芯片 → hash 跳到 #/trace/ 且保留 namespace/时间窗',
-  s5.path === '#/trace/' + ids.traceId && s5.namespace === ids.namespace &&
+chk('点击链路芯片 → hash 跳到 #/apm/traces/ 且保留 namespace/时间窗',
+  s5.path === '#/apm/traces/' + ids.traceId && s5.namespace === ids.namespace &&
     s5.from === String(from) && s5.to === String(to),
   JSON.stringify({ path: s5.path, namespace: s5.namespace, from: s5.from, to: s5.to }));
 
 // ---------------------------------------------------------------------------
-// 6 · 点 Span 芯片 → #/trace/<trace_id>?span=<span_id>（同样保留作用域）
+// 6 · 点 Span 芯片 → #/apm/traces/<trace_id>?span=<span_id>（同样保留作用域）
 // ---------------------------------------------------------------------------
 await toLogs();
 await openRow(0);
 const s6pre = await hashState();
-chk('Span 芯片 href 指向 #/trace/<trace_id>?span=<span_id>', s6pre.spanHref.includes('?span=' + ids.spanId) && s6pre.spanHref.startsWith('#/trace/' + ids.traceId), s6pre.spanHref);
+chk('Span 芯片 href 指向 #/apm/traces/<trace_id>?span=<span_id>', s6pre.spanHref.includes('?span=' + ids.spanId) && s6pre.spanHref.startsWith('#/apm/traces/' + ids.traceId), s6pre.spanHref);
 await b.ev(`(()=>{ document.querySelector('[data-testid="entity-chip-span-link"]').click(); return 1 })()`);
-await waitHash('#/trace/' + ids.traceId);
+await waitHash('#/apm/traces/' + ids.traceId);
 await until(`new URLSearchParams(location.hash.split('?')[1]||'').get('span')`);
 const s6 = await hashState();
 chk('点击 Span 芯片 → hash 带 ?span= 且保留 namespace',
-  s6.path === '#/trace/' + ids.traceId && s6.span === ids.spanId && s6.namespace === ids.namespace,
+  s6.path === '#/apm/traces/' + ids.traceId && s6.span === ids.spanId && s6.namespace === ids.namespace,
   JSON.stringify({ path: s6.path, span: s6.span, namespace: s6.namespace }));
 
 // ---------------------------------------------------------------------------

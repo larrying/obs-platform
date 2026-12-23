@@ -44,7 +44,7 @@ rows = []
 total = None
 offset = 0
 while True:
-    r = get("/traces", **{"from": W, "limit": 500, "offset": offset, "query": "kind:llm", **SCOPE})
+    r = get("/apm/traces", **{"from": W, "limit": 500, "offset": offset, "query": "kind:llm", **SCOPE})
     total = r["total"]
     rows += r["traces"]
     offset += len(r["traces"])

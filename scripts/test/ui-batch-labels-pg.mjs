@@ -11,7 +11,7 @@ const open = async (p, ms = 2200) => { await b.nav(`${B}/?t=${Date.now()}#${p}`)
 await b.call('browser_resize', { width: 1440, height: 900 });
 
 // ── 1 批量：导出 + 删除（只删自己挑的一条，避免破坏 fixture）────────
-const trs = await api('/traces?from=6h&limit=5');
+const trs = await api('/apm/traces?from=6h&limit=5');
 const victim = trs.traces?.[0]?.trace_id;
 chk('有可用的链路样本', !!victim, String(victim));
 const exp = await post('/batch', { action: 'trace_export', trace_ids: [victim] });
@@ -28,11 +28,11 @@ chk('批量导出：CSV 带表头且含该链路', /trace_id/.test(csv.split('\n
 const del = await post('/batch', { action: 'trace_delete', trace_ids: [victim] });
 let djob = null;
 for (let i = 0; i < 40; i++) { djob = (await api('/batch/' + del.body?.job?.id))?.job; if (djob && (djob.status === 'completed' || djob.status === 'failed')) break; await sleep(250); }
-const after = await api('/traces?from=6h&limit=1&query=' + encodeURIComponent('trace:' + victim));
+const after = await api('/apm/traces?from=6h&limit=1&query=' + encodeURIComponent('trace:' + victim));
 chk('批量删除：任务完成且链路真的没了', djob?.status === 'completed' && after.total === 0, JSON.stringify({ djob, total: after.total }).slice(0, 200));
 
 // 页面：行选后批量条出现删除/导出按钮
-await open('/traces?panel=table', 2600);
+await open('/apm/traces?panel=table', 2600);
 for (let i = 0; i < 40; i++) { if ((await b.ev(`document.querySelectorAll('[data-testid="traces-row-select"]').length`)) > 0) break; await sleep(250); }
 await b.ev(`(()=>{document.querySelector('[data-testid="traces-row-select"]')?.click();return 1})()`);
 await sleep(400);

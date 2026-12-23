@@ -391,56 +391,11 @@ func traceFilter(req queryRequest, limit int) (store.Filter, error) {
 	return f, nil
 }
 
-// checkTraceFilterFields 在解析前按字段名白名单校验 filter DSL。
+// traceFilterRegistry is the shared filter registry for APM traces/spans/funnel steps.
+var traceFilterRegistry = query.NewFieldRegistry("traces", true, traceFilterFields...)
+
 func checkTraceFilterFields(dsl string) error {
-	for _, name := range filterFieldNames(dsl) {
-		if strings.HasPrefix(name, "@") {
-			continue // span 属性（@http.status_code:500）：按 span 的 EXISTS 子查询过滤
-		}
-		if !traceFilterFieldsSet[strings.ToLower(name)] {
-			return fmt.Errorf("traces 不支持按 %q 过滤；支持：%s；span 属性用 @属性名，例如 @http.status_code:500",
-				name, strings.Join(traceFilterFields, " "))
-		}
-	}
-	return nil
-}
-
-var traceFilterFieldsSet = func() map[string]bool {
-	m := make(map[string]bool, len(traceFilterFields))
-	for _, f := range traceFilterFields {
-		m[f] = true
-	}
-	return m
-}()
-
-// filterFieldNames 抽出 DSL 里 "field:value" 的字段名。
-// 引号内的内容不算（"error: timeout" 是全文搜索），否定前缀 - 不算字段的一部分。
-func filterFieldNames(dsl string) []string {
-	var names []string
-	for i := 0; i < len(dsl); {
-		switch c := dsl[i]; {
-		case c == ' ' || c == '\t' || c == '\n' || c == '(' || c == ')':
-			i++
-		case c == '"':
-			i++
-			for i < len(dsl) && dsl[i] != '"' {
-				if dsl[i] == '\\' {
-					i++
-				}
-				i++
-			}
-			i++
-		default:
-			start := i
-			for i < len(dsl) && !strings.ContainsRune(" \t\n()\"", rune(dsl[i])) {
-				i++
-			}
-			if name, ok := fieldNameOf(dsl[start:i]); ok {
-				names = append(names, name)
-			}
-		}
-	}
-	return names
+	return traceFilterRegistry.ValidateDSL(dsl)
 }
 
 // fieldNameOf 判定一个 token 是不是 field:value，返回字段名。

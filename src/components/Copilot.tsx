@@ -62,30 +62,30 @@ function useContextPack() {
 
 // 页面 → 面板里展示的“你在看什么”与快捷动作（与菜单/关键流程联动）
 const PAGE_META: Record<string, { title: string; actions: [string, string][] }> = {
-  overview: { title: '概览', actions: [['看活跃问题', '/problems'], ['看服务地图', '/topology']] },
-  apps: { title: '服务', actions: [['看链路', '/traces'], ['看错误追踪', '/problems']] },
-  traces: { title: '链路探索', actions: [['按服务分组', '/traces?group=service'], ['看错误链路', '/traces?filter=status%3Aerror']] },
-  trace: { title: '链路详情', actions: [['看服务页', '/apps'], ['看同窗口错误', '/problems']] },
-  problems: { title: '错误追踪', actions: [['看服务地图', '/topology'], ['看链路', '/traces']] },
-  problem: { title: '问题详情', actions: [['看受影响服务', '/apps'], ['看窗口对比', '/problems/compare']] },
+  overview: { title: '概览', actions: [['看活跃问题', '/apm/exceptions'], ['看服务地图', '/apm/service-map']] },
+  apps: { title: '服务', actions: [['看链路', '/apm/traces'], ['看错误追踪', '/apm/exceptions']] },
+  traces: { title: '链路探索', actions: [['按服务分组', '/apm/traces?group=service'], ['看错误链路', '/apm/traces?filter=status%3Aerror']] },
+  trace: { title: '链路详情', actions: [['看服务页', '/apm/services'], ['看同窗口错误', '/apm/exceptions']] },
+  problems: { title: '错误追踪', actions: [['看服务地图', '/apm/service-map'], ['看链路', '/apm/traces']] },
+  problem: { title: '问题详情', actions: [['看受影响服务', '/apm/services'], ['看窗口对比', '/apm/exceptions']] },
   alerts: { title: '监控器', actions: [['看告警投递', '/alerts?tab=deliveries'], ['看 SLO', '/slo']] },
-  alert: { title: '告警详情', actions: [['看监控器', '/alerts'], ['看错误聚类', '/problems']] },
+  alert: { title: '告警详情', actions: [['看监控器', '/alerts'], ['看错误聚类', '/apm/exceptions']] },
   quality: { title: '评估中心', actions: [['看低分样本', '/quality?tab=scores'], ['看 Prompt 版本', '/quality?tab=prompts']] },
-  'llm/traces': { title: 'LLM 链路', actions: [['按智能体看时序', '/traces?panel=timeseries&filter=kind%3Allm&group=agent'], ['看评估', '/quality?tab=scores']] },
+  'llm/traces': { title: 'LLM 链路', actions: [['按智能体看时序', '/apm/traces?panel=timeseries&filter=kind%3Allm&group=agent'], ['看评估', '/quality?tab=scores']] },
   sessions: { title: '会话', actions: [['看 LLM 链路', '/llm/traces'], ['看评估', '/quality']] },
   agent: { title: 'Agent', actions: [['看 LLM 链路', '/llm/traces'], ['看会话', '/sessions']] },
   annotations: { title: '标注队列', actions: [['去 LLM 链路挑样本', '/llm/traces'], ['看评分记录', '/quality?tab=scores']] },
-  logs: { title: '日志探索', actions: [['看服务', '/apps'], ['看指标', '/metrics']] },
+  logs: { title: '日志探索', actions: [['看服务', '/apm/services'], ['看指标', '/metrics']] },
   metrics: { title: '指标探索', actions: [['看主机', '/hosts'], ['看成本', '/cost']] },
   hosts: { title: '主机', actions: [['看容器', '/containers'], ['看指标', '/metrics']] },
   containers: { title: '容器', actions: [['看主机', '/hosts'], ['看日志', '/logs']] },
-  databases: { title: '数据库', actions: [['看链路', '/traces'], ['看指标', '/metrics']] },
-  middleware: { title: '中间件', actions: [['看链路', '/traces'], ['看指标', '/metrics']] },
+  databases: { title: '数据库', actions: [['看链路', '/apm/traces'], ['看指标', '/metrics']] },
+  middleware: { title: '中间件', actions: [['看链路', '/apm/traces'], ['看指标', '/metrics']] },
   cost: { title: '成本与用量', actions: [['按模型看链路', '/llm/traces'], ['看存储', '/platform/storage']] },
   'platform/storage': { title: '存储与保留', actions: [['看成本', '/cost'], ['看数据源', '/datasources']] },
   'platform/access': { title: '访问与审计', actions: [['看数据源', '/datasources'], ['看存储', '/platform/storage']] },
   datasources: { title: '接入与数据源', actions: [['跑接入自检', '/datasources?tab=onboard'], ['看采集管道', '/datasources?tab=pipeline']] },
-  topology: { title: '服务地图', actions: [['看链路', '/traces'], ['看错误追踪', '/problems']] },
+  topology: { title: '服务地图', actions: [['看链路', '/apm/traces'], ['看错误追踪', '/apm/exceptions']] },
 };
 
 // 每个页面的“试试问”带一句解释，空态不再只是四个裸按钮
@@ -225,7 +225,7 @@ export default function Copilot() {
           : '24 小时内没有未恢复的问题。';
         refs = open_.slice(0, 4).map(p => 'problem:' + p.id);
         followups = ['哪些问题影响面最大？', '现在错误率是多少？'];
-        actions = [{ label: '看错误链路', to: '/traces?filter=' + encodeURIComponent('status:error') }, { label: '看服务地图', to: '/topology' }];
+        actions = [{ label: '看错误链路', to: '/apm/traces?filter=' + encodeURIComponent('status:error') }, { label: '看服务地图', to: '/apm/service-map' }];
       } else if (kind === 'alert' || kind === 'alertctx') {
         steps.push({ index: 1, tool: 'GET /alerts', summary: '活跃告警' });
         const r = await agentApi.alerts('24h');
@@ -249,8 +249,8 @@ export default function Copilot() {
         refs = list.slice(0, 3).map(t => 'trace:' + t.trace_id);
         followups = ['这条链路卡在哪一步？', '错误集中在哪个服务？'];
         actions = [
-          ...(list[0] ? [{ label: '打开最慢链路', to: '/trace/' + list[0].trace_id } as MsgAction] : []),
-          { label: '按服务看延迟', to: '/traces?group=service' } as MsgAction,
+          ...(list[0] ? [{ label: '打开最慢链路', to: '/apm/traces/' + list[0].trace_id } as MsgAction] : []),
+          { label: '按服务看延迟', to: '/apm/traces?group=service' } as MsgAction,
         ];
       } else if (kind === 'cost') {
         steps.push({ index: 1, tool: 'GET /platform/cost', summary: '成本分摊' });
@@ -271,7 +271,7 @@ export default function Copilot() {
           (svc?.items ?? []).slice(0, 4).map(i => `· ${i.value}：${i.count} 次（错误率 ${(i.rate ?? 0).toFixed(1)}%）`).join('\n') +
           (kinds ? '\n\n按类型：' + (kinds.items ?? []).slice(0, 3).map(i => `${i.value} ${i.count}`).join('、') : '');
         followups = ['最慢的三个工具是什么？', '现在最该先处理哪个问题？'];
-        actions = [{ label: '应用 status:error 筛选', query: 'status:error' }, { label: '看错误追踪', to: '/problems' }];
+        actions = [{ label: '应用 status:error 筛选', query: 'status:error' }, { label: '看错误追踪', to: '/apm/exceptions' }];
       }
     } catch (e) {
       text = '分析失败：' + String((e as Error).message ?? e);
@@ -364,8 +364,8 @@ export default function Copilot() {
         refs: [`trace:${tid}`],
         followups: ['和健康基线差多少？', '这条链路的日志在哪看？'],
         actions: [
-          { label: '打开这条链路', to: '/trace/' + tid },
-          { label: '看同窗口错误', to: '/traces?filter=' + encodeURIComponent('status:error') },
+          { label: '打开这条链路', to: '/apm/traces/' + tid },
+          { label: '看同窗口错误', to: '/apm/traces?filter=' + encodeURIComponent('status:error') },
         ],
       }));
       return true;
@@ -443,10 +443,10 @@ export default function Copilot() {
     const [kind, ...rest] = r.split(':');
     const id = rest.join(':');
     if (!id || id === '(unknown)' || id === 'unknown') return '';
-    if (kind === 'trace') return '/trace/' + id;
-    if (kind === 'problem') return '/problems/' + id;
+    if (kind === 'trace') return '/apm/traces/' + id;
+    if (kind === 'problem') return '/apm/exceptions/' + id;
     if (kind === 'alert') return '/alerts/' + id;
-    if (kind === 'service') return '/apps/' + encodeURIComponent(id);
+    if (kind === 'service') return '/apm/services/' + encodeURIComponent(id);
     if (kind === 'host') return '/hosts/' + encodeURIComponent(id);
     if (kind === 'container') return '/containers/' + encodeURIComponent(id);
     if (kind === 'log') return '/logs?q=' + encodeURIComponent(id);
@@ -454,7 +454,7 @@ export default function Copilot() {
     // span:<trace>:<span> → 链路详情并定位到该 span
     if (kind === 'span') {
       const [trace, span] = id.split(':');
-      return '/trace/' + trace + (span ? '?span=' + span : '');
+      return '/apm/traces/' + trace + (span ? '?span=' + span : '');
     }
     return '';
   };

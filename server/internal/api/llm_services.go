@@ -31,15 +31,16 @@ func (s *Server) handleServices(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	f.Normalize()
-	llmOnly := r.URL.Query().Get("llm") == "1"
+	typ := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("type")))
+	llmOnly := r.URL.Query().Get("llm") == "1" || typ == "llm"
 	sortKey := strings.TrimSpace(r.URL.Query().Get("sort"))
 	if sortKey == "" {
 		sortKey = "requests"
 	}
 	switch sortKey {
-	case "requests", "error_rate", "p95", "tokens", "cost_usd":
+	case "requests", "name", "error_rate", "p95", "tokens", "cost_usd":
 	default:
-		writeErr(w, 400, "sort 只能是 requests/error_rate/p95/tokens/cost_usd")
+		writeErr(w, 400, "sort 只能是 requests/name/error_rate/p95/tokens/cost_usd")
 		return
 	}
 	dir := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("dir")))
@@ -51,6 +52,10 @@ func (s *Server) handleServices(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	desc := dir == "desc"
+	if typ == "standard" {
+		f.Limit = 500
+		f.Offset = 0
+	}
 
 	type serviceLister interface {
 		ListServices(context.Context, store.Filter, int, int, bool, string, bool) (*store.ServiceList, error)
@@ -71,12 +76,55 @@ func (s *Server) handleServices(w http.ResponseWriter, r *http.Request) {
 	if list.Services == nil {
 		list.Services = []store.ServiceStat{}
 	}
+	if typ == "standard" {
+		filtered := make([]store.ServiceStat, 0, len(list.Services))
+		for _, row := range list.Services {
+			if len(row.Models) == 0 && row.Tokens == 0 {
+				filtered = append(filtered, row)
+			}
+		}
+		list.Total = int64(len(filtered))
+		start := f.Offset
+		if start < 0 {
+			start = 0
+		}
+		if start > len(filtered) {
+			start = len(filtered)
+		}
+		end := start + f.Limit
+		if end > len(filtered) {
+			end = len(filtered)
+		}
+		list.Services = filtered[start:end]
+		if f.Limit <= 0 {
+			list.Services = filtered
+		}
+	}
+	page := f.Offset/f.Limit + 1
+	if f.Limit <= 0 {
+		page = 1
+	}
+	facets := map[string]any{"types": map[string]int{"all": 0, "llm": 0, "standard": 0}}
+	typeCounts := map[string]int{"all": 0, "llm": 0, "standard": 0}
+	for _, row := range list.Services {
+		typeCounts["all"]++
+		if len(row.Models) > 0 || row.Tokens > 0 {
+			typeCounts["llm"]++
+		} else {
+			typeCounts["standard"]++
+		}
+	}
+	facets["types"] = typeCounts
 	writeJSON(w, 200, map[string]any{
+		"items":    list.Services,
 		"services": list.Services,
 		"total":    list.Total,
+		"page":     page,
+		"size":     f.Limit,
 		"limit":    f.Limit,
 		"offset":   f.Offset,
 		"summary":  list.Summary,
+		"facets":   facets,
 		"sort":     sortKey,
 		"dir":      dir,
 	})

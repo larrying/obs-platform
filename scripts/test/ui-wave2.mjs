@@ -12,7 +12,7 @@ const api = async p => (await fetch(B + '/api/v1' + p)).json();
 const post = async (p, body) => { const r = await fetch(B + '/api/v1' + p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json().catch(() => null) }; };
 
 // 1 标签：幂等 + 上限 + 批量读
-const tid = (await api('/traces?from=6h&limit=1')).traces[0].trace_id;
+const tid = (await api('/apm/traces?from=6h&limit=1')).traces[0].trace_id;
 const tag = 'w2_' + String(Date.now()).slice(-6);
 const t1 = await post('/tags', { target_type: 'trace', target_id: tid, tag });
 const t2 = await post('/tags', { target_type: 'trace', target_id: tid, tag });
@@ -54,9 +54,9 @@ chk('告警历史：接口返回 items 数组', Array.isArray(hist.items), JSON.
 
 // 5 UI：链路表有评分列与标签列；告警页有历史 tab
 await b.call('browser_resize', { width: 1440, height: 900 });
-await b.nav(`${B}/?t=${Date.now()}#/traces?panel=table`); await sleep(2600);
+await b.nav(`${B}/?t=${Date.now()}#/apm/traces?panel=table`); await sleep(2600);
 // 直接用 ?cols= 打开这两列（比点列选择器稳定），断言表头与单元格渲染
-await b.nav(`${B}/?t=${Date.now()}#/traces?panel=table&cols=trace_id,service,score,tags`); await sleep(2600);
+await b.nav(`${B}/?t=${Date.now()}#/apm/traces?panel=table&cols=trace_id,service,score,tags`); await sleep(2600);
 const heads2 = await b.ev(`[...document.querySelectorAll('.sg-th')].map(x=>x.innerText.trim())`);
 chk('链路表：评分列可显示', heads2.some(h => h.startsWith('评分')), JSON.stringify(heads2));
 chk('链路表：标签列可显示', heads2.some(h => h.startsWith('标签')), JSON.stringify(heads2));

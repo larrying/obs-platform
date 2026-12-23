@@ -54,7 +54,7 @@ const J = (x) => ({ method: 'POST', headers: { 'Content-Type': 'application/json
     const after2 = await api(`/datasets/${dsId}/items`);
     chk('P0-3 条目可删除（软删 archived）', del.code === 200 && (after2.body?.items || []).some(x => x.id === it.id && x.status === 'archived'), JSON.stringify(del.body).slice(0, 100));
     // 从链路加入
-    const tr = await api('/traces?from=6h&limit=1');
+    const tr = await api('/apm/traces?from=6h&limit=1');
     const tid = tr.body?.traces?.[0]?.trace_id;
     if (tid) {
       const add = await api(`/datasets/${dsId}/items`, J({ source_trace_id: tid }));
@@ -89,7 +89,7 @@ const J = (x) => ({ method: 'POST', headers: { 'Content-Type': 'application/json
 
 // P0-5 标注闭环：next 加锁 + 判定回写评分
 {
-  const tr = await api('/traces?from=6h&limit=1');
+  const tr = await api('/apm/traces?from=6h&limit=1');
   const tid = tr.body?.traces?.[0]?.trace_id;
   if (tid) {
     // 每次跑用独立队列，避免上一轮留下的已判定条目干扰
@@ -121,7 +121,7 @@ const J = (x) => ({ method: 'POST', headers: { 'Content-Type': 'application/json
       run.code === 200 && 'severity' in (run.body || {}) && 'value' in (run.body || {}), JSON.stringify(run.body).slice(0, 160));
     await api(`/monitors?id=${encodeURIComponent(mid)}`, { method: 'DELETE' });
   }
-  await b.nav(B + '/#/monitors'); await sleep(2200);
+  await b.nav(B + '/#/llm/monitors'); await sleep(2200);
   chk('P1-6 导航文案改为「评估计划」', await b.ev(`document.body.innerText.includes('评估计划') && !document.body.innerText.includes('评估监控器')`), '');
 }
 

@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -73,10 +74,15 @@ func (s *Server) querySpans(w http.ResponseWriter, r *http.Request, req queryReq
 	// groupBy 去重：重复维度会生成重复 SQL 别名（model, model → 报 sqlite 语法错）。
 	seen := map[string]bool{}
 	dedup := req.GroupBy[:0]
+	spanGroupFields := map[string]bool{"service": true, "agent": true, "model": true, "kind": true, "tool": true, "status": true, "namespace": true, "env": true}
 	for _, g := range req.GroupBy {
 		k := strings.ToLower(strings.TrimSpace(g))
 		if k == "" || seen[k] {
 			continue
+		}
+		if !spanGroupFields[k] {
+			writeErr(w, http.StatusBadRequest, "spans 不支持按 "+strconv.Quote(g)+" 分组；支持：service agent model kind tool status namespace env")
+			return
 		}
 		seen[k] = true
 		dedup = append(dedup, k)

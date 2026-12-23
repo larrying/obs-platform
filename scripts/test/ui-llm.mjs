@@ -29,7 +29,7 @@ chk('概览 链路数 12（当前系统）', /\b12\b/.test(t) && t.includes('链
 chk('概览 错误率 16.67%', /16\.(67|7)%/.test(t), t.match(/\d+(\.\d+)?%/g)?.join(','));
 chk('概览 p95 = ' + ov.p95 + 'ms', t.includes((ov.p95/1000).toFixed(2)+'s')||t.includes(ov.p95+'ms'), 'p95='+ov.p95);
 
-// 2) LLM 链路（已合并进统一链路页：/llm/traces 重定向到 /traces?filter=kind:llm）
+// 2) LLM 链路（canonical /llm/traces；旧 /traces?filter=kind:llm 会重定向到这里）
 await b.nav(B+'/#/llm/traces');
 await poll(async () => (await b.ev(`document.querySelectorAll('[data-testid="traces-card"]').length`)) > 0, 20000);
 const llmPage = await b.ev(`(()=>({
@@ -38,18 +38,18 @@ const llmPage = await b.ev(`(()=>({
   cards: document.querySelectorAll('[data-testid="traces-card"]').length,
   heads: [...document.querySelectorAll('.sg-th')].map(x => x.innerText.trim()),
 }))()`);
-chk('LLM 链路重定向到统一链路页并显示「LLM 视图」',
-  /^#\/traces/.test(llmPage.hash) && llmPage.chip === 'LLM 视图', JSON.stringify(llmPage).slice(0, 140));
+chk('LLM 链路走 /llm/traces 并显示「LLM 视图」',
+  /^#\/llm\/traces/.test(llmPage.hash) && llmPage.chip === 'LLM 视图', JSON.stringify(llmPage).slice(0, 140));
 // 默认列要切到「表格」视图才能读表头（列表视图是卡片，没有列）
 // 直接以 panel=table 进入（点击切换在测试机上有重查询时序问题，URL 进入更稳定）
-await b.nav(B+'/#/traces?filter=kind%3Allm&panel=table');
+await b.nav(B+'/#/apm/traces?filter=kind%3Allm&panel=table');
 await sleep(2200);
 const tableHeads = await b.ev(`[...document.querySelectorAll('.sg-th')].map(x => x.innerText.replace(/[↕↑↓]/g,'').trim())`);
 chk('LLM 视图默认列含 模型 / Token / 成本',
   ['模型', 'Token', '成本'].every(h => tableHeads.some(x => x.startsWith(h))), JSON.stringify(tableHeads));
 // 命中数 = 接口（同一系统 + kind:llm）
 // 命中数 = 接口 total（用文本包含判断，避免 number 解析链上的偶发空值）
-const llmApi = await api('/traces?from=6h&limit=1&namespace=' + encodeURIComponent(SYS) + '&query=' + encodeURIComponent('kind:llm'));
+const llmApi = await api('/apm/traces?from=6h&limit=1&namespace=' + encodeURIComponent(SYS) + '&query=' + encodeURIComponent('kind:llm'));
 let llmHitText = '';
 for (let i = 0; i < 50; i++) {
   llmHitText = String(await b.ev(`(document.querySelector('[data-testid="traces-hit-count"]')||{}).innerText||''`));

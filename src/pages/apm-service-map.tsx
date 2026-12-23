@@ -12,14 +12,16 @@ import { KIND_LABEL, toneOf } from '../components/topology/geometry';
 // 服务地图对齐 SigNoz：节点看 RED、边看「调用量 / 错误率 / 延迟」，选中即可下钻到上下游。
 const edgeKey = (e: AMapEdge) => e.from + '>' + e.to;
 
-export default function Topology() {
+export default function ApmServiceMapPage() {
   const nav = useNavigate();
   const [sp] = useSearchParams();
   // 命名空间作用域的唯一真源是顶栏（写进 ?namespace=）；页面只读，不重复给选择器
   const namespace = sp.get('namespace') ?? '';
-  const [winObj, setWinObj] = useUrlState({ win: '6h' });
-  const win = winObj.win;
-  const setWin = (v: string) => setWinObj({ win: v });
+  const [u, setU] = useUrlState({
+    win: '6h', q: '', minReq: '10', errors: '', self: '', node: '', edge: '',
+  });
+  const win = u.win;
+  const setWin = (v: string) => setU({ win: v });
 
   const [map, setMap] = useState<AMap | null>(null);
   const [loading, setLoading] = useState(true);
@@ -34,14 +36,19 @@ export default function Topology() {
     return () => { alive = false; };
   }, [win, tick]);
 
-  // 收窄：搜索 / 只看有错误的 / 流量门槛 / 自检流量
-  const [q, setQ] = useState('');
-  const [minReq, setMinReq] = useState(10);
-  const [errorsOnly, setErrorsOnly] = useState(false);
-  const [showSelfTest, setShowSelfTest] = useState(false);
-  // 选中态：节点按 id，边按 from>to（用下标会在筛选变化后指到别的边上）
-  const [selNode, setSelNode] = useState<string | null>(null);
-  const [selEdgeKey, setSelEdgeKey] = useState<string | null>(null);
+  // 收窄：搜索 / 只看有错误的 / 流量门槛 / 自检流量 + 选中态都进 URL（可分享/刷新还原）
+  const q = u.q;
+  const minReq = Math.max(0, Number(u.minReq) || 0);
+  const errorsOnly = u.errors === '1';
+  const showSelfTest = u.self === '1';
+  const selNode = u.node || null;
+  const selEdgeKey = u.edge || null;
+  const setQ = (v: string) => setU({ q: v });
+  const setMinReq = (v: number) => setU({ minReq: String(v) });
+  const setErrorsOnly = (v: boolean) => setU({ errors: v ? '1' : '' });
+  const setShowSelfTest = (v: boolean) => setU({ self: v ? '1' : '' });
+  const setSelNode = (v: string | null) => setU({ node: v ?? '', edge: '' });
+  const setSelEdgeKey = (v: string | null) => setU({ edge: v ?? '' });
 
   const allNodes = map?.nodes ?? [];
   const allEdges = map?.edges ?? [];
@@ -62,14 +69,14 @@ export default function Topology() {
   // 窗口长度用后端返回的 from_ms/to_ms，和数字同源（不拿 ?win= 猜）
   const windowMs = map ? Math.max(1, map.to_ms - map.from_ms) : winMs(win);
   const filtered = !!(kw || errorsOnly || minReq !== 10 || showSelfTest);
-  const resetFilters = () => { setQ(''); setMinReq(10); setErrorsOnly(false); setShowSelfTest(false); };
+  const resetFilters = () => setU({ q: '', minReq: '10', errors: '', self: '', node: '', edge: '' });
 
   const openTraces = (query: string) =>
-    nav('/traces?win=' + encodeURIComponent(win) + '&query=' + encodeURIComponent(query));
+    nav('/apm/traces?win=' + encodeURIComponent(win) + '&filter=' + encodeURIComponent(query));
 
   const body = () => {
     if (err) {
-      return <Card title="服务地图"><ErrorState msg={err} hint="服务地图接口 /api/v1/servicemap 失败时不会用空图伪装" onRetry={() => setTick(t => t + 1)} /></Card>;
+      return <Card title="服务地图"><ErrorState msg={err} hint="服务地图接口 /api/v1/apm/service-map/query 失败时不会用空图伪装" onRetry={() => setTick(t => t + 1)} /></Card>;
     }
     if (loading) return <Card title="服务地图"><SkeletonRows n={6} /></Card>;
     if (allNodes.length === 0) {
@@ -102,6 +109,11 @@ export default function Topology() {
     return (
       <>
         <Card title="调用关系" sub={map?.note ?? ''}>
+          {map?.degraded ? (
+            <div data-testid="service-map-degraded" className="banner-warn" style={{ marginBottom: 8, fontSize: 12 }}>
+              服务地图降级：dependency rollup 当前没有覆盖该窗口，边来自回退扫描；数值与 rollup 可能不一致。
+            </div>
+          ) : null}
           <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
             <div style={{ flex: 1, minWidth: 0 }}>
               <ServiceMapGraph
@@ -110,7 +122,7 @@ export default function Topology() {
                 windowMs={windowMs}
                 selectedNode={selNode}
                 selectedEdge={selEdgeIdx >= 0 ? selEdgeIdx : null}
-                onSelectNode={id => { setSelNode(prev => (prev === id ? null : id)); setSelEdgeKey(null); }}
+                onSelectNode={id => setSelNode(selNode === id ? null : id)}
                 onSelectEdge={i => setSelEdgeKey(i == null ? null : edgeKey(edges[i]))}
                 onOpenTraces={openTraces}
               />
@@ -124,7 +136,7 @@ export default function Topology() {
                 windowMs={windowMs}
                 onClose={() => setSelNode(null)}
                 onSelectNode={id => { setSelNode(id); setSelEdgeKey(null); }}
-                onOpenService={name => nav('/apps/' + encodeURIComponent(name))}
+                onOpenService={name => nav('/apm/services/' + encodeURIComponent(name))}
                 onOpenTraces={openTraces}
               />
             )}
@@ -144,8 +156,7 @@ export default function Topology() {
             ]}
             onRow={r => {
               const id = String((r as { id: string }).id);
-              setSelNode(prev => (prev === id ? null : id));
-              setSelEdgeKey(null);
+              setSelNode(selNode === id ? null : id);
             }}
             rows={nodes as unknown as Record<string, unknown>[]} />
         </Card>

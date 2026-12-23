@@ -47,7 +47,7 @@ const emptyForm = {
 type Form = typeof emptyForm;
 type Kind = 'eval_schedule' | 'metric';
 
-export default function Monitors() {
+export default function Monitors({ profile }: { profile?: 'llm' | 'metric' } = {}) {
   const nav = useNavigate();
   const [items, setItems] = useState<AMonitor[]>([]);
   const [evs, setEvs] = useState<AEvalConfig[]>([]);
@@ -58,8 +58,8 @@ export default function Monitors() {
   // 「立即运行」的结果就地显示在这一行（列表刷新后仍能看到刚才那一次的数字）
   const [runs, setRuns] = useState<Record<string, AMonitorRunAny>>({});
   const [dlg, setDlg] = useState(false);
-  const [rawKind, setPageKind] = useHashTab('eval_schedule', 'kind');
-  const pageKind: Kind = rawKind === 'metric' ? 'metric' : 'eval_schedule';
+  const [rawKind] = useHashTab('eval_schedule', 'kind');
+  const pageKind: Kind = profile === 'metric' ? 'metric' : profile === 'llm' ? 'eval_schedule' : (rawKind === 'metric' ? 'metric' : 'eval_schedule');
   const [dialogKind, setDialogKind] = useState<Kind>('eval_schedule');
   const [form, setForm] = useState<Form>(emptyForm);
   const [formErr, setFormErr] = useState('');
@@ -221,7 +221,13 @@ export default function Monitors() {
       <TabRow
         tabs={[['eval_schedule', '评估计划', schedules.length], ['metric', '指标监控', metrics.length]]}
         value={pageKind}
-        onChange={next => setPageKind(next as Kind)}
+        onChange={next => {
+          const nextKind = next as Kind;
+          if (profile === 'llm' && nextKind === 'metric') { nav('/monitors'); return; }
+          if (profile === 'metric' && nextKind === 'eval_schedule') { nav('/llm/monitors'); return; }
+          if (profile) return;
+          nav(nextKind === 'metric' ? '/monitors' : '/llm/monitors');
+        }}
       />
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
         {err ? <Card title="加载失败"><ErrorState msg={err} onRetry={() => setTick(t => t + 1)} /></Card>

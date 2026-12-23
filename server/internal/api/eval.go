@@ -545,6 +545,9 @@ func (s *Server) handleEvalRun(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleTraceEvals(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if id == "" {
+		id = r.PathValue("traceId")
+	}
 	scores, err := s.st.ScoresForTrace(r.Context(), id)
 	if err != nil {
 		writeErr(w, 500, err.Error())

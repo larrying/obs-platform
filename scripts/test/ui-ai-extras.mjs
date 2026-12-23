@@ -28,7 +28,7 @@ await b.nav(B + '/#/'); await sleep(600);
 await b.ev(`(()=>{try{localStorage.removeItem('obs:namespace');localStorage.setItem('obs:win','6h');}catch{} return 1})()`);
 
 // ── 1. 应用与智能体：单入口 + 页内双 Tab ────────────────────────
-const allApps = await api('/services?from=6h&llm=1&limit=500');
+const allApps = await api('/apm/services?from=6h&llm=1&limit=500');
 const dataNs = String(allApps.body.services?.[0]?.namespace || '');
 if (dataNs) {
   await b.ev(`localStorage.setItem('obs:namespace', ${JSON.stringify(dataNs)})`);
@@ -37,7 +37,7 @@ await open('/llm/apps?win=6h&size=10', 2400);
 const appsTxt = await bodyText();
 const ns = String(await b.ev(`localStorage.getItem('obs:namespace')||''`));
 const nsq = ns ? `&namespace=${encodeURIComponent(ns)}` : '';
-const appsApi = await api('/services?from=6h&llm=1&limit=500' + nsq);
+const appsApi = await api('/apm/services?from=6h&llm=1&limit=500' + nsq);
 chk('应用与智能体：单入口页面、服务清单与双 Tab 可见',
   appsTxt.includes('应用与智能体') && appsTxt.includes('服务清单') && appsApi.body.total >= 1
   && await b.ev(`!!document.querySelector('[role="tablist"][aria-label="应用与智能体视图"]') && !!document.querySelector('#ai-entity-tab-apps[aria-selected="true"]') && !!document.querySelector('#ai-entity-tab-agents[aria-selected="false"]')`),
@@ -94,7 +94,7 @@ if (agApi.body.total > 0) {
 
   await b.ev(`document.querySelector('.tbl tbody tr')?.click()`); await sleep(1200);
   const drillHash = decodeURIComponent(String(await b.ev('location.hash')));
-  chk('智能体：点行下钻到带 agent 过滤的 LLM 链路', drillHash.includes('/traces') && drillHash.includes('agent:'), drillHash.slice(0, 120));
+  chk('智能体：点行下钻到带 agent 过滤的 LLM 链路', drillHash.includes('/apm/traces') && drillHash.includes('agent:'), drillHash.slice(0, 120));
 
   // 所属服务链接跳回应用 Tab 并按服务名搜索。
   await open('/llm/agents?win=6h&size=10', 1800);
@@ -132,7 +132,7 @@ chk('评分分析 V2：统计摘要卡片不被省略号截断',
   await b.ev(`(()=>{const d=[...document.querySelectorAll('.kpi .dim')].filter(x=>/低分/.test(x.innerText)); return d.length>0 && d.every(x=>x.scrollWidth<=x.clientWidth+2);})()`));
 
 // ── 3. 人工纠错（链路详情 IO） ─────────────────────────────────
-const tr = (await api('/traces?from=6h&limit=1&query=' + encodeURIComponent('kind:llm'))).body.traces?.[0];
+const tr = (await api('/apm/traces?from=6h&limit=1&query=' + encodeURIComponent('kind:llm'))).body.traces?.[0];
 if (tr) {
   await open(`/trace/${tr.trace_id}?type=llm`, 2300);
   const ioBtn = await b.ev(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>/输入\\/输出/.test(x.innerText)); b?.click(); return !!b})()`);

@@ -1,6 +1,6 @@
-// 服务详情的两个 APM 接口（后端 server/internal/api/services_api.go）：
-//   GET /api/v1/services/{name}/metrics?from=&to=&apdex_t_ms=500
-//   GET /api/v1/services/{name}/calls?from=&to=&kind=external|db
+// 服务详情的两个 APM 接口（后端 server/internal/api/apm_api.go）：
+//   GET /api/v1/apm/services/{name}/overview?from=&to=&apdex_t_ms=500
+//   GET /api/v1/apm/services/{name}/calls?from=&to=&kind=external|db
 //
 // 只有服务详情用它们，所以不放 agentApi：那里是跨页面共用的窄接口集。但 namespace
 // 这个全局维度仍按 agentApi 的口径带上去，避免页面数字和列表口径不一致。
@@ -30,6 +30,14 @@ export interface ServiceMetrics {
   apdex_t_ms: number;
   /** 窗口内的请求数（链路级）：判断「有没有数」的唯一依据 */
   total: number;
+  series: Array<{ ts_ms: number; count: number; errors: number; p50_ms: number; p95_ms: number; p99_ms: number }>;
+  dependencies: Array<{ direction: 'upstream' | 'downstream'; service: string; count: number; errors: number; error_rate: number; p99_ms: number }>;
+  cost_usd: number;
+  tokens: number;
+  tokens_in: number;
+  tokens_out: number;
+  llm_calls: number;
+  warnings: string[];
 }
 
 export type ServiceCallKind = 'external' | 'db';
@@ -67,6 +75,11 @@ async function getJSON<T>(path: string, params: Record<string, string | number>)
   return (await res.json()) as T;
 }
 
+/** 概览顶部指标条与 Overview 面板共用的数据源（含 Apdex/RED series/deps/cost/LLM）。 */
+export function useServiceOverview(name: string, win: string) {
+  return useServiceMetrics(name, win);
+}
+
 /** 概览顶部指标条的数据源（含 Apdex）。返回 [state, 重试]。 */
 export function useServiceMetrics(name: string, win: string) {
   const [state, setState] = useState<ServiceApiState<ServiceMetrics>>({ data: null, loading: true, error: '' });
@@ -74,7 +87,7 @@ export function useServiceMetrics(name: string, win: string) {
   useEffect(() => {
     let alive = true;
     setState(s => ({ ...s, loading: true }));
-    getJSON<ServiceMetrics>(`/services/${encodeURIComponent(name)}/metrics`,
+    getJSON<ServiceMetrics>(`/apm/services/${encodeURIComponent(name)}/overview`,
       { ...winParams(win), apdex_t_ms: SERVICE_APDEX_T_MS })
       .then(d => { if (alive) setState({ data: d, loading: false, error: '' }); })
       .catch(e => { if (alive) setState(s => ({ ...s, loading: false, error: errText(e) })); });
@@ -90,7 +103,7 @@ export function useServiceCalls(name: string, win: string, kind: ServiceCallKind
   useEffect(() => {
     let alive = true;
     setState(s => ({ ...s, loading: true }));
-    getJSON<ServiceCalls>(`/services/${encodeURIComponent(name)}/calls`, { ...winParams(win), kind })
+    getJSON<ServiceCalls>(`/apm/services/${encodeURIComponent(name)}/calls`, { ...winParams(win), kind })
       .then(d => { if (alive) setState({ data: d, loading: false, error: '' }); })
       .catch(e => { if (alive) setState(s => ({ ...s, loading: false, error: errText(e) })); });
     return () => { alive = false; };

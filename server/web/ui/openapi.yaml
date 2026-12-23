@@ -2,65 +2,21 @@ openapi: 3.1.0
 info:
   title: Obs Platform API
   version: 1.0.0
-  description: |
-    # Obs Platform API
-
-    统一的链路 / 日志 / 指标查询入口。**API 是平台的一部分**：页面所有数字都来自这些接口，
-    同一组参数在页面与脚本里得到同一个结果。
-
-    ## 认证
-
-    - 设置了 `OBS_TOKEN` 的实例需要带 `X-Obs-Token: <token>`；未设置则只允许本机访问。
-    - Token 会持久化在浏览器里（右上角输入框），`Try it out` 会自动带上。
-
-    ## 过滤：env 与 namespace
-
-    | 参数 | 含义 | 说明 |
-    |------|------|------|
-    | `env` | 过滤 | 按数据记录的环境字段过滤（如 `prod` / `test`）；未传则不限定环境 |
-    | `namespace` | 过滤 | 命名空间 id（`ns_xxx`，不是中文名）；页面强制单选，跨命名空间求和会算不准 |
-
-    ## 时间窗
-
-    - `from` / `to` 接受相对窗（`15m` / `1h` / `6h` / `24h` / `7d` / `30d`）、毫秒时间戳或 RFC3339；
-    - `from` 缺省为 `to - 1h`；`to` 缺省为“现在”；显式 `to` 会向上对齐到整分钟（和 rollup 的 1 分钟桶一致）；
-    - 非法格式、`from >= to`、绝对区间超过 90 天均返回 400（中文错误信息，不做静默 fallback）。
-
-    ## 数据边界：只查询，不存储
-
-    | 信号 | 本平台的角色 | 说明 |
-    |------|--------------|------|
-    | 链路 traces | **接收 + 存储** | 唯一写入口：`POST /v1/traces`（OTLP HTTP/gRPC）。`/v1/logs`、`/v1/metrics` 明确返回 501，不会静默吞数据 |
-    | 日志 logs | **只读查询** | 转发到公司既有日志系统（obs-v1 契约），平台不落库；`POST /api/v1/query` + `signal=logs` |
-    | 指标 metrics | **只读查询** | 转发到 Prometheus 协议端点；平台不采集、不存储 |
-    | 平台自身 `/metrics` | **暴露给 Prometheus** | 只是本服务的运行指标，与业务指标无关 |
-
-    因此日志/指标相关的 API 全部是**查询接口**（`/api/v1/query`、`/api/v1/facets`、`/api/v1/logs/*`、`/api/v1/metrics/*`），
-    没有"写日志 / 写指标"的接口。
-
-    ## 时间窗
-
-    所有列表/聚合接口都接受 `from`/`to`：两者都可以是相对窗（`15m`/`6h`/`7d`）、毫秒时间戳或 RFC3339；
-    缺省是**最近 1 小时**（页面默认 6h，脚本建议显式传 `from=6h`）。
-    非法时间窗会返回 400，不再静默落回默认窗；未知查询参数仍会被忽略——把 `from` 写成别的名字会静默落回默认窗。
-
-    ## 口径
-
-    - `/traces*` 是**链路口径**（一行一条链路）；`/breakdown`、`/analytics` 默认 span 口径；
-    - `p95` 为最近秩 `ceil(0.95n)`；`cost_usd` 按价目表计算，未命中模型按 `default` 兜底；
-    - 空结果不是错误：`total=0` / `value=0` 都是合法返回。
-
-    ## 错误
-
-    统一返回 `{"error":"中文原因"}`，HTTP 状态语义：
-    `400` 参数/表达式错误 · `401/403` 鉴权失败 · `404` 不存在 · `429` 限流 · `501` 未接入 · `503` 依赖未配置。
-
-    ## 示例：查最近 6 小时的错误链路
-
-    ```bash
-    curl -s "http://127.0.0.1:18700/api/v1/traces?from=6h&limit=20&query=status:error" \
-      -H "X-Obs-Token: $OBS_TOKEN"
-    ```
+  description: "# Obs Platform API\n\n统一的链路 / 日志 / 指标查询入口。**API 是平台的一部分**：页面所有数字都来自这些接口，\n同一组参数在页面与脚本里得到同一个结果。\n\n## 认证\n\n\
+    - 设置了 `OBS_TOKEN` 的实例需要带 `X-Obs-Token: <token>`；未设置则只允许本机访问。\n- Token 会持久化在浏览器里（右上角输入框），`Try it out` 会自动带上。\n\n## 过滤：env\
+    \ 与 namespace\n\n| 参数 | 含义 | 说明 |\n|------|------|------|\n| `env` | 过滤 | 按数据记录的环境字段过滤（如 `prod` / `test`）；未传则不限定环境 |\n\
+    | `namespace` | 过滤 | 命名空间 id（`ns_xxx`，不是中文名）；页面强制单选，跨命名空间求和会算不准 |\n\n## 时间窗\n\n- `from` / `to` 接受相对窗（`15m` / `1h` / `6h`\
+    \ / `24h` / `7d` / `30d`）、毫秒时间戳或 RFC3339；\n- `from` 缺省为 `to - 1h`；`to` 缺省为“现在”；显式 `to` 会向上对齐到整分钟（和 rollup 的 1 分钟桶一致）；\n\
+    - 非法格式、`from >= to`、绝对区间超过 90 天均返回 400（中文错误信息，不做静默 fallback）。\n\n## 数据边界：只查询，不存储\n\n| 信号 | 本平台的角色 | 说明 |\n|------|--------------|------|\n\
+    | 链路 traces | **接收 + 存储** | 唯一写入口：`POST /v1/traces`（OTLP HTTP/gRPC）。`/v1/logs`、`/v1/metrics` 明确返回 501，不会静默吞数据 |\n| 日志\
+    \ logs | **只读查询** | 转发到公司既有日志系统（obs-v1 契约），平台不落库；`POST /api/v1/query` + `signal=logs` |\n| 指标 metrics | **只读查询** | 转发到\
+    \ Prometheus 协议端点；平台不采集、不存储 |\n| 平台自身 `/metrics` | **暴露给 Prometheus** | 只是本服务的运行指标，与业务指标无关 |\n\n因此日志/指标相关的 API 全部是**查询接口**（`/api/v1/query`、`/api/v1/facets`、`/api/v1/logs/*`、`/api/v1/metrics/*`），\n\
+    没有\"写日志 / 写指标\"的接口。\n\n## 时间窗\n\n所有列表/聚合接口都接受 `from`/`to`：两者都可以是相对窗（`15m`/`6h`/`7d`）、毫秒时间戳或 RFC3339；\n缺省是**最近 1 小时**（页面默认\
+    \ 6h，脚本建议显式传 `from=6h`）。\n非法时间窗会返回 400，不再静默落回默认窗；未知查询参数仍会被忽略——把 `from` 写成别的名字会静默落回默认窗。\n\n## 口径\n\n- `/traces*` 是**链路口径**（一行一条链路）；`/breakdown`、`/analytics`\
+    \ 默认 span 口径；\n- `p95` 为最近秩 `ceil(0.95n)`；`cost_usd` 按价目表计算，未命中模型按 `default` 兜底；\n- 空结果不是错误：`total=0` / `value=0` 都是合法返回。\n\
+    \n## 错误\n\n统一返回 `{\"error\":\"中文原因\"}`，HTTP 状态语义：\n`400` 参数/表达式错误 · `401/403` 鉴权失败 · `404` 不存在 · `429` 限流 · `501` 未接入\
+    \ · `503` 依赖未配置。\n\n## 示例：查最近 6 小时的错误链路\n\n```bash\ncurl -s \"http://127.0.0.1:18700/api/v1/traces?from=6h&limit=20&query=status:error\"\
+    \ \\\n  -H \"X-Obs-Token: $OBS_TOKEN\"\n```\n"
 servers:
 - url: http://127.0.0.1:18700
   description: 本机
@@ -91,7 +47,6 @@ tags:
   description: Grafana 经典 Dashboard JSON 导入/导出、批量查询、变量解析与基础设施组件关联。
 - name: 接入
   description: OTLP（HTTP/gRPC）接入自检、数据源原始数据、摄入管道参数。
-
 paths:
   /api/v1/ai/chat:
     get:
@@ -110,13 +65,14 @@ paths:
         in: query
         schema:
           type: string
-        description: 'JSON 编码的请求：{"q":"问题","route":"/","filter":"...","from_ms":...,"to_ms":...}；q 必填'
+        description: JSON 编码的请求：{"q":"问题","route":"/","filter":"...","from_ms":...,"to_ms":...}；q 必填
         example: '{"q":"当前页面有什么异常？","route":"/"}'
       - name: format
         in: query
         schema:
           type: string
-          enum: [json]
+          enum:
+          - json
         description: 传 json 时不走 SSE，直接返回一个 JSON 响应体
       responses:
         '200':
@@ -316,6 +272,7 @@ paths:
                 additionalProperties: true
         '404':
           $ref: '#/components/responses/NotFound'
+          description: 响应
   /api/v1/ai/meta:
     get:
       tags:
@@ -498,6 +455,7 @@ paths:
                 additionalProperties: true
         '404':
           $ref: '#/components/responses/NotFound'
+          description: 响应
   /api/v1/alert-channels/{id}/test:
     post:
       tags:
@@ -527,6 +485,7 @@ paths:
                 additionalProperties: true
         '404':
           $ref: '#/components/responses/NotFound'
+          description: 响应
   /api/v1/alert-deliveries:
     get:
       tags:
@@ -586,6 +545,7 @@ paths:
                 additionalProperties: true
         '404':
           $ref: '#/components/responses/NotFound'
+          description: 响应
   /api/v1/alert-rules:
     get:
       tags:
@@ -843,6 +803,7 @@ paths:
                 additionalProperties: true
         '404':
           $ref: '#/components/responses/NotFound'
+          description: 响应
   /api/v1/alert-rules/{id}/simulate:
     get:
       tags:
@@ -875,6 +836,7 @@ paths:
                 additionalProperties: true
         '404':
           $ref: '#/components/responses/NotFound'
+          description: 响应
   /api/v1/alerts:
     get:
       tags:
@@ -1181,6 +1143,7 @@ paths:
                 additionalProperties: true
         '404':
           $ref: '#/components/responses/NotFound'
+          description: 响应
   /api/v1/alerts/{id}/context:
     get:
       tags:
@@ -1209,6 +1172,7 @@ paths:
                 additionalProperties: true
         '404':
           $ref: '#/components/responses/NotFound'
+          description: 响应
   /api/v1/analytics:
     get:
       tags:
@@ -1488,40 +1452,54 @@ paths:
                 additionalProperties: true
         '404':
           $ref: '#/components/responses/NotFound'
+          description: 响应
   /api/v1/agents:
     get:
       tags:
       - AI 可观测
       summary: 智能体清单（按命名空间+服务+智能体聚合）
-      description: '一行 = (命名空间, 服务, 智能体)。只包含带 agent 标识的链路：OTel/Phoenix/Langfuse 取 gen_ai.agent.name / agent.name / lc_agent_name；Dify Phoenix 固定取 metadata.app_id（为空时回退 resource.openinference.project.name）。智能体不再区分类型。\n\n口径与链路页一致：requests = 链路数，errors = 含错误 span 的链路数，success_rate = (requests-errors)/requests×100。'
+      description: 一行 = (命名空间, 服务, 智能体)。只包含带 agent 标识的链路：OTel/Phoenix/Langfuse 取 gen_ai.agent.name / agent.name / lc_agent_name；Dify
+        Phoenix 固定取 metadata.app_id（为空时回退 resource.openinference.project.name）。智能体不再区分类型。\n\n口径与链路页一致：requests = 链路数，errors
+        = 含错误 span 的链路数，success_rate = (requests-errors)/requests×100。
       operationId: GET_api_v1_agents
       parameters:
       - name: from
         in: query
-        schema: { type: string }
+        schema:
+          type: string
         example: 6h
       - name: to
         in: query
-        schema: { type: string }
+        schema:
+          type: string
       - name: service
         in: query
-        schema: { type: string }
+        schema:
+          type: string
       - name: namespace
         in: query
-        schema: { type: string }
+        schema:
+          type: string
       - name: env
         in: query
-        schema: { type: string }
+        schema:
+          type: string
       - name: q
         in: query
-        schema: { type: string }
+        schema:
+          type: string
         description: 按智能体名/服务名子串搜索
       - name: limit
         in: query
-        schema: { type: integer, default: 100, maximum: 500 }
+        schema:
+          type: integer
+          default: 100
+          maximum: 500
       - name: offset
         in: query
-        schema: { type: integer, default: 0 }
+        schema:
+          type: integer
+          default: 0
       responses:
         '200':
           description: OK
@@ -1530,104 +1508,53 @@ paths:
               schema:
                 type: object
                 properties:
-                  total: { type: integer }
-                  limit: { type: integer }
-                  offset: { type: integer }
+                  total:
+                    type: integer
+                  limit:
+                    type: integer
+                  offset:
+                    type: integer
                   agents:
                     type: array
                     items:
                       type: object
                       properties:
-                        id: { type: string, description: 真实 agent_id（未上报时为空） }
-                        name: { type: string }
-                        service: { type: string, description: '所属服务；Dify Phoenix 为 resource.instance_id' }
-                        namespace: { type: string }
-                        env: { type: string }
-                        requests: { type: integer }
-                        errors: { type: integer }
-                        success_rate: { type: number, description: '0-100' }
-                        tokens_in: { type: integer }
-                        tokens_out: { type: integer }
-                        tokens: { type: integer }
-                        avg_ms: { type: number }
-                        p95_ms: { type: number }
-                        sessions: { type: integer }
-                        last_seen_ms: { type: integer }
-                        active: { type: boolean, description: '最近 1 小时有调用' }
-  /api/v1/services:
-    get:
-      tags:
-      - 应用与服务
-      summary: LLM 服务清单（主键 = namespace + service）
-      description: |
-        链路口径；评估通过率为窗口内全部评分。服务端分页（`limit`/`offset`），
-        `total` 与 `summary` 都按当前筛选条件（含 `llm=1`、`service`、`namespace`）在全量窗口上计算，
-        不随页码变化；`sort`/`dir` 在分页前对全量匹配服务生效（`sort=p95` 先按整窗精确 p95 排序）。
-        service 来源：OTel / 原生 Phoenix / Langfuse 取 `resource.service.name`；Dify Phoenix 取 `resource.instance_id`。
-      parameters:
-      - name: from
-        in: query
-        schema:
-          type: string
-        example: 6h
-      - name: namespace
-        in: query
-        schema:
-          type: string
-        description: 命名空间 id
-      - name: service
-        in: query
-        schema:
-          type: string
-        description: 按服务过滤（与链路页同源；服务名来自 span 的 service.name）
-      - name: q
-        in: query
-        schema:
-          type: string
-        description: 按服务 / 命名空间 / 模型模糊搜索（聚合后过滤，保留匹配服务的整窗汇总）
-      - name: llm
-        in: query
-        schema:
-          type: string
-          enum: ['1']
-        description: 只返回有模型或 token 的 LLM 服务（在分页前过滤）
-      - name: limit
-        in: query
-        schema:
-          type: integer
-          minimum: 1
-          maximum: 500
-          default: 50
-        description: 每页条数；超出 1..500 会被钳制并回显真实值
-      - name: offset
-        in: query
-        schema:
-          type: integer
-          minimum: 0
-          default: 0
-        description: 偏移（从 0 开始）
-      - name: sort
-        in: query
-        schema:
-          type: string
-          enum: [requests, error_rate, p95, tokens, cost_usd]
-          default: requests
-        description: 排序字段；同值按 namespace、service 升序
-      - name: dir
-        in: query
-        schema:
-          type: string
-          enum: [asc, desc]
-          default: desc
-        description: 排序方向
-      operationId: GET_api_v1_services
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ServiceList'
+                        id:
+                          type: string
+                          description: 真实 agent_id（未上报时为空）
+                        name:
+                          type: string
+                        service:
+                          type: string
+                          description: 所属服务；Dify Phoenix 为 resource.instance_id
+                        namespace:
+                          type: string
+                        env:
+                          type: string
+                        requests:
+                          type: integer
+                        errors:
+                          type: integer
+                        success_rate:
+                          type: number
+                          description: 0-100
+                        tokens_in:
+                          type: integer
+                        tokens_out:
+                          type: integer
+                        tokens:
+                          type: integer
+                        avg_ms:
+                          type: number
+                        p95_ms:
+                          type: number
+                        sessions:
+                          type: integer
+                        last_seen_ms:
+                          type: integer
+                        active:
+                          type: boolean
+                          description: 最近 1 小时有调用
   /api/v1/breakdown:
     get:
       tags:
@@ -1635,7 +1562,8 @@ paths:
       summary: 按维度聚合
       description: '- `field=model` 时只统计 `kind=llm`（根 span 也带 model，不过滤会翻倍）
 
-        - `field=agent` 固定按链路口径聚合（一个智能体一行，与 `/agents`、`/analytics` 一致；Dify Phoenix 的根 span 是 chain 也能命中，`scope=span/trace` 均生效）
+        - `field=agent` 固定按链路口径聚合（一个智能体一行，与 `/agents`、`/analytics` 一致；Dify Phoenix 的根 span 是 chain 也能命中，`scope=span/trace`
+        均生效）
 
         - `p95` 为最近秩 `ceil(0.95n)`
 
@@ -1809,6 +1737,7 @@ paths:
                 additionalProperties: true
         '404':
           $ref: '#/components/responses/NotFound'
+          description: 响应
     get:
       tags:
       - 应用与服务
@@ -1836,6 +1765,7 @@ paths:
                 additionalProperties: true
         '404':
           $ref: '#/components/responses/NotFound'
+          description: 响应
   /api/v1/datasources:
     get:
       tags:
@@ -1952,6 +1882,7 @@ paths:
                 additionalProperties: true
         '404':
           $ref: '#/components/responses/NotFound'
+          description: 响应
   /api/v1/datasources/{id}/test:
     post:
       tags:
@@ -1981,6 +1912,7 @@ paths:
                 additionalProperties: true
         '404':
           $ref: '#/components/responses/NotFound'
+          description: 响应
   /api/v1/errors/top:
     get:
       tags:
@@ -3110,104 +3042,6 @@ paths:
                   description: 自定义 Judge：任务是否完成
                   threshold: 0.75
                   enabled: false
-  /api/v1/exceptions:
-    get:
-      tags:
-      - 链路
-      summary: 异常：查询
-      operationId: GET_api_v1_exceptions
-      parameters:
-      - name: from
-        in: query
-        schema:
-          type: string
-        description: 时间窗
-        example: 6h
-      responses:
-        '200':
-          description: OK（示例取自本地演示数据，字段为实际返回）
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  clusters:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        type:
-                          type: string
-                        message:
-                          type: string
-                        count:
-                          type: integer
-                        first_ms:
-                          type: integer
-                        last_ms:
-                          type: integer
-                        service:
-                          type: string
-                        tool:
-                          type: string
-                        model:
-                          type: string
-                        trace_id:
-                          type: string
-                        span_id:
-                          type: string
-                        span_name:
-                          type: string
-                        attributes:
-                          type: object
-                          properties:
-                            gen_ai.input.messages:
-                              type: string
-                            gen_ai.operation.name:
-                              type: string
-                            gen_ai.output.messages:
-                              type: string
-                            gen_ai.prompt.name:
-                              type: string
-                            gen_ai.prompt.version:
-                              type: string
-                            gen_ai.request.model:
-                              type: string
-                            gen_ai.response.finish_reasons:
-                              type: string
-                            gen_ai.usage.input_tokens:
-                              type: string
-                            gen_ai.usage.output_tokens:
-                              type: string
-                            resource.deployment.environment.name:
-                              type: string
-                        triaged:
-                          type: boolean
-              example:
-                clusters:
-                - type: (unknown)
-                  message: (no message)
-                  count: 3
-                  first_ms: 1795615081514
-                  last_ms: 1795615801514
-                  service: llm-bot
-                  tool: ''
-                  model: gpt-4o
-                  trace_id: 000000000000000000000000c7e40003
-                  span_id: 000000000d244020
-                  span_name: llm.chat
-                  attributes:
-                    gen_ai.input.messages: '[{"content":"问题 3：怎么退款","role":"user"}]'
-                    gen_ai.operation.name: chat
-                    gen_ai.output.messages: '[{"content":"回答 3：已受理，预计 3 个工作日。","role":"assistant"}]'
-                    gen_ai.prompt.name: refund-bot
-                    gen_ai.prompt.version: v2
-                    gen_ai.request.model: gpt-4o
-                    gen_ai.response.finish_reasons: '["stop"]'
-                    gen_ai.usage.input_tokens: '100'
-                    gen_ai.usage.output_tokens: '50'
-                    resource.deployment.environment.name: prod
-                  triaged: false
   /api/v1/experiments:
     get:
       tags:
@@ -3294,6 +3128,7 @@ paths:
                 additionalProperties: true
         '404':
           $ref: '#/components/responses/NotFound'
+          description: 响应
   /api/v1/export/traces.csv:
     get:
       tags:
@@ -3547,27 +3382,49 @@ paths:
               schema:
                 type: object
                 properties:
-                  version: {type: string}
-                  ui_build: {type: string}
-                  user: {type: string}
-                  role: {type: string}
-                  principal_kind: {type: string, enum: [user, service, anonymous]}
+                  version:
+                    type: string
+                  ui_build:
+                    type: string
+                  user:
+                    type: string
+                  role:
+                    type: string
+                  principal_kind:
+                    type: string
+                    enum:
+                    - user
+                    - service
+                    - anonymous
                   permissions:
                     type: object
-                    additionalProperties: {type: boolean}
-                  perspectives: {type: array, items: {type: string}}
-                  storage: {type: string}
-                  bus: {type: string}
-                  role_mode: {type: string}
-                  uptime_s: {type: integer}
-                  cost_table: {type: object, additionalProperties: {type: string}}
+                    additionalProperties:
+                      type: boolean
+                  perspectives:
+                    type: array
+                    items:
+                      type: string
+                  storage:
+                    type: string
+                  bus:
+                    type: string
+                  role_mode:
+                    type: string
+                  uptime_s:
+                    type: integer
+                  cost_table:
+                    type: object
+                    additionalProperties:
+                      type: string
                   retention:
                     type: object
                     properties:
-                      metadata_days: {type: integer}
-                      content_days: {type: integer}
-                  rollup_lag_ms: {type: integer}
-
+                      metadata_days:
+                        type: integer
+                      content_days:
+                        type: integer
+                  rollup_lag_ms:
+                    type: integer
   /api/v1/overview:
     get:
       tags:
@@ -3671,23 +3528,44 @@ paths:
         in: query
         schema:
           type: string
-          enum: ['0', '1', 'true', 'false']
+          enum:
+          - '0'
+          - '1'
+          - 'true'
+          - 'false'
         description: 仅收藏或全部
       - name: datasource_type
         in: query
-        schema: { type: string, example: prometheus }
+        schema:
+          type: string
+          example: prometheus
       - name: panel_type
         in: query
-        schema: { type: string, example: timeseries }
+        schema:
+          type: string
+          example: timeseries
       - name: created_by
         in: query
-        schema: { type: string }
+        schema:
+          type: string
       - name: sort
         in: query
-        schema: { type: string, enum: [updated, created, title, starred], default: updated }
+        schema:
+          type: string
+          enum:
+          - updated
+          - created
+          - title
+          - starred
+          default: updated
       - name: order
         in: query
-        schema: { type: string, enum: [asc, desc], default: desc }
+        schema:
+          type: string
+          enum:
+          - asc
+          - desc
+          default: desc
       - name: limit
         in: query
         schema:
@@ -3721,7 +3599,8 @@ paths:
           application/json:
             schema:
               type: object
-              required: [title]
+              required:
+              - title
               properties:
                 title:
                   type: string
@@ -3737,7 +3616,9 @@ paths:
             example:
               title: Kafka Overview
               description: Kafka broker and topic health
-              tags: [kafka, prod]
+              tags:
+              - kafka
+              - prod
               doc:
                 uid: kafka-overview
                 schemaVersion: 42
@@ -3770,7 +3651,11 @@ paths:
         required: true
         schema:
           type: string
-          enum: [host, container, db, middleware]
+          enum:
+          - host
+          - container
+          - db
+          - middleware
       - name: component
         in: query
         schema:
@@ -3801,10 +3686,13 @@ paths:
       - 仪表盘
       summary: 导入 Grafana 经典 Dashboard JSON
       operationId: POST_api_v1_platform_dashboards_import
-      description: |
-        请求体可直接是 Grafana 经典 Dashboard JSON，也可使用
+      description: '请求体可直接是 Grafana 经典 Dashboard JSON，也可使用
+
         `{dashboard, links, dryRun, onConflict}` envelope。`dryRun=1` 只返回迁移报告，
+
         不写数据库、不写审计。Grafana V2 Kubernetes 资源会被 400 拒绝。
+
+        '
       parameters:
       - name: dryRun
         in: query
@@ -3816,7 +3704,10 @@ paths:
         in: query
         schema:
           type: string
-          enum: [error, overwrite, clone]
+          enum:
+          - error
+          - overwrite
+          - clone
           default: error
         description: UID 冲突策略
       requestBody:
@@ -3836,7 +3727,11 @@ paths:
                 - id: 1
                   type: stat
                   title: Brokers
-                  gridPos: {h: 6, w: 8, x: 0, y: 0}
+                  gridPos:
+                    h: 6
+                    w: 8
+                    x: 0
+                    y: 0
                   targets:
                   - refId: A
                     expr: sum(kafka_brokers)
@@ -3868,9 +3763,11 @@ paths:
       - 仪表盘
       summary: 批量执行仪表盘面板查询
       operationId: POST_api_v1_platform_dashboards_query
-      description: |
-        单次最多 24 个面板、每面板最多 10 个 target、每表达式最多 8 KiB、单面板最多返回 100 条 series。
+      description: '单次最多 24 个面板、每面板最多 10 个 target、每表达式最多 8 KiB、单面板最多返回 100 条 series。
+
         相同 `(expr, step)` 去重并最多 4 路并发；单面板失败隔离在 `results[id].error`，不影响其他面板。
+
+        '
       requestBody:
         required: true
         content:
@@ -3882,7 +3779,8 @@ paths:
               to: 1766306600000
               vars:
                 cluster:
-                  values: [prod]
+                  values:
+                  - prod
                   multi: false
               panels:
               - id: timeseries-1-0
@@ -3890,7 +3788,9 @@ paths:
                 minInterval: 30s
                 targets:
                 - refId: A
-                  datasource: { type: prometheus, uid: prometheus }
+                  datasource:
+                    type: prometheus
+                    uid: prometheus
                   expr: sum by (cluster) (kafka_brokers)
                   editorMode: builder
                   range: true
@@ -3921,7 +3821,8 @@ paths:
           application/json:
             schema:
               type: object
-              required: [query]
+              required:
+              - query
               properties:
                 query:
                   type: string
@@ -4001,7 +3902,9 @@ paths:
           application/json:
             schema:
               type: object
-              required: [dashboard, version]
+              required:
+              - dashboard
+              - version
               properties:
                 dashboard:
                   $ref: '#/components/schemas/DashboardDoc'
@@ -4071,7 +3974,8 @@ paths:
         in: query
         schema:
           type: integer
-          enum: [1]
+          enum:
+          - 1
         description: 传 1 返回 text/plain 缩进 JSON
       responses:
         '200':
@@ -4105,7 +4009,8 @@ paths:
           application/json:
             schema:
               type: object
-              required: [links]
+              required:
+              - links
               properties:
                 links:
                   type: array
@@ -4148,11 +4053,17 @@ paths:
           application/json:
             schema:
               type: object
-              required: [kind, component]
+              required:
+              - kind
+              - component
               properties:
                 kind:
                   type: string
-                  enum: [host, container, db, middleware]
+                  enum:
+                  - host
+                  - container
+                  - db
+                  - middleware
                 component:
                   type: string
               additionalProperties: false
@@ -4193,7 +4104,11 @@ paths:
         required: true
         schema:
           type: string
-          enum: [host, container, db, middleware]
+          enum:
+          - host
+          - container
+          - db
+          - middleware
       - name: component
         in: query
         required: true
@@ -4995,6 +4910,7 @@ paths:
                 additionalProperties: true
         '404':
           $ref: '#/components/responses/NotFound'
+          description: 响应
   /api/v1/problems/{id}/ack:
     post:
       tags:
@@ -5024,6 +4940,7 @@ paths:
                 additionalProperties: true
         '404':
           $ref: '#/components/responses/NotFound'
+          description: 响应
   /api/v1/problems/{id}/assign:
     post:
       tags:
@@ -5055,6 +4972,7 @@ paths:
                 additionalProperties: true
         '404':
           $ref: '#/components/responses/NotFound'
+          description: 响应
   /api/v1/problems/{id}/close:
     post:
       tags:
@@ -5084,6 +5002,7 @@ paths:
                 additionalProperties: true
         '404':
           $ref: '#/components/responses/NotFound'
+          description: 响应
   /api/v1/problems/{id}/comments:
     post:
       tags:
@@ -5113,6 +5032,7 @@ paths:
                 additionalProperties: true
         '404':
           $ref: '#/components/responses/NotFound'
+          description: 响应
   /api/v1/problems/{id}/ignore:
     post:
       tags:
@@ -5148,6 +5068,7 @@ paths:
                 additionalProperties: true
         '404':
           $ref: '#/components/responses/NotFound'
+          description: 响应
   /api/v1/prompts:
     get:
       tags:
@@ -5350,6 +5271,7 @@ paths:
                 additionalProperties: true
         '404':
           $ref: '#/components/responses/NotFound'
+          description: 响应
   /api/v1/rootcause:
     get:
       tags:
@@ -5418,72 +5340,6 @@ paths:
                 step_ms: 1800000
         '400':
           description: step_ms 非法 / 时间窗非法
-  /api/v1/servicemap:
-    get:
-      tags:
-      - 平台与运维
-      summary: servicemap：查询
-      operationId: GET_api_v1_servicemap
-      parameters:
-      - name: from
-        in: query
-        schema:
-          type: string
-        description: 时间窗
-        example: 6h
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
-  /api/v1/service-types:
-    get:
-      tags:
-      - 平台与运维
-      summary: 服务类型：查询
-      operationId: GET_api_v1_service_types
-      parameters:
-      - name: from
-        in: query
-        schema:
-          type: string
-        description: 时间窗
-        example: 6h
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
-    post:
-      tags:
-      - 平台与运维
-      summary: 服务类型：新增或更新
-      operationId: POST_api_v1_service_types
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                name:
-                  type: string
-                type:
-                  type: string
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
   /api/v1/sessions:
     get:
       tags:
@@ -5647,6 +5503,7 @@ paths:
                 additionalProperties: true
         '404':
           $ref: '#/components/responses/NotFound'
+          description: 响应
   /api/v1/silences:
     get:
       tags:
@@ -5730,6 +5587,7 @@ paths:
                 additionalProperties: true
         '404':
           $ref: '#/components/responses/NotFound'
+          description: 响应
   /api/v1/slo:
     get:
       tags:
@@ -5851,210 +5709,6 @@ paths:
         in: query
         schema:
           type: string
-  /api/v1/spans:
-    get:
-      tags:
-      - 平台与运维
-      summary: span 写入：查询
-      operationId: GET_api_v1_spans
-      parameters:
-      - name: from
-        in: query
-        schema:
-          type: string
-        description: 时间窗
-        example: 6h
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
-  /api/v1/topology:
-    get:
-      tags:
-      - 平台与运维
-      summary: 拓扑：查询
-      operationId: GET_api_v1_topology
-      parameters:
-      - name: from
-        in: query
-        schema:
-          type: string
-        description: 时间窗
-        example: 6h
-      - name: service
-        in: query
-        schema:
-          type: string
-        description: 按服务过滤（与链路页同源；服务名来自 span 的 service.name）
-      responses:
-        '200':
-          description: OK（示例取自本地演示数据，字段为实际返回）
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  edges:
-                    type: array
-                    items: {}
-                  nodes:
-                    type: array
-                    items: {}
-              example:
-                edges: []
-                nodes: []
-  /api/v1/traces:
-    get:
-      tags:
-      - 链路
-      summary: 链路列表（trace 口径）
-      parameters:
-      - name: from
-        in: query
-        schema:
-          type: string
-        example: 6h
-        description: 时间窗
-      - name: query
-        in: query
-        schema:
-          type: string
-        example: service:* status:error
-        description: DSL 过滤
-      - name: service
-        in: query
-        schema:
-          type: string
-      - name: namespace
-        in: query
-        schema:
-          type: string
-        description: 命名空间 id（ns_xxx）
-      - name: limit
-        in: query
-        schema:
-          type: integer
-          default: 50
-          maximum: 500
-      - name: offset
-        in: query
-        schema:
-          type: integer
-          default: 0
-      operationId: GET_api_v1_traces
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/TracePage'
-  /api/v1/traces/distribution:
-    get:
-      tags:
-      - 链路
-      summary: 链路：查询
-      operationId: GET_api_v1_traces_distribution
-      parameters:
-      - name: from
-        in: query
-        schema:
-          type: string
-        description: 时间窗
-        example: 6h
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
-  /api/v1/traces/{id}:
-    get:
-      tags:
-      - 链路
-      summary: 链路详情（含全部 span，按时间排序）
-      parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: tenant
-        in: query
-        schema:
-          type: string
-      operationId: GET_api_v1_traces_id
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/TraceDetail'
-        '404':
-          $ref: '#/components/responses/NotFound'
-  /api/v1/traces/{id}/baseline:
-    get:
-      tags:
-      - 链路
-      summary: 链路：详情
-      operationId: GET_api_v1_traces_id_baseline
-      parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: from
-        in: query
-        schema:
-          type: string
-        description: 时间窗
-        example: 6h
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
-        '404':
-          $ref: '#/components/responses/NotFound'
-  /api/v1/traces/{id}/evaluations:
-    get:
-      tags:
-      - 链路
-      summary: 评估：详情
-      operationId: GET_api_v1_traces_id_evaluations
-      parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: from
-        in: query
-        schema:
-          type: string
-        description: 时间窗
-        example: 6h
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: object
-                additionalProperties: true
-        '404':
-          $ref: '#/components/responses/NotFound'
   /api/v1/webhook:
     get:
       tags:
@@ -6208,7 +5862,8 @@ paths:
       tags:
       - 接入
       summary: 摄入干跑：解析 OTLP/JSON 但不写库
-      description: 复用真实 OTLP 解码器与 service→namespace 映射表，返回平台最终会落库的字段。内容级失败（不可解析/空 body/0 span）返回 200 + `errors[]`，只有请求信封错误才 400。
+      description: 复用真实 OTLP 解码器与 service→namespace 映射表，返回平台最终会落库的字段。内容级失败（不可解析/空 body/0 span）返回 200 + `errors[]`，只有请求信封错误才
+        400。
       requestBody:
         required: true
         content:
@@ -6295,13 +5950,18 @@ paths:
                     items:
                       type: object
                       properties:
-                        id: {type: string}
-                        body: {type: string}
-                        author: {type: string}
-                        created_ms: {type: integer}
-                        parent_id: {type: string}
-                  total: {type: integer}
-
+                        id:
+                          type: string
+                        body:
+                          type: string
+                        author:
+                          type: string
+                        created_ms:
+                          type: integer
+                        parent_id:
+                          type: string
+                  total:
+                    type: integer
     post:
       tags:
       - 应用与服务
@@ -6336,14 +5996,19 @@ paths:
                   comment:
                     type: object
                     properties:
-                      id: {type: string}
-                      body: {type: string}
-                      author: {type: string}
-                      created_ms: {type: integer}
-                      parent_id: {type: string}
-
+                      id:
+                        type: string
+                      body:
+                        type: string
+                      author:
+                        type: string
+                      created_ms:
+                        type: integer
+                      parent_id:
+                        type: string
         '400':
           $ref: '#/components/responses/NotFound'
+          description: 响应
     delete:
       tags:
       - 应用与服务
@@ -6357,9 +6022,10 @@ paths:
               schema:
                 type: object
                 properties:
-                  deleted: {type: string}
-                  replies: {type: integer}
-
+                  deleted:
+                    type: string
+                  replies:
+                    type: integer
     put:
       tags:
       - 应用与服务
@@ -6378,10 +6044,12 @@ paths:
                     items:
                       type: object
                       properties:
-                        entity: {type: string}
-                        id: {type: string}
-                        count: {type: integer}
-
+                        entity:
+                          type: string
+                        id:
+                          type: string
+                        count:
+                          type: integer
   /api/v1/experiments/compare:
     get:
       tags:
@@ -6405,12 +6073,20 @@ paths:
               schema:
                 type: object
                 properties:
-                  runs: {type: array, items: {type: object, additionalProperties: true}}
-                  missing: {type: array, items: {type: string}}
-                  threshold: {type: number}
-
+                  runs:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+                  missing:
+                    type: array
+                    items:
+                      type: string
+                  threshold:
+                    type: number
         '400':
           $ref: '#/components/responses/NotFound'
+          description: 响应
   /api/v1/scores:
     post:
       tags:
@@ -6445,8 +6121,9 @@ paths:
               schema:
                 type: object
                 properties:
-                  score: {type: object, additionalProperties: true}
-
+                  score:
+                    type: object
+                    additionalProperties: true
         '400':
           description: 校验失败（trace 不存在/未注册评估器/量表不符）
     get:
@@ -6472,11 +6149,17 @@ paths:
               schema:
                 type: object
                 properties:
-                  trace_id: {type: string}
-                  span_id: {type: string}
-                  scores: {type: array, items: {type: object, additionalProperties: true}}
-                  total: {type: integer}
-
+                  trace_id:
+                    type: string
+                  span_id:
+                    type: string
+                  scores:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+                  total:
+                    type: integer
     delete:
       tags:
       - AI 可观测
@@ -6496,9 +6179,10 @@ paths:
               schema:
                 type: object
                 properties:
-                  deleted: {type: integer}
-                  trace_id: {type: string}
-
+                  deleted:
+                    type: integer
+                  trace_id:
+                    type: string
   /api/v1/monitors:
     get:
       tags:
@@ -6513,9 +6197,13 @@ paths:
               schema:
                 type: object
                 properties:
-                  monitors: {type: array, items: {type: object, additionalProperties: true}}
-                  total: {type: integer}
-
+                  monitors:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+                  total:
+                    type: integer
     post:
       tags:
       - 告警与规则
@@ -6552,9 +6240,11 @@ paths:
               schema:
                 type: object
                 properties:
-                  monitor: {type: object, additionalProperties: true}
-                  total: {type: integer}
-
+                  monitor:
+                    type: object
+                    additionalProperties: true
+                  total:
+                    type: integer
     delete:
       tags:
       - 告警与规则
@@ -6574,9 +6264,10 @@ paths:
               schema:
                 type: object
                 properties:
-                  deleted: {type: string}
-                  total: {type: integer}
-
+                  deleted:
+                    type: string
+                  total:
+                    type: integer
   /api/v1/monitors/{id}/run:
     post:
       tags:
@@ -6603,21 +6294,36 @@ paths:
               schema:
                 type: object
                 properties:
-                  monitor_id: {type: string}
-                  kind: {type: string}
-                  view: {type: string}
-                  metric: {type: string}
-                  value: {type: number}
-                  threshold: {type: number}
-                  severity: {type: string}
-                  matched: {type: boolean}
-                  no_data: {type: boolean}
-                  n: {type: integer}
-                  scored: {type: integer}
-                  errors: {type: integer}
-                  took_ms: {type: integer}
-                  messages: {type: array, items: {type: string}}
-
+                  monitor_id:
+                    type: string
+                  kind:
+                    type: string
+                  view:
+                    type: string
+                  metric:
+                    type: string
+                  value:
+                    type: number
+                  threshold:
+                    type: number
+                  severity:
+                    type: string
+                  matched:
+                    type: boolean
+                  no_data:
+                    type: boolean
+                  n:
+                    type: integer
+                  scored:
+                    type: integer
+                  errors:
+                    type: integer
+                  took_ms:
+                    type: integer
+                  messages:
+                    type: array
+                    items:
+                      type: string
   /api/v1/playground/run:
     post:
       tags:
@@ -6678,71 +6384,136 @@ paths:
       tags:
       - 查询
       summary: 统一查询入口（logs / metrics / traces / spans）
-      description: |
-        融合体的唯一查询契约：9 个字段覆盖列表、表格、时间序列三类视图。
-
-        - `signal=logs`：`filter` 是过滤 DSL（`severity='ERROR' AND service='api-gateway' AND body CONTAINS 'timeout'`），
-          支持字段 severity/service/host/pod/region/http.status_code/http.method/http.route；未知字段返回 400。
-        - `signal=metrics`：唯一协议是 Grafana `targets[]`（`PromQuery` + `__expr__` math）。
-          不再接受旧 `filter/expr/aggregation/requestType` 字段；`groupBy` 无意义。
-        - `signal=traces`：`filter` 是查询 DSL；`order` 支持列名（start_ms/duration_ms/cost_usd/span_count）配合 `dir`。
-          支持 `aggregations`（count/error_rate/p95/p99/avg/max，field 仅 duration_ms）与 `having`。
-        - `signal=spans`：**span 级时间序列**（模型/智能体/工具曲线）。`groupBy` 可选
-          model/agent/kind/service/provider/prompt/status/namespace/env/tenant/tool（最多 2 个）；
-          `metrics` 决定每个分桶返回哪些指标：count/errors/avg_ms/p95_ms/tokens_in/tokens_out/tokens/cost_usd。
-          `series[].points` 是**对象数组**（`{ts_ms, count, ...}`），不是 traces/logs 的 `[ts, v]` 二元组。
-          `requestType=rows` 不支持（明细请用 signal=traces）。
-
-        响应按 `type` 三选一：`scalar`（value）/ `series`（series[].points）/ `rows`（rows[]）。
+      description: "融合体的唯一查询契约：9 个字段覆盖列表、表格、时间序列三类视图。\n\n- `signal=logs`：`filter` 是过滤 DSL（`severity='ERROR' AND service='api-gateway'\
+        \ AND body CONTAINS 'timeout'`），\n  支持字段 severity/service/host/pod/region/http.status_code/http.method/http.route；未知字段返回\
+        \ 400。\n- `signal=metrics`：唯一协议是 Grafana `targets[]`（`PromQuery` + `__expr__` math）。\n  不再接受旧 `filter/expr/aggregation/requestType`\
+        \ 字段；`groupBy` 无意义。\n- `signal=traces`：`filter` 是查询 DSL；`order` 支持列名（start_ms/duration_ms/cost_usd/span_count）配合 `dir`。\n\
+        \  支持 `aggregations`（count/error_rate/p95/p99/avg/max，field 仅 duration_ms）与 `having`。\n- `signal=spans`：**span 级时间序列**（模型/智能体/工具曲线）。`groupBy`\
+        \ 可选\n  model/agent/kind/service/provider/prompt/status/namespace/env/tenant/tool（最多 2 个）；\n  `metrics` 决定每个分桶返回哪些指标：count/errors/avg_ms/p95_ms/tokens_in/tokens_out/tokens/cost_usd。\n\
+        \  `series[].points` 是**对象数组**（`{ts_ms, count, ...}`），不是 traces/logs 的 `[ts, v]` 二元组。\n  `requestType=rows` 不支持（明细请用\
+        \ signal=traces）。\n\n响应按 `type` 三选一：`scalar`（value）/ `series`（series[].points）/ `rows`（rows[]）。\n"
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [signal, from, to]
+              required:
+              - signal
+              - from
+              - to
               properties:
-                signal: { type: string, enum: [logs, metrics, traces, spans] }
-                from: { type: integer, description: '起始毫秒时间戳（必须 > 0，窗口上限 90 天）' }
-                to: { type: integer, description: '结束毫秒时间戳（开区间）' }
-                filter: { type: string, description: 'logs=DSL；metrics=PromQL；traces=DSL' }
-                groupBy: { type: array, items: { type: string } }
+                signal:
+                  type: string
+                  enum:
+                  - logs
+                  - metrics
+                  - traces
+                  - spans
+                from:
+                  type: integer
+                  description: 起始毫秒时间戳（必须 > 0，窗口上限 90 天）
+                to:
+                  type: integer
+                  description: 结束毫秒时间戳（开区间）
+                filter:
+                  type: string
+                  description: logs=DSL；metrics=PromQL；traces=DSL
+                groupBy:
+                  type: array
+                  items:
+                    type: string
                 aggregations:
                   type: array
                   items:
                     type: object
                     properties:
-                      fn: { type: string, enum: [count, error_rate, p95, p99, avg, max] }
-                      field: { type: string, enum: [duration_ms] }
+                      fn:
+                        type: string
+                        enum:
+                        - count
+                        - error_rate
+                        - p95
+                        - p99
+                        - avg
+                        - max
+                      field:
+                        type: string
+                        enum:
+                        - duration_ms
                 having:
                   type: object
                   properties:
-                    op: { type: string, enum: ['>', '>=', '<', '<='] }
-                    value: { type: number }
-                step: { type: string, description: '如 60s / 5m；traces/metrics/spans 的 series 必填' }
+                    op:
+                      type: string
+                      enum:
+                      - '>'
+                      - '>='
+                      - <
+                      - <=
+                    value:
+                      type: number
+                step:
+                  type: string
+                  description: 如 60s / 5m；traces/metrics/spans 的 series 必填
                 metrics:
                   type: array
-                  description: '仅 signal=spans：每个分桶返回的指标，缺省 [count]'
-                  items: { type: string, enum: [count, errors, avg_ms, p95_ms, tokens_in, tokens_out, tokens, cost_usd] }
-                limit: { type: integer, description: 'rows 行数上限；logs 最大 5000，traces 最大 500（默认 50）' }
-                offset: { type: integer, minimum: 0, description: '仅 signal=traces 的 rows：分页偏移（从 0 开始）；logs 用 nextCursor' }
-                order: { type: string, description: 'asc/desc（时间序）或列名' }
-                dir: { type: string, enum: [asc, desc] }
-                requestType: { type: string, enum: [scalar, series, rows] }
-                requestId: { type: string, description: 'Grafana DataQueryRequest request identity' }
+                  description: 仅 signal=spans：每个分桶返回的指标，缺省 [count]
+                  items:
+                    type: string
+                    enum:
+                    - count
+                    - errors
+                    - avg_ms
+                    - p95_ms
+                    - tokens_in
+                    - tokens_out
+                    - tokens
+                    - cost_usd
+                limit:
+                  type: integer
+                  description: rows 行数上限；logs 最大 5000，traces 最大 500（默认 50）
+                offset:
+                  type: integer
+                  minimum: 0
+                  description: 仅 signal=traces 的 rows：分页偏移（从 0 开始）；logs 用 nextCursor
+                order:
+                  type: string
+                  description: asc/desc（时间序）或列名
+                dir:
+                  type: string
+                  enum:
+                  - asc
+                  - desc
+                requestType:
+                  type: string
+                  enum:
+                  - scalar
+                  - series
+                  - rows
+                requestId:
+                  type: string
+                  description: Grafana DataQueryRequest request identity
                 targets:
                   type: array
                   maxItems: 16
-                  description: 'Grafana PromQuery batch；与面板 JSON 和 Explore/Saved View 共用同一契约'
+                  description: Grafana PromQuery batch；与面板 JSON 和 Explore/Saved View 共用同一契约
                   items:
                     $ref: '#/components/schemas/DashboardQueryTarget'
                 scopedVars:
                   type: object
                   additionalProperties:
                     $ref: '#/components/schemas/DashboardVariableValue'
-                interval: { type: string, example: 30s }
-                intervalMs: { type: integer, minimum: 1 }
-                maxDataPoints: { type: integer, minimum: 50, maximum: 2000 }
+                interval:
+                  type: string
+                  example: 30s
+                intervalMs:
+                  type: integer
+                  minimum: 1
+                maxDataPoints:
+                  type: integer
+                  minimum: 50
+                  maximum: 2000
             examples:
               traces_rows:
                 summary: 链路列表（表格/行）
@@ -6750,7 +6521,7 @@ paths:
                   signal: traces
                   from: 1796918400000
                   to: 1796940000000
-                  filter: 'service:pay-agent status:error'
+                  filter: service:pay-agent status:error
                   requestType: rows
                   limit: 50
                   offset: 0
@@ -6758,13 +6529,34 @@ paths:
                   dir: desc
               traces_scalar:
                 summary: 链路命中数（KPI）
-                value: { signal: traces, from: 1796918400000, to: 1796940000000, filter: 'kind:llm', requestType: scalar }
+                value:
+                  signal: traces
+                  from: 1796918400000
+                  to: 1796940000000
+                  filter: kind:llm
+                  requestType: scalar
               traces_series:
                 summary: 按模型分组的耗时 p95
-                value: { signal: traces, from: 1796918400000, to: 1796940000000, filter: 'kind:llm', requestType: series, groupBy: [model], aggregations: [{ fn: p95 }], step: 5m }
+                value:
+                  signal: traces
+                  from: 1796918400000
+                  to: 1796940000000
+                  filter: kind:llm
+                  requestType: series
+                  groupBy:
+                  - model
+                  aggregations:
+                  - fn: p95
+                  step: 5m
               logs_rows:
                 summary: 日志列表（游标分页）
-                value: { signal: logs, from: 1796918400000, to: 1796940000000, filter: "severity='ERROR'", requestType: rows, limit: 100 }
+                value:
+                  signal: logs
+                  from: 1796918400000
+                  to: 1796940000000
+                  filter: severity='ERROR'
+                  requestType: rows
+                  limit: 100
               metrics_range:
                 summary: Prometheus Grafana target batch（含 service-side math）
                 value:
@@ -6775,12 +6567,16 @@ paths:
                   maxDataPoints: 500
                   targets:
                   - refId: A
-                    datasource: { type: prometheus, uid: prometheus }
+                    datasource:
+                      type: prometheus
+                      uid: prometheus
                     expr: rate(http_requests_total[5m])
                     editorMode: builder
                     range: true
                   - refId: F1
-                    datasource: { type: __expr__, uid: __expr__ }
+                    datasource:
+                      type: __expr__
+                      uid: __expr__
                     type: math
                     expression: $A * 100
       operationId: POST_api_v1_query
@@ -6791,64 +6587,119 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [type, stats]
+                required:
+                - type
+                - stats
                 properties:
-                  type: { type: string, enum: [scalar, series, rows] }
-                  value: { type: number, description: 'type=scalar 时的值；0 是合法结果' }
+                  type:
+                    type: string
+                    enum:
+                    - scalar
+                    - series
+                    - rows
+                  value:
+                    type: number
+                    description: type=scalar 时的值；0 是合法结果
                   series:
                     type: array
                     items:
                       type: object
                       properties:
-                        labels: { type: object, additionalProperties: { type: string } }
+                        labels:
+                          type: object
+                          additionalProperties:
+                            type: string
                         points:
                           type: array
                           items:
                             type: array
-                            items: { type: number }
+                            items:
+                              type: number
                             minItems: 2
                             maxItems: 2
-                  rows: { type: array, items: { type: object } }
+                  rows:
+                    type: array
+                    items:
+                      type: object
                   results:
                     type: object
-                    description: 'targets 批量响应：key 为 refId'
+                    description: targets 批量响应：key 为 refId
                     additionalProperties:
                       type: object
                       properties:
-                        refId: { type: string }
-                        state: { type: string, enum: [done, empty, error, cancelled] }
-                        type: { type: string, enum: [series, scalar] }
-                        series: { type: array, items: { type: object, additionalProperties: true } }
-                        scalar: { type: number, nullable: true }
-                        warnings: { type: array, items: { type: string } }
+                        refId:
+                          type: string
+                        state:
+                          type: string
+                          enum:
+                          - done
+                          - empty
+                          - error
+                          - cancelled
+                        type:
+                          type: string
+                          enum:
+                          - series
+                          - scalar
+                        series:
+                          type: array
+                          items:
+                            type: object
+                            additionalProperties: true
+                        scalar:
+                          type: number
+                          nullable: true
+                        warnings:
+                          type: array
+                          items:
+                            type: string
                         error:
                           oneOf:
                           - type: object
                             properties:
-                              status: { type: integer }
-                              message: { type: string }
+                              status:
+                                type: integer
+                              message:
+                                type: string
                           - type: 'null'
-                        meta: { type: object, additionalProperties: true }
-                  tookMs: { type: integer }
-                  total: { type: integer, description: 'traces rows 的命中总数（与 offset 无关）' }
-                  limit: { type: integer, description: '仅在 traces rows 出现：归一化后的页大小（超过 500 会钳制）' }
-                  offset: { type: integer, description: '仅在 traces rows 出现：归一化后的偏移；0 省略' }
-                  nextCursor: { type: string, description: 'logs rows 的游标（无更多时为空串）' }
+                        meta:
+                          type: object
+                          additionalProperties: true
+                  tookMs:
+                    type: integer
+                  total:
+                    type: integer
+                    description: traces rows 的命中总数（与 offset 无关）
+                  limit:
+                    type: integer
+                    description: 仅在 traces rows 出现：归一化后的页大小（超过 500 会钳制）
+                  offset:
+                    type: integer
+                    description: 仅在 traces rows 出现：归一化后的偏移；0 省略
+                  nextCursor:
+                    type: string
+                    description: logs rows 的游标（无更多时为空串）
                   scores:
                     type: object
-                    description: '仅 traces rows：每条链路的评分摘要（无评分不出现，不用 0 冒充）'
+                    description: 仅 traces rows：每条链路的评分摘要（无评分不出现，不用 0 冒充）
                     additionalProperties:
                       type: object
                       properties:
-                        n: { type: integer }
-                        avg: { type: number }
-                        passed: { type: integer }
+                        n:
+                          type: integer
+                        avg:
+                          type: number
+                        passed:
+                          type: integer
                   stats:
                     type: object
                     properties:
-                      rowsScanned: { type: integer }
-                      durationMs: { type: integer }
-                      stepMs: { type: integer }
+                      rowsScanned:
+                        type: integer
+                      durationMs:
+                        type: integer
+                      stepMs:
+                        type: integer
               examples:
                 rows:
                   summary: rows（链路明细）
@@ -6856,66 +6707,117 @@ paths:
                     type: rows
                     total: 2
                     rows:
-                      - trace_id: 0000000000000000000000000000a1b2
-                        service: pay-agent
-                        name: POST /v1/agent/chat
-                        start_ms: 1796939900000
-                        duration_ms: 2100
-                        span_count: 14
-                        error_count: 1
-                        input_tokens: 100
-                        output_tokens: 50
-                        cost_usd: 0.00105
-                        status: error
+                    - trace_id: 0000000000000000000000000000a1b2
+                      service: pay-agent
+                      name: POST /v1/agent/chat
+                      start_ms: 1796939900000
+                      duration_ms: 2100
+                      span_count: 14
+                      error_count: 1
+                      input_tokens: 100
+                      output_tokens: 50
+                      cost_usd: 0.00105
+                      status: error
                     scores:
-                      0000000000000000000000000000a1b2: { n: 2, avg: 0.5, passed: 1 }
-                    stats: { rowsScanned: 2, durationMs: 6 }
+                      0000000000000000000000000000a1b2:
+                        n: 2
+                        avg: 0.5
+                        passed: 1
+                    stats:
+                      rowsScanned: 2
+                      durationMs: 6
                 scalar:
                   summary: scalar（命中数）
-                  value: { type: scalar, value: 60, stats: { rowsScanned: 0, durationMs: 2 } }
+                  value:
+                    type: scalar
+                    value: 60
+                    stats:
+                      rowsScanned: 0
+                      durationMs: 2
                 series:
                   summary: series（时序）
                   value:
                     type: series
                     series:
-                      - labels: { model: gpt-4o }
-                        points: [[1796939600000, 12], [1796939900000, 18]]
-                    stats: { rowsScanned: 0, durationMs: 9, stepMs: 300000 }
-        '400': { description: '参数/表达式错误（中文原因，页面就地展示并保留上次结果）' }
-        '501': { description: '该 signal 尚未接入' }
+                    - labels:
+                        model: gpt-4o
+                      points:
+                      - - 1796939600000
+                        - 12
+                      - - 1796939900000
+                        - 18
+                    stats:
+                      rowsScanned: 0
+                      durationMs: 9
+                      stepMs: 300000
+        '400':
+          description: 参数/表达式错误（中文原因，页面就地展示并保留上次结果）
+        '501':
+          description: 该 signal 尚未接入
       x-obs-accuracy: 数字取自接口，页面不自行计算；同一 filter 下 series 分桶之和 = scalar 总数
   /api/v1/metrics/catalog:
     get:
       tags:
       - 指标
       summary: 指标目录（Prometheus 元数据）
-      description: |
-        平台不存储指标，这里只把 Prometheus 的元数据接口翻译成页面要的形状（搜索 / 下拉）。
+      description: '平台不存储指标，这里只把 Prometheus 的元数据接口翻译成页面要的形状（搜索 / 下拉）。
+
 
         未配置指标数据源（`OBS_PROM_URL`）返回 **503** 中文原因；目录超过上限时 `truncated=true`，
+
         不是静默截断。
+
+        '
       parameters:
       - name: q
         in: query
-        schema: { type: string }
+        schema:
+          type: string
         description: 名称子串（大小写不敏感），服务端过滤
       - name: type
         in: query
-        schema: { type: string, enum: [counter, gauge, histogram, summary] }
+        schema:
+          type: string
+          enum:
+          - counter
+          - gauge
+          - histogram
+          - summary
         description: 指标类型过滤
       - name: sort
         in: query
-        schema: { type: string, enum: [name, type, unit, help, samples, series], default: name }
+        schema:
+          type: string
+          enum:
+          - name
+          - type
+          - unit
+          - help
+          - samples
+          - series
+          default: name
         description: 服务端排序；Prometheus 无统计能力时 samples/series 归一为 name
       - name: order
         in: query
-        schema: { type: string, enum: [asc, desc], default: asc }
+        schema:
+          type: string
+          enum:
+          - asc
+          - desc
+          default: asc
       - name: limit
         in: query
-        schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
       - name: offset
         in: query
-        schema: { type: integer, minimum: 0, default: 0 }
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
       operationId: GET_api_v1_metrics_catalog
       responses:
         '200':
@@ -6925,27 +6827,41 @@ paths:
               schema:
                 type: object
                 properties:
-                  source: { type: string, example: prometheus }
-                  truncated: { type: boolean }
-                  total: { type: integer }
-                  limit: { type: integer }
-                  offset: { type: integer }
+                  source:
+                    type: string
+                    example: prometheus
+                  truncated:
+                    type: boolean
+                  total:
+                    type: integer
+                  limit:
+                    type: integer
+                  offset:
+                    type: integer
                   capabilities:
                     type: object
                     properties:
-                      search: { type: boolean }
-                      stats: { type: boolean }
-                      temporality: { type: boolean }
+                      search:
+                        type: boolean
+                      stats:
+                        type: boolean
+                      temporality:
+                        type: boolean
                   metrics:
                     type: array
                     items:
                       type: object
                       properties:
-                        name: { type: string }
-                        type: { type: string }
-                        help: { type: string }
-                        unit: { type: string }
-        '503': { description: '指标数据源未配置（返回中文原因）' }
+                        name:
+                          type: string
+                        type:
+                          type: string
+                        help:
+                          type: string
+                        unit:
+                          type: string
+        '503':
+          description: 指标数据源未配置（返回中文原因）
   /api/v1/metrics/{name}/metadata:
     get:
       tags:
@@ -6956,7 +6872,8 @@ paths:
       - name: name
         in: path
         required: true
-        schema: { type: string }
+        schema:
+          type: string
         description: 指标名，例如 http_requests_total
       operationId: GET_api_v1_metrics_name_metadata
       responses:
@@ -6967,24 +6884,39 @@ paths:
               schema:
                 type: object
                 properties:
-                  name: { type: string }
-                  type: { type: string }
+                  name:
+                    type: string
+                  type:
+                    type: string
                   labels:
                     type: array
                     items:
                       type: object
                       properties:
-                        name: { type: string }
-                        values: { type: array, items: { type: string } }
-                  help: { type: string }
-                  unit: { type: string }
+                        name:
+                          type: string
+                        values:
+                          type: array
+                          items:
+                            type: string
+                  help:
+                    type: string
+                  unit:
+                    type: string
                   source:
                     type: object
                     properties:
-                      type: { type: string }
-                      help: { type: string }
-                      unit: { type: string }
-                      labels: { type: array, items: { type: object, additionalProperties: true } }
+                      type:
+                        type: string
+                      help:
+                        type: string
+                      unit:
+                        type: string
+                      labels:
+                        type: array
+                        items:
+                          type: object
+                          additionalProperties: true
                   overlay:
                     type: object
                     nullable: true
@@ -6992,13 +6924,27 @@ paths:
                   effective:
                     type: object
                     properties:
-                      type: { type: string }
-                      help: { type: string }
-                      unit: { type: string }
-                      alias: { type: [string, 'null'] }
-                      preferred_visualization: { type: [string, 'null'] }
-                      labels: { type: array, items: { type: object, additionalProperties: true } }
-        '404': { description: 指标不存在 }
+                      type:
+                        type: string
+                      help:
+                        type: string
+                      unit:
+                        type: string
+                      alias:
+                        type:
+                        - string
+                        - 'null'
+                      preferred_visualization:
+                        type:
+                        - string
+                        - 'null'
+                      labels:
+                        type: array
+                        items:
+                          type: object
+                          additionalProperties: true
+        '404':
+          description: 指标不存在
   /api/v1/facets:
     get:
       tags:
@@ -7008,24 +6954,28 @@ paths:
       - name: from
         in: query
         required: false
-        schema: { type: string }
+        schema:
+          type: string
         description: 时间窗起点：毫秒时间戳、RFC3339，或 1h/6h/7d/30d 相对窗口
         example: 30d
       - name: to
         in: query
         required: false
-        schema: { type: string }
+        schema:
+          type: string
         description: 时间窗终点：相对窗 / 毫秒时间戳 / RFC3339；不传默认 now
       - name: scope
         in: query
         required: false
-        schema: { type: string }
+        schema:
+          type: string
         description: 传 trace 时按链路行计数，空值按 span
         example: trace
       - name: filter
         in: query
         required: false
-        schema: { type: string }
+        schema:
+          type: string
         description: 链路/日志过滤 DSL
       responses:
         '200':
@@ -7035,8 +6985,11 @@ paths:
               schema:
                 type: object
                 properties:
-                  facets: { type: object, additionalProperties: true }
-                  scope: { type: string }
+                  facets:
+                    type: object
+                    additionalProperties: true
+                  scope:
+                    type: string
                 additionalProperties: true
       operationId: GET_api_v1_facets
     post:
@@ -7050,18 +7003,33 @@ paths:
           application/json:
             schema:
               type: object
-              required: [signal, from, to]
+              required:
+              - signal
+              - from
+              - to
               properties:
-                signal: { type: string, enum: [logs, traces] }
-                from: { type: integer }
-                to: { type: integer }
-                filter: { type: string }
-                service: { type: string, description: '便捷参数：等价于在 filter 里追加 service 条件（traces 用裸值，logs 用单引号），与链路页/日志页同一口径' }
+                signal:
+                  type: string
+                  enum:
+                  - logs
+                  - traces
+                from:
+                  type: integer
+                to:
+                  type: integer
+                filter:
+                  type: string
+                service:
+                  type: string
+                  description: 便捷参数：等价于在 filter 里追加 service 条件（traces 用裸值，logs 用单引号），与链路页/日志页同一口径
                 fields:
                   type: array
-                  items: { type: string }
+                  items:
+                    type: string
                   description: 'logs: severity/service/host/pod/region/http.status_code/http.method/http.route/body'
-                limit: { type: integer, description: '每个字段 TopN，默认 5' }
+                limit:
+                  type: integer
+                  description: 每个字段 TopN，默认 5
       operationId: POST_api_v1_facets
       responses:
         '200':
@@ -7076,22 +7044,31 @@ paths:
                     items:
                       type: object
                       properties:
-                        name: { type: string }
+                        name:
+                          type: string
                         values:
                           type: array
                           items:
                             type: object
                             properties:
-                              value: { type: string }
-                              count: { type: integer }
-                        otherCount: { type: integer, description: '未展示取值的合计（含空值）' }
-                        truncated: { type: boolean }
+                              value:
+                                type: string
+                              count:
+                                type: integer
+                        otherCount:
+                          type: integer
+                          description: 未展示取值的合计（含空值）
+                        truncated:
+                          type: boolean
                   stats:
                     type: object
                     properties:
-                      rowsScanned: { type: integer }
-                      durationMs: { type: integer }
-        '400': { description: '字段不在白名单 / 过滤表达式非法' }
+                      rowsScanned:
+                        type: integer
+                      durationMs:
+                        type: integer
+        '400':
+          description: 字段不在白名单 / 过滤表达式非法
   /api/v1/logs/fields:
     get:
       tags:
@@ -7111,8 +7088,14 @@ paths:
                     items:
                       type: object
                       properties:
-                        name: { type: string }
-                        type: { type: string, enum: [string, number, bool] }
+                        name:
+                          type: string
+                        type:
+                          type: string
+                          enum:
+                          - string
+                          - number
+                          - bool
   /api/v1/logs/{id}/context:
     get:
       tags:
@@ -7122,13 +7105,22 @@ paths:
       - name: id
         in: path
         required: true
-        schema: { type: string }
+        schema:
+          type: string
       - name: before
         in: query
-        schema: { type: integer, minimum: 0, maximum: 100, default: 10 }
+        schema:
+          type: integer
+          minimum: 0
+          maximum: 100
+          default: 10
       - name: after
         in: query
-        schema: { type: integer, minimum: 0, maximum: 100, default: 10 }
+        schema:
+          type: integer
+          minimum: 0
+          maximum: 100
+          default: 10
       operationId: GET_api_v1_logs_id_context
       responses:
         '200':
@@ -7138,104 +7130,18 @@ paths:
               schema:
                 type: object
                 properties:
-                  id: { type: string }
-                  before: { type: integer }
-                  after: { type: integer }
-                  rows: { type: array, items: { type: object } }
-        '400': { description: 'id 缺失 / before|after 越界' }
-  /api/v1/services/{name}/metrics:
-    get:
-      tags:
-      - 应用与服务
-      summary: 服务概览指标（Apdex / 分位数 / RPS / 错误率）
-      description: |
-        Apdex 口径：(satisfied + tolerating/2) / total，其中 satisfied = duration ≤ T，
-        tolerating = T < duration ≤ 4T。分位数用最近秩（nearest-rank），不插值。
-      parameters:
-      - name: name
-        in: path
-        required: true
-        schema: { type: string }
-      - name: from
-        in: query
-        schema: { type: string, description: '相对窗口（如 6h）或毫秒时间戳' }
-      - name: to
-        in: query
-        schema: { type: string }
-      - name: apdex_t_ms
-        in: query
-        schema: { type: integer, default: 500 }
-      operationId: GET_api_v1_services_name_metrics
-      responses:
-        '200':
-          description: 指标
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  name: { type: string }
-                  window:
-                    type: object
-                    properties:
-                      from: { type: integer }
-                      to: { type: integer }
-                  rps: { type: number }
-                  error_rate_pct: { type: number }
-                  p50_ms: { type: number }
-                  p90_ms: { type: number }
-                  p99_ms: { type: number }
-                  apdex: { type: number }
-                  apdex_t_ms: { type: integer }
-                  total: { type: integer }
-        '404': { description: '服务不存在' }
-        '503': { description: '指标数据源未配置' }
-  /api/v1/services/{name}/calls:
-    get:
-      tags:
-      - 应用与服务
-      summary: 外部调用 / 数据库调用聚合
-      description: |
-        external：target 取 peer.service / rpc.service / net.peer.name 中第一个非空值；
-        是否为客户端调用以 span_kind=client 为权威，span_kind 为空时按出站属性回退。
-        db：target 取 db.system（缺失归 unknown），只统计带 db.* 属性的 span。
-      parameters:
-      - name: name
-        in: path
-        required: true
-        schema: { type: string }
-      - name: from
-        in: query
-        schema: { type: string }
-      - name: to
-        in: query
-        schema: { type: string }
-      - name: kind
-        in: query
-        required: true
-        schema: { type: string, enum: [external, db] }
-      operationId: GET_api_v1_services_name_calls
-      responses:
-        '200':
-          description: 调用聚合（无匹配时 rows 为空数组）
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  kind: { type: string }
-                  total: { type: integer }
+                  id:
+                    type: string
+                  before:
+                    type: integer
+                  after:
+                    type: integer
                   rows:
                     type: array
                     items:
                       type: object
-                      properties:
-                        target: { type: string }
-                        count: { type: integer }
-                        error_rate_pct: { type: number }
-                        p50_ms: { type: number }
-                        p99_ms: { type: number }
-        '400': { description: 'kind 非法 / 时间窗非法' }
+        '400':
+          description: id 缺失 / before|after 越界
   /api/v1/alert-history:
     get:
       tags:
@@ -8628,62 +8534,6 @@ paths:
                       additionalProperties: true
                 additionalProperties: true
       operationId: GET_api_v1_tags_top
-  /api/v1/traces/funnel:
-    get:
-      tags:
-      - 链路
-      summary: 链路转化漏斗（2..8 步，每步一个 filter DSL）
-      parameters:
-      - name: from
-        in: query
-        required: false
-        schema:
-          type: string
-        description: 时间窗起点：毫秒时间戳、RFC3339，或 1h/6h/7d/30d 相对窗口
-        example: 30d
-      - name: to
-        in: query
-        required: false
-        schema:
-          type: string
-        description: 时间窗终点：相对窗 / 毫秒时间戳 / RFC3339；不传默认 now
-      - name: steps
-        in: query
-        required: true
-        schema:
-          type: string
-        description: JSON 数组：[{"name":"入口","filter":"service:api-gateway"}, ...]
-        example: '[{"name":"入口","filter":"service:llm-bot"},{"name":"LLM","filter":"kind:llm"}]'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  steps:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        name:
-                          type: string
-                        filter:
-                          type: string
-                        count:
-                          type: integer
-                        traces:
-                          type: array
-                          items:
-                            type: object
-                            additionalProperties: true
-                      additionalProperties: true
-                  total:
-                    type: integer
-                additionalProperties: true
-      operationId: GET_api_v1_traces_funnel
-
   /api/v1/annotations/batch:
     post:
       tags:
@@ -8695,11 +8545,19 @@ paths:
           application/json:
             schema:
               type: object
-              required: [trace_ids, queue]
+              required:
+              - trace_ids
+              - queue
               properties:
-                trace_ids: { type: array, items: { type: string }, maxItems: 500 }
-                queue: { type: string }
-                reason: { type: string }
+                trace_ids:
+                  type: array
+                  items:
+                    type: string
+                  maxItems: 500
+                queue:
+                  type: string
+                reason:
+                  type: string
       operationId: POST_api_v1_annotations_batch
       responses:
         '200':
@@ -8709,8 +8567,10 @@ paths:
               schema:
                 type: object
                 properties:
-                  enqueued: { type: integer }
-                  skipped: { type: integer }
+                  enqueued:
+                    type: integer
+                  skipped:
+                    type: integer
   /api/v1/datasets/{id}/items/import:
     post:
       tags:
@@ -8720,16 +8580,19 @@ paths:
       - name: id
         in: path
         required: true
-        schema: { type: string }
+        schema:
+          type: string
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [csv]
+              required:
+              - csv
               properties:
-                csv: { type: string }
+                csv:
+                  type: string
       operationId: POST_api_v1_datasets_id_items_import
       responses:
         '200':
@@ -8739,9 +8602,14 @@ paths:
               schema:
                 type: object
                 properties:
-                  imported: { type: integer }
-                  skipped: { type: integer }
-                  errors: { type: array, items: { type: string } }
+                  imported:
+                    type: integer
+                  skipped:
+                    type: integer
+                  errors:
+                    type: array
+                    items:
+                      type: string
   /api/v1/playground/compare:
     post:
       tags:
@@ -8753,19 +8621,31 @@ paths:
           application/json:
             schema:
               type: object
-              required: [prompt, runs]
+              required:
+              - prompt
+              - runs
               properties:
-                prompt: { type: string }
-                vars: { type: object, additionalProperties: { type: string } }
+                prompt:
+                  type: string
+                vars:
+                  type: object
+                  additionalProperties:
+                    type: string
                 runs:
                   type: array
                   maxItems: 4
                   items:
                     type: object
                     properties:
-                      model: { type: string }
-                      temperature: { type: number, minimum: 0, maximum: 2 }
-                      max_tokens: { type: integer, minimum: 1 }
+                      model:
+                        type: string
+                      temperature:
+                        type: number
+                        minimum: 0
+                        maximum: 2
+                      max_tokens:
+                        type: integer
+                        minimum: 1
       operationId: POST_api_v1_playground_compare
       responses:
         '200':
@@ -8777,7 +8657,9 @@ paths:
                 properties:
                   results:
                     type: array
-                    items: { type: object, additionalProperties: true }
+                    items:
+                      type: object
+                      additionalProperties: true
   /api/v1/corrections:
     get:
       tags:
@@ -8797,7 +8679,9 @@ paths:
         in: query
         schema:
           type: string
-          enum: [input, output]
+          enum:
+          - input
+          - output
       responses:
         '200':
           description: 纠错列表
@@ -8845,7 +8729,9 @@ paths:
         in: query
         schema:
           type: string
-          enum: [input, output]
+          enum:
+          - input
+          - output
       responses:
         '200':
           description: 删除结果
@@ -8911,11 +8797,17 @@ paths:
                 additionalProperties: true
   /api/v1/metrics/{name}/overlay:
     put:
-      tags: [指标]
+      tags:
+      - 指标
       summary: 保存平台指标显示覆盖层
       operationId: PUT_api_v1_metrics_name_overlay
       parameters:
-      - { name: name, in: path, required: true, schema: { type: string, example: kafka_brokers } }
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+          example: kafka_brokers
       requestBody:
         required: true
         content:
@@ -8923,10 +8815,18 @@ paths:
             schema:
               type: object
               properties:
-                description: { type: string, maxLength: 2000 }
-                unit: { type: string, maxLength: 2000 }
-                alias: { type: string, maxLength: 2000 }
-                preferred_visualization: { type: string, maxLength: 2000 }
+                description:
+                  type: string
+                  maxLength: 2000
+                unit:
+                  type: string
+                  maxLength: 2000
+                alias:
+                  type: string
+                  maxLength: 2000
+                preferred_visualization:
+                  type: string
+                  maxLength: 2000
               additionalProperties: false
       responses:
         '200':
@@ -8936,16 +8836,27 @@ paths:
               schema:
                 type: object
                 properties:
-                  overlay: { type: object, additionalProperties: true }
-        '400': { description: 指标名或至少一个覆盖字段非法 }
-        '403': { description: 缺少 metric_overlay:write }
-        '503': { description: 控制面不可用 }
+                  overlay:
+                    type: object
+                    additionalProperties: true
+        '400':
+          description: 指标名或至少一个覆盖字段非法
+        '403':
+          description: 缺少 metric_overlay:write
+        '503':
+          description: 控制面不可用
     delete:
-      tags: [指标]
+      tags:
+      - 指标
       summary: 删除平台指标显示覆盖层
       operationId: DELETE_api_v1_metrics_name_overlay
       parameters:
-      - { name: name, in: path, required: true, schema: { type: string, example: kafka_brokers } }
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+          example: kafka_brokers
       responses:
         '200':
           description: 已删除
@@ -8954,17 +8865,26 @@ paths:
               schema:
                 type: object
                 properties:
-                  deleted: { type: string }
-        '403': { description: 缺少 metric_overlay:write }
-        '404': { description: 没有平台覆盖层 }
+                  deleted:
+                    type: string
+        '403':
+          description: 缺少 metric_overlay:write
+        '404':
+          description: 没有平台覆盖层
   /api/v1/metrics/{name}/stats:
     get:
-      tags: [指标]
+      tags:
+      - 指标
       summary: 指标统计能力
       description: Prometheus 标准端点不提供 samples/timeseries 库存时 supported=false，不伪造数字。
       operationId: GET_api_v1_metrics_name_stats
       parameters:
-      - { name: name, in: path, required: true, schema: { type: string, example: kafka_brokers } }
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+          example: kafka_brokers
       responses:
         '200':
           description: 能力描述
@@ -8973,19 +8893,32 @@ paths:
               schema:
                 type: object
                 properties:
-                  metric: { type: string }
-                  supported: { type: boolean }
-                  reason: { type: string }
-                  capabilities: { type: object, additionalProperties: true }
-        '400': { description: 指标名非法 }
-        '403': { description: 缺少 metrics:read }
+                  metric:
+                    type: string
+                  supported:
+                    type: boolean
+                  reason:
+                    type: string
+                  capabilities:
+                    type: object
+                    additionalProperties: true
+        '400':
+          description: 指标名非法
+        '403':
+          description: 缺少 metrics:read
   /api/v1/metrics/{name}/references:
     get:
-      tags: [指标]
+      tags:
+      - 指标
       summary: 指标被仪表盘与告警引用
       operationId: GET_api_v1_metrics_name_references
       parameters:
-      - { name: name, in: path, required: true, schema: { type: string, example: kafka_brokers } }
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+          example: kafka_brokers
       responses:
         '200':
           description: 引用列表；每类最多 50 项并返回 truncated
@@ -8994,15 +8927,28 @@ paths:
               schema:
                 type: object
                 properties:
-                  metric: { type: string }
-                  dashboards: { type: array, items: { type: object, additionalProperties: true } }
-                  alerts: { type: array, items: { type: object, additionalProperties: true } }
-                  truncated: { type: boolean }
-        '400': { description: 指标名非法 }
-        '403': { description: 缺少 metrics:read }
+                  metric:
+                    type: string
+                  dashboards:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+                  alerts:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+                  truncated:
+                    type: boolean
+        '400':
+          description: 指标名非法
+        '403':
+          description: 缺少 metrics:read
   /api/v1/metrics/inspect:
     post:
-      tags: [指标]
+      tags:
+      - 指标
       summary: 指标 Inspect（最多 30 分钟、50 series、5,000 points/series）
       operationId: POST_api_v1_metrics_inspect
       requestBody:
@@ -9011,11 +8957,17 @@ paths:
           application/json:
             schema:
               type: object
-              required: [target, from, to]
+              required:
+              - target
+              - from
+              - to
               properties:
-                target: { $ref: '#/components/schemas/DashboardQueryTarget' }
-                from: { type: integer }
-                to: { type: integer }
+                target:
+                  $ref: '#/components/schemas/DashboardQueryTarget'
+                from:
+                  type: integer
+                to:
+                  type: integer
               additionalProperties: false
       responses:
         '200':
@@ -9025,24 +8977,61 @@ paths:
               schema:
                 type: object
                 properties:
-                  result: { type: object, additionalProperties: true }
-                  query: { type: string }
-                  stepMs: { type: integer }
-        '400': { description: 时间窗、指标或目标非法 }
-        '403': { description: 缺少 metrics:read }
-        '503': { description: 指标数据源未配置 }
+                  result:
+                    type: object
+                    additionalProperties: true
+                  query:
+                    type: string
+                  stepMs:
+                    type: integer
+        '400':
+          description: 时间窗、指标或目标非法
+        '403':
+          description: 缺少 metrics:read
+        '503':
+          description: 指标数据源未配置
   /api/v1/saved-views:
     get:
-      tags: [指标]
+      tags:
+      - 指标
       summary: Saved Views 列表（mine/shared 作用域）
       operationId: GET_api_v1_saved_views
       parameters:
-      - { name: source, in: query, schema: { type: string } }
-      - { name: scope, in: query, schema: { type: string, enum: [mine, shared, all], default: all } }
-      - { name: q, in: query, schema: { type: string } }
-      - { name: starred, in: query, schema: { type: string, example: '0' } }
-      - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
-      - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      - name: source
+        in: query
+        schema:
+          type: string
+      - name: scope
+        in: query
+        schema:
+          type: string
+          enum:
+          - mine
+          - shared
+          - all
+          default: all
+      - name: q
+        in: query
+        schema:
+          type: string
+      - name: starred
+        in: query
+        schema:
+          type: string
+          example: '0'
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+      - name: offset
+        in: query
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
       responses:
         '200':
           description: Saved View 分页列表
@@ -9051,20 +9040,29 @@ paths:
               schema:
                 type: object
                 properties:
-                  items: { type: array, items: { $ref: '#/components/schemas/SavedView' } }
-                  total: { type: integer }
-                  limit: { type: integer }
-                  offset: { type: integer }
-        '403': { description: 缺少 saved_view:read }
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SavedView'
+                  total:
+                    type: integer
+                  limit:
+                    type: integer
+                  offset:
+                    type: integer
+        '403':
+          description: 缺少 saved_view:read
     post:
-      tags: [指标]
+      tags:
+      - 指标
       summary: 创建 Saved View
       operationId: POST_api_v1_saved_views
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/SavedView' }
+            schema:
+              $ref: '#/components/schemas/SavedView'
       responses:
         '201':
           description: 已创建
@@ -9073,16 +9071,25 @@ paths:
               schema:
                 type: object
                 properties:
-                  view: { $ref: '#/components/schemas/SavedView' }
-        '400': { description: 名称、payload 或时间设置非法 }
-        '403': { description: 缺少 saved_view:write 或 share 权限 }
+                  view:
+                    $ref: '#/components/schemas/SavedView'
+        '400':
+          description: 名称、payload 或时间设置非法
+        '403':
+          description: 缺少 saved_view:write 或 share 权限
   /api/v1/saved-views/{id}:
     get:
-      tags: [指标]
+      tags:
+      - 指标
       summary: Saved View 详情
       operationId: GET_api_v1_saved_views_id
       parameters:
-      - { name: id, in: path, required: true, schema: { type: string, example: sv_demo } }
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          example: sv_demo
       responses:
         '200':
           description: Saved View
@@ -9091,15 +9098,24 @@ paths:
               schema:
                 type: object
                 properties:
-                  view: { $ref: '#/components/schemas/SavedView' }
-        '403': { description: 不可见；不泄露名称 }
-        '404': { description: 不存在 }
+                  view:
+                    $ref: '#/components/schemas/SavedView'
+        '403':
+          description: 不可见；不泄露名称
+        '404':
+          description: 不存在
     put:
-      tags: [指标]
+      tags:
+      - 指标
       summary: 更新 Saved View（版本冲突 409）
       operationId: PUT_api_v1_saved_views_id
       parameters:
-      - { name: id, in: path, required: true, schema: { type: string, example: sv_demo } }
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          example: sv_demo
       requestBody:
         required: true
         content:
@@ -9108,7 +9124,8 @@ paths:
               allOf:
               - $ref: '#/components/schemas/SavedView'
               - type: object
-                required: [version]
+                required:
+                - version
       responses:
         '200':
           description: 已更新
@@ -9117,16 +9134,26 @@ paths:
               schema:
                 type: object
                 properties:
-                  view: { $ref: '#/components/schemas/SavedView' }
-        '400': { description: version 或 payload 非法 }
-        '403': { description: 非本人或缺少 share 权限 }
-        '409': { description: Saved View 版本冲突 }
+                  view:
+                    $ref: '#/components/schemas/SavedView'
+        '400':
+          description: version 或 payload 非法
+        '403':
+          description: 非本人或缺少 share 权限
+        '409':
+          description: Saved View 版本冲突
     delete:
-      tags: [指标]
+      tags:
+      - 指标
       summary: 删除自己的 Saved View
       operationId: DELETE_api_v1_saved_views_id
       parameters:
-      - { name: id, in: path, required: true, schema: { type: string, example: sv_demo } }
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          example: sv_demo
       responses:
         '200':
           description: 已删除
@@ -9135,16 +9162,25 @@ paths:
               schema:
                 type: object
                 properties:
-                  deleted: { type: string }
-        '403': { description: 非本人 }
-        '404': { description: 不存在 }
+                  deleted:
+                    type: string
+        '403':
+          description: 非本人
+        '404':
+          description: 不存在
   /api/v1/saved-views/{id}/clone:
     post:
-      tags: [指标]
+      tags:
+      - 指标
       summary: 复制可见 Saved View
       operationId: POST_api_v1_saved_views_id_clone
       parameters:
-      - { name: id, in: path, required: true, schema: { type: string, example: sv_demo } }
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          example: sv_demo
       responses:
         '201':
           description: 已复制为私有视图
@@ -9153,70 +9189,123 @@ paths:
               schema:
                 type: object
                 properties:
-                  view: { $ref: '#/components/schemas/SavedView' }
-        '403': { description: 不可见或不能写 }
-        '404': { description: 不存在 }
+                  view:
+                    $ref: '#/components/schemas/SavedView'
+        '403':
+          description: 不可见或不能写
+        '404':
+          description: 不存在
   /api/v1/saved-views/{id}/star:
     put:
-      tags: [指标]
+      tags:
+      - 指标
       summary: 收藏 Saved View
       operationId: PUT_api_v1_saved_views_id_star
       parameters:
-      - { name: id, in: path, required: true, schema: { type: string, example: sv_demo } }
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          example: sv_demo
       responses:
         '200':
           description: 已收藏
           content:
             application/json:
-              schema: { type: object, properties: { starred: { type: boolean } } }
-        '403': { description: 不可见 }
+              schema:
+                type: object
+                properties:
+                  starred:
+                    type: boolean
+        '403':
+          description: 不可见
     delete:
-      tags: [指标]
+      tags:
+      - 指标
       summary: 取消收藏 Saved View
       operationId: DELETE_api_v1_saved_views_id_star
       parameters:
-      - { name: id, in: path, required: true, schema: { type: string, example: sv_demo } }
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          example: sv_demo
       responses:
         '200':
           description: 已取消收藏
           content:
             application/json:
-              schema: { type: object, properties: { starred: { type: boolean } } }
-        '403': { description: 不可见 }
+              schema:
+                type: object
+                properties:
+                  starred:
+                    type: boolean
+        '403':
+          description: 不可见
   /api/v1/platform/dashboards/{uid}/star:
     put:
-      tags: [仪表盘]
+      tags:
+      - 仪表盘
       summary: 收藏仪表盘
       operationId: PUT_api_v1_platform_dashboards_uid_star
       parameters:
-      - { name: uid, in: path, required: true, schema: { type: string, example: api-overview-demo } }
+      - name: uid
+        in: path
+        required: true
+        schema:
+          type: string
+          example: api-overview-demo
       responses:
         '200':
           description: 已收藏
           content:
             application/json:
-              schema: { type: object, properties: { starred: { type: boolean } } }
-        '404': { description: 不存在 }
+              schema:
+                type: object
+                properties:
+                  starred:
+                    type: boolean
+        '404':
+          description: 不存在
     delete:
-      tags: [仪表盘]
+      tags:
+      - 仪表盘
       summary: 取消收藏仪表盘
       operationId: DELETE_api_v1_platform_dashboards_uid_star
       parameters:
-      - { name: uid, in: path, required: true, schema: { type: string, example: api-overview-demo } }
+      - name: uid
+        in: path
+        required: true
+        schema:
+          type: string
+          example: api-overview-demo
       responses:
         '200':
           description: 已取消收藏
           content:
             application/json:
-              schema: { type: object, properties: { starred: { type: boolean } } }
-        '404': { description: 不存在 }
+              schema:
+                type: object
+                properties:
+                  starred:
+                    type: boolean
+        '404':
+          description: 不存在
   /api/v1/platform/dashboards/{uid}/clone:
     post:
-      tags: [仪表盘]
+      tags:
+      - 仪表盘
       summary: 复制仪表盘（创建新版本 1）
       operationId: POST_api_v1_platform_dashboards_uid_clone
       parameters:
-      - { name: uid, in: path, required: true, schema: { type: string, example: api-overview-demo } }
+      - name: uid
+        in: path
+        required: true
+        schema:
+          type: string
+          example: api-overview-demo
       responses:
         '201':
           description: 已复制
@@ -9225,18 +9314,38 @@ paths:
               schema:
                 type: object
                 properties:
-                  dashboard: { $ref: '#/components/schemas/DashboardRecord' }
-        '403': { description: 缺少 dashboard:write }
-        '404': { description: 不存在 }
+                  dashboard:
+                    $ref: '#/components/schemas/DashboardRecord'
+        '403':
+          description: 缺少 dashboard:write
+        '404':
+          description: 不存在
   /api/v1/platform/dashboards/{uid}/versions:
     get:
-      tags: [仪表盘]
+      tags:
+      - 仪表盘
       summary: 仪表盘不可变版本历史
       operationId: GET_api_v1_platform_dashboards_uid_versions
       parameters:
-      - { name: uid, in: path, required: true, schema: { type: string, example: api-overview-demo } }
-      - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
-      - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      - name: uid
+        in: path
+        required: true
+        schema:
+          type: string
+          example: api-overview-demo
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+      - name: offset
+        in: query
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
       responses:
         '200':
           description: 版本分页列表（倒序）
@@ -9245,19 +9354,38 @@ paths:
               schema:
                 type: object
                 properties:
-                  items: { type: array, items: { $ref: '#/components/schemas/DashboardVersionSummary' } }
-                  total: { type: integer }
-                  limit: { type: integer }
-                  offset: { type: integer }
-        '404': { description: 仪表盘不存在 }
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DashboardVersionSummary'
+                  total:
+                    type: integer
+                  limit:
+                    type: integer
+                  offset:
+                    type: integer
+        '404':
+          description: 仪表盘不存在
   /api/v1/platform/dashboards/{uid}/versions/{version}:
     get:
-      tags: [仪表盘]
+      tags:
+      - 仪表盘
       summary: 读取单个不可变版本
       operationId: GET_api_v1_platform_dashboards_uid_versions_version
       parameters:
-      - { name: uid, in: path, required: true, schema: { type: string, example: api-overview-demo } }
-      - { name: version, in: path, required: true, schema: { type: integer, minimum: 1, example: 1 } }
+      - name: uid
+        in: path
+        required: true
+        schema:
+          type: string
+          example: api-overview-demo
+      - name: version
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+          example: 1
       responses:
         '200':
           description: 版本记录
@@ -9266,25 +9394,43 @@ paths:
               schema:
                 type: object
                 properties:
-                  version: { $ref: '#/components/schemas/DashboardVersionRecord' }
-        '404': { description: 仪表盘或版本不存在 }
+                  version:
+                    $ref: '#/components/schemas/DashboardVersionRecord'
+        '404':
+          description: 仪表盘或版本不存在
   /api/v1/platform/dashboards/{uid}/versions/{version}/restore:
     post:
-      tags: [仪表盘]
+      tags:
+      - 仪表盘
       summary: 恢复到旧版本（生成新版本，不删除历史）
       operationId: POST_api_v1_platform_dashboards_uid_versions_version_restore
       parameters:
-      - { name: uid, in: path, required: true, schema: { type: string, example: api-overview-demo } }
-      - { name: version, in: path, required: true, schema: { type: integer, minimum: 1, example: 1 } }
+      - name: uid
+        in: path
+        required: true
+        schema:
+          type: string
+          example: api-overview-demo
+      - name: version
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+          example: 1
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [version]
+              required:
+              - version
               properties:
-                version: { type: integer, minimum: 1, description: 当前版本（乐观锁） }
+                version:
+                  type: integer
+                  minimum: 1
+                  description: 当前版本（乐观锁）
               additionalProperties: false
       responses:
         '200':
@@ -9294,17 +9440,32 @@ paths:
               schema:
                 type: object
                 properties:
-                  dashboard: { $ref: '#/components/schemas/DashboardRecord' }
-        '403': { description: 缺少 dashboard:write }
-        '404': { description: 仪表盘或版本不存在 }
-        '409': { description: 当前版本冲突 }
+                  dashboard:
+                    $ref: '#/components/schemas/DashboardRecord'
+        '403':
+          description: 缺少 dashboard:write
+        '404':
+          description: 仪表盘或版本不存在
+        '409':
+          description: 当前版本冲突
   /api/v1/infra/{kind}:
     get:
-      tags: [基础设施]
+      tags:
+      - 基础设施
       summary: 基础设施组件注册表
       operationId: GET_api_v1_infra_kind
       parameters:
-      - { name: kind, in: path, required: true, schema: { type: string, enum: [host, container, db, middleware], example: db } }
+      - name: kind
+        in: path
+        required: true
+        schema:
+          type: string
+          enum:
+          - host
+          - container
+          - db
+          - middleware
+          example: db
       responses:
         '200':
           description: ComponentSpec 列表
@@ -9313,41 +9474,102 @@ paths:
               schema:
                 type: object
                 properties:
-                  kind: { type: string }
-                  source: { type: string, example: prometheus }
-                  components: { type: array, items: { $ref: '#/components/schemas/ComponentSpec' } }
-        '404': { description: 未知基础设施类型 }
+                  kind:
+                    type: string
+                  source:
+                    type: string
+                    example: prometheus
+                  components:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ComponentSpec'
+        '404':
+          description: 未知基础设施类型
   /api/v1/infra/{kind}/{component}/overview:
     get:
-      tags: [基础设施]
+      tags:
+      - 基础设施
       summary: 组件概览 KPI、趋势图与实例摘要
       operationId: GET_api_v1_infra_kind_component_overview
       parameters:
-      - { name: kind, in: path, required: true, schema: { type: string, example: middleware } }
-      - { name: component, in: path, required: true, schema: { type: string, example: kafka } }
-      - { name: from, in: query, schema: { type: string, example: 6h } }
-      - { name: to, in: query, schema: { type: string } }
+      - name: kind
+        in: path
+        required: true
+        schema:
+          type: string
+          example: middleware
+      - name: component
+        in: path
+        required: true
+        schema:
+          type: string
+          example: kafka
+      - name: from
+        in: query
+        schema:
+          type: string
+          example: 6h
+      - name: to
+        in: query
+        schema:
+          type: string
       responses:
         '200':
           description: 组件概览；未接入时 connected=false 且显示 exporter/presence
           content:
             application/json:
-              schema: { type: object, additionalProperties: true }
-        '400': { description: 时间范围非法 }
-        '404': { description: 组件不存在 }
-        '503': { description: 指标数据源未配置 }
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          description: 时间范围非法
+        '404':
+          description: 组件不存在
+        '503':
+          description: 指标数据源未配置
   /api/v1/infra/{kind}/{component}/instances:
     get:
-      tags: [基础设施]
+      tags:
+      - 基础设施
       summary: 组件实例列表（q/status/limit/offset）
       operationId: GET_api_v1_infra_kind_component_instances
       parameters:
-      - { name: kind, in: path, required: true, schema: { type: string, example: middleware } }
-      - { name: component, in: path, required: true, schema: { type: string, example: kafka } }
-      - { name: q, in: query, schema: { type: string } }
-      - { name: status, in: query, schema: { type: string, enum: [up], example: up } }
-      - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 50 } }
-      - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      - name: kind
+        in: path
+        required: true
+        schema:
+          type: string
+          example: middleware
+      - name: component
+        in: path
+        required: true
+        schema:
+          type: string
+          example: kafka
+      - name: q
+        in: query
+        schema:
+          type: string
+      - name: status
+        in: query
+        schema:
+          type: string
+          enum:
+          - up
+          example: up
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 500
+          default: 50
+      - name: offset
+        in: query
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
       responses:
         '200':
           description: 实例分页列表；缺失指标值是 null，不补 0
@@ -9356,35 +9578,1412 @@ paths:
               schema:
                 type: object
                 properties:
-                  kind: { type: string }
-                  component: { type: string }
-                  items: { type: array, items: { $ref: '#/components/schemas/ComponentInstance' } }
-                  total: { type: integer }
-                  limit: { type: integer }
-                  offset: { type: integer }
-        '404': { description: 组件不存在 }
-        '503': { description: 指标数据源未配置 }
+                  kind:
+                    type: string
+                  component:
+                    type: string
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ComponentInstance'
+                  total:
+                    type: integer
+                  limit:
+                    type: integer
+                  offset:
+                    type: integer
+        '404':
+          description: 组件不存在
+        '503':
+          description: 指标数据源未配置
   /api/v1/infra/{kind}/{component}/instances/{instance}/series:
     get:
-      tags: [基础设施]
+      tags:
+      - 基础设施
       summary: 逐实例时序（最多 8 条 MetricSpec）
       operationId: GET_api_v1_infra_kind_component_instances_instance_series
       parameters:
-      - { name: kind, in: path, required: true, schema: { type: string, example: host } }
-      - { name: component, in: path, required: true, schema: { type: string, example: linux } }
-      - { name: instance, in: path, required: true, schema: { type: string, example: demo-node-01 } }
-      - { name: from, in: query, schema: { type: string, example: 6h } }
-      - { name: to, in: query, schema: { type: string } }
+      - name: kind
+        in: path
+        required: true
+        schema:
+          type: string
+          example: host
+      - name: component
+        in: path
+        required: true
+        schema:
+          type: string
+          example: linux
+      - name: instance
+        in: path
+        required: true
+        schema:
+          type: string
+          example: demo-node-01
+      - name: from
+        in: query
+        schema:
+          type: string
+          example: 6h
+      - name: to
+        in: query
+        schema:
+          type: string
       responses:
         '200':
           description: ComponentSpec.InstanceSeries 查询结果
           content:
             application/json:
-              schema: { type: object, additionalProperties: true }
-        '400': { description: 实例名或时间范围非法 }
-        '404': { description: 组件不存在 }
-        '503': { description: 指标数据源未配置 }
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          description: 实例名或时间范围非法
+        '404':
+          description: 组件不存在
+        '503':
+          description: 指标数据源未配置
+  /api/v1/apm/traces:
+    get:
+      tags:
+      - 链路
+      summary: APM 链路列表
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        example: 6h
+        description: 时间窗
+      - name: query
+        in: query
+        schema:
+          type: string
+        example: service:* status:error
+        description: DSL 过滤
+      - name: service
+        in: query
+        schema:
+          type: string
+      - name: namespace
+        in: query
+        schema:
+          type: string
+        description: 命名空间 id（ns_xxx）
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          default: 50
+          maximum: 500
+      - name: offset
+        in: query
+        schema:
+          type: integer
+          default: 0
+      operationId: GET_api_v1_traces
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TracePage'
+      description: APM 链路列表（支持统一 filter/分页/排序）；同 POST /api/v1/query signal=traces rows。
+  /api/v1/apm/traces/{traceId}:
+    get:
+      tags:
+      - 链路
+      summary: APM 链路详情
+      parameters:
+      - name: traceId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: tenant
+        in: query
+        schema:
+          type: string
+      operationId: GET_api_v1_traces_id
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TraceDetail'
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 响应
+  /api/v1/apm/traces/{traceId}/baseline:
+    get:
+      tags:
+      - 链路
+      summary: APM 链路基线
+      operationId: GET_api_v1_traces_id_baseline
+      parameters:
+      - name: traceId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 响应
+  /api/v1/apm/traces/{traceId}/evaluations:
+    get:
+      tags:
+      - 链路
+      summary: APM 链路评估
+      operationId: GET_api_v1_traces_id_evaluations
+      parameters:
+      - name: traceId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+          description: 响应
+  /api/v1/apm/services:
+    get:
+      tags:
+      - 应用与服务
+      summary: APM 服务列表
+      description: '链路口径；评估通过率为窗口内全部评分。服务端分页（`limit`/`offset`），
 
+        `total` 与 `summary` 都按当前筛选条件（含 `llm=1`、`service`、`namespace`）在全量窗口上计算，
+
+        不随页码变化；`sort`/`dir` 在分页前对全量匹配服务生效（`sort=p95` 先按整窗精确 p95 排序）。
+
+        service 来源：OTel / 原生 Phoenix / Langfuse 取 `resource.service.name`；Dify Phoenix 取 `resource.instance_id`。
+
+        '
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        example: 6h
+      - name: namespace
+        in: query
+        schema:
+          type: string
+        description: 命名空间 id
+      - name: service
+        in: query
+        schema:
+          type: string
+        description: 按服务过滤（与链路页同源；服务名来自 span 的 service.name）
+      - name: q
+        in: query
+        schema:
+          type: string
+        description: 按服务 / 命名空间 / 模型模糊搜索（聚合后过滤，保留匹配服务的整窗汇总）
+      - name: llm
+        in: query
+        schema:
+          type: string
+          enum:
+          - '1'
+        description: 只返回有模型或 token 的 LLM 服务（在分页前过滤）
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 500
+          default: 50
+        description: 每页条数；超出 1..500 会被钳制并回显真实值
+      - name: offset
+        in: query
+        schema:
+          type: integer
+          minimum: 0
+          default: 0
+        description: 偏移（从 0 开始）
+      - name: sort
+        in: query
+        schema:
+          type: string
+          enum:
+          - requests
+          - error_rate
+          - p95
+          - tokens
+          - cost_usd
+          default: requests
+        description: 排序字段；同值按 namespace、service 升序
+      - name: dir
+        in: query
+        schema:
+          type: string
+          enum:
+          - asc
+          - desc
+          default: desc
+        description: 排序方向
+      - name: type
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - all
+          - llm
+          - standard
+        description: 服务类型
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+        description: 搜索关键字（服务/命名空间/模型）
+      - name: sort
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - requests
+          - name
+          - error_rate
+          - p95
+          - tokens
+          - cost_usd
+          default: requests
+        description: 排序字段
+      - name: dir
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - asc
+          - desc
+          default: desc
+        description: 排序方向
+      operationId: GET_api_v1_services
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceList'
+  /api/v1/apm/service-types:
+    get:
+      tags:
+      - 平台与运维
+      summary: APM 服务类型列表
+      operationId: GET_api_v1_service_types
+      parameters:
+      - name: from
+        in: query
+        schema:
+          type: string
+        description: 时间窗
+        example: 6h
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+    post:
+      tags:
+      - 平台与运维
+      summary: 设置服务类型
+      operationId: POST_api_v1_service_types
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                type:
+                  type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /api/v1/apm/services/{name}/overview:
+    get:
+      tags:
+      - 应用与服务
+      summary: APM 服务概览指标
+      description: 'Apdex 口径：(satisfied + tolerating/2) / total，其中 satisfied = duration ≤ T，
+
+        tolerating = T < duration ≤ 4T。分位数用最近秩（nearest-rank），不插值。
+
+        '
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: from
+        in: query
+        schema:
+          type: string
+          description: 相对窗口（如 6h）或毫秒时间戳
+      - name: to
+        in: query
+        schema:
+          type: string
+      - name: apdex_t_ms
+        in: query
+        schema:
+          type: integer
+          default: 500
+      operationId: GET_api_v1_services_name_metrics
+      responses:
+        '200':
+          description: 指标
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  name:
+                    type: string
+                  window:
+                    type: object
+                    properties:
+                      from:
+                        type: integer
+                      to:
+                        type: integer
+                  rps:
+                    type: number
+                  error_rate_pct:
+                    type: number
+                  p50_ms:
+                    type: number
+                  p90_ms:
+                    type: number
+                  p99_ms:
+                    type: number
+                  apdex:
+                    type: number
+                  apdex_t_ms:
+                    type: integer
+                  total:
+                    type: integer
+                  errors:
+                    type: integer
+                  series:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        ts_ms:
+                          type: integer
+                        count:
+                          type: integer
+                        errors:
+                          type: integer
+                        p50_ms:
+                          type: number
+                        p95_ms:
+                          type: number
+                        p99_ms:
+                          type: number
+                  dependencies:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        direction:
+                          type: string
+                        service:
+                          type: string
+                        count:
+                          type: integer
+                        errors:
+                          type: integer
+                        error_rate:
+                          type: number
+                        p99_ms:
+                          type: number
+                  cost_usd:
+                    type: number
+                  tokens:
+                    type: integer
+                  tokens_in:
+                    type: integer
+                  tokens_out:
+                    type: integer
+                  llm_calls:
+                    type: integer
+                  warnings:
+                    type: array
+                    items:
+                      type: string
+        '404':
+          description: 服务不存在
+        '503':
+          description: 指标数据源未配置
+  /api/v1/apm/services/{name}/calls:
+    get:
+      tags:
+      - 应用与服务
+      summary: APM 服务出站调用
+      description: 'external：target 取 peer.service / rpc.service / net.peer.name 中第一个非空值；
+
+        是否为客户端调用以 span_kind=client 为权威，span_kind 为空时按出站属性回退。
+
+        db：target 取 db.system（缺失归 unknown），只统计带 db.* 属性的 span。
+
+        '
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: from
+        in: query
+        schema:
+          type: string
+      - name: to
+        in: query
+        schema:
+          type: string
+      - name: kind
+        in: query
+        required: true
+        schema:
+          type: string
+          enum:
+          - external
+          - db
+      operationId: GET_api_v1_services_name_calls
+      responses:
+        '200':
+          description: 调用聚合（无匹配时 rows 为空数组）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  kind:
+                    type: string
+                  total:
+                    type: integer
+                  rows:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        target:
+                          type: string
+                        count:
+                          type: integer
+                        error_rate_pct:
+                          type: number
+                        p50_ms:
+                          type: number
+                        p99_ms:
+                          type: number
+        '400':
+          description: kind 非法 / 时间窗非法
+  /api/v1/apm/services/{name}/operations:
+    get:
+      summary: APM 服务 operations 列表
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApmServiceOperations'
+        '400':
+          description: 请求参数或过滤表达式错误
+        '401':
+          description: 未认证
+        '403':
+          description: 无权限
+        '404':
+          description: 资源不存在
+        '409':
+          description: 版本冲突
+        '503':
+          description: 存储未实现或不可用
+      description: 按 span 名称聚合 p50/p95/p99/calls/errors，按 p95 降序。
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: from
+        in: query
+        required: false
+        schema:
+          type: string
+        description: ''
+      - name: to
+        in: query
+        required: false
+        schema:
+          type: string
+        description: ''
+      - name: namespace
+        in: query
+        required: false
+        schema:
+          type: string
+        description: ''
+  /api/v1/apm/traces/{traceId}/summary:
+    get:
+      summary: APM 链路摘要
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApmTraceSummary'
+        '400':
+          description: 请求参数或过滤表达式错误
+        '401':
+          description: 未认证
+        '403':
+          description: 无权限
+        '404':
+          description: 资源不存在
+        '409':
+          description: 版本冲突
+        '503':
+          description: 存储未实现或不可用
+      description: 摘要、关键路径、瓶颈与 self time。
+      parameters:
+      - name: traceId
+        in: path
+        required: true
+        schema:
+          type: string
+  /api/v1/apm/traces/{traceId}/spans:
+    get:
+      summary: APM 链路 span 分页列表
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApmTraceSpans'
+        '400':
+          description: 请求参数或过滤表达式错误
+        '401':
+          description: 未认证
+        '403':
+          description: 无权限
+        '404':
+          description: 资源不存在
+        '409':
+          description: 版本冲突
+        '503':
+          description: 存储未实现或不可用
+      description: 按 view/query 过滤并分页返回 spans，超过 5000 标记 truncated。
+      parameters:
+      - name: traceId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: view
+        in: query
+        required: false
+        schema:
+          type: string
+        description: ''
+      - name: query
+        in: query
+        required: false
+        schema:
+          type: string
+        description: ''
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: ''
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: ''
+    post:
+      summary: APM 链路 span 过滤分页列表
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApmTraceSpans'
+        '400':
+          description: 请求参数或过滤表达式错误
+        '401':
+          description: 未认证
+        '403':
+          description: 无权限
+        '404':
+          description: 资源不存在
+        '409':
+          description: 版本冲突
+        '503':
+          description: 存储未实现或不可用
+      description: POST 体可传 view/query/limit/offset。
+      parameters:
+      - name: traceId
+        in: path
+        required: true
+        schema:
+          type: string
+  /api/v1/apm/traces/{traceId}/spans/{spanId}:
+    get:
+      summary: APM 单个 span 详情
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          description: 请求参数或过滤表达式错误
+        '401':
+          description: 未认证
+        '403':
+          description: 无权限
+        '404':
+          description: 资源不存在
+        '409':
+          description: 版本冲突
+        '503':
+          description: 存储未实现或不可用
+      parameters:
+      - name: traceId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: spanId
+        in: path
+        required: true
+        schema:
+          type: string
+  /api/v1/apm/traces/{traceId}/thread:
+    get:
+      summary: APM 链路 thread 分页
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          description: 请求参数或过滤表达式错误
+        '401':
+          description: 未认证
+        '403':
+          description: 无权限
+        '404':
+          description: 资源不存在
+        '409':
+          description: 版本冲突
+        '503':
+          description: 存储未实现或不可用
+      parameters:
+      - name: traceId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: ''
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: ''
+      - name: spanId
+        in: query
+        required: false
+        schema:
+          type: string
+        description: ''
+  /api/v1/apm/traces/{traceId}/highlights:
+    get:
+      summary: APM 链路高亮事件
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          description: 请求参数或过滤表达式错误
+        '401':
+          description: 未认证
+        '403':
+          description: 无权限
+        '404':
+          description: 资源不存在
+        '409':
+          description: 版本冲突
+        '503':
+          description: 存储未实现或不可用
+      parameters:
+      - name: traceId
+        in: path
+        required: true
+        schema:
+          type: string
+  /api/v1/apm/funnels:
+    get:
+      summary: Funnel 列表
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApmFunnelList'
+        '400':
+          description: 请求参数或过滤表达式错误
+        '401':
+          description: 未认证
+        '403':
+          description: 无权限
+        '404':
+          description: 资源不存在
+        '409':
+          description: 版本冲突
+        '503':
+          description: 存储未实现或不可用
+      parameters:
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+        description: ''
+      - name: sort
+        in: query
+        required: false
+        schema:
+          type: string
+        description: ''
+      - name: dir
+        in: query
+        required: false
+        schema:
+          type: string
+        description: ''
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: ''
+      - name: size
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: ''
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: ''
+      - name: offset
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: ''
+    post:
+      summary: 创建 Funnel
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                funnel_name:
+                  type: string
+                description:
+                  type: string
+                tags:
+                  type: array
+                  items:
+                    type: string
+                steps:
+                  type: array
+                  items: &id002
+                    $ref: '#/components/schemas/ApmFunnelStep'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApmFunnel'
+        '400':
+          description: 请求参数或过滤表达式错误
+        '401':
+          description: 未认证
+        '403':
+          description: 无权限
+        '404':
+          description: 资源不存在
+        '409':
+          description: 版本冲突
+        '503':
+          description: 存储未实现或不可用
+  /api/v1/apm/funnels/{funnelId}:
+    get:
+      summary: Funnel 详情
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApmFunnel'
+        '400':
+          description: 请求参数或过滤表达式错误
+        '401':
+          description: 未认证
+        '403':
+          description: 无权限
+        '404':
+          description: 资源不存在
+        '409':
+          description: 版本冲突
+        '503':
+          description: 存储未实现或不可用
+      parameters:
+      - name: funnelId
+        in: path
+        required: true
+        schema:
+          type: string
+    put:
+      summary: 更新 Funnel 元数据
+      parameters:
+      - name: funnelId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                funnel_name:
+                  type: string
+                description:
+                  type: string
+                tags:
+                  type: array
+                  items:
+                    type: string
+                version:
+                  type: integer
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApmFunnel'
+        '400':
+          description: 请求参数或过滤表达式错误
+        '401':
+          description: 未认证
+        '403':
+          description: 无权限
+        '404':
+          description: 资源不存在
+        '409':
+          description: 版本冲突
+        '503':
+          description: 存储未实现或不可用
+    delete:
+      summary: 删除 Funnel
+      parameters:
+      - name: funnelId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          description: 请求参数或过滤表达式错误
+        '401':
+          description: 未认证
+        '403':
+          description: 无权限
+        '404':
+          description: 资源不存在
+        '409':
+          description: 版本冲突
+        '503':
+          description: 存储未实现或不可用
+  /api/v1/apm/funnels/{funnelId}/steps:
+    put:
+      summary: 更新 Funnel 步骤
+      parameters:
+      - name: funnelId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                steps:
+                  type: array
+                  items: *id002
+                version:
+                  type: integer
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApmFunnel'
+        '400':
+          description: 请求参数或过滤表达式错误
+        '401':
+          description: 未认证
+        '403':
+          description: 无权限
+        '404':
+          description: 资源不存在
+        '409':
+          description: 版本冲突
+        '503':
+          description: 存储未实现或不可用
+  /api/v1/apm/funnels/{funnelId}/analytics/overview:
+    post:
+      summary: 计算 Funnel 分析结果
+      parameters:
+      - name: funnelId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                from: {}
+                to: {}
+                steps:
+                  type: array
+                  items: *id002
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApmFunnelAnalytics'
+        '400':
+          description: 请求参数或过滤表达式错误
+        '401':
+          description: 未认证
+        '403':
+          description: 无权限
+        '404':
+          description: 资源不存在
+        '409':
+          description: 版本冲突
+        '503':
+          description: 存储未实现或不可用
+  /api/v1/apm/funnels/{funnelId}/analytics/validate:
+    post:
+      summary: 校验 Funnel 步骤
+      parameters:
+      - name: funnelId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                steps:
+                  type: array
+                  items: *id002
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          description: 请求参数或过滤表达式错误
+        '401':
+          description: 未认证
+        '403':
+          description: 无权限
+        '404':
+          description: 资源不存在
+        '409':
+          description: 版本冲突
+        '503':
+          description: 存储未实现或不可用
+  /api/v1/apm/service-map/query:
+    post:
+      summary: APM 服务地图查询
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                from: {}
+                to: {}
+                namespace:
+                  type: string
+                filter:
+                  type: string
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApmServiceMap'
+        '400':
+          description: 请求参数或过滤表达式错误
+        '401':
+          description: 未认证
+        '403':
+          description: 无权限
+        '404':
+          description: 资源不存在
+        '409':
+          description: 版本冲突
+        '503':
+          description: 存储未实现或不可用
+  /api/v1/apm/exceptions/list:
+    post:
+      summary: 异常分页列表
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: &id003
+              type: object
+              properties:
+                from: {}
+                to: {}
+                namespace:
+                  type: string
+                q:
+                  type: string
+                service:
+                  type: string
+                exceptionType:
+                  type: string
+                tags:
+                  type: array
+                  items:
+                    type: string
+                sort:
+                  type: string
+                  enum:
+                  - count
+                  - first_seen
+                  - last_seen
+                order:
+                  type: string
+                  enum:
+                  - asc
+                  - desc
+                orderParam:
+                  type: string
+                limit:
+                  type: integer
+                offset:
+                  type: integer
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApmExceptionList'
+        '400':
+          description: 请求参数或过滤表达式错误
+        '401':
+          description: 未认证
+        '403':
+          description: 无权限
+        '404':
+          description: 资源不存在
+        '409':
+          description: 版本冲突
+        '503':
+          description: 存储未实现或不可用
+  /api/v1/apm/exceptions/count:
+    post:
+      summary: 异常计数
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: *id003
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  count:
+                    type: integer
+        '400':
+          description: 请求参数或过滤表达式错误
+        '401':
+          description: 未认证
+        '403':
+          description: 无权限
+        '404':
+          description: 资源不存在
+        '409':
+          description: 版本冲突
+        '503':
+          description: 存储未实现或不可用
+  /api/v1/apm/exceptions/groups/{groupId}:
+    get:
+      summary: 异常分组详情
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApmExceptionEvent'
+        '400':
+          description: 请求参数或过滤表达式错误
+        '401':
+          description: 未认证
+        '403':
+          description: 无权限
+        '404':
+          description: 资源不存在
+        '409':
+          description: 版本冲突
+        '503':
+          description: 存储未实现或不可用
+      parameters:
+      - name: groupId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: errorId
+        in: query
+        required: false
+        schema:
+          type: string
+        description: ''
+  /api/v1/apm/exceptions/events/{errorId}:
+    get:
+      summary: 异常事件详情
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApmExceptionEvent'
+        '400':
+          description: 请求参数或过滤表达式错误
+        '401':
+          description: 未认证
+        '403':
+          description: 无权限
+        '404':
+          description: 资源不存在
+        '409':
+          description: 版本冲突
+        '503':
+          description: 存储未实现或不可用
+      parameters:
+      - name: errorId
+        in: path
+        required: true
+        schema:
+          type: string
+  /api/v1/apm/exceptions/events/{errorId}/neighbors:
+    get:
+      summary: 异常事件前后导航
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          description: 请求参数或过滤表达式错误
+        '401':
+          description: 未认证
+        '403':
+          description: 无权限
+        '404':
+          description: 资源不存在
+        '409':
+          description: 版本冲突
+        '503':
+          description: 存储未实现或不可用
+      parameters:
+      - name: errorId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: groupId
+        in: query
+        required: false
+        schema:
+          type: string
+        description: ''
+      - name: timestamp
+        in: query
+        required: false
+        schema:
+          type: integer
+        description: ''
+  /api/v1/apm/traces/facets:
+    post:
+      summary: APM 链路 facets 分类统计
+      description: 按 trace 口径返回多字段取值与计数，与链路列表同过滤/同时间窗。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                from: {}
+                to: {}
+                filter:
+                  type: string
+                fields:
+                  type: array
+                  items:
+                    type: string
+                limit:
+                  type: integer
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  fields:
+                    type: array
+                    items:
+                      type: object
+                  stats:
+                    type: object
+        '400':
+          description: 过滤表达式或字段不合法
+        '401':
+          description: 未认证
+        '403':
+          description: 无权限
+        '503':
+          description: 存储不可用
 components:
   securitySchemes:
     ObsToken:
@@ -9452,22 +11051,32 @@ components:
       title: DashboardDoc
     DashboardComponentLink:
       type: object
-      required: [kind, component]
+      required:
+      - kind
+      - component
       properties:
         dashboard_uid:
           type: string
         kind:
           type: string
-          enum: [host, container, db, middleware]
+          enum:
+          - host
+          - container
+          - db
+          - middleware
         component:
           type: string
           example: kafka
         relation:
           type: string
-          enum: [auto, manual]
+          enum:
+          - auto
+          - manual
         role:
           type: string
-          enum: [primary, related]
+          enum:
+          - primary
+          - related
       description: 仪表盘到基础设施组件的关联，独立于 Grafana JSON 存储。
       title: DashboardComponentLink
     DashboardRecord:
@@ -9553,7 +11162,8 @@ components:
       title: DashboardList
     DashboardImportEnvelope:
       type: object
-      required: [dashboard]
+      required:
+      - dashboard
       properties:
         dashboard:
           $ref: '#/components/schemas/DashboardDoc'
@@ -9565,7 +11175,10 @@ components:
           type: boolean
         onConflict:
           type: string
-          enum: [error, overwrite, clone]
+          enum:
+          - error
+          - overwrite
+          - clone
       additionalProperties: false
       title: DashboardImportEnvelope
     ImportWarning:
@@ -9653,10 +11266,14 @@ components:
           type: string
         relation:
           type: string
-          enum: [auto, manual]
+          enum:
+          - auto
+          - manual
         role:
           type: string
-          enum: [primary, related]
+          enum:
+          - primary
+          - related
         is_default:
           type: boolean
         components:
@@ -9680,7 +11297,9 @@ components:
       title: DashboardVariableValue
     DashboardQueryTarget:
       type: object
-      required: [refId, expr]
+      required:
+      - refId
+      - expr
       description: Grafana DataQueryRequest PromQuery target；Dashboard、Explore 与查询批处理共用同一对象。
       properties:
         refId:
@@ -9708,7 +11327,9 @@ components:
           type: string
         editorMode:
           type: string
-          enum: [builder, code]
+          enum:
+          - builder
+          - code
         exemplar:
           type: boolean
         hinting:
@@ -9725,7 +11346,8 @@ components:
           type: boolean
         type:
           type: string
-          enum: [math]
+          enum:
+          - math
           description: datasource.type=__expr__ 时支持 Grafana math expression
         expression:
           type: string
@@ -9733,7 +11355,8 @@ components:
       title: DashboardQueryTarget
     DashboardQueryPanel:
       type: object
-      required: [id]
+      required:
+      - id
       properties:
         id:
           type: string
@@ -9765,7 +11388,10 @@ components:
       title: DashboardQueryPanel
     DashboardQueryRequest:
       type: object
-      required: [from, to, panels]
+      required:
+      - from
+      - to
+      - panels
       properties:
         from:
           type: integer
@@ -9809,7 +11435,11 @@ components:
       properties:
         state:
           type: string
-          enum: [done, empty, error, cancelled]
+          enum:
+          - done
+          - empty
+          - error
+          - cancelled
         series:
           type: array
           items:
@@ -9856,15 +11486,28 @@ components:
     DashboardVersionSummary:
       type: object
       properties:
-        dashboard_uid: { type: string }
-        version: { type: integer }
-        title: { type: string }
-        description: { type: string }
-        tags: { type: array, items: { type: string } }
-        message: { type: string }
-        created_ms: { type: integer }
-        created_by: { type: string }
-      required: [dashboard_uid, version, created_ms]
+        dashboard_uid:
+          type: string
+        version:
+          type: integer
+        title:
+          type: string
+        description:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        message:
+          type: string
+        created_ms:
+          type: integer
+        created_by:
+          type: string
+      required:
+      - dashboard_uid
+      - version
+      - created_ms
       title: DashboardVersionSummary
     DashboardVersionRecord:
       allOf:
@@ -9877,61 +11520,127 @@ components:
     SavedView:
       type: object
       properties:
-        id: { type: string }
-        name: { type: string }
-        source: { type: string, example: prometheus }
-        visibility: { type: string, enum: [private, shared] }
-        query_payload: { type: object, additionalProperties: true }
-        time_settings: { type: object, additionalProperties: true }
-        tags: { type: array, items: { type: string } }
-        version: { type: integer, minimum: 1 }
-        created_ms: { type: integer }
-        created_by: { type: string }
-        updated_ms: { type: integer }
-        updated_by: { type: string }
-        starred: { type: boolean }
+        id:
+          type: string
+        name:
+          type: string
+        source:
+          type: string
+          example: prometheus
+        visibility:
+          type: string
+          enum:
+          - private
+          - shared
+        query_payload:
+          type: object
+          additionalProperties: true
+        time_settings:
+          type: object
+          additionalProperties: true
+        tags:
+          type: array
+          items:
+            type: string
+        version:
+          type: integer
+          minimum: 1
+        created_ms:
+          type: integer
+        created_by:
+          type: string
+        updated_ms:
+          type: integer
+        updated_by:
+          type: string
+        starred:
+          type: boolean
       title: SavedView
     ComponentMetricSpec:
       type: object
-      required: [id, label, unit, query, agg]
+      required:
+      - id
+      - label
+      - unit
+      - query
+      - agg
       properties:
-        id: { type: string }
-        label: { type: string }
-        unit: { type: string }
-        query: { type: string, description: 显式 PromQL 模板 }
-        agg: { type: string, enum: [avg, max, sum] }
+        id:
+          type: string
+        label:
+          type: string
+        unit:
+          type: string
+        query:
+          type: string
+          description: 显式 PromQL 模板
+        agg:
+          type: string
+          enum:
+          - avg
+          - max
+          - sum
       title: ComponentMetricSpec
     ComponentSpec:
       type: object
-      required: [id, kind, display_name, exporter, presence_query, instance_label]
+      required:
+      - id
+      - kind
+      - display_name
+      - exporter
+      - presence_query
+      - instance_label
       properties:
-        id: { type: string }
-        kind: { type: string, enum: [host, container, db, middleware] }
-        display_name: { type: string }
-        exporter: { type: string }
-        presence_query: { type: string }
-        instance_label: { type: string }
+        id:
+          type: string
+        kind:
+          type: string
+          enum:
+          - host
+          - container
+          - db
+          - middleware
+        display_name:
+          type: string
+        exporter:
+          type: string
+        presence_query:
+          type: string
+        instance_label:
+          type: string
         overview:
           type: array
-          items: { $ref: '#/components/schemas/ComponentMetricSpec' }
+          items:
+            $ref: '#/components/schemas/ComponentMetricSpec'
         instance_cols:
           type: array
-          items: { $ref: '#/components/schemas/ComponentMetricSpec' }
+          items:
+            $ref: '#/components/schemas/ComponentMetricSpec'
         instance_series:
           type: array
           maxItems: 8
-          items: { $ref: '#/components/schemas/ComponentMetricSpec' }
+          items:
+            $ref: '#/components/schemas/ComponentMetricSpec'
       title: ComponentSpec
     ComponentInstance:
       type: object
-      required: [id, labels, values]
+      required:
+      - id
+      - labels
+      - values
       properties:
-        id: { type: string }
-        labels: { type: object, additionalProperties: { type: string } }
+        id:
+          type: string
+        labels:
+          type: object
+          additionalProperties:
+            type: string
         values:
           type: object
           additionalProperties:
-            type: [number, 'null']
+            type:
+            - number
+            - 'null'
       title: ComponentInstance
     Trace:
       type: object
@@ -10108,14 +11817,23 @@ components:
     ServiceSummary:
       type: object
       properties:
-        requests: { type: integer }
-        tokens_in: { type: integer }
-        tokens_out: { type: integer }
-        tokens: { type: integer }
-        cost_usd: { type: number }
-        evals: { type: integer }
-        eval_passed: { type: integer }
-        eval_pass_rate: { type: number, description: '0-100' }
+        requests:
+          type: integer
+        tokens_in:
+          type: integer
+        tokens_out:
+          type: integer
+        tokens:
+          type: integer
+        cost_usd:
+          type: number
+        evals:
+          type: integer
+        eval_passed:
+          type: integer
+        eval_pass_rate:
+          type: number
+          description: 0-100
       description: 当前筛选条件下的全窗口汇总（不随页码变化）
       title: ServiceSummary
     ServiceList:
@@ -10136,7 +11854,9 @@ components:
           type: string
         dir:
           type: string
-          enum: [asc, desc]
+          enum:
+          - asc
+          - desc
         summary:
           $ref: '#/components/schemas/ServiceSummary'
       description: 服务清单（服务端分页响应）
@@ -10210,3 +11930,203 @@ components:
           - observed
       description: 'service → namespace 映射（source: manual/imported/observed）'
       title: ServiceMapping
+    ApmFunnelStep:
+      type: object
+      properties:
+        id:
+          type: string
+        step_order:
+          type: integer
+        name:
+          type: string
+        description:
+          type: string
+        service_name:
+          type: string
+        span_name:
+          type: string
+        filters:
+          type: object
+        latency_pointer:
+          type: string
+          enum:
+          - start
+          - end
+        latency_type:
+          type: string
+          enum:
+          - p90
+          - p95
+          - p99
+          - ''
+        has_errors:
+          type: boolean
+    ApmFunnel:
+      type: object
+      properties:
+        funnel_id:
+          type: string
+        funnel_name:
+          type: string
+        description:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        steps:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApmFunnelStep'
+        version:
+          type: integer
+        created_at:
+          type: integer
+        updated_at:
+          type: integer
+    ApmFunnelList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApmFunnel'
+        total:
+          type: integer
+        page:
+          type: integer
+        size:
+          type: integer
+    ApmFunnelAnalytics:
+      type: object
+      properties:
+        total:
+          type: integer
+        conversion_rate:
+          type: number
+        avg_duration_ms:
+          type: number
+        latency_p99_ms:
+          type: number
+        error_count:
+          type: integer
+        steps:
+          type: array
+          items:
+            type: object
+        transitions:
+          type: array
+          items:
+            type: object
+        slowest_traces:
+          type: array
+          items:
+            type: object
+        error_traces:
+          type: array
+          items:
+            type: object
+    ApmServiceOperations:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    ApmTraceSummary:
+      type: object
+    ApmTraceSpans:
+      type: object
+      properties:
+        spans:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+        truncated:
+          type: boolean
+    ApmServiceMap:
+      type: object
+      properties:
+        from_ms:
+          type: integer
+        to_ms:
+          type: integer
+        nodes:
+          type: array
+          items:
+            type: object
+        edges:
+          type: array
+          items:
+            type: object
+        note:
+          type: string
+        degraded:
+          type: boolean
+    ApmExceptionGroup:
+      type: object
+      properties:
+        group_id:
+          type: string
+        exception_type:
+          type: string
+        exception_message:
+          type: string
+        service:
+          type: string
+        span_name:
+          type: string
+        count:
+          type: integer
+        first_seen_ms:
+          type: integer
+        last_seen_ms:
+          type: integer
+    ApmExceptionList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApmExceptionGroup'
+        total:
+          type: integer
+        page:
+          type: integer
+        size:
+          type: integer
+    ApmExceptionEvent:
+      type: object
+      properties:
+        group_id:
+          type: string
+        error_id:
+          type: string
+        timestamp_ms:
+          type: integer
+        exception_type:
+          type: string
+        exception_message:
+          type: string
+        service:
+          type: string
+        span_name:
+          type: string
+        trace_id:
+          type: string
+        span_id:
+          type: string
+        attributes:
+          type: object
+        events:
+          type: array
+          items:
+            type: object
+        stack_trace:
+          type: string
+        status:
+          type: string

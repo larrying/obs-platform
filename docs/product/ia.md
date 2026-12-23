@@ -12,7 +12,7 @@
 | 分组 | 项目 | 说明 |
 |---|---|---|
 | 概览 | 概览 | 与 Datadog Dashboards/Overview 对应 |
-| **AI 可观测** | 应用与智能体 / LLM 链路 / 会话 / 评估器 / 评分分析 / 评分维度 / 标注队列 / 评估计划 / 数据集与实验 / Prompt / Playground | 对应 Datadog LLM Observability 与 Langfuse 功能面；应用/智能体合并为单入口，页内双 Tab，`/llm/apps` 与 `/llm/agents` 深链保留；APM 菜单不动 |
+| **AI 可观测** | 应用与智能体 / LLM 链路 / 会话 / 评估器 / 评分分析 / 评分维度 / 标注队列 / 评估计划 / 数据集与实验 / Prompt / Playground | 对应 Datadog LLM Observability 与 Langfuse 功能面；应用/智能体合并为单入口，页内双 Tab，`/llm/apps` 与 `/llm/agents` 深链保留；APM 菜单固定为 服务/链路/服务地图/异常 四项 |
 | APM | 链路探索 / 服务 / 服务地图 / 错误追踪 | 对应 Datadog APM（Traces / Services / Service Map / Error Tracking） |
 | 日志 | 日志探索 / 管道 | 对应 Logs（Explorer / Pipelines） |
 | 指标 | 指标探索 | 对应 Metrics Explorer（数据源：Prometheus） |
@@ -55,7 +55,7 @@
 - **L1 = 8 个可折叠分组**（图标 + 名称 + 子项数 + 箭头）：AI 可观测 / APM / 日志 / 指标与基础设施 / 告警（含 SLO）/ 平台，加两个直链 **概览**、**看板**。
 - **值班（On-Call）页面已删除**：排班/升级由内部告警平台负责，Obs 不重复建设。
 - **L2 = 缩进 20px 的页面项**，左侧一条细导引线；当前项用 2px 品牌色竖条高亮。
-- 只展开当前路由所在组（详情页按 `/trace/`、`/apps/`、`/problems/`、`/sessions/`、`/alerts/`、`/containers/` 映射到组），其余收起；手动展开状态存 localStorage。
+- 只展开当前路由所在组（详情页按 `/apm/traces/`、`/apm/services/`、`/apm/exceptions/`、`/llm/traces/`、`/llm/apps/`、`/sessions/`、`/alerts/`、`/containers/` 映射到组），其余收起；手动展开状态存 localStorage。
 - 1366×768 下收起态 9 行 = 约 320px，不再出现“2.5 屏菜单”。
 
 ## 告警：改为对接公司内部告警平台
@@ -72,7 +72,7 @@
 
 | | LLM 服务 | 标准服务 |
 |---|---|---|
-| 菜单 | APM › 服务页内筛「LLM 服务」（`/apps?type=llm`）；AI 可观测 › **应用与智能体**（`/llm/apps`） | APM › **服务**（`/apps?type=standard`） |
+| 菜单 | APM › **服务**（`/apm/services`，页内筛「LLM 服务」）；AI 可观测 › **应用与智能体**（`/llm/apps`） | APM › **服务**（`/apm/services?type=standard`） |
 | 判定 | 窗口内存在 **model 非 unknown** 的调用 | 其余（传统 HTTP/gRPC/任务服务） |
 | 关注 | 模型 / Token / 成本 / 评估 | RED / 依赖 / 实例 / 日志 |
 
@@ -114,10 +114,10 @@
 
 ```
 APM
-  ├ 服务      /apps            ← 原「普通应用」，改为全部服务（页内可切 全部/LLM/普通）
-  ├ 链路      /traces
-  ├ 服务地图  /topology
-  └ 错误追踪  /problems
+  ├ 服务      /apm/services
+  ├ 链路      /apm/traces（探索 / 漏斗 Tab）
+  ├ 服务地图  /apm/service-map
+  └ 异常      /apm/exceptions
 ```
 
 - 「服务」不再硬编码 `?type=standard`：用户先看到服务全集，再用类型 tab 收敛；
@@ -138,13 +138,13 @@ APM
 | 无 LLM 的窗口仍显示 Agent/成本列 | 按数据裁剪：没有模型调用就不显示 Agent / 成本列 |
 | 服务详情只有链路/失败/依赖 | 补「日志」tab（示例日志 + 跳日志探索）；四件套对齐 Datadog Service Page |
 | 服务地图标题 6 条 vs 过滤行 2 条 | 标题统一用过滤后的 `edges.length`；tool/model 节点不再挂「打开服务页」，改为「看该节点的链路」；明细表可点行 |
-| `/problems/compare` 只能靠对比模式进入 | 错误追踪页加「窗口对比」按钮 |
+| 旧 `/problems/compare` 已随旧问题页面下线 | 异常页面为只读 Exceptions 模型（APM 异常）；跨异常对比不保留旧问题对比页 |
 | 管道启停是 Pill，看着像开关 | 状态列改成真按钮（本地切换 + toast），新建处理器改 disabled + tooltip |
 
 ## 2026-11-18 · 删 /agent、平台摊平成 4 页（评审结论落地）
 
 ### AI 可观测
-- **删除 `/agent`（Agent 概览）**：4 个 tab / 6 个 KPI 全部来自 `/overview`、`/traces`、`/problems`、`/sessions`，
+- **删除 `/agent`（Agent 概览）**：4 个 tab / 6 个 KPI 全部来自 `/overview`、`/apm/traces`、`/apm/exceptions`、`/sessions`，
   与「概览」「链路」「错误追踪」「会话」逐字重复，且不含任何 agent 维度。
 - Agent 维度改由 **LLM 链路 › 按维度分组 › Agent** 承担：走 `AgentBreakdown`（按链路归属），
   新增**错误率列**，token/成本不再为 0。
@@ -220,7 +220,7 @@ APM
 ```text
 AI 可观测
 ├ 观测
-│ ├ LLM 链路      /traces?filter=kind%3Allm
+│ ├ LLM 链路      /llm/traces
 │ ├ 会话          /sessions
 │ └ 应用与智能体  /llm/apps（页内 Tab：应用 / 智能体；/llm/agents 深链保留）
 ├ 评估
@@ -253,3 +253,15 @@ AI 可观测
 - Dify Phoenix 固定 `resource.instance_id → service`、`metadata.app_id → agent / agent_id`（`metadata.app_id` 为空时回退 `resource.openinference.project.name`）；`metadata.app_name` / `app_mode` 只保留原始值；节点 span 不污染两维。
 - 智能体页不提供类型筛选；`openinference.span.kind` / `langfuse.observation.type` 只用于 span 类型。
 - 菜单项和页面标题统一为「评估器」，避免与「评估」小节标题连在一起时出现两个同名入口；`/quality?tab=evals` 深链保持不变。
+
+## 2026-12-23 · AI 可观测与 APM 路由归属收敛
+
+菜单归属只看**路径**，不再靠 query 参数（`?type=llm` / `filter=kind:llm` / `?kind=eval_schedule`）判断，避免清空筛选或下钻时跳到对方菜单：
+
+| 产品面 | 列表 | 详情 | 监控 |
+|---|---|---|---|
+| AI 可观测 | `/llm/traces`、`/llm/apps`、`/llm/agents` | `/llm/traces/:id`、`/llm/apps/:name` | `/llm/monitors`（评估计划） |
+| APM | `/apm/services`、`/apm/traces`、`/apm/traces/funnels`、`/apm/service-map`、`/apm/exceptions` | `/apm/services/:name`、`/apm/traces/:traceId`、`/apm/traces/funnels/:funnelId`、`/apm/exceptions/:groupId` | — |
+| 告警 | — | — | `/monitors`（指标监控） |
+
+APM 菜单固定为四项：服务 / 链路 / 服务地图 / 异常；链路模块内为「探索 / 漏斗」两个 Tab。按 APM 重构设计不保留旧 APM 路由兼容：`/apps`、`/traces`、`/trace/:id`、`/traces/funnel`、`/topology`、`/problems*` 已从路由表删除；旧 `/problems` 工作流页面不再属于 APM 异常。`/monitors?kind=eval_schedule` 仍兼容到 `/llm/monitors`。同一页面组件复用（`profile="llm|apm"`），但 URL 与侧栏归属只由路径决定；LLM 视图清空筛选后仍强制保留 `kind:llm` 作用域。

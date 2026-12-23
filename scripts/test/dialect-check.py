@@ -73,7 +73,7 @@ def spans_of(tid, tries=40):
     """轮询直到本轮链路落库（摄入是批量写的，立即查会 404）。"""
     for _ in range(tries):
         try:
-            got = q("/traces/" + tid).get("spans", [])
+            got = q("/apm/traces/" + tid).get("spans", [])
             if got:
                 return got
         except Exception:

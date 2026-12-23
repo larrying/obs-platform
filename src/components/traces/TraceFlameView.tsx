@@ -2,7 +2,7 @@
 //
 // 火焰图不重写：用链路详情页同一个组件（src/components/TraceStats.tsx 的 FlameView），
 // 所以「列表里的火焰图」和「详情页的火焰图」永远是同一张图、同一份自身耗时口径。
-// 数据也只走一个既定接口（agentApi.trace → GET /api/v1/traces/{id}），不新增端点。
+// 数据也只走一个既定接口（agentApi.trace → GET /api/v1/apm/traces/{id}），不新增端点。
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { agentApi, type ASpan, type ATraceDetail } from '../../data/agentApi';
@@ -12,6 +12,7 @@ import { FlameView } from '../TraceStats';
 import type { TraceRow } from './traceQuery';
 import { shortTraceId } from './TraceListView';
 
+import { traceDetailPath } from '../../lib/surfaceRoutes';
 const KINDS = ['llm', 'tool', 'agent', 'chain', 'db', 'cache', 'mq', 'rpc', 'entry'];
 
 /** ASpan → 详情页用的 Span（字段映射与 src/pages/trace.tsx 保持一致，避免两边算出两张图）。 */
@@ -39,7 +40,7 @@ export function TraceFlameView({
   rows: TraceRow[];
   /** 当前选中的链路（URL ?trace=）。 */
   traceId: string;
-  /** 来自 LLM 视图：详情链接带 type=llm，左栏/面包屑才不会掉回 APM。 */
+  /** 来自 LLM 视图：详情链接使用 /llm/traces/:id，左栏/面包屑才不会掉回 APM。 */
   llm?: boolean;
   onSelect: (id: string) => void;
 }) {
@@ -100,7 +101,7 @@ export function TraceFlameView({
           ))}
         </select>
         {traceId ? (
-          <button type="button" className="sg-link text-primary hover:underline" onClick={() => nav('/trace/' + traceId + (llm ? '?type=llm' : ''))}>
+          <button type="button" className="sg-link text-primary hover:underline" onClick={() => nav(traceDetailPath(llm ? 'llm' : 'apm', traceId))}>
             打开完整链路详情
           </button>
         ) : null}

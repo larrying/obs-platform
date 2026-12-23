@@ -10,6 +10,7 @@ const root = resolve(new URL('../..', import.meta.url).pathname);
 const tests = [
   'src/components/dashboards/fieldConfig.selftest.ts',
   'src/lib/promQuery.selftest.ts',
+  'src/lib/surfaceRoutes.selftest.ts',
   'src/lib/quickFilters.selftest.ts',
   'src/components/dashboards/panelData.selftest.ts',
   'src/components/dashboards/layout.selftest.ts',

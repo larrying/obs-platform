@@ -1,5 +1,5 @@
 // 服务详情 · 外部调用 / 数据库调用（SigNoz 的 External Calls 与 DB Calls 两个 tab）。
-// 数据来自 GET /api/v1/services/{name}/calls?kind=external|db，按 target 汇总：
+// 数据来自 GET /api/v1/apm/services/{name}/calls?kind=external|db，按 target 汇总：
 //   external → target = peer.service / rpc.service / net.peer.name 的第一个非空值
 //   db       → target = db.system（缺失时后端归到 unknown，不丢）
 //
@@ -9,6 +9,7 @@ import { useNavigate } from 'react-router-dom';
 import { Card, Empty, ms, nf, pct, SkeletonRows } from '../../ui';
 import { serviceHealth } from './health';
 import { useServiceCalls, type ServiceCallKind, type ServiceCallRow } from './useServiceApm';
+import { ensureLlmTraceFilter, traceListPath, type SurfaceProfile } from '../../lib/surfaceRoutes';
 
 const COPY: Record<ServiceCallKind, {
   title: string;
@@ -29,11 +30,11 @@ const COPY: Record<ServiceCallKind, {
   },
 };
 
-export function ServiceCallsPanel({ name, win, kind }: { name: string; win: string; kind: ServiceCallKind }) {
+export function ServiceCallsPanel({ name, win, kind, profile = 'apm' }: { name: string; win: string; kind: ServiceCallKind; profile?: SurfaceProfile }) {
   const nav = useNavigate();
   const copy = COPY[kind];
   const [state, retry] = useServiceCalls(name, win, kind);
-  const source = `GET /api/v1/services/${name}/calls?kind=${kind}`;
+  const source = `GET /api/v1/apm/services/${name}/calls?kind=${kind}`;
   // rows 后端恒为数组（无匹配是 []），这里再兜一层：接口异常时给空态而不是渲染崩
   const rows = state.data?.rows ?? [];
   const sub = `${name} · ${win} · ${state.data ? `${nf(state.data.total)} 次调用 / ${rows.length} 个目标` : source}`;
@@ -55,7 +56,7 @@ export function ServiceCallsPanel({ name, win, kind }: { name: string; win: stri
             main={copy.emptyMain}
             why={`${copy.emptyWhy}换一个更长的时间窗再确认；若链路里确实有这类调用，先补插桩。`}
             action={<div className="row" style={{ gap: 8 }}>
-              <button className="btn btn-primary" onClick={() => nav('/traces?filter=' + encodeURIComponent(`service:${name}`))}>去链路探索</button>
+              <button className="btn btn-primary" onClick={() => nav(traceListPath(profile) + '?filter=' + encodeURIComponent(profile === 'llm' ? ensureLlmTraceFilter(`service:${name}`) : `service:${name}`))}>去链路探索</button>
               <button className="btn" onClick={() => nav('/datasources')}>看数据源接入</button>
             </div>}
           />

@@ -1,5 +1,5 @@
 import { start } from '../pwlib.mjs';
-const B='http://127.0.0.1:18700';
+const B=(process.argv[2]||'http://127.0.0.1:18700').replace(/\/$/,'');
 const b=await start();
 const out=[];
 const check=(n,ok,d='')=>{ out.push([n,ok]); console.log((ok?'PASS  ':'FAIL  ')+n+(ok?'':'  · '+d)); };
@@ -15,14 +15,14 @@ check('侧栏合并为单入口「应用与智能体」（不再单独列 LLM �
   JSON.stringify(sideItems));
 
 const pages=[
-  ['LLM 链路','#/traces'],
+  ['LLM 链路','#/llm/traces'],
   ['会话','#/sessions'],
   ['应用与智能体','#/llm/apps'],
   ['评估器','#/quality?tab=evals'],
   ['评分分析','#/score-analytics'],
   ['评分维度','#/score-configs'],
   ['标注队列','#/annotations'],
-  ['评估计划','#/monitors?kind=eval_schedule'],
+  ['评估计划','#/llm/monitors'],
   ['数据集与实验','#/quality?tab=experiments'],
   ['Prompt','#/quality?tab=prompts'],
   ['Playground','#/llm/playground'],
@@ -84,13 +84,13 @@ check('实验深链高亮「数据集与实验」且标题一致',
   JSON.stringify({ expOn, expTitle }));
 
 // APM 分组明确保持原样（不随 AI 可观测重排）。
-await b.nav(B+'/?t='+Date.now()+'#/apps'); await sleep(1400);
-const apmItems = await b.ev(`(()=>{const g=[...document.querySelectorAll('.rail-group')].find(x=>x.querySelector('.rail-l1-label')?.textContent.trim()==='APM');return g?[...g.querySelectorAll('.rail-item')].map(x=>x.textContent.trim()):[]})()`);
-check('APM 菜单保持原样', JSON.stringify(apmItems)===JSON.stringify(['服务','链路','漏斗','服务地图','异常']), JSON.stringify(apmItems));
+await b.nav(B+'/?t='+Date.now()+'#/apm/services'); await sleep(1400);
+const apmItems = await b.ev(`(()=>{const g=[...document.querySelectorAll('.rail-group')].find(x=>x.querySelector('.rail-l1-label')?.textContent.trim()==='APM');return g?[...g.querySelectorAll('.rail-item')].map(x=>x.textContent.trim().replace(/\\d+$/,'')):[]})()`);
+check('APM 菜单为 服务/链路/服务地图/异常 四项', JSON.stringify(apmItems)===JSON.stringify(['服务','链路','服务地图','异常']), JSON.stringify(apmItems));
 
 // 详情跳转：LLM 链路行 → 预览（peek）→ /traces/:id。
 // 直接带 30d，避免默认 6h 在当前演示数据上为 0 行导致整段跳过。
-await b.nav(B+'/?t='+Date.now()+'#/traces?filter=kind%3Allm&win=30d');
+await b.nav(B+'/?t='+Date.now()+'#/llm/traces?filter=kind%3Allm&win=30d');
 {
   let rows = 0;
   for (let i = 0; i < 40; i++) {
@@ -109,17 +109,17 @@ await b.nav(B+'/?t='+Date.now()+'#/traces?filter=kind%3Allm&win=30d');
   let hash = '';
   for (let i = 0; i < 20; i++) {
     hash = String(await b.ev('location.hash'));
-    if (hash.includes('/trace/')) break;
+    if (hash.includes('/llm/traces/')) break;
     await sleep(200);
   }
-  check('LLM 链路点行先出预览，再进详情', rows > 0 && rowClick.ok && peek && hash.includes('/trace/'),
+  check('LLM 链路点行先出预览，再进详情', rows > 0 && rowClick.ok && peek && hash.includes('/llm/traces/'),
     JSON.stringify({ rows, rowClick, peek, hash }));
   await sleep(1200);
-  const detailNav = hash.includes('/trace/')
+  const detailNav = hash.includes('/llm/traces/')
     ? await b.ev(`(()=>{const c=document.querySelector('nav[aria-label="面包屑"]');return {on:[...document.querySelectorAll('.rail-item.on')].map(x=>x.textContent.trim()),crumb:c?c.innerText:'',hash:location.hash}})()`)
     : { on: [], crumb: '', hash };
-  check('LLM 链路详情带 type=llm 且导航归属 AI',
-    !!detailNav.hash && detailNav.hash.includes('type=llm') && detailNav.on.length===1 && detailNav.on[0].startsWith('LLM 链路') && detailNav.crumb.includes('AI 可观测'),
+  check('LLM 链路详情走 /llm/traces/:id 且导航归属 AI',
+    !!detailNav.hash && /#\/llm\/traces\//.test(detailNav.hash) && detailNav.on.length===1 && detailNav.on[0].startsWith('LLM 链路') && detailNav.crumb.includes('AI 可观测'),
     JSON.stringify(detailNav));
 }
 
@@ -144,10 +144,10 @@ if (sessClick === 'ok') {
 }
 
 // APM 下 /traces 与 /traces/funnel 是父子路径：点「漏斗」不能把「链路」也点亮
-await b.nav(B+'/?t='+Date.now()+'#/traces/funnel'); await sleep(1800);
+await b.nav(B+'/?t='+Date.now()+'#/apm/traces/funnels'); await sleep(1800);
 const funnelOn = await b.ev(`[...document.querySelectorAll('.rail-item.on')].map(x=>x.textContent.trim())`);
-check('漏斗页只有「漏斗」高亮（链路不跟着亮）', funnelOn.length===1 && funnelOn[0].startsWith('漏斗'), JSON.stringify(funnelOn));
-await b.nav(B+'/?t='+Date.now()+'#/traces?panel=table'); await sleep(1800);
+check('漏斗页归属链路模块（只亮链路）', funnelOn.length===1 && funnelOn[0].startsWith('链路'), JSON.stringify(funnelOn));
+await b.nav(B+'/?t='+Date.now()+'#/apm/traces?panel=table'); await sleep(1800);
 const tracesOn = await b.ev(`[...document.querySelectorAll('.rail-item.on')].map(x=>x.textContent.trim())`);
 check('链路页仍高亮「链路」（带 ?filter= 也算）', tracesOn.length===1 && tracesOn[0].startsWith('链路'), JSON.stringify(tracesOn));
 
@@ -155,7 +155,7 @@ check('链路页仍高亮「链路」（带 ?filter= 也算）', tracesOn.length
 const deepLinks = [
   ['评分记录 tab','#/quality?tab=scores&win=30d','评估器'],
   ['评估无 tab','#/quality?win=30d','评估器'],
-  ['LLM 服务详情','#/apps/llm-bot?type=llm&win=30d','应用与智能体'],
+  ['LLM 服务详情','#/llm/apps/llm-bot?win=30d','应用与智能体'],
   ['实验详情','#/experiments/x?win=30d','数据集与实验'],
 ];
 // 链路详情已在上面用真实行验证；实验详情用 ui-nav-groups 已确认不会崩的 /experiments/x。
@@ -174,8 +174,8 @@ for (const [name, hash, wantOn] of deepLinks) {
 
 // 评估计划 / 指标监控 / 告警自动化的归属与旧路由兼容。
 const placements = [
-  ['#/monitors?kind=eval_schedule&win=30d','AI 可观测','评估计划','评估计划'],
-  ['#/monitors','AI 可观测','评估计划','评估计划'],
+  ['#/llm/monitors?win=30d','AI 可观测','评估计划','评估计划'],
+  ['#/monitors','告警','指标监控','指标监控'],
   ['#/monitors?kind=metric&win=30d','告警','指标监控','指标监控'],
   ['#/automations','告警','告警自动化','告警自动化'],
 ];

@@ -6,7 +6,7 @@ const res=[]; const chk=(n,ok,d='')=>{res.push([n,ok]);console.log((ok?'PASS  ':
 const openPanel=async()=>{ await b.ev(`(()=>{const x=[...document.querySelectorAll('button')].find(b=>b.textContent.includes('AI 助手'));x&&x.click();return 1})()`); await sleep(600); };
 
 // 1) 错误追踪：上下文 + 页面相关建议 + 快捷动作
-await b.nav(B+'/?'+Date.now()+'#/problems'); await sleep(2300); await openPanel();
+await b.nav(B+'/?'+Date.now()+'#/apm/exceptions'); await sleep(2300); await openPanel();
 const p1=await b.ev(`(()=>({ctx:document.querySelector('.cp2-ctx')?.innerText.replace(/\\n/g,' '),
   sug:[...document.querySelectorAll('.cp2-sug-t')].map(x=>x.textContent),
   act:[...document.querySelectorAll('.cp2-action')].map(x=>x.textContent.replace('→','').trim()),

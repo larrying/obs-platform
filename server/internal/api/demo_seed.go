@@ -110,6 +110,8 @@ func buildDemoSpans(now time.Time, env string) []*model.Span {
 				"gen_ai.output.messages": []map[string]string{{"role": "assistant", "content": "已受理，3 个工作日。"}},
 			})
 			llm.GenAISystem = "openai"
+			llm.InputPreview = "怎么退款"
+			llm.OutputPreview = "已受理，3 个工作日。"
 			llm.Model = d.model
 			llm.InputTokens = int64(120 + k*10)
 			llm.OutputTokens = int64(60 + k*5)

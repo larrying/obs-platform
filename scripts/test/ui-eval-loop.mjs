@@ -92,11 +92,11 @@ await post('/evaluations/run', { limit: 50 });
 await sleep(1200);
 const sys = String(await b.ev(`localStorage.getItem('obs:namespace')||''`));
 const scope = sys ? '&namespace=' + encodeURIComponent(sys) : '';
-const withScore = await api('/traces?from=6h&limit=1&query=' + encodeURIComponent('score:>=0.5') + scope);
-const all = await api('/traces?from=6h&limit=1' + scope);
+const withScore = await api('/apm/traces?from=6h&limit=1&query=' + encodeURIComponent('score:>=0.5') + scope);
+const all = await api('/apm/traces?from=6h&limit=1' + scope);
 chk('评分过滤生效（命中 ≤ 全量，且 >0）', withScore.total > 0 && withScore.total <= all.total,
   `score=${withScore.total} all=${all.total}`);
-await open('/traces?panel=table&filter=' + encodeURIComponent('score:>=0.5'), 2600);
+await open('/apm/traces?panel=table&filter=' + encodeURIComponent('score:>=0.5'), 2600);
 let hit = 0;
 for (let i = 0; i < 40; i++) {
   hit = Number(String(await b.ev(`(document.querySelector('[data-testid="traces-hit-count"]')||{}).innerText||''`)).replace(/[^\d]/g, '')) || 0;

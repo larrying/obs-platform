@@ -79,11 +79,11 @@ QUERIES = [
     ("series", "/api/v1/series?from={w}&scope=trace"),
     ("breakdown_service", "/api/v1/breakdown?from={w}&field=service"),
     ("breakdown_model", "/api/v1/breakdown?from={w}&field=model"),
-    ("traces", "/api/v1/traces?from={w}&limit=50"),
+    ("traces", "/api/v1/apm/traces?from={w}&limit=50"),
     ("trace_detail", None),  # 用两边都存在的 trace_id 现场拼路径
     ("sessions", "/api/v1/sessions?from={w}"),
     ("agents", "/api/v1/agents?from={w}"),
-    ("services", "/api/v1/services?from={w}"),
+    ("services", "/api/v1/apm/services?from={w}"),
     # limit=200：默认 100 会把 120 条评分截断，截断后的采样顺序两边可能不同（假差异）
     ("eval_scores", "/api/v1/evaluations/scores?from={w}&limit=200"),
     ("distribution", "/api/v1/traces/distribution?from={w}"),
@@ -418,7 +418,7 @@ def pick_trace_id(fixture_ids, sqlite, doris, window):
     """详情查询要用一条两边都存在的 trace。"""
     if fixture_ids:
         return fixture_ids[0]
-    path = f"/api/v1/traces?from={window}&limit=200"
+    path = f"/api/v1/apm/traces?from={window}&limit=200"
     _, a, _ = fetch(sqlite[0], sqlite[1], path)
     _, b, _ = fetch(doris[0], doris[1], path)
     sa = {t.get("trace_id") for t in (a or {}).get("traces") or []}
@@ -484,7 +484,7 @@ def main():
     if not scores_ready:
         print(f"  WARN  等待 {args.wait_sec}s 后仍有一边没有评估分数：本次对账不覆盖评估链路")
 
-    with_marker = "/api/v1/traces?from={w}&limit=1"
+    with_marker = "/api/v1/apm/traces?from={w}&limit=1"
     _, ta, _ = fetch(sqlite[0], sqlite[1], with_marker.format(w=args.window))
     _, tb, _ = fetch(doris[0], doris[1], with_marker.format(w=args.window))
     n_sqlite = (ta or {}).get("total")

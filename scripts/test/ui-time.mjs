@@ -45,7 +45,7 @@ await b.ev(`(()=>{const x=[...document.querySelectorAll('[data-testid="timerange
 await sleep(2200);
 chk('标签显示过去 7 天', /7 天/.test(await btnText()), await btnText());
 chk('URL 带 win=7d', /win=7d/.test(decodeURIComponent(await b.ev('location.hash'))), await b.ev('location.hash'));
-const tr7=(await api('/traces?from=7d&limit=1')).total;
+const tr7=(await api('/apm/traces?from=7d&limit=1')).total;
 chk('7 天窗口确实有数据（接口口径一致）', tr7>0, `api=${tr7}`);
 
 // 4) 跨页面保持

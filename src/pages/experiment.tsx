@@ -229,7 +229,7 @@ export default function ExperimentPage() {
                 <div style={{ height: 10 }} />
                 <Card title="逐条结果" sub={`${rows.length} 条 · 得分为各评估器均值`}>
                   <Table dense cols={[
-                    { key: 'trace_id', label: '链路', render: r => <a className="mono" onClick={() => nav('/trace/' + String((r as unknown as ExpRow).trace_id) + '?type=llm')}>{String((r as unknown as ExpRow).trace_id ?? '').slice(-16)}</a> },
+                    { key: 'trace_id', label: '链路', render: r => <a className="mono" onClick={() => nav('/llm/traces/' + encodeURIComponent(String((r as unknown as ExpRow).trace_id)))}>{String((r as unknown as ExpRow).trace_id ?? '').slice(-16)}</a> },
                     { key: 'service', label: '服务', render: r => String((r as unknown as ExpRow).service ?? '—') },
                     { key: 'status', label: '状态', render: r => <Pill state={(r as unknown as ExpRow).status === 'ok' ? 'ok' : 'bad'}>{String((r as unknown as ExpRow).status ?? '—')}</Pill> },
                     { key: 'avg', label: '平均得分', right: true, render: r => {

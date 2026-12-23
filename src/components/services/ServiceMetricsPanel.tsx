@@ -3,8 +3,9 @@
 import { useNavigate } from 'react-router-dom';
 import { Card, Chart, Empty, ErrorState, ms, pct, SkeletonRows, Table, winToRange } from '../../ui';
 import { useServiceRed } from './useServiceRed';
+import { ensureLlmTraceFilter, traceListPath, type SurfaceProfile } from '../../lib/surfaceRoutes';
 
-export function ServiceMetricsPanel({ name, win, goTab }: { name: string; win: string; goTab: (t: string) => void }) {
+export function ServiceMetricsPanel({ name, win, goTab, profile = 'apm' }: { name: string; win: string; goTab: (t: string) => void; profile?: SurfaceProfile }) {
   const nav = useNavigate();
   const [red, retry] = useServiceRed(win, name);
 
@@ -17,7 +18,7 @@ export function ServiceMetricsPanel({ name, win, goTab }: { name: string; win: s
         why={`${name} 在 ${win} 内没有链路桶数据；换一个更长的时间范围，或先确认服务是否在上报。`}
         action={<div className="row" style={{ gap: 8 }}>
           <button className="btn btn-primary" onClick={() => goTab('overview')}>回到概览</button>
-          <button className="btn" onClick={() => nav('/traces?filter=' + encodeURIComponent(`service:${name}`))}>去链路探索</button>
+          <button className="btn" onClick={() => nav(traceListPath(profile) + '?filter=' + encodeURIComponent(profile === 'llm' ? ensureLlmTraceFilter(`service:${name}`) : `service:${name}`))}>去链路探索</button>
         </div>}
       />
     );

@@ -4,7 +4,7 @@
 //       第二条「判失败」+ 复核备注回读 → 「下一条」领取（FIFO + 我锁定）→ 全程无 console error。
 //
 // 依赖接口（字段均已对照 server/internal/api/annotations.go 确认）：
-//   GET  /api/v1/traces?from=24h&limit=200      → { traces:[{ trace_id, ... }], total }
+//   GET  /api/v1/apm/traces?from=24h&limit=200      → { traces:[{ trace_id, ... }], total }
 //   POST /api/v1/annotations                    ← { queue, trace_id, reason }；→ { item:{ id, queue,
 //                                                    trace_id, reason, status:'pending', locked_by_me } }
 //   GET  /api/v1/annotations?status=...         → { items:[{ id, trace_id, reason, status, note,
@@ -113,10 +113,10 @@ const setVal = (sel, val) => ev(`(()=>{const el=document.querySelector(${JSON.st
 let fatal = '';
 try {
   // ── 0. 前置：真实链路 + 幂等入队 ───────────────────────────
-  const traces = await getJson('/traces?from=24h&limit=200');
+  const traces = await getJson('/apm/traces?from=24h&limit=200');
   const ids = (traces?.traces || []).map(t => t.trace_id).filter(Boolean);
   chk('前置：24h 内有真实链路可以造标注样本', ids.length > 0, `total=${traces?.total} ids=${ids.length}`);
-  if (ids.length === 0) throw new Error('没有可用链路：/api/v1/traces?from=24h 返回 0 条');
+  if (ids.length === 0) throw new Error('没有可用链路：/api/v1/apm/traces?from=24h 返回 0 条');
 
   const allNow = await getJson('/annotations?status=all');
   const queued = new Set((allNow?.items || []).map(x => x.trace_id));

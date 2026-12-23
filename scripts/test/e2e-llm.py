@@ -104,7 +104,7 @@ for blk in (trace_block(T1, spans_t1), trace_block(T2, spans_t2)):
     print("   ingest", st, body[:80])
 # TTV 分两段量：① 数据可见（从 POST 发起算）② 概览/曲线可读
 while time.time() - t_post < 10:
-    if (get("/traces?from=1h&limit=1").get("total") or 0) >= 2:
+    if (get("/apm/traces?from=1h&limit=1").get("total") or 0) >= 2:
         break
     time.sleep(0.15)
 ttv_write = round(time.time() - t_post, 2)
@@ -171,7 +171,7 @@ print("   ingest(messages)", st)
 time.sleep(1.5)
 
 print("② 链路")
-t = get("/traces?from=1h&limit=50")
+t = get("/apm/traces?from=1h&limit=50")
 tr = t.get("traces") or []
 ids = {x["trace_id"] for x in tr}
 chk("链路已入库（逐条核对）", all(x in ids for x in (T1, T2)), f"total={t.get('total')} ids={sorted(ids)[:3]}")
@@ -189,26 +189,26 @@ chk(f"TTV：概览 {ttv_read}s 内可读（<10s）", ttv_read < 10 and (ttv.get(
     f"read={ttv_read}s traces={(ttv.get('overview') or {}).get('traces')}")
 
 print("③ 链路详情")
-d = get("/traces/" + T1)
+d = get("/apm/traces/" + T1)
 chk("span 全部返回", len(d.get("spans") or []) == 4, f"{len(d.get('spans') or [])}")
 chk("瀑布有 bottleneck", bool(d.get("bottleneck")), str(d.get("bottleneck"))[:80])
 sp = [s for s in d["spans"] if s["name"].startswith("chat")][0]
 chk("span 有 model/token", sp.get("model") == "gpt-4o" and (sp.get("input_tokens") or 0) > 0)
 chk("span 有 prompt 版本", (sp.get("prompt_version") or "") == "v1", str(sp.get("prompt_version")))
 
-d3 = get("/traces/" + T3)
+d3 = get("/apm/traces/" + T3)
 sp3 = (d3.get("spans") or [{}])[0]
 chk("OpenInference：kind 识别为 llm", sp3.get("kind") == "llm", str(sp3.get("kind")))
 chk("OpenInference：model 识别", sp3.get("model") == "gpt-4o-mini", str(sp3.get("model")))
 chk("OpenInference：token 识别", (sp3.get("input_tokens") or 0) == 300 and (sp3.get("output_tokens") or 0) == 40)
-d4 = get("/traces/44444444444444444444444444444444")
+d4 = get("/apm/traces/44444444444444444444444444444444")
 sp4 = (d4.get("spans") or [{}])[0]
 chk("span event 异常 → status=error", sp4.get("status") == "error", str(sp4.get("status")))
 chk("span event 异常 → error_type", sp4.get("error_type") == "RateLimitError", str(sp4.get("error_type")))
-t_agent = [x for x in (get("/traces?from=1h&limit=20").get("traces") or []) if x.get("agent")]
+t_agent = [x for x in (get("/apm/traces?from=1h&limit=20").get("traces") or []) if x.get("agent")]
 chk("agent 从 span 属性取到", any(x.get("agent") == "SupportAgent" for x in t_agent), str([x.get("agent") for x in t_agent])[:80])
 
-d5 = get("/traces/" + T5)
+d5 = get("/apm/traces/" + T5)
 sp5 = (d5.get("spans") or [{}])[0]
 chk("结构化 messages → 输入预览", "退货" in (sp5.get("input_preview") or ""), str(sp5.get("input_preview"))[:60])
 chk("结构化 messages → 输出预览（不串台）",
@@ -226,7 +226,7 @@ st, _ = post(OTLP + "/v1/traces", vercel)
 print("   ingest(vercel v4)", st)
 time.sleep(1.2)
 
-d6 = get("/traces/" + T6)
+d6 = get("/apm/traces/" + T6)
 sp6 = (d6.get("spans") or [{}])[0]
 chk("Vercel v4：model/token/finish", sp6.get("model") == "gpt-4o-mini" and (sp6.get("input_tokens") or 0) == 70
     and sp6.get("finish_reason") == "length", f"{sp6.get('model')}/{sp6.get('input_tokens')}/{sp6.get('finish_reason')}")
