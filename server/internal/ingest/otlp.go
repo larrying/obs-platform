@@ -53,7 +53,7 @@ func otelSpanKind(k int) string {
 }
 
 // agentName 读取各 OTel 方言的统一智能体名。Dify Phoenix 走独立分支，
-// 只认 metadata.app_id，不走这里。
+// 优先认 metadata.app_id，缺省回退 openinference.project.name，不走这里。
 func agentName(spanAttrs, res map[string]any) string {
 	for _, k := range []string{
 		"gen_ai.agent.name", "agent.name",

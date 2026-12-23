@@ -38,8 +38,8 @@
 
 ### 映射边界
 
-- **Dify Phoenix 是特例**：服务固定取 `resource.instance_id`，不再读 `service.name`、`openinference.project.name` 或 `metadata.app_name`；智能体固定取 `metadata.app_id`，为空时回退 `resource.openinference.project.name`，不再用 `dify_project_name` / `metadata.agent_name` / `agent_type`。
-- **Dify 节点 span**：`metadata.node_id` 非空只表示节点，`metadata.app_name` 是节点标题，不进入服务或智能体；`metadata.app_id` 仍作为智能体 ID。`metadata` 原样保留。
+- **Dify Phoenix 是特例**：服务固定取 `resource.instance_id`，不再读 `service.name` 或 `metadata.app_name`；智能体取 `metadata.app_id`，为空时回退 `resource.openinference.project.name`，不再用 `dify_project_name` / `metadata.agent_name` / `agent_type`。
+- **Dify 节点 span**：`metadata.node_id` 非空只表示节点，`metadata.app_name` 是节点标题，不进入服务或智能体；`metadata.app_id`（空时取 `resource.openinference.project.name`）仍作为智能体 ID。`metadata` 原样保留。
 - **`app_mode` 不参与任何平台字段**：Dify 原始 metadata 里有就原样保留，没有不补、不规范化、不展示。
 - **智能体不分类型**：`openinference.span.kind=AGENT` 和 `langfuse.observation.type=AGENT` 只影响 `kind`（span 类型），不生成 `agent_type`。
 - **Langfuse v4**：Prompt 的 canonical 键是 `langfuse.observation.prompt.name/version`；会话/用户 canonical 键是 `session.id` / `user.id`。平台同步读取这些键，旧 Langfuse Prompt 键仅作为同语义兼容。
@@ -71,7 +71,7 @@ curl -X POST http://<obs-host>:18700/api/v1/service-namespaces \
 
 - **不采纳 Langfuse 自带 cost**：`langfuse.observation.cost_details` 一律不用，成本用平台价目表按 model × tokens 计算；属性仍保留在 `attributes` 中可查。
 - **不把 project 当命名空间或应用**：`namespace` 只来自 `service.namespace` / `obs.namespace` / `sys` 或 service → namespace 映射；Dify Phoenix 的 `dify_project_name` 仅作为旧版方言识别标记，不作为智能体。
-- **不采纳 Dify `metadata.app_name` / `app_mode` 作为平台维度**；`metadata.app_id` 作为智能体 ID。
+- **不采纳 Dify `metadata.app_name` / `app_mode` 作为平台维度**；`metadata.app_id` 作为智能体 ID，缺省回退 `resource.openinference.project.name`。
 - **不新增方言列**：`gen_ai.request.max_tokens` / `temperature` / `top_p`、Phoenix 的 `llm.invocation_parameters` / `llm.prompt_template.template` / `tool.parameters`、`input.mime_type` / `output.mime_type` 原样留在 `attributes`。
 - **不支持 logs / metrics 信号**：HTTP 返回 501，gRPC 返回 Unimplemented。
 

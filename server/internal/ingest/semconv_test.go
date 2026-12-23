@@ -347,7 +347,7 @@ func TestLangfuseUsageDetails(t *testing.T) {
 	}
 }
 
-// Dify Phoenix：服务固定取 resource.instance_id，智能体固定取 metadata.app_id。
+// Dify Phoenix：服务固定取 resource.instance_id，智能体固定取 metadata.app_id（缺省回退 openinference.project.name）。
 func TestDifyPhoenixInstanceAndProjectMapping(t *testing.T) {
 	meta := `{"app_id":"54bf212a","app_name":"5G_企微话术推荐（20260918_1）","workspace_name":"支付平台",` +
 		`"tenant_id":"t1","conversation_id":"conv-9","from_end_user_id":"ht_user_kzx",` +

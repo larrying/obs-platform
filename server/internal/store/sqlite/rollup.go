@@ -724,6 +724,12 @@ func (d *DB) Overview(ctx context.Context, f store.Filter) (*model.Overview, err
 }
 
 func (d *DB) Breakdown(ctx context.Context, f store.Filter, field string) ([]model.BreakdownRow, error) {
+	// agent 归属在链路上：Dify Phoenix 的根 span 是 chain 而不是 agent，
+	// 按 span kind='agent' 过滤会得到空结果；与 /agents、/analytics 保持一致，
+	// 统一按 traces 聚合（一个智能体一行，cost/token 来自整条链路）。
+	if field == "agent" {
+		return d.AgentBreakdown(ctx, f)
+	}
 	d.ensureRollup(ctx, f.ToMs)
 	var rows []model.BreakdownRow
 	var err error

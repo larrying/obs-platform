@@ -1493,7 +1493,7 @@ paths:
       tags:
       - AI 可观测
       summary: 智能体清单（按命名空间+服务+智能体聚合）
-      description: '一行 = (命名空间, 服务, 智能体)。只包含带 agent 标识的链路：OTel/Phoenix/Langfuse 取 gen_ai.agent.name / agent.name / lc_agent_name；Dify Phoenix 固定取 metadata.app_id。智能体不再区分类型。\n\n口径与链路页一致：requests = 链路数，errors = 含错误 span 的链路数，success_rate = (requests-errors)/requests×100。'
+      description: '一行 = (命名空间, 服务, 智能体)。只包含带 agent 标识的链路：OTel/Phoenix/Langfuse 取 gen_ai.agent.name / agent.name / lc_agent_name；Dify Phoenix 固定取 metadata.app_id（为空时回退 resource.openinference.project.name）。智能体不再区分类型。\n\n口径与链路页一致：requests = 链路数，errors = 含错误 span 的链路数，success_rate = (requests-errors)/requests×100。'
       operationId: GET_api_v1_agents
       parameters:
       - name: from
@@ -1634,6 +1634,8 @@ paths:
       - 链路
       summary: 按维度聚合
       description: '- `field=model` 时只统计 `kind=llm`（根 span 也带 model，不过滤会翻倍）
+
+        - `field=agent` 固定按链路口径聚合（一个智能体一行，与 `/agents`、`/analytics` 一致；Dify Phoenix 的根 span 是 chain 也能命中，`scope=span/trace` 均生效）
 
         - `p95` 为最近秩 `ceil(0.95n)`
 

@@ -74,8 +74,13 @@ const bdZeroHist = "0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0"
 
 const bdAgentKeyExpr = "COALESCE(NULLIF(`agent_id`,''), NULLIF(`agent`,''), '(unknown)')"
 
-// Breakdown 按 span 口径聚合一个维度。
+// Breakdown 按 span 口径聚合一个维度（agent 例外：与智能体清单一致，按链路口径聚合）。
 func (d *DB) Breakdown(ctx context.Context, f store.Filter, field string) ([]model.BreakdownRow, error) {
+	// agent 归属在链路上：Dify Phoenix 根 span 是 chain 而非 agent，
+	// 按 span 的 kind='agent' 过滤会得到空结果；统一走 traces 明细聚合。
+	if field == "agent" {
+		return d.AgentBreakdown(ctx, f)
+	}
 	col, ok := bdSpanCols[field]
 	if !ok {
 		return nil, fmt.Errorf("doris: unsupported breakdown field %q", field)

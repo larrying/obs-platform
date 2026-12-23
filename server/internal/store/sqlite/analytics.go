@@ -238,6 +238,21 @@ func sortRowsByMetric(rows []model.BreakdownRow, metric string) {
 // what a service page should show: one row per request, not per span. Span-level
 // numbers dilute error rates on services with many child spans.
 func (d *DB) TracesBreakdown(ctx context.Context, f store.Filter, field string, limit int) ([]model.BreakdownRow, error) {
+	// agent 固定按链路口径聚合（与 Doris / /agents 一致）；
+	// trace_1m 没有 agent 维度，之前 scope=trace&field=agent 直接 400。
+	if field == "agent" {
+		rows, err := d.AgentBreakdown(ctx, f)
+		if err != nil {
+			return nil, err
+		}
+		if limit <= 0 || limit > 500 {
+			limit = 100
+		}
+		if len(rows) > limit {
+			rows = rows[:limit]
+		}
+		return rows, nil
+	}
 	d.ensureRollup(ctx, f.ToMs)
 	// namespace 不在 trace_1m 里（rollup 未加该维度），直接走 traces 明细，
 	// 口径与 /services 一致（链路级，不是 span 级）。
