@@ -296,7 +296,7 @@ exit 0
 
 ### AI 可观测四格式数据准确性（独立实例）
 
-`scripts/test/ai-4format-accuracy.py` 用 OTel GenAI、原生 Phoenix、Dify Phoenix（`instance_id` → service、`metadata.app_id` → agent）、Langfuse v4 四种真实上报形态各发同一份可手算数据，逐项核对 AI 可观测全部读接口，并断言四格式服务/链路/评估/智能体数字一致。平台只保留 service 与 agent 两维：不再有 `app` / `app_mode` / `agent_type`，`metadata.app_name` / `app_mode` 只保留在原始 metadata 中，节点 span 不污染两维。**不要只在主实例上跑**（会多出 16 条链路，影响依赖“20 条链路”的确定性套件）；用独立端口 + 临时库：
+`scripts/test/ai-4format-accuracy.py` 用 OTel GenAI、原生 Phoenix、Dify Phoenix（`instance_id` → service、`metadata.app_id` → agent，缺省回退 `resource.openinference.project.name`）、Langfuse v4 四种真实上报形态各发同一份可手算数据，逐项核对 AI 可观测全部读接口，并断言四格式服务/链路/评估/智能体数字一致。平台只保留 service 与 agent 两维：不再有 `app` / `app_mode` / `agent_type`，`metadata.app_name` / `app_mode` 只保留在原始 metadata 中，节点 span 不污染两维。**不要只在主实例上跑**（会多出 16 条链路，影响依赖“20 条链路”的确定性套件）；用独立端口 + 临时库：
 
 ```bash
 go build -o bin/obs ./server/cmd/obs

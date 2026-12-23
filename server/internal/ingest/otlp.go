@@ -72,7 +72,8 @@ func agentName(spanAttrs, res map[string]any) string {
 }
 
 // isDifyPhoenix 识别公司内部的 Dify Phoenix 方言。
-// 该方言的应用/服务来自 resource.instance_id，智能体 ID 来自 metadata.app_id。
+// 该方言的应用/服务来自 resource.instance_id，智能体 ID 来自 metadata.app_id，
+// metadata.app_id 缺失时回退 resource.openinference.project.name。
 // dify_project_name 仅作为旧版方言识别标记，不参与 agent 映射。
 func isDifyPhoenix(sp rawSpan, res map[string]any) bool {
 	if attrStr(sp.Attrs, "dify_project_name") != "" || str(res, "dify_project_name", "") != "" {
@@ -96,12 +97,15 @@ func isDifyPhoenix(sp rawSpan, res map[string]any) bool {
 	return str(res, "service.name", "") == ""
 }
 
-func difyAgentID(spanAttrs map[string]any) string {
-	meta := phoenixMeta(spanAttrs)
-	if meta == nil {
-		return ""
+func difyAgentID(spanAttrs, res map[string]any) string {
+	if meta := phoenixMeta(spanAttrs); meta != nil {
+		if id := metaStr(meta, "app_id", "dify.app_id"); id != "" {
+			return id
+		}
 	}
-	return metaStr(meta, "app_id", "dify.app_id")
+	// Dify Phoenix metadata 没有 app_id（老版本或企业遥测未开启）时，
+	// 用 Phoenix project 兜底，避免智能体落空。
+	return str(res, "openinference.project.name", "")
 }
 
 // phoenixMeta 解析 OpenInference/Phoenix 的 `metadata` 属性（JSON 字符串）。
@@ -199,9 +203,10 @@ func buildSpan(sp rawSpan, res map[string]any, tenant, env string, now time.Time
 	}
 	if isDifyPhoenix(sp, res) {
 		// Dify Phoenix：实例 ID 是服务，metadata.app_id 是智能体 ID；
+		// metadata.app_id 为空时回退 resource.openinference.project.name；
 		// 不使用 service.name、dify_project_name、metadata.app_name / agent_name / app_mode。
 		s.Service = str(res, "instance_id", "")
-		s.Agent = difyAgentID(sp.Attrs)
+		s.Agent = difyAgentID(sp.Attrs, res)
 		s.AgentID = s.Agent
 	}
 	if s.Service == "" {

@@ -424,6 +424,34 @@ func TestDifyNodeIgnoresProjectNameAndAgentFields(t *testing.T) {
 	}
 }
 
+func TestDifyPhoenixAgentFallsBackToProjectName(t *testing.T) {
+	res := map[string]any{
+		"service.name":               "should-not-win",
+		"instance_id":                "dify-instance-fallback",
+		"openinference.project.name": "dify-project-fallback",
+	}
+	for _, attrs := range []map[string]any{
+		{"metadata": `{"node_id":"node-1","app_id":"","app_name":"LLM 节点"}`},
+		{},
+	} {
+		sp := parseOneRes(t, attrs, res, 1, nil)
+		if sp.Service != "dify-instance-fallback" {
+			t.Fatalf("service = %q, want instance_id", sp.Service)
+		}
+		if sp.Agent != "dify-project-fallback" || sp.AgentID != "dify-project-fallback" {
+			t.Fatalf("agent = %q id = %q, want project fallback", sp.Agent, sp.AgentID)
+		}
+	}
+
+	// metadata.app_id 非空时仍然优先于 project name。
+	sp := parseOneRes(t, map[string]any{
+		"metadata": `{"app_id":"app-123"}`,
+	}, res, 1, nil)
+	if sp.Agent != "app-123" || sp.AgentID != "app-123" {
+		t.Fatalf("agent = %q id = %q, want metadata.app_id", sp.Agent, sp.AgentID)
+	}
+}
+
 func TestDifyMissingInstanceIDDoesNotFallbackToServiceName(t *testing.T) {
 	sp := parseOne(t, map[string]any{
 		"dify_project_name": "Support Project",

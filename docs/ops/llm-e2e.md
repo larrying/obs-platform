@@ -29,7 +29,7 @@ SLO / 看板（种子）/ 存储（保留窗口）/ **TTV**。
 |---|---|
 | 服务 | resource `service.name` |
 | 环境 | `deployment.environment.name` / `deployment.environment` |
-| Agent | span 或 resource：`gen_ai.agent.name` / `agent.name`；Dify Phoenix 固定 `metadata.app_id` |
+| Agent | span 或 resource：`gen_ai.agent.name` / `agent.name`；Dify Phoenix 固定 `metadata.app_id`（缺省回退 `resource.openinference.project.name`） |
 | 模型 | `gen_ai.request.model` / `gen_ai.response.model` / `llm.model` / `llm.model_name` / `ai.model.id` |
 | Token | `gen_ai.usage.input_tokens|output_tokens`、`gen_ai.usage.prompt_tokens|completion_tokens`、`llm.token_count.prompt|completion`、`ai.usage.inputTokens|outputTokens`、**v4** `ai.usage.promptTokens|completionTokens` |
 | 结束原因 | `gen_ai.response.finish_reasons`（数组）/ `gen_ai.response.finish_reason` / `llm.finish_reason` / `ai.response.finishReason`；`length` 与 `max_tokens` 都算截断 |

@@ -190,7 +190,7 @@ APM
 |---|---|---|
 | 主键 | `service` | 服务 = 业务应用身份；智能体 = 执行主体，二者都归到 `(namespace, service)` |
 | 服务来源 | `resource.service.name` | OTel / Phoenix / Langfuse：`service.name`（原生 Phoenix 缺失时可兜底 `openinference.project.name`）；Dify Phoenix：`resource.instance_id` |
-| 智能体来源 | 不展示 | OTel：`gen_ai.agent.name` / `agent.name`；Phoenix：`agent.name`；Dify Phoenix：`metadata.app_id`；Langfuse v4：`agent.name` / `gen_ai.agent.name` / `lc_agent_name` |
+| 智能体来源 | 不展示 | OTel：`gen_ai.agent.name` / `agent.name`；Phoenix：`agent.name`；Dify Phoenix：`metadata.app_id`（缺省回退 `resource.openinference.project.name`）；Langfuse v4：`agent.name` / `gen_ai.agent.name` / `lc_agent_name` |
 | 页面 | 列表 → 详情（链路 / 失败链路 / 资源 Endpoint / 错误聚类 / 依赖 / 日志） | 单入口「应用与智能体」：应用 Tab 看服务与量级，智能体 Tab 看执行主体；两个 Tab 均支持下钻链路 |
 | 关联 | 列表里 LLM 服务带徽标 → `?service=`；详情顶部「LLM 服务 →」 | 服务行 → `?query=service:<name>`；服务/智能体相互跳转保留查询；评估页按服务过滤 |
 | 不做什么 | 不再有 LLM tab | 不做 RED 排障大页；不维护 `app` / `app_id` / `app_mode` / `agent_type`；Dify `metadata.app_name` / `app_mode` 不参与任何平台维度 |
@@ -250,6 +250,6 @@ AI 可观测
 - `/monitors` 按 `?kind=` 区分内容：缺省/`eval_schedule` 为「评估计划」（AI 可观测），`metric` 为「指标监控」（告警）；原 `/monitors` 深链兼容为评估计划。
 - 「LLM 服务」与「智能体」合并为侧栏和命令面板的单入口「应用与智能体」（`/llm/apps`）：页内 Tab 切换「应用 / 智能体」，`/llm/agents` 深链保留并自动选中智能体 Tab，查询参数随切换保留；两者始终归属 AI 可观测。
 - **应用** = `service` 维度；**智能体** = 显式执行主体，不再区分工作流/对话流/智能体等类型。四种格式分别按 OTel / Phoenix / Dify Phoenix / Langfuse v4 的映射表读取。
-- Dify Phoenix 固定 `resource.instance_id → service`、`metadata.app_id → agent / agent_id`；`metadata.app_name` / `app_mode` 只保留原始值；节点 span 不污染两维。
+- Dify Phoenix 固定 `resource.instance_id → service`、`metadata.app_id → agent / agent_id`（`metadata.app_id` 为空时回退 `resource.openinference.project.name`）；`metadata.app_name` / `app_mode` 只保留原始值；节点 span 不污染两维。
 - 智能体页不提供类型筛选；`openinference.span.kind` / `langfuse.observation.type` 只用于 span 类型。
 - 菜单项和页面标题统一为「评估器」，避免与「评估」小节标题连在一起时出现两个同名入口；`/quality?tab=evals` 深链保持不变。

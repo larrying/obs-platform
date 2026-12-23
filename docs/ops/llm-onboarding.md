@@ -11,8 +11,8 @@
 |---|---|---|---|---|---|
 | 服务（resource） | `service.name` | `service.name`；缺失时可兜底 `openinference.project.name` | **`resource.instance_id`** | `service.name` | `service` |
 | 应用 / 应用模式 | 不单独解析 | 不单独解析 | `metadata.app_name` / `app_mode` 只保留原始值，不进入维度 | 不单独解析 | 无 |
-| 智能体 | `gen_ai.agent.name` · `agent.name`（span 或 resource） | `agent.name` · `gen_ai.agent.name`（Span） | **`metadata.app_id`**（Span） | `agent.name` · `gen_ai.agent.name` · `lc_agent_name`（含 `attributes.*` 形式） | `agent` |
-| 智能体 ID | `gen_ai.agent.id` · `agent.id` | `agent.id` · `gen_ai.agent.id` | **`metadata.app_id`** | `gen_ai.agent.id` · `agent.id`（可选） | `agent_id` |
+| 智能体 | `gen_ai.agent.name` · `agent.name`（span 或 resource） | `agent.name` · `gen_ai.agent.name`（Span） | **`metadata.app_id`**（Span；缺省回退 `resource.openinference.project.name`） | `agent.name` · `gen_ai.agent.name` · `lc_agent_name`（含 `attributes.*` 形式） | `agent` |
+| 智能体 ID | `gen_ai.agent.id` · `agent.id` | `agent.id` · `gen_ai.agent.id` | **`metadata.app_id`**（缺省回退 `resource.openinference.project.name`） | `gen_ai.agent.id` · `agent.id`（可选） | `agent_id` |
 | 命名空间（resource） | `service.namespace` · `obs.namespace` · `sys` | `service.namespace` | `service.namespace` · `obs.namespace` | `service.namespace` | `namespace` |
 | 环境（resource） | `deployment.environment.name` · `deployment.environment` | 同左 | 同左 | `langfuse.environment` | `env` |
 | span 类型 | `gen_ai.operation.name`（chat→llm / execute_tool→tool / invoke_agent→agent / retrieve→retriever）；`obs.span_kind` 可显式覆盖 | `openinference.span.kind`（LLM/TOOL/AGENT/CHAIN/RETRIEVER/EMBEDDING；RERANKER→retriever） | 同 Phoenix | `langfuse.observation.type`（generation→llm、tool、agent、chain；span/event→chain，evaluator/guardrail→chain） | `kind` |
@@ -38,7 +38,7 @@
 
 ### 映射边界
 
-- **Dify Phoenix 是特例**：服务固定取 `resource.instance_id`，不再读 `service.name`、`openinference.project.name` 或 `metadata.app_name`；智能体固定取 `metadata.app_id`，不再用 `dify_project_name` / `metadata.agent_name` / `agent_type`。
+- **Dify Phoenix 是特例**：服务固定取 `resource.instance_id`，不再读 `service.name`、`openinference.project.name` 或 `metadata.app_name`；智能体固定取 `metadata.app_id`，为空时回退 `resource.openinference.project.name`，不再用 `dify_project_name` / `metadata.agent_name` / `agent_type`。
 - **Dify 节点 span**：`metadata.node_id` 非空只表示节点，`metadata.app_name` 是节点标题，不进入服务或智能体；`metadata.app_id` 仍作为智能体 ID。`metadata` 原样保留。
 - **`app_mode` 不参与任何平台字段**：Dify 原始 metadata 里有就原样保留，没有不补、不规范化、不展示。
 - **智能体不分类型**：`openinference.span.kind=AGENT` 和 `langfuse.observation.type=AGENT` 只影响 `kind`（span 类型），不生成 `agent_type`。
