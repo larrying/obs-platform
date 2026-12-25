@@ -59,7 +59,7 @@ export function PresetBar({ draft, onApply }: {
   return (
     <div className="row" data-testid="pg-preset-bar" style={{ gap: 8, flexWrap: 'wrap', padding: '0 12px 8px' }}>
       <span className="dim" style={{ fontSize: 11.5 }}>保存配置</span>
-      <input className="input" data-testid="pg-preset-name" style={{ width: 180 }} placeholder="配置名称（≤64 字）"
+      <input className="input" data-testid="pg-preset-name" style={{ width: 180 }} placeholder="配置名称（≤64 字）" aria-label="配置名称"
         value={name} onChange={e => setName(e.target.value)} />
       <button className="btn" data-testid="pg-preset-save" disabled={busy} onClick={save}
         title="把当前的 prompt / 变量 / 模型行存成一条可复用的配置">

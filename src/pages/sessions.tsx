@@ -106,17 +106,17 @@ export default function Sessions() {
         <TimeRange value={win} onChange={v => setWinObj({ win: v, page: '' })} />
         <input className="input" style={{ maxWidth: 200 }} value={qDraft}
           onChange={e => setQDraft(e.target.value)}
-          placeholder="搜索 会话 ID / 用户 / 智能体…" />
+          placeholder="搜索 会话 ID / 用户 / 智能体…" aria-label="搜索会话（ID / 用户 / 智能体）" />
         <input className="input" style={{ maxWidth: 96 }} inputMode="numeric" value={minTurns}
           onChange={e => setFilter({ min_turns: e.target.value.replace(/\D/g, '') })}
-          placeholder="最少轮次" title="只显示轮次不少于该值的会话" />
-        <label className="row dim" style={{ gap: 4, fontSize: 12, cursor: 'pointer' }} title="只显示有失败链路的会话">
+          placeholder="最少轮次" aria-label="最少轮次" title="只显示轮次不少于该值的会话" />
+        <label className="row dim" style={{ gap: 4, fontSize: 12, cursor: 'pointer', minHeight: 24 }} title="只显示有失败链路的会话">
           <input type="checkbox" checked={hasError === '1'} onChange={e => setFilter({ has_error: e.target.checked ? '1' : '' })} />
           含错误
         </label>
         <input className="input" style={{ maxWidth: 96 }} inputMode="decimal" value={minCost}
           onChange={e => setFilter({ min_cost: e.target.value.replace(/[^\d.]/g, '') })}
-          placeholder="最小成本 $" title="只显示估算成本不低于该值的会话（美元）" />
+          placeholder="最小成本 $" aria-label="最小成本（美元）" title="只显示估算成本不低于该值的会话（美元）" />
         {hasFilter && (
           <button className="btn btn-ghost" onClick={clearFilters}>清除筛选</button>
         )}

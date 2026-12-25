@@ -142,7 +142,7 @@ export default function Applications({ embedded = false }: { embedded?: boolean 
           ) : (
             <div className="apps-table-wrap">
             <Table<AServiceRow>
-              widths={{ namespace: '8%', service: '27%', requests: '6%', error_rate: '7%', p95: '5%', tokens: '5%', cost_usd: '8%', eval_pass_rate: '9%', models: '12%', act: '13%' }}
+              widths={{ namespace: '9%', service: '22%', requests: '7%', error_rate: '8%', p95: '6%', tokens: '7%', cost_usd: '8%', eval_pass_rate: '9%', models: '10%', act: '14%' }}
               sort={{ key: sortKey, dir }}
               onSort={s => setU({ sort: s.key, dir: s.dir, page: '' })}
               onRow={r => nav('/llm/traces?panel=table&filter=' + encodeURIComponent(`kind:llm service:${r.service}`))}

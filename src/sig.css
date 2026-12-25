@@ -119,7 +119,7 @@
   text-overflow: ellipsis;
 }
 
-.sg-row {
+.sg-row.clickable {
   cursor: pointer;
 }
 
@@ -295,6 +295,13 @@
   cursor: pointer;
 }
 
+a.sg-link,
+button.sg-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}
+
 /* 服务名列：上游 .serviceName 是 600（ServiceApplication.styles.scss），只在本皮肤的表格里加粗 */
 .sg-table .sg-link {
   font-weight: 600;
@@ -331,3 +338,9 @@
 .sg-table.compact .sg-row { height: 26px; line-height: 26px; }
 .sg-table.compact .sg-td, .sg-table.compact tbody td { height: 26px; line-height: 26px; font-size: 12.5px; }
 .sg-table.compact .sg-th { height: 30px; }
+
+/* 窄屏适配补丁必须位于本文件（在 styles.css 之后加载）之后，base 的 nowrap 会覆盖 styles.css 的换行规则 */
+@media (max-width: 1180px) {
+  .sg-toolbar { flex-wrap: wrap; height: auto; min-height: 40px; padding-top: 4px; padding-bottom: 4px; row-gap: 4px; }
+  .sg-toolbar .sg-sub { white-space: nowrap; }
+}

@@ -316,9 +316,9 @@ export default function Monitors({ profile }: { profile?: 'llm' | 'metric' } = {
             {saving ? '保存中…' : '保存'}
           </button>
         </>}>
-          <div className="seg" style={{ marginBottom: 10 }} role="tablist" aria-label="监控器类型">
-            <button className={dialogKind === 'eval_schedule' ? 'on' : ''} onClick={() => { setDialogKind('eval_schedule'); setFormErr(''); }}>评估计划</button>
-            <button className={dialogKind === 'metric' ? 'on' : ''} onClick={() => { setDialogKind('metric'); setFormErr(''); }}>指标监控</button>
+          <div className="seg" style={{ marginBottom: 10 }} role="group" aria-label="监控器类型">
+            <button className={dialogKind === 'eval_schedule' ? 'on' : ''} aria-pressed={dialogKind === 'eval_schedule'} onClick={() => { setDialogKind('eval_schedule'); setFormErr(''); }}>评估计划</button>
+            <button className={dialogKind === 'metric' ? 'on' : ''} aria-pressed={dialogKind === 'metric'} onClick={() => { setDialogKind('metric'); setFormErr(''); }}>指标监控</button>
           </div>
           <Field label="名称" hint="同一个查询下区分用途">
             <input className="input" value={form.name}
@@ -415,7 +415,7 @@ export default function Monitors({ profile }: { profile?: 'llm' | 'metric' } = {
               <span>{form.enabled ? '保存后立即生效' : '先存为停用'}</span>
             </label>
           )}
-          {formErr && <div className="field-error">{formErr}</div>}
+          {formErr && <div className="field-error" role="alert">{formErr}</div>}
         </Modal>
       )}
 

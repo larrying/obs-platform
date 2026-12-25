@@ -35,9 +35,19 @@ export function ServiceTable({ rows, sort, onSort, onOpen, onOpenDetail, onOpenL
         {
           key: 'name', label: '服务名', sortable: true, render: r => (
             <span className="row" style={{ gap: 6 }}>
-              <a className="sg-link" onClick={e => { e.stopPropagation(); onOpenDetail(r); }} title="打开服务详情">{r.name}</a>
+              <a className="sg-link" href={`#/apm/services/${encodeURIComponent(r.name)}`} onClick={e => {
+                e.stopPropagation();
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                e.preventDefault();
+                onOpenDetail(r);
+              }} title="打开服务详情（中键 / ⌘ 点击新标签打开）">{r.name}</a>
               {r.isLlm
-                ? <a className="badge-llm" title="看这个服务的 LLM 服务视图" onClick={e => { e.stopPropagation(); onOpenLlmApps(r); }}>LLM</a>
+                ? <a className="badge-llm" href={`#/llm/apps?service=${encodeURIComponent(r.name)}`} onClick={e => {
+                    e.stopPropagation();
+                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                    e.preventDefault();
+                    onOpenLlmApps(r);
+                  }} title="看这个服务的 LLM 服务视图（中键 / ⌘ 点击新标签打开）">LLM</a>
                 : <span className="pill plain">标准</span>}
             </span>
           ),

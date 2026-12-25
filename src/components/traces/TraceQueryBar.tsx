@@ -258,7 +258,7 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
               aria-label="清空输入"
               title="清空输入（不改变已生效的查询）"
               data-testid="traces-input-clear"
-              className="absolute right-1.5 flex h-6 w-6 appearance-none items-center justify-center rounded-full border-0 bg-transparent p-0 text-t3 hover:bg-surface-2 hover:text-t1"
+              className="absolute right-1.5 flex h-[24px] w-[24px] appearance-none items-center justify-center rounded-full border-0 bg-transparent p-0 text-t3 hover:bg-surface-2 hover:text-t1"
               onClick={() => p.onDraftChange('')}
             >
               <X className="h-3.5 w-3.5" />
@@ -355,7 +355,7 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
         {p.chips.map(c => (
           <span
             key={c.field}
-            className="sg-chip inline-flex h-6 items-center gap-1 rounded-full border border-line-2 bg-surface-2 pl-2 pr-1 text-note"
+            className="sg-chip inline-flex h-[24px] items-center gap-1 rounded-full border border-line-2 bg-surface-2 pl-2 pr-1 text-note"
             data-testid={`traces-chip-${c.field}`}
           >
             <span className="sg-mono text-t2">{c.field}</span>
@@ -368,7 +368,7 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
               aria-label={`移除筛选 ${c.field}`}
               disabled={!p.chipsEditable}
               title={p.chipsEditable ? '移除该条件' : '表达式含 chips 表示不了的部分，改表达式后再用 chips'}
-              className="flex h-4 w-4 appearance-none items-center justify-center rounded-full border-0 bg-transparent p-0 text-t3 hover:bg-line hover:text-t1 disabled:cursor-not-allowed disabled:opacity-40"
+              className="flex h-[24px] w-[24px] appearance-none items-center justify-center rounded-full border-0 bg-transparent p-0 text-t3 hover:bg-line hover:text-t1 disabled:cursor-not-allowed disabled:opacity-40"
               onClick={() => p.onChipsChange(p.chips.filter(x => x.field !== c.field))}
             >
               <X className="h-3 w-3" />
@@ -381,7 +381,7 @@ export function TraceQueryBar(p: TraceQueryBarProps) {
             <Button
               variant="ghost"
               size="sm"
-              className="sg-btn h-6 gap-1 px-2 text-note"
+              className="sg-btn h-[24px] gap-1 px-2 text-note"
               data-testid="traces-add-filter"
               disabled={!p.chipsEditable}
               title={p.chipsEditable ? '添加筛选条件' : '表达式含 chips 表示不了的部分（否定/OR/比较符），请先把它改成 field:value'}

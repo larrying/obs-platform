@@ -128,11 +128,8 @@ export default function ScoreAnalytics() {
   const chip = (name: string) => {
     const on = selected.includes(name);
     return (
-      <button key={name} className="btn" aria-pressed={on} title={on ? `隐藏 ${name}` : `显示 ${name}`}
-        style={{
-          height: 22, fontSize: 11.5, padding: '0 7px', flexShrink: 0,
-          ...(on ? { borderColor: 'var(--primary)', color: 'var(--primary)', background: 'rgba(0,108,194,.08)' } : { color: 'var(--t3)' }),
-        }}
+      <button key={name} className={'btn sa-chip' + (on ? ' on' : '')} aria-pressed={on} title={on ? `隐藏 ${name}` : `显示 ${name}`}
+        style={{ height: 24, fontSize: 11.5, padding: '0 7px', flexShrink: 0 }}
         onClick={() => toggle(name)}>{name}</button>
     );
   };
@@ -152,7 +149,7 @@ export default function ScoreAnalytics() {
           <span className="dim" style={{ flexShrink: 0 }}>评估器</span>
           {names.map(chip)}
           {names.length > 0 && (
-            <button className="btn btn-ghost" style={{ height: 22, fontSize: 11.5, flexShrink: 0 }}
+            <button className="btn btn-ghost" style={{ height: 24, fontSize: 11.5, flexShrink: 0 }}
               onClick={selectAll} title="全部选中">全选</button>
           )}
           <span className="spacer" />

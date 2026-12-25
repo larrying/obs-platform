@@ -600,9 +600,9 @@ export default function Quality() {
       <div className="pad fill" style={{ overflow: 'auto', paddingTop: 10 }}>
         {mergedTab && (
           <div className="row" style={{ gap: 8, marginBottom: 10 }}>
-            <div className="seg" role="tablist" aria-label="Prompt 与数据集/实验切换">
-              <button className={subTab === 'prompts' ? 'on' : ''} onClick={() => setTab('prompts')}>Prompt 版本</button>
-              <button className={subTab === 'experiments' ? 'on' : ''} onClick={() => setTab('experiments')}>数据集与实验</button>
+            <div className="seg" role="group" aria-label="Prompt 与数据集/实验切换">
+              <button className={subTab === 'prompts' ? 'on' : ''} aria-pressed={subTab === 'prompts'} onClick={() => setTab('prompts')}>Prompt 版本</button>
+              <button className={subTab === 'experiments' ? 'on' : ''} aria-pressed={subTab === 'experiments'} onClick={() => setTab('experiments')}>数据集与实验</button>
             </div>
             {/* 上面的 tab 计数是 prompts + exps 的和，看不出构成；这里拆开写，tab 本身视觉不变 */}
             <span className="dim" style={{ fontSize: 11 }}>
@@ -782,9 +782,9 @@ export default function Quality() {
                   { key: 'id', label: 'ID', render: r => <span className="mono">{String(r.id).slice(0, 16)}</span> },
                   { key: 'name', label: '名称', render: r => (
                     // 点名称开条目抽屉：样本能看、能改、能删、能跑，才叫数据集
-                    <a onClick={() => openItems({ id: String(r.id), name: String(r.name ?? r.id) })} title="查看 / 编辑数据集条目">
+                    <button type="button" className="link" onClick={() => openItems({ id: String(r.id), name: String(r.name ?? r.id) })} title="查看 / 编辑数据集条目">
                       {String(r.name ?? '—')}
-                    </a>
+                    </button>
                   ) },
                   { key: 'size', label: '样本', right: true, render: r => (r.size != null ? String(r.size) : '—') },
                   { key: 'query', label: '查询', render: r => String(r.query || '全部') },
@@ -830,10 +830,13 @@ export default function Quality() {
                 // 也不能显示成空（空看起来像回显丢了）。
                 { key: 'prompt', label: 'Prompt 绑定', render: r => (r.prompt_version
                   ? <a className="mono" data-testid="exp-prompt-link"
-                      title={`跳到 Prompt 管理里的 ${r.prompt_name || '（未命名）'} ${r.prompt_version}`}
+                      href={`#/quality?tab=prompts&prompt=${encodeURIComponent(r.prompt_name ?? '')}&version=${encodeURIComponent(r.prompt_version ?? '')}`}
+                      title={`跳到 Prompt 管理里的 ${r.prompt_name || '（未命名）'} ${r.prompt_version}（中键 / ⌘ 点击新标签打开）`}
                       onClick={e => {
                         // 行本身点开实验详情，这里只跳 Prompt 那一版
                         e.stopPropagation();
+                        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                        e.preventDefault();
                         nav(`/quality?tab=prompts&prompt=${encodeURIComponent(r.prompt_name ?? '')}&version=${encodeURIComponent(r.prompt_version ?? '')}`);
                       }}>
                       {r.prompt_name || '（未命名）'} @ {r.prompt_version}
@@ -956,7 +959,7 @@ export default function Quality() {
                     // 合计 66%，行尾动作列吃剩下的 34%（按 928px 表宽约 315px，四个控件需约 295px）。
                     // tags 给 11%：两个 11px pill「客服」「退款」连 padding/gap 约 76px，9% 时内容区不够会竖排。
                     widths={{
-                      name: '14%', version: '5%', labels: '9%', label_evidence: '15%', commit: '12%', tags: '11%',
+                      name: '11%', version: '6.5%', labels: '11.5%', label_evidence: '14%', commit: '11.5%', tags: '11.5%',
                     }}
                     cols={[
                       { key: 'name', label: '名称', render: r => <button className="lnk mono" title={`查看 ${r.name} 详情`} onClick={() => setPromptDetail(r.name)}>{r.name}</button> },
@@ -1177,7 +1180,7 @@ export default function Quality() {
           <textarea className="input mono" data-testid="prompt-import-text" rows={10} value={pImport}
             style={{ width: '100%', fontSize: 11.5, lineHeight: 1.5 }} placeholder={'{"name":"refund-bot","versions":[{"version":"v2","body":"…"}]}'}
             onChange={e => setPImport(e.target.value)} />
-          {pImportErr && <div className="field-error" data-testid="prompt-import-err">{pImportErr}</div>}
+          {pImportErr && <div className="field-error" role="alert" data-testid="prompt-import-err">{pImportErr}</div>}
         </Modal>
       )}
 
@@ -1315,7 +1318,7 @@ export default function Quality() {
               ))}
             </div>
           </Field>
-          {addErr && <div className="field-error">{addErr}</div>}
+          {addErr && <div className="field-error" role="alert">{addErr}</div>}
         </Modal>
       )}
 
@@ -1346,7 +1349,7 @@ export default function Quality() {
               )}
             </div>
           )}
-          {impErr && <div className="field-error">{impErr}</div>}
+          {impErr && <div className="field-error" role="alert">{impErr}</div>}
         </Modal>
       )}
 
@@ -1397,7 +1400,7 @@ export default function Quality() {
             只选名称不选版本算「未绑定」：不会自动挑最新版——那等于替你做了一次你没做的选择
           </div>
           <Field label="模型" hint="可留空=沿用线上"><Input value={ef.model} onChange={v => setEf({ ...ef, model: v })} placeholder="gpt-4o" /></Field>
-          {formErr && <div className="field-error">{formErr}</div>}
+          {formErr && <div className="field-error" role="alert">{formErr}</div>}
         </Modal>
       )}
 
@@ -1446,7 +1449,7 @@ export default function Quality() {
             <Field label="温度" hint="可空，0–2"><Input value={pf.temperature} onChange={v => setPf({ ...pf, temperature: v })} placeholder="0.2" mono /></Field>
             <Field label="最大 Token" hint="可空"><Input value={pf.max_tokens} onChange={v => setPf({ ...pf, max_tokens: v })} placeholder="512" mono /></Field>
           </div>
-          {formErr && <div className="field-error">{formErr}</div>}
+          {formErr && <div className="field-error" role="alert">{formErr}</div>}
         </Modal>
       )}
 
@@ -1466,7 +1469,7 @@ export default function Quality() {
           <Field label="名称"><Input value={df.name} onChange={v => setDf({ ...df, name: v })} placeholder="support-golden" /></Field>
           <Field label="过滤查询" hint="可留空=全部"><Input value={df.query} onChange={v => setDf({ ...df, query: v })} placeholder="status:error" mono /></Field>
           <div className="dim" style={{ fontSize: 12 }}>将按当前时间窗（{win}）采样最多 50 条链路。</div>
-          {formErr && <div className="field-error">{formErr}</div>}
+          {formErr && <div className="field-error" role="alert">{formErr}</div>}
         </Modal>
       )}
       <div style={{ padding: '0 16px 12px' }}>

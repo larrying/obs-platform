@@ -107,9 +107,9 @@ export default function Annotations() {
           <option value="">全部队列</option>
           {queues.map(q => <option key={q.queue} value={q.queue}>{QUEUE_LABEL[q.queue] ?? q.queue}（{q.pending}）</option>)}
         </select>
-        <div className="seg">
+        <div className="seg" role="group" aria-label="按状态筛选">
           {([['pending', '待复核'], ['pass', '已通过'], ['fail', '已判失败'], ['all', '全部']] as const).map(([k, l]) => (
-            <button key={k} className={status === k ? 'on' : ''} onClick={() => setStatus(k)}>{l}</button>
+            <button key={k} type="button" className={status === k ? 'on' : ''} aria-pressed={status === k} onClick={() => setStatus(k)}>{l}</button>
           ))}
         </div>
         <span className="spacer" />
@@ -163,7 +163,12 @@ export default function Annotations() {
               widths={{ trace_id: '11.5%', queue: '10.5%', service: '9.5%', score: '6%', reason: '12%', status: '7%', lock: '13%', assignee: '9%', created_ms: '8.5%', act: '13%' }}
               cols={[
                 { key: 'trace_id', label: '链路', render: r => (
-                  <a className="mono link" title={r.trace_id} onClick={e => { e.stopPropagation(); nav('/llm/traces/' + encodeURIComponent(r.trace_id)); }}>{r.trace_id.slice(-12)}</a>
+                  <a className="mono link" href={`#/llm/traces/${encodeURIComponent(r.trace_id)}`} title={`${r.trace_id}（中键 / ⌘ 点击新标签打开）`} onClick={e => {
+                    e.stopPropagation();
+                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                    e.preventDefault();
+                    nav('/llm/traces/' + encodeURIComponent(r.trace_id));
+                  }}>{r.trace_id.slice(-12)}</a>
                 ) },
                 { key: 'queue', label: '队列', render: r => <Pill state="plain">{QUEUE_LABEL[r.queue] ?? r.queue}</Pill> },
                 { key: 'service', label: '服务', render: r => <span className="mono" title={r.service || ''}>{r.service || '—'}</span> },
@@ -180,7 +185,7 @@ export default function Annotations() {
                 } },
                 // A7：指派复核人（点一下就地输入，Enter/失焦保存，Esc 取消）
                 { key: 'assignee', label: '指派', render: r => (assignId === r.id ? (
-                  <input className="input" autoFocus value={assignDraft} style={{ height: 22, width: 110, fontSize: 11.5 }}
+                  <input className="input" autoFocus value={assignDraft} aria-label="指派复核人" placeholder="复核人" style={{ height: 22, width: 110, fontSize: 11.5 }}
                     onClick={e => e.stopPropagation()}
                     onChange={e => setAssignDraft(e.target.value)}
                     onBlur={() => { void saveAssignee(r); }}
@@ -212,7 +217,7 @@ export default function Annotations() {
           {items.length > 0 && (
             <div className="row" style={{ gap: 8, marginTop: 8 }}>
               <input className="input" style={{ flex: 1, maxWidth: 420 }} value={note}
-                onChange={e => setNote(e.target.value)} placeholder="复核备注（可选，随判定一起保存）" />
+                aria-label="复核备注" onChange={e => setNote(e.target.value)} placeholder="复核备注（可选，随判定一起保存）" />
               <span className="dim" style={{ fontSize: 11.5 }}>判定会写入审计并生成人工评分</span>
             </div>
           )}

@@ -113,7 +113,7 @@ export function QueryRow({ value, onChange, onEnter, placeholder = '过滤：ser
           onChange={e => onChange(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter') onEnter?.(); }}
         />
-        {value && <button className="btn btn-ghost" style={{ height: 24, padding: '0 6px' }} onClick={() => onChange('')}>✕</button>}
+          {value && <button type="button" className="btn btn-ghost" style={{ height: 24, padding: '0 6px' }} aria-label="清空输入" title="清空输入" onClick={() => onChange('')}>✕</button>}
       </div>
       {right}
     </div>
@@ -121,10 +121,26 @@ export function QueryRow({ value, onChange, onEnter, placeholder = '过滤：ser
 }
 
 export function TabRow({ tabs, value, onChange }: { tabs: [string, string, (number | string)?][]; value: string; onChange: (k: string) => void }) {
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+    const btns = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('button[role="tab"]'));
+    const i = btns.indexOf(document.activeElement as HTMLButtonElement);
+    if (i < 0) return;
+    let next = i;
+    if (e.key === 'ArrowLeft') next = (i - 1 + btns.length) % btns.length;
+    if (e.key === 'ArrowRight') next = (i + 1) % btns.length;
+    if (e.key === 'Home') next = 0;
+    if (e.key === 'End') next = btns.length - 1;
+    e.preventDefault();
+    btns[next]?.focus();
+    const key = tabs[next]?.[0];
+    if (key !== undefined) onChange(key);
+  };
   return (
-    <div className="tabs">
+    <div className="tabs" role="tablist" onKeyDown={onKeyDown}>
       {tabs.map(([k, label, count]) => (
-        <button key={k} className={'tab' + (k === value ? ' on' : '')} onClick={() => onChange(k)}>
+        <button key={k} type="button" role="tab" aria-selected={k === value} tabIndex={k === value ? 0 : -1}
+          className={'tab' + (k === value ? ' on' : '')} onClick={() => onChange(k)}>
           {label}{count !== undefined && count !== '' && <span className="count">{count}</span>}
         </button>
       ))}
@@ -377,6 +393,10 @@ export function Table<T extends object>({ cols, rows, onRow, dense, logs, rowTon
   const sg = (cls: string) => (skin === 'sg' ? ' ' + cls : '');
   const [innerSort, setInnerSort] = useState<{ key: string; dir: 'asc' | 'desc' } | null>(initialSort ?? null);
   const sort = controlledSort !== undefined ? controlledSort : innerSort;
+  const allOn = rows.length > 0 && !!selected && selected.size === rows.length;
+  const someOn = !!selected && selected.size > 0 && !allOn;
+  const selectAllRef = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (selectAllRef.current) selectAllRef.current.indeterminate = someOn; }, [someOn]);
   const setSort = (fn: (s0: { key: string; dir: 'asc' | 'desc' } | null) => { key: string; dir: 'asc' | 'desc' }) => {
     const next = fn(sort ?? null);
     if (onSort) onSort(next); else setInnerSort(next);
@@ -410,14 +430,21 @@ export function Table<T extends object>({ cols, rows, onRow, dense, logs, rowTon
           </colgroup>
         )}
         <thead><tr>
-          {selectable && <th style={{ width: 32 }}><input type="checkbox" readOnly checked={!!selected && selected.size === rows.length && rows.length > 0} onClick={() => rows.forEach((_, i) => onSelect?.(i, !(selected && selected.size === rows.length)))} /></th>}
+          {selectable && <th style={{ width: 32 }} scope="col"><input ref={selectAllRef} type="checkbox" aria-label="选择全部行" checked={allOn} onChange={() => rows.forEach((_, i) => onSelect?.(i, !allOn))} /></th>}
           {cols.map(c => {
             const on = sort?.key === c.key;
             return (
-              <th key={c.key}
+              <th key={c.key} scope="col"
                 className={(c.right ? 'num ' : '') + (c.sortable ? 'sortable' : '') + sg('sg-th' + (c.right ? ' sg-num' : ''))}
                 aria-sort={on ? (sort!.dir === 'asc' ? 'ascending' : 'descending') : undefined}
-                onClick={() => c.sortable && setSort(s0 => s0?.key === c.key ? { key: c.key, dir: s0.dir === 'asc' ? 'desc' : 'asc' } : { key: c.key, dir: 'desc' })}>
+                tabIndex={c.sortable ? 0 : undefined}
+                title={c.sortable ? '点击或按 Enter 排序' : undefined}
+                onClick={c.sortable ? () => setSort(s0 => s0?.key === c.key ? { key: c.key, dir: s0.dir === 'asc' ? 'desc' : 'asc' } : { key: c.key, dir: 'desc' }) : undefined}
+                onKeyDown={c.sortable ? e => {
+                  if (e.key !== 'Enter' && e.key !== ' ') return;
+                  e.preventDefault();
+                  setSort(s0 => s0?.key === c.key ? { key: c.key, dir: s0.dir === 'asc' ? 'desc' : 'asc' } : { key: c.key, dir: 'desc' });
+                } : undefined}>
                 {c.label}
                 {c.sortable && <span className={'sort-ind' + (on ? ' on' : '')}>{on ? (sort!.dir === 'asc' ? '↑' : '↓') : '↕'}</span>}
               </th>
@@ -432,11 +459,15 @@ export function Table<T extends object>({ cols, rows, onRow, dense, logs, rowTon
           )}
           {sorted.map((r, i) => {
             const tone = rowTone?.(r);
+            const clickable = !!onRow;
             return (
-              <tr key={i} className={'clickable' + (tone ? ' t-' + tone : '') + (activeIndex === i ? ' active-row' : '') + sg('sg-row' + (activeIndex === i ? ' on' : ''))} onClick={() => onRow?.(r)}>
+              <tr key={i} className={(clickable ? 'clickable' : '') + (tone ? ' t-' + tone : '') + (activeIndex === i ? ' active-row' : '') + sg('sg-row' + (activeIndex === i ? ' on' : ''))}
+                tabIndex={clickable ? 0 : undefined}
+                onClick={clickable ? () => onRow(r) : undefined}
+                onKeyDown={clickable ? e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onRow(r); } } : undefined}>
                 {selectable && (
                   <td style={{ width: 32 }} onClick={e => e.stopPropagation()}>
-                    <input type="checkbox" readOnly checked={!!selected?.has(i)} onClick={() => onSelect?.(i, !selected?.has(i))} />
+                    <input type="checkbox" aria-label={`选择第 ${i + 1} 行`} checked={!!selected?.has(i)} onChange={() => onSelect?.(i, !selected?.has(i))} />
                   </td>
                 )}
                 {cols.map(c => <td key={c.key} className={(c.right ? 'num ' : '') + (c.cls ?? '') + sg('sg-td' + (c.right ? ' sg-num' : ''))}>{c.render ? c.render(r) : String((r as Record<string, unknown>)[c.key] ?? '—')}</td>)}
@@ -622,7 +653,7 @@ export function serviceColor(service: string, all?: string[]) {
   return SERVICE_COLORS[h % SERVICE_COLORS.length];
 }
 
-export function JsonTree({ data, name, depth = 0, onValueClick }: { data: unknown; name?: string; depth?: number; onValueClick?: (key: string, value: unknown, ev: React.MouseEvent) => void }) {
+export function JsonTree({ data, name, depth = 0, onValueClick }: { data: unknown; name?: string; depth?: number; onValueClick?: (key: string, value: unknown, ev: { altKey: boolean }) => void }) {
   const [open, setOpen] = useState(depth < 1);
   // hooks 必须在所有分支之前调用：此前 expanded 声明在标量分支里，
   // 同一节点从 object 变成 scalar（数据刷新）时会触发 “Rendered more hooks than during the previous render”。
@@ -634,12 +665,22 @@ export function JsonTree({ data, name, depth = 0, onValueClick }: { data: unknow
     const raw = JSON.stringify(typeof data === 'string' ? decodeDisplayText(data) : data);
     const long = typeof data === 'string' && raw.length > STR_CAP;
     const v = long ? raw.slice(0, STR_CAP) + `…（${raw.length} 字符，点击展开）` : raw;
+    const interactive = long || !!onValueClick;
     return (
       <div className="jt-row" style={{ paddingLeft: depth * 12 }}>
         {name != null && <span className="jt-key">{name}:</span>}
-        <span className={(typeof data === 'string' ? 'jt-str' : typeof data === 'number' ? 'jt-num' : 'jt-lit') + (onValueClick ? ' jt-click' : '')}
-          title={long ? '已截断；点击值复制完整内容' : onValueClick ? '点击复制；Alt+点击加到查询' : undefined}
-          onClick={ev => { if (long && !ev.altKey) { setExpanded(x => !x); return; } onValueClick?.(name ?? '', data, ev); }}>
+        <span className={(typeof data === 'string' ? 'jt-str' : typeof data === 'number' ? 'jt-num' : 'jt-lit') + (interactive ? ' jt-click' : '')}
+          role={interactive ? 'button' : undefined}
+          tabIndex={interactive ? 0 : undefined}
+          aria-expanded={long ? expanded : undefined}
+          title={long ? (onValueClick ? '已截断；点击展开/收起，Alt+点击复制完整内容' : '已截断；点击展开/收起') : onValueClick ? '点击复制；Alt+点击加到查询' : undefined}
+          onClick={ev => { if (long && !ev.altKey) { setExpanded(x => !x); return; } onValueClick?.(name ?? '', data, ev); }}
+          onKeyDown={interactive ? ev => {
+            if (ev.key !== 'Enter' && ev.key !== ' ') return;
+            ev.preventDefault();
+            if (long) { setExpanded(x => !x); return; }
+            onValueClick?.(name ?? '', data, { altKey: ev.altKey });
+          } : undefined}>
           {expanded ? raw : v}
         </span>
       </div>
@@ -649,7 +690,9 @@ export function JsonTree({ data, name, depth = 0, onValueClick }: { data: unknow
   const entries = Object.entries(data as Record<string, unknown>);
   return (
     <div>
-      <div className="jt-row jt-toggle" style={{ paddingLeft: depth * 12 }} onClick={() => setOpen(o => !o)}>
+      <div className="jt-row jt-toggle" role="button" tabIndex={0} aria-expanded={open}
+        style={{ paddingLeft: depth * 12 }} onClick={() => setOpen(o => !o)}
+        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(o => !o); } }}>
         <span className="jt-caret">{open ? '▾' : '▸'}</span>
         {name != null && <span className="jt-key">{name}:</span>}
         <span className="jt-lit">{isArr ? `[${entries.length}]` : `{${entries.length}}`}</span>
@@ -811,7 +854,9 @@ export function Waterfall({ spans, onSelect, bare, collapsed, onToggle, zoom, on
           const hasKids = (children.get(s.spanId) || []).length > 0;
           const isCollapsed = collapsed?.has(s.spanId);
           return (
-            <div className="wf-row" key={s.spanId} onClick={() => onSelect?.(s)}
+            <div className="wf-row" key={s.spanId} role="button" tabIndex={onSelect ? 0 : undefined} aria-pressed={selectedId === s.spanId}
+              onClick={() => onSelect?.(s)}
+              onKeyDown={onSelect ? e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onSelect(s); } } : undefined}
               style={{
                 height: ROW_H,
                 ...(virtual ? { position: 'absolute' as const, top: rowTop(i), left: 0, right: 0 } : {}),
@@ -874,19 +919,60 @@ export function Waterfall({ spans, onSelect, bare, collapsed, onToggle, zoom, on
 }
 
 // ---------- 抽屉 / 四态（空 / 骨架 / 错 / 未配置） ----------
-export function Drawer({ title, onClose, children, width }: { title: ReactNode; onClose: () => void; children: ReactNode; width?: number }) {
+const FOCUSABLE_SEL = 'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/** 弹层焦点管理：打开时聚焦首个控件，Tab 在弹层内循环，Esc 关闭，关闭后回焦触发元素。 */
+function useDialogFocus(ref: React.RefObject<HTMLElement | null>, onClose: () => void) {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    const prev = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const root = ref.current;
+    if (!root) return;
+    const timer = window.setTimeout(() => {
+      // 初始焦点优先给内容区第一个可操作控件（通常是表单首项），没有才回退到标题栏关闭按钮
+      const body = root.querySelector<HTMLElement>('.modal-body, .drawer-body');
+      const firstBody = body
+        ? [...body.querySelectorAll<HTMLElement>(FOCUSABLE_SEL)].find(el => el.offsetParent !== null)
+        : undefined;
+      const first = root.querySelector<HTMLElement>('[autofocus]') ?? firstBody ?? root.querySelector<HTMLElement>(FOCUSABLE_SEL) ?? root;
+      first.focus({ preventScroll: true });
+    }, 0);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (e.defaultPrevented) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        onCloseRef.current();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const items = [...root.querySelectorAll<HTMLElement>(FOCUSABLE_SEL)].filter(el => el.offsetParent !== null || el === document.activeElement);
+      if (!items.length) { e.preventDefault(); root.focus({ preventScroll: true }); return; }
+      const first = items[0], last = items[items.length - 1];
+      const active = document.activeElement;
+      if (e.shiftKey && (active === first || !root.contains(active))) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && (active === last || !root.contains(active))) { e.preventDefault(); first.focus(); }
+    };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('keydown', onKey);
+      if (prev?.isConnected) prev.focus({ preventScroll: true });
+    };
+  }, [ref]);
+}
+
+export function Drawer({ title, onClose, children, width }: { title: ReactNode; onClose: () => void; children: ReactNode; width?: number }) {
+  const ref = useRef<HTMLElement>(null);
+  useDialogFocus(ref, onClose);
   return (
     <>
       <div className="drawer-mask" onClick={onClose} />
-      <aside className="drawer" style={width ? { width } : undefined}>
+      <aside ref={ref} className="drawer" role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : '详情'} tabIndex={-1} style={width ? { width } : undefined}>
         <div className="drawer-head">
           <div style={{ fontWeight: 600, fontSize: 14, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{title}</div>
-          <button className="btn btn-ghost" onClick={onClose}>✕</button>
+          <button type="button" className="btn btn-ghost" aria-label="关闭详情" title="关闭（Esc）" onClick={onClose}>✕</button>
         </div>
         <div className="drawer-body">{children}</div>
       </aside>
@@ -1262,17 +1348,14 @@ export function toast(msg: string) {
 
 // ---------- 对话框 / 表单：替代 prompt() 链，支持校验与错误提示 ----------
 export function Modal({ title, onClose, children, footer, wide }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const ref = useRef<HTMLDivElement>(null);
+  useDialogFocus(ref, onClose);
   return (
     <div className="cmdk-mask" onClick={onClose}>
-      <div className="modal" style={wide ? { width: 720 } : undefined} onClick={e => e.stopPropagation()}>
+      <div ref={ref} className="modal" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} style={wide ? { width: 720 } : undefined} onClick={e => e.stopPropagation()}>
         <div className="modal-head">
           <div className="modal-title">{title}</div>
-          <button className="btn btn-ghost" onClick={onClose}>✕</button>
+          <button type="button" className="btn btn-ghost" aria-label="关闭对话框" title="关闭（Esc）" onClick={onClose}>✕</button>
         </div>
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-foot">{footer}</div>}
@@ -1310,17 +1393,31 @@ export function Select({ value, onChange, options }: { value: string; onChange: 
 export interface ColDef { key: string; label: string }
 export function ColumnChooser({ all, hidden, onToggle, storageKey }: { all: ColDef[]; hidden: Set<string>; onToggle: (k: string) => void; storageKey: string }) {
   const [open, setOpen] = useState(false);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setOpen(false);
+        btnRef.current?.focus();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [open]);
   return (
     <div style={{ position: 'relative' }}>
-      <button className="btn btn-ghost" style={{ height: 26 }} onClick={() => setOpen(o => !o)} title={`列设置（${storageKey}）`}>⚙ 列</button>
+      <button ref={btnRef} type="button" className="btn btn-ghost" style={{ height: 26 }} aria-expanded={open} aria-haspopup="true"
+        onClick={() => setOpen(o => !o)} title={`列设置（${storageKey}）`}>⚙ 列</button>
       {open && (
         <>
           <div style={{ position: 'fixed', inset: 0, zIndex: 50 }} onClick={() => setOpen(false)} />
-          <div className="menu" style={{ right: 0, left: 'auto', minWidth: 180 }}>
+          <div className="menu" role="group" aria-label="显示列" style={{ right: 0, left: 'auto', minWidth: 180 }}>
             <div className="menu-label">显示列</div>
             {all.map(c => (
               <label key={c.key} className="menu-item row" style={{ cursor: 'pointer', justifyContent: 'flex-start', gap: 8 }}>
-                <input type="checkbox" readOnly checked={!hidden.has(c.key)} onClick={() => onToggle(c.key)} />
+                <input type="checkbox" checked={!hidden.has(c.key)} onChange={() => onToggle(c.key)} />
                 <span>{c.label}</span>
               </label>
             ))}

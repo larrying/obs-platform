@@ -459,8 +459,9 @@ export default function Playground() {
           </div>
           <div className="dim" style={{ fontSize: 11.5, marginBottom: 4 }}>保存后可在 Prompt 版本页按发布标签上线；同名再加版本即新版本</div>
           <textarea className="input mono" rows={8} style={{ width: '100%', lineHeight: 1.55 }} value={saveDlg.body}
+            aria-label="Prompt 模板正文" placeholder="Prompt 模板正文…"
             onChange={e => setSaveDlg({ ...saveDlg, body: e.target.value })} />
-          {saveErr && <div className="field-error" data-testid="pg-save-prompt-err">{saveErr}</div>}
+          {saveErr && <div className="field-error" role="alert" data-testid="pg-save-prompt-err">{saveErr}</div>}
         </Modal>
       )}
       <div style={{ padding: '0 16px 12px' }}>

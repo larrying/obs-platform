@@ -173,7 +173,7 @@ export function EntityChip({ kind, id, traceId = '', label, className = '', llm 
         onClick={() => { void copy(); }}
         // 复制是芯片的固定动作，做成芯片右端的一格而不是 hover 才浮出的独立按钮：
         // 鼠标不用先找按钮，芯片也不会因为按钮出现/消失而抖动。
-        className="inline-flex w-6 shrink-0 items-center justify-center rounded-r-ctl border-l border-line/70 text-t3 transition-colors hover:bg-surface-3 hover:text-t1 focus-visible:outline-2 focus-visible:outline-primary"
+        className="inline-flex w-6 shrink-0 items-center justify-center rounded-r-ctl border-l border-line/70 text-t3 transition-colors hover:bg-surface-3 hover:text-t1 focus-visible:outline-2 focus-visible:outline-primary min-h-[24px] min-w-[24px]"
       >
         {/* 图标用数字 size：只用 h-3/w-3 时仍会被 flex 压窄（实测 2.75×11.25） */}
         {copied ? <Check size={12} className="shrink-0" /> : <Copy size={12} className="shrink-0" />}

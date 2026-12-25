@@ -472,7 +472,7 @@ export function QueryBar(p: QueryBarProps) {
             <button
               type="button"
               aria-label={`移除筛选 ${c.field}`}
-              className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-t3 hover:bg-line hover:text-t1"
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-t3 hover:bg-line hover:text-t1"
               onClick={() => p.onChipsChange(p.chips.filter(x => x.field !== c.field))}
             >
               <X className="h-3 w-3" />

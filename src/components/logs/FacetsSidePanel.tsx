@@ -259,7 +259,7 @@ export function FacetsSidePanel<F extends string = FacetField>(p: FacetsSidePane
         aria-label={p.collapsed ? '展开分类统计侧栏' : '收起分类统计侧栏'}
         title={p.collapsed ? '展开分类统计（?facets=1）' : '收起分类统计（?facets=0）'}
         onClick={p.onToggleCollapsed}
-        className="flex w-5 shrink-0 items-start justify-center border-r border-line bg-surface pt-2.5 text-t3 hover:bg-surface-2 hover:text-t1"
+        className="flex w-[24px] shrink-0 items-start justify-center border-r border-line bg-surface pt-2.5 text-t3 hover:bg-surface-2 hover:text-t1"
       >
         {p.collapsed ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronLeft className="h-3.5 w-3.5" />}
       </button>
@@ -309,9 +309,9 @@ function FacetFieldGroup<F extends string>(props: {
             onClick={() => props.onToggle(v.value)}
             className={
               // 取值行 22px；选中/悬停只用 token（--sel-bg / --surface-3），深浅色下都不会过暗
-              'flex h-[22px] items-center gap-1.5 rounded-[3px] border px-1.5 text-note transition-colors ' +
+              'flex h-[24px] items-center gap-1.5 rounded-[3px] border px-1.5 text-note transition-colors ' +
               (active
-                ? 'border-primary/60 bg-[var(--sel-bg)] font-medium text-t1'
+                ? 'border-primary/60 bg-[var(--sel-bg)] font-medium text-t1 hover:bg-surface-3'
                 : 'border-transparent text-t1 hover:bg-surface-3') +
               (interactive ? '' : ' cursor-not-allowed opacity-60')
             }

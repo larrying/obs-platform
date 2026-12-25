@@ -71,6 +71,38 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 a { color: var(--primary); text-decoration: none; }
+main a[href]:hover { text-decoration: underline; }
+summary:hover { color: var(--primary); }
+/* 交互兜底：所有可点控件（按钮/链接/下拉/复选/折叠）都给出明确手型；禁用态明确禁止。
+   用 :where() 保持零特异性，不压过 .trace-vsplit、.facet-row.dim 等局部光标。 */
+:where(a[href], button:not(:disabled), [role="button"]:not([aria-disabled="true"]),
+  [role="tab"]:not([aria-disabled="true"]), [role="option"]:not([aria-disabled="true"]),
+  [role="menuitem"]:not([aria-disabled="true"]), [role="checkbox"]:not([aria-disabled="true"]),
+  [role="switch"]:not([aria-disabled="true"]), summary,
+  select:not(:disabled), input[type="checkbox"]:not(:disabled), input[type="radio"]:not(:disabled),
+  input[type="range"]:not(:disabled), input[type="file"]:not(:disabled),
+  input[type="submit"]:not(:disabled), input[type="button"]:not(:disabled),
+  label:has(button, select, input[type="checkbox"], input[type="radio"], input[type="range"], input[type="file"])) {
+  cursor: pointer;
+}
+:where(button:disabled, select:disabled, input:disabled, textarea:disabled, [aria-disabled="true"]) {
+  cursor: not-allowed;
+}
+:where(input[type="checkbox"], input[type="radio"]) { accent-color: var(--primary); }
+select:not(:disabled):hover, .input:not(:disabled):hover { border-color: var(--primary); }
+:where(a[href], button, summary, select, input, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--primary); outline-offset: 1px;
+}
+/* 文本动作链接：无 href 的动作（打开抽屉等）用 button 实现时仍保持链接外观。 */
+.link { border: 0; background: none; padding: 0; font: inherit; color: var(--primary); cursor: pointer; text-align: left; display: inline-flex; align-items: center; min-height: 24px; }
+.link:hover { text-decoration: underline; }
+/* 表格/行内 checkbox 的可点热区至少 24px（原生 checkbox 视觉仍是 13px）。 */
+.check-hit { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; vertical-align: middle; }
+/* 折叠标题（details/summary）也要有 24px 可点高度。 */
+summary { min-height: 24px; }
+/* 带 checkbox/radio 的行内 label 也保证 24px 可点高度。 */
+label.row:has(> input[type="checkbox"]), label.row:has(> input[type="radio"]) { min-height: 24px; }
+.winpick, .nspick, .pg-size { cursor: pointer; }
 code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 .dim { color: var(--t3); }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
@@ -213,11 +245,20 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
 .btn-primary:hover { filter: brightness(1.06); background: var(--primary); }
 .btn-ghost { border-color: transparent; background: transparent; color: var(--t2); }
 .btn[disabled] { opacity: .5; cursor: not-allowed; }
+/* 评分分析评估器筛选 chip：激活态也要有 hover 反馈（不能只靠 .btn:hover 的底色） */
+.sa-chip { transition: background-color .12s, border-color .12s, color .12s, filter .12s; }
+.sa-chip:not(.on) { color: var(--t3); }
+.sa-chip:not(.on):hover { color: var(--t1); }
+.sa-chip.on { border-color: var(--primary); color: var(--primary); background: rgba(0,108,194,.08); }
+.sa-chip.on:hover { background: rgba(0,108,194,.14); }
 .seg { display: inline-flex; height: 32px; border: 1px solid var(--line-2); border-radius: var(--r); overflow: hidden; }
 .seg button {
   white-space: nowrap; border: 0; background: var(--surface); padding: 0 12px; font-size: 13px; color: var(--t2); cursor: pointer; border-right: 1px solid var(--line); }
 .seg button:last-child { border-right: 0; }
+.seg button:hover:not(:disabled):not(.on) { background: var(--surface-2); color: var(--t1); }
 .seg button.on { background: var(--primary); color: #fff; }
+.seg button.on:hover:not(:disabled) { filter: brightness(1.06); }
+.seg button:disabled { opacity: .5; cursor: not-allowed; }
 /* IO 预览头部的三视图切换：右侧详情栏约 420px，收紧内边距让 标题+字数+切换+复制 保持一行（不被折到第二行） */
 .io-seg button { padding: 0 8px; }
 .pill { height: 22px; padding: 0 7px; border-radius: 4px; font-size: 11px; font-weight: 700; letter-spacing: .02em; color: #fff; display: inline-flex; align-items: center; white-space: nowrap; }
@@ -260,7 +301,8 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
 .entity-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; color: var(--t1); }
 .entity-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--t3); }
 .entity-link {
-  border: 0; background: none; padding: 0; color: var(--primary);
+  display: inline-flex; align-items: center; min-height: 24px;
+  border: 0; background: none; padding: 0 3px; margin: 0 -3px; color: var(--primary);
   font: inherit; cursor: pointer;
 }
 .entity-link:hover { text-decoration: underline; }
@@ -334,6 +376,9 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
 .grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
 .grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px; }
 .row { display: flex; align-items: center; gap: 8px; }
+.row-link { border-radius: var(--r); transition: background .12s; cursor: pointer; }
+.row-link:hover { background: var(--surface-2); }
+.row-link:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .spacer { flex: 1; }
 .lead { color: var(--t2); font-size: 13px; margin: 4px 0 0; }
 .soon { margin-left: 8px; font-size: 11px; color: var(--t3); border: 1px solid var(--line-2); border-radius: 8px; padding: 1px 6px; vertical-align: middle; }
@@ -374,6 +419,7 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-
    只保留非常淡的底色，方便扫视时定位异常行。 */
 .tbl tbody tr.t-bad td { background: color-mix(in srgb, var(--bad) 4%, transparent); }
 .tbl tbody tr.t-warn td { background: color-mix(in srgb, var(--warn) 4%, transparent); }
+.tbl tbody tr.clickable:not(.active-row):hover td { background: var(--surface-3); }
 
 .cmdk-mask { position: fixed; inset: 0; background: var(--overlay); z-index: 70; display: flex; justify-content: center;
   /* align-items 默认 stretch 会把弹窗拉满屏高（实测 720px 的弹窗只有 1/3 有内容） */
@@ -963,7 +1009,7 @@ body.tv-mode .dash-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: 4px;
   background: var(--brand); color: #fff; font-size: 10.5px; font-weight: 700; cursor: pointer;
 }
-.badge-llm:hover { filter: brightness(1.1); }
+.badge-llm:hover { filter: brightness(1.1); text-decoration: none; }
 
 /* LLM 链路：一行紧凑统计（替代原来的 5 个 KPI 卡片） */
 .llm-stats{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;color:var(--t2);white-space:nowrap}
@@ -1016,7 +1062,7 @@ body.tv-mode .dash-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .lnk {
   border: 0; background: none; padding: 0; color: var(--primary);
   font-size: 12px; font-family: inherit; cursor: pointer;
-  display: inline-flex; align-items: center; gap: 4px;
+  display: inline-flex; align-items: center; gap: 4px; min-height: 24px;
 }
 .lnk:hover { text-decoration: underline; }
 .lnk .nx-ar { color: var(--primary); }
@@ -1027,7 +1073,7 @@ body.tv-mode .dash-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .linkbtn {
   border: 0; background: none; padding: 0 4px; border-radius: var(--r);
   font-family: inherit; font-size: 11.5px; color: var(--primary); cursor: pointer;
-  display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; min-height: 24px;
 }
 .linkbtn:hover { text-decoration: underline; }
 .linkbtn[disabled] { color: var(--t3); cursor: not-allowed; text-decoration: none; }
@@ -1246,9 +1292,10 @@ html[data-switching]::before {
 .sg-suggest-item:hover, .sg-suggest-item.on { background: var(--sel-bg); }
 .sg-suggest-hint { margin-left: auto; color: var(--t3); font-size: 11px; }
 /* 快捷筛选 chip：点一下加条件、再点去掉 */
-.sg-chip-btn { height: 22px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: 11px; font-size: 11px; color: var(--t2); background: var(--surface); }
-.sg-chip-btn:hover { color: var(--t1); border-color: var(--accent); }
+.sg-chip-btn { height: 24px; padding: 0 9px; border: 1px solid var(--line-2); border-radius: 12px; font-size: 11px; color: var(--t2); background: var(--surface); }
+.sg-chip-btn:hover { color: var(--t1); border-color: var(--accent); background: var(--surface-2); }
 .sg-chip-btn.on { color: var(--accent); border-color: var(--accent); background: var(--sel-bg); font-weight: 600; }
+.sg-chip-btn.on:hover { filter: brightness(.96); }
 
 /* ============================================================================
    窄屏适配（≤1180px）
@@ -1357,13 +1404,17 @@ html[data-switching]::before {
   .card .tbl-wrap { min-width: 0; overflow-x: auto; }
   /* 应用清单列多：窄屏下把宽度从“应用/模型”匀给数值列与操作列，
      子信息允许两行显示；不隐藏业务信息，也不再把按钮裁掉。 */
-  .apps-table-wrap .tbl col:nth-child(2) { width: 25% !important; }
-  .apps-table-wrap .tbl col:nth-child(4) { width: 7.5% !important; }
-  .apps-table-wrap .tbl col:nth-child(5) { width: 6.25% !important; }
-  .apps-table-wrap .tbl col:nth-child(6) { width: 6.75% !important; }
-  .apps-table-wrap .tbl col:nth-child(8) { width: 9% !important; }
-  .apps-table-wrap .tbl col:nth-child(9) { width: 11% !important; }
-  .apps-table-wrap .tbl col:nth-child(10) { width: 12.5% !important; }
+  .apps-table-wrap .tbl { min-width: 900px; }
+  .apps-table-wrap .tbl col:nth-child(1) { width: 8.5% !important; }
+  .apps-table-wrap .tbl col:nth-child(2) { width: 19.5% !important; }
+  .apps-table-wrap .tbl col:nth-child(3) { width: 7% !important; }
+  .apps-table-wrap .tbl col:nth-child(4) { width: 8% !important; }
+  .apps-table-wrap .tbl col:nth-child(5) { width: 7% !important; }
+  .apps-table-wrap .tbl col:nth-child(6) { width: 8.5% !important; }
+  .apps-table-wrap .tbl col:nth-child(7) { width: 8% !important; }
+  .apps-table-wrap .tbl col:nth-child(8) { width: 10% !important; }
+  .apps-table-wrap .tbl col:nth-child(9) { width: 9.5% !important; }
+  .apps-table-wrap .tbl col:nth-child(10) { width: 14% !important; }
   .apps-table-wrap .tbl > thead > tr > th,
   .apps-table-wrap .tbl > tbody > tr > td { padding-left: 6px; padding-right: 6px; }
   .apps-table-wrap .entity-sub { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.25; }
@@ -1446,7 +1497,7 @@ html[data-switching]::before {
 }
 .fd-head-title > svg { color: var(--t3); flex: 0 0 auto; }
 .fd-iconbtn {
-  width: 22px; height: 22px; padding: 0; flex: 0 0 auto; border: 0; border-radius: 4px;
+  width: 24px; height: 24px; padding: 0; flex: 0 0 auto; border: 0; border-radius: 4px;
   display: inline-flex; align-items: center; justify-content: center;
   background: transparent; color: var(--t3); cursor: pointer;
 }
@@ -1460,7 +1511,8 @@ html[data-switching]::before {
   font-size: 11px; color: var(--t2);
 }
 .fd-crumb button {
-  min-width: 0; max-width: 98px; padding: 2px 3px; border: 0; border-radius: 3px;
+  min-width: 0; max-width: 98px; min-height: 24px; padding: 2px 3px; border: 0; border-radius: 3px;
+  display: inline-flex; align-items: center;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
@@ -1580,7 +1632,7 @@ html[data-switching]::before {
   font: inherit; font-size: 11.5px; cursor: pointer; white-space: nowrap;
 }
 .pg-btn:hover:not(:disabled) { background: var(--surface-2); color: var(--t1); }
-.pg-btn:disabled { opacity: .42; cursor: default; }
+.pg-btn:disabled { opacity: .42; cursor: not-allowed; }
 .pg-page { display: inline-flex; align-items: center; gap: 4px; margin: 0 3px; color: var(--t3); white-space: nowrap; }
 .pg-page input {
   width: 46px; height: 26px; padding: 0 3px; text-align: center;

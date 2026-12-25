@@ -105,8 +105,10 @@ export default function SessionPage() {
                   <button className="btn btn-ghost" onClick={() => window.dispatchEvent(new CustomEvent('copilot:open', { detail: { prompt: `会话 ${id} 的失败轮次为什么失败？请给出根因与修复建议` } }))}>问 AI 助手</button>
                 }>
                   {turns.filter(t => t.error_count > 0).map(t => (
-                    <div key={t.trace_id} className="row" style={{ gap: 10, padding: '6px 0', borderBottom: '1px solid var(--line)', cursor: 'pointer' }}
-                      onClick={() => nav('/llm/traces/' + encodeURIComponent(t.trace_id))}>
+                    <div key={t.trace_id} className="row row-link" role="link" tabIndex={0} aria-label={`查看链路 ${t.trace_id}`}
+                      style={{ gap: 10, padding: '6px 6px', borderBottom: '1px solid var(--line)' }}
+                      onClick={() => nav('/llm/traces/' + encodeURIComponent(t.trace_id))}
+                      onKeyDown={e => { if (e.target === e.currentTarget && e.key === 'Enter') { e.preventDefault(); nav('/llm/traces/' + encodeURIComponent(t.trace_id)); } }}>
                       <Pill state="bad">{t.error_count} 错</Pill>
                       {/* 芯片 stopPropagation：点芯片走芯片自己的 href（带作用域/时间窗），点行其余位置仍是原来的跳转 */}
                       <span onClick={e => e.stopPropagation()}><EntityChip kind="trace" id={t.trace_id} /></span>
@@ -120,8 +122,10 @@ export default function SessionPage() {
             <Card title="轮次时间轴" sub="按时间顺序，点击进入瀑布">
               <div>
                 {turns.map((t, i) => (
-                  <div key={t.trace_id} className="row" style={{ gap: 10, padding: '10px 4px', borderBottom: '1px solid var(--line)', cursor: 'pointer' }}
-                    onClick={() => nav('/llm/traces/' + encodeURIComponent(t.trace_id))}>
+                  <div key={t.trace_id} className="row row-link" role="link" tabIndex={0} aria-label={`查看链路 ${t.trace_id}`}
+                    style={{ gap: 10, padding: '10px 6px', borderBottom: '1px solid var(--line)' }}
+                    onClick={() => nav('/llm/traces/' + encodeURIComponent(t.trace_id))}
+                    onKeyDown={e => { if (e.target === e.currentTarget && e.key === 'Enter') { e.preventDefault(); nav('/llm/traces/' + encodeURIComponent(t.trace_id)); } }}>
                     <span className="dim mono" style={{ width: 28 }}>#{i + 1}</span>
                     <span className="dim" style={{ width: 66, fontSize: 12 }}>{ts(t.start_ms)}</span>
                     <span style={{ flex: 1, minWidth: 0 }}>

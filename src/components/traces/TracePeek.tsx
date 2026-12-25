@@ -188,7 +188,7 @@ export function TracePeek({
             data-testid="trace-peek-close"
             aria-label="关闭（Esc）"
             title="关闭（Esc）"
-            className="ml-auto shrink-0 rounded-sm px-1 text-note text-t3 hover:bg-surface-2 hover:text-t1"
+            className="ml-auto inline-flex min-h-[24px] min-w-[24px] shrink-0 items-center justify-center rounded-sm px-1 text-note text-t3 hover:bg-surface-2 hover:text-t1"
             onClick={onClose}
           >
             ✕

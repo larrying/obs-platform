@@ -96,7 +96,7 @@ export function ScoreConfigDialog({ draft, isNew, saving, error, onChange, onSav
       </label>
 
       {touched && (error || problem) !== '' && (
-        <div className="field-error" data-testid="sc-error">{error || problem}</div>
+        <div className="field-error" role="alert" data-testid="sc-error">{error || problem}</div>
       )}
     </Modal>
   );

@@ -13,7 +13,7 @@ export function AskAI({ prompt, facts, entity, label = '问 AI', title, send = f
   return (
     <button
       className={compact ? 'btn btn-ghost' : 'btn'}
-      style={compact ? { height: 22, fontSize: 11 } : undefined}
+      style={compact ? { height: 24, fontSize: 11 } : undefined}
       title={title ?? '把这一条交给 AI 助手分析'}
       onClick={e => { e.stopPropagation(); askAI(prompt, { facts, send, entity }); }}>
       ✦ {label}

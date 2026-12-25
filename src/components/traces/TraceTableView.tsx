@@ -6,7 +6,7 @@
 //     后端排序不支持，硬排只会「看着排了、下一页又乱」，宁可不给点。
 //   · 排序由服务端做（order=<列>&dir=），前端绝不再排一次：前端排只能排当前这一页。
 // 列显示/隐藏写进 URL ?cols=（可分享「看到同样的列」）。
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Badge } from '@obs/ui';
 import { ColumnChooser, ms, nf, serviceColor, ts, usd } from '../../ui';
 import { TagChips } from '../tags/TagChips';
@@ -44,7 +44,7 @@ const COL_W: Record<string, number> = {
 const LLM_COL_W: Record<string, number> = {
   // 1440 宽 + 展开侧栏时 8 列仍一屏放下；表头宽度按文字实宽留足（「Token 入/出」约 83px、「错误」约 42px），
   // 否则 1100 窄屏下表头被裁成「Token 入/」「错」。模型列从 78 加到 96，长模型名少截一点，完整名看 hover。
-  start_ms: 88, name: 104, io: 140, duration_ms: 60, tokens: 84, cost_usd: 66, error_count: 46, models: 96,
+  start_ms: 88, name: 104, io: 140, duration_ms: 60, tokens: 92, cost_usd: 66, error_count: 46, models: 96,
 };
 
 export const TRACE_COLUMNS: TraceColumn[] = [
@@ -158,6 +158,11 @@ export function TraceTableView({
   const widths = llm ? LLM_COL_W : COL_W;
   // 标签不在链路列表的返回体里（不重写 sqlite 的 ListTraces）：一屏一次批量查。
   const tags = useTagBatch('trace', rows.map(r => r.trace_id));
+  const allSelected = rows.length > 0 && rows.every(r => selected.has(r.trace_id));
+  const someSelected = rows.some(r => selected.has(r.trace_id)) && !allSelected;
+  const selectAllRef = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (selectAllRef.current) selectAllRef.current.indeterminate = someSelected; }, [someSelected]);
+  const toggleSort = (key: TraceSortKey) => onSortChange(key);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="traces-table">
@@ -172,13 +177,15 @@ export function TraceTableView({
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
         <table className="tbl dense sg-table" data-testid="traces-table-grid"
-          style={{ minWidth: 74 + cols.reduce((n, c) => n + (widths[c.key] ?? 110), 0) }}>
+          style={{ minWidth: 78 + cols.reduce((n, c) => n + (widths[c.key] ?? 110), 0) }}>
           <thead>
             <tr>
-              <th className="sg-th" style={{ width: 34 }} title="选择全部">
-                <input type="checkbox" aria-label="选择全部链路" data-testid="traces-select-all"
-                  checked={rows.length > 0 && rows.every(r => selected.has(r.trace_id))}
-                  onChange={e => onToggleSelectAll(e.target.checked)} />
+              <th className="sg-th" style={{ width: 38 }} title="选择全部">
+                <label className="check-hit" title="选择全部">
+                  <input ref={selectAllRef} type="checkbox" aria-label="选择全部链路" data-testid="traces-select-all"
+                    checked={allSelected}
+                    onChange={e => onToggleSelectAll(e.target.checked)} />
+                </label>
               </th>
               {cols.map(c => {
                 const on = c.sort === sort;
@@ -188,9 +195,14 @@ export function TraceTableView({
                     className={'sg-th' + (c.right ? ' sg-num' : '') + (c.sort ? ' sortable' : '')}
                     style={{ width: widths[c.key] ?? 110 }}
                     aria-sort={on && c.sort ? (dir === 'asc' ? 'ascending' : 'descending') : undefined}
+                    tabIndex={c.sort ? 0 : undefined}
                     data-testid={c.sort ? `traces-sort-${c.key}` : undefined}
-                    title={c.sort ? `按${c.label}排序（服务端）` : c.label}
-                    onClick={c.sort ? () => onSortChange(c.sort as TraceSortKey) : undefined}
+                    title={c.sort ? `按${c.label}排序（服务端；点击或按 Enter）` : c.label}
+                    onClick={c.sort ? () => toggleSort(c.sort as TraceSortKey) : undefined}
+                    onKeyDown={c.sort ? e => {
+                      if (e.key !== 'Enter' && e.key !== ' ') return;
+                      e.preventDefault(); toggleSort(c.sort as TraceSortKey);
+                    } : undefined}
                   >
                     {c.label}
                     {c.sort ? <span className="sort-ind">{on ? (dir === 'asc' ? '↑' : '↓') : '⇅'}</span> : null}
@@ -208,15 +220,20 @@ export function TraceTableView({
                 data-testid="traces-table-row"
                 data-trace-id={r.trace_id}
                 data-duration-ms={r.duration_ms}
-                onClick={() => (onPeek ?? onOpen)(r)}
+                tabIndex={0}
+                aria-label={`${r.trace_id}，Enter 预览，Shift+Enter 打开详情`}
+                onClick={e => { if (e.target === e.currentTarget || !(e.target as HTMLElement).closest('a,button,input,select,textarea')) (onPeek ?? onOpen)(r); }}
+                onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); if (e.shiftKey) onOpen(r); else (onPeek ?? onOpen)(r); } }}
                 onDoubleClick={() => onOpen(r)}
                 title={`${r.trace_id} · 点击预览，双击直接打开详情`}
               >
                 <td className="sg-td" onClick={e => e.stopPropagation()}>
-                  <input type="checkbox" aria-label={`选择链路 ${r.trace_id}`}
-                    data-testid="traces-row-select"
-                    checked={selected.has(r.trace_id)}
-                    onChange={() => onToggleSelect(r.trace_id)} />
+                  <label className="check-hit" title="选择这条链路">
+                    <input type="checkbox" aria-label={`选择链路 ${r.trace_id}`}
+                      data-testid="traces-row-select"
+                      checked={selected.has(r.trace_id)}
+                      onChange={() => onToggleSelect(r.trace_id)} />
+                  </label>
                 </td>
                 {cols.map(c => (
                   <td key={c.key} className={'sg-td' + (c.right ? ' sg-num' : '')}>

@@ -37,9 +37,11 @@ export function ScoreConfigsTable({ configs, onEdit, onToggleArchived }: {
                 <td className="dim" title={c.description ?? ''}>{c.description || '—'}</td>
                 <td>{c.archived ? <Pill state="plain">归档</Pill> : <Pill state="ok">启用</Pill>}</td>
                 <td>
-                  <input type="checkbox" data-testid="sc-archive" aria-label={`归档 ${c.name}`}
-                    checked={c.archived ?? false}
-                    onChange={e => onToggleArchived(i, e.target.checked)} />
+                  <label className="check-hit" title={c.archived ? `取消归档 ${c.name}` : `归档 ${c.name}`}>
+                    <input type="checkbox" data-testid="sc-archive" aria-label={`归档 ${c.name}`}
+                      checked={c.archived ?? false}
+                      onChange={e => onToggleArchived(i, e.target.checked)} />
+                  </label>
                 </td>
                 <td className="actions-col">
                   <span className="row-actions">
